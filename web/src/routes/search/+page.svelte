@@ -56,8 +56,14 @@
 			? paged.total
 				? [{ type: data.tab, items: paged.items, total: paged.total }]
 				: []
-			: (data.results?.sections ?? [])
+			: // A section of a type this page does not show yet, such as tags, is left out.
+				(data.results?.sections ?? []).filter((section) => section.type in titles)
 	);
+	// The top result is a song, an album or an artist; one of another type is not shown yet.
+	const top = $derived.by(() => {
+		const top = data.results?.top;
+		return top && (top.track || top.album || top.artist) ? top : null;
+	});
 	// All is told afresh with every search whether the library holds no music. A tab has only the
 	// count the app loaded as it started, which a scan since may have filled, so it takes the
 	// library for empty only when it found nothing too (`requirements/search.md` §8).
@@ -177,9 +183,9 @@
 		{/if}
 	</div>
 {:else}
-	{#if !data.tab && data.results?.top}
+	{#if !data.tab && top}
 		<TopResult
-			result={data.results.top}
+			result={top}
 			{context}
 			from={ranked}
 			onact={(selected) => settler.settle(selected)}
