@@ -22,6 +22,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::query::Vocabulary;
 use super::{span, words};
 
 /// The lines of plain lyrics, as their line breaks divide them.
@@ -169,49 +170,20 @@ impl LyricIndex {
         self.track_ids.len()
     }
 
-    /// How many distinct words the lines have, for the benchmark to say.
-    #[cfg(test)]
-    pub(super) fn vocabulary_len(&self) -> usize {
-        self.word_ends.len()
-    }
-
     /// How many lines are indexed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn lines(&self) -> usize {
         self.line_numbers.len()
     }
 
     /// The number of `word`, if any line has it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
+    #[cfg(test)]
     pub(super) fn word(&self, word: &str) -> Option<u32> {
-        let w = self.partition(|v| v < word);
-        (w < self.word_ends.len() && self.text_of(w as u32) == word).then_some(w as u32)
-    }
-
-    /// Word `w`'s text.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
-    fn text_of(&self, w: u32) -> &str {
-        &self.text[span(&self.word_ends, w as usize)]
-    }
-
-    /// The first word `before` is false of, where it holds of every word up to some point and of
-    /// none after, as `slice::partition_point` finds it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
-    fn partition(&self, before: impl Fn(&str) -> bool) -> usize {
-        let (mut low, mut high) = (0, self.word_ends.len());
-        while low < high {
-            let mid = low + (high - low) / 2;
-            if before(self.text_of(mid as u32)) {
-                low = mid + 1;
-            } else {
-                high = mid;
-            }
-        }
-        low
+        // Where it is there, it starts the run of words it is a prefix of.
+        let w = super::query::prefixed(self, word).start;
+        (w < self.size() && self.word_at(w) == word).then_some(w as u32)
     }
 
     /// The lines word `w` is in, ascending.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn lines_of(&self, w: u32) -> impl Iterator<Item = u32> + '_ {
         let mut previous = 0;
         Varints(&self.postings[span(&self.posting_ends, w as usize)]).map(move |gap| {
@@ -221,16 +193,54 @@ impl LyricIndex {
     }
 
     /// How many words line `l` has, up to 255.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn length(&self, l: u32) -> u8 {
         self.line_lengths[l as usize]
     }
 
     /// The track line `l` is of, by its ID, and the line's place among the track's lines.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
+    #[cfg(test)]
     pub(super) fn place(&self, l: u32) -> (i64, u16) {
-        let t = self.track_ends.partition_point(|&end| end <= l);
-        (self.track_ids[t], self.line_numbers[l as usize])
+        self.tracks_from(0).place(l)
+    }
+
+    /// A walk through the tracks, from the first, for lines asked for in ascending order.
+    pub(super) fn tracks_from(&self, t: usize) -> Tracks<'_> {
+        Tracks { index: self, t }
+    }
+}
+
+/// A walk through an index's tracks for its lines in ascending order: each line's track is found
+/// from the last one's, so a whole walk reads each track once.
+pub(super) struct Tracks<'a> {
+    index: &'a LyricIndex,
+    t: usize,
+}
+
+impl Tracks<'_> {
+    /// The track line `l` is of, by its ID, and the line's place among the track's lines. Lines
+    /// are asked for in ascending order.
+    pub(super) fn place(&mut self, l: u32) -> (i64, u16) {
+        let ends = &self.index.track_ends;
+        if ends[self.t] <= l {
+            // Galloping, as for postings: the next line's track is usually this one or near.
+            let rest = &ends[self.t..];
+            let mut step = 1;
+            while step < rest.len() && rest[step] <= l {
+                step *= 2;
+            }
+            self.t += rest[..(step + 1).min(rest.len())].partition_point(|&end| end <= l);
+        }
+        (self.index.track_ids[self.t], self.index.line_numbers[l as usize])
+    }
+}
+
+impl Vocabulary for LyricIndex {
+    fn size(&self) -> usize {
+        self.word_ends.len()
+    }
+
+    fn word_at(&self, w: usize) -> &str {
+        &self.text[span(&self.word_ends, w)]
     }
 }
 
@@ -245,7 +255,6 @@ fn put_varint(out: &mut Vec<u8>, mut n: u32) {
 }
 
 /// The numbers in bytes [`put_varint`] wrote.
-#[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
 struct Varints<'a>(&'a [u8]);
 
 impl Iterator for Varints<'_> {
@@ -304,7 +313,7 @@ mod tests {
     fn a_word_twice_in_a_line_is_that_line_once_and_counts_twice() {
         let index = LyricIndex::build([(1, vec!["love love me do"]), (2, vec!["love is all"])]);
         assert_eq!(found(&index, "love"), [(1, 0, 4), (2, 0, 3)]);
-        let words: Vec<&str> = (0..5).map(|w| index.text_of(w)).collect();
+        let words: Vec<&str> = (0..index.size()).map(|w| index.word_at(w)).collect();
         assert_eq!(words, ["all", "do", "is", "love", "me"], "sorted");
         assert_eq!(index.word("me"), Some(4));
     }
