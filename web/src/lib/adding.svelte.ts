@@ -15,7 +15,7 @@ import type { PlayContext, Playable, Playlist, QueueRecipe, TrackSummary } from 
 import type { Card } from './cards';
 import { connectivity } from './connectivity.svelte';
 import { plural } from './format';
-import { albumRecipe, artistRecipe, playlistRecipe, type PlayFrom } from './queue';
+import { albumRecipe, artistRecipe, playlistRecipe, tagRecipe, type PlayFrom } from './queue';
 import { catalog } from './catalog/client.svelte';
 import { mintId } from './sync/mutations/marks';
 import { sender } from './sync/sender';
@@ -105,6 +105,13 @@ type CardSongs = {
 function cardSongs(fetch: Fetch, libraryId: string, card: Card): CardSongs {
 	const { id } = card;
 	switch (card.type) {
+		case 'tag':
+			return {
+				page: (cursor, limit) =>
+					listTracks(fetch, libraryId, { tagAll: id, sort: 'album', cursor, limit }),
+				context: { type: 'tag', id },
+				recipe: tagRecipe(id)
+			};
 		case 'album':
 			return {
 				page: (cursor, limit) =>
@@ -136,19 +143,23 @@ function cardSongs(fetch: Fetch, libraryId: string, card: Card): CardSongs {
 const ALL_LIMIT = 1000;
 
 /**
- * The album, artist, or playlist a card stands for. It holds no songs: the server reads them
- * when it is queued, and they are fetched only when needed here.
+ * The album, artist, playlist, or tag a card stands for. It holds no songs: the server reads them
+ * when it is queued, and they are fetched only when needed here. A tag is a filtered view, which
+ * is no entity, so it only queues: its songs as its page lists them.
  */
 export function cardAdding(fetch: Fetch, libraryId: string, card: Card): Adding {
 	const { type, id, title, count } = card;
 	const { page, recipe } = cardSongs(fetch, libraryId, card);
+	if (type === 'tag') return view(`“${title}”`, count, recipe);
 	const tracks = () => all((cursor) => page(cursor, ALL_LIMIT));
 	return collection(type, id, title, count, tracks, recipe);
 }
 
 /**
  * The first page of `card`'s songs, as its Play starts it, as its page's Play does: the songs,
- * what they are played in, and how the server resolves the rest, as queueing it would.
+ * what they are played in, and how the server resolves the rest, as queueing it would. The songs
+ * lead what the server resolves, so they leave out those the caller hid, as it does: a playlist's
+ * items still carry them.
  */
 export async function cardFirst(
 	fetch: Fetch,
@@ -157,7 +168,8 @@ export async function cardFirst(
 ): Promise<{ tracks: TrackSummary[]; context: PlayContext; from: PlayFrom }> {
 	const { page, context, recipe } = cardSongs(fetch, libraryId, card);
 	const first = await page();
-	return { tracks: first.items, context, from: { recipe, total: first.total } };
+	const tracks = first.items.filter((track) => !track.hidden);
+	return { tracks, context, from: { recipe, total: first.total } };
 }
 
 /** Every song by an artist, in the order the server expands an artist: album, disc, track. */
