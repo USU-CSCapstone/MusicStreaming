@@ -352,7 +352,7 @@ pub fn answer(
             // Found nothing, what was nearly found (`requirements/search.md` §8).
             let misses = search::misses(&both, &p.q, &kinds, tag_type, &found, &keep);
             let search = search::Search { user, library, q: p.q, keep };
-            json(search::response(conn, search, found, &misses)?)
+            json(search::response(conn, search, found, &misses, None)?)
         }
         "searchSection" => {
             let p: SectionParams = serde_json::from_str(params)?;
