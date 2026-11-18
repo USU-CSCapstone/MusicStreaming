@@ -13,6 +13,7 @@
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
 	import type { Selected } from '$lib/recent';
+	import { tagTypeName } from '$lib/tags';
 	import { toast } from '$lib/toast.svelte';
 	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
 	import ArtistLinks from './ArtistLinks.svelte';
@@ -31,12 +32,15 @@
 		context: PlayContext;
 		/** The search's songs in its ranking, which a track plays as the first of. */
 		from?: PlayFrom;
-		/** Playing it is acting on the search's result, which keeps the search. */
-		onact: (selected: Selected) => void;
+		/**
+		 * Playing it is acting on the search's result, which keeps the search: with the result,
+		 * where it is a song, an album or an artist, which a recent search can name.
+		 */
+		onact: (selected?: Selected) => void;
 	} = $props();
 
 	const libraryId = $derived(page.data.library?.id ?? '');
-	// An album or an artist is what its card is; a track is the song alone.
+	// An album, artist, playlist or tag is what its card is; a track is the song alone.
 	const card = $derived<Card | null>(resultCard(result));
 	const track = $derived<TrackSummary | null>(result.track ?? null);
 	// A song whose file is gone shows as its row does, and has nothing to play.
@@ -46,14 +50,18 @@
 	const adding = $derived<Adding | null>(
 		card ? cardAdding(fetch, libraryId, card) : track ? songs([track]) : null
 	);
-	const kind = $derived(result.album ? 'Album' : result.artist ? 'Artist' : 'Song');
+	const kind = $derived.by(() => {
+		if (result.tag) return tagTypeName(result.tag.type, page.data.tagTypes ?? []);
+		const kinds = { album: 'Album', artist: 'Artist', playlist: 'Playlist', tag: 'Tag' };
+		return card ? kinds[card.type] : 'Song';
+	});
 
 	let starting = $state(false);
 
 	/**
-	 * A track plays first of the search's songs, as it would from its section. An album or an
-	 * artist plays from its first song, as its page's Play does, once the first page of its songs
-	 * has loaded; the server resolves the rest.
+	 * A track plays first of the search's songs, as it would from its section. Anything else plays
+	 * from its first song, as its page's Play does, once the first page of its songs has loaded;
+	 * the server resolves the rest.
 	 */
 	async function play() {
 		if (track) {
@@ -67,7 +75,8 @@
 			const { tracks, context: played, from: by } = await cardFirst(fetch, libraryId, card);
 			if (!tracks.length) return;
 			player.play(tracks, 0, played, by);
-			onact({ type: card.type as 'album' | 'artist', id: card.id });
+			const { type, id } = card;
+			onact(type === 'album' || type === 'artist' ? { type, id } : undefined);
 		} catch {
 			toast(`Couldn't play ${card.title}.`);
 		} finally {
