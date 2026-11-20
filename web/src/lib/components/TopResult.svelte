@@ -25,6 +25,7 @@
 		result,
 		context,
 		from,
+		lyrics,
 		onact
 	}: {
 		result: SearchResult;
@@ -32,6 +33,11 @@
 		context: PlayContext;
 		/** The search's songs in its ranking, which a track plays as the first of. */
 		from?: PlayFrom;
+		/**
+		 * The songs of the search's lyric matches, and what they play in, which a lyric plays its
+		 * song among, as its section plays it.
+		 */
+		lyrics?: { tracks: TrackSummary[]; context: PlayContext };
 		/**
 		 * Playing it is acting on the search's result, which keeps the search: with the result,
 		 * where it is a song, an album or an artist, which a recent search can name.
@@ -42,7 +48,8 @@
 	const libraryId = $derived(page.data.library?.id ?? '');
 	// An album, artist, playlist or tag is what its card is; a track is the song alone.
 	const card = $derived<Card | null>(resultCard(result));
-	const track = $derived<TrackSummary | null>(result.track ?? null);
+	// A lyric is the song whose words were found, shown with the line that held them.
+	const track = $derived<TrackSummary | null>(result.track ?? result.lyric?.track ?? null);
 	// A song whose file is gone shows as its row does, and has nothing to play.
 	const missing = $derived(track?.availability === 'missing');
 	// A song hidden since the search was read is gone from it, here as from its section.
@@ -53,7 +60,7 @@
 	const kind = $derived.by(() => {
 		if (result.tag) return tagTypeName(result.tag.type, page.data.tagTypes ?? []);
 		const kinds = { album: 'Album', artist: 'Artist', playlist: 'Playlist', tag: 'Tag' };
-		return card ? kinds[card.type] : 'Song';
+		return card ? kinds[card.type] : result.lyric ? 'Lyrics' : 'Song';
 	});
 
 	let starting = $state(false);
@@ -64,6 +71,17 @@
 	 * the server resolves the rest.
 	 */
 	async function play() {
+		if (track && result.lyric) {
+			// From its start, then the matches after it, as its section plays it.
+			const tracks = lyrics?.tracks.length ? lyrics.tracks : [track];
+			const at = Math.max(
+				0,
+				tracks.findIndex((t) => t.id === track.id)
+			);
+			player.play(tracks, at, lyrics?.context ?? context);
+			onact({ type: 'track', id: track.id });
+			return;
+		}
 		if (track) {
 			player.play([track], 0, context, from);
 			onact({ type: 'track', id: track.id });
@@ -112,6 +130,9 @@
 						>{albumTitle(track.album.title)}</a
 					>
 				</span>
+				{#if result.lyric}
+					<p class="lyric" {@attach fullText}>“{result.lyric.line.text}”</p>
+				{/if}
 			{/if}
 			<div class="buttons">
 				<PlayButton
@@ -187,6 +208,15 @@
 		gap: var(--space-1);
 		max-width: 100%;
 		overflow: hidden;
+		white-space: nowrap;
+	}
+
+	.lyric {
+		max-width: 100%;
+		margin: 0;
+		overflow: hidden;
+		font-weight: 600;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
