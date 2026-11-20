@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use super::query::{RankedSection, order_by_best};
-use super::{Index, Kind, Rank, Score, Section, SectionPage};
+use super::{Index, Kind, Rank, Section, SectionPage};
 
 /// Each section's matches from every index, with their ranks, and how many matched in all, by kind
 /// and group.
@@ -44,17 +44,17 @@ impl Union<'_> {
             }
         }
         // The merge iterates by kind and then group, the order one index's slots give them.
-        let mut sections: Vec<(Score, Section)> = merged
+        let mut sections: Vec<Section> = merged
             .into_iter()
             .map(|((kind, group), (mut hits, total))| {
                 hits.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
                 hits.truncate(limit);
                 let ids = hits.iter().map(|&(_, id)| id).collect();
-                (hits[0].0.score, Section { kind, group, ids, total })
+                Section { kind, group, ids, total, best: hits[0].0.score }
             })
             .collect();
         order_by_best(&mut sections);
-        sections.into_iter().map(|(_, section)| section).collect()
+        sections
     }
 
     /// As [`Index::page`], over every index as one.

@@ -67,8 +67,8 @@ struct PageHits {
 /// Orders sections by each one's best match. They come in kind order, and a kind's groups in the
 /// groups' order, as `matches`' slots and a union's merge both give them, so the sort, which is
 /// stable, leaves sections that tie in that order.
-pub(super) fn order_by_best<T>(sections: &mut [(Score, T)]) {
-    sections.sort_by_key(|(score, _)| *score);
+pub(super) fn order_by_best(sections: &mut [Section]) {
+    sections.sort_by_key(|section| section.best);
 }
 
 /// Where the matches of `kind`, and of the group with index `group`, go among `matches`' slots:
@@ -127,16 +127,16 @@ impl Index {
         if limit == 0 {
             return Vec::new();
         }
-        let mut sections: Vec<(Score, Section)> = self
+        let mut sections: Vec<Section> = self
             .found_sections(query, kinds, limit, keep)
             .into_iter()
             .map(|Found { kind, group, hits, total }| {
-                let ids = self.hit_ids(&hits);
-                (hits[0].0, Section { kind, group: self.group(group), ids, total })
+                let (best, ids) = (hits[0].0, self.hit_ids(&hits));
+                Section { kind, group: self.group(group), ids, total, best }
             })
             .collect();
         order_by_best(&mut sections);
-        sections.into_iter().map(|(_, section)| section).collect()
+        sections
     }
 
     /// The best `limit` matches for `query` of `kind`, and of `group` for a kind that has groups,
