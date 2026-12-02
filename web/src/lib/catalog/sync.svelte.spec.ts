@@ -2536,6 +2536,42 @@ describe('the sidecar', () => {
 		]);
 	});
 
+	it('is deleted with its library on the server’s own 404 from the feed', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.api.failAfter('/libraries/1/changes', 0, 404);
+		await h.message(libraryChanged(POSITION + 1));
+		await h.idle();
+
+		expect(await h.lost()).toEqual(['1']);
+		expect(await files()).not.toContain(SIDECAR);
+	});
+
+	it('and its pins outlive a 404 from the feed that names no account, as a proxy answers', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.api.failAfter('/libraries/1/changes', 0, 404, false);
+		await h.message(libraryChanged(POSITION + 1));
+		await h.idle();
+
+		expect(await h.lost()).toEqual([]);
+		expect(await h.libraries()).toEqual(['1']);
+		expect(await files()).toContain(SIDECAR);
+		expect(await h.pinless('1')).toBe(false);
+	});
+
+	it('and its pins outlive a 404 for the snapshot that names no account, as a proxy answers', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.api.failAfter('/libraries/1/catalog', 0, 404, false);
+		await expire();
+
+		expect(await h.lost()).toEqual([]);
+		expect(await h.libraries()).toEqual(['1']);
+		expect(await files()).toContain(SIDECAR);
+		expect(await h.pinless('1')).toBe(false);
+	});
+
 	it('has room in the pool, with its journal, beside the files of three libraries while one is downloaded again', async () => {
 		await started('1', '2', '3');
 		await expire();

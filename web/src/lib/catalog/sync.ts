@@ -91,6 +91,11 @@ const ACCOUNT = 'account';
 const OWNER = 'owner';
 /** The header every signed-in answer names its account in. */
 const USER = 'x-jewelcase-user';
+/**
+ * Whether `response` is the server's own answer that the account no longer reaches the library:
+ * a `404` naming the account, which a proxy's `404` in front of the server does not.
+ */
+const unreached = (response: Response) => response.status === 404 && response.headers.has(USER);
 
 /** A database file's name: `lib-<library>-<generation>.db`, and its journal with `-journal`. */
 const FILE = /^lib-(\d+)-(\d+)\.db(-journal)?$/;
@@ -925,7 +930,7 @@ export class CatalogSync {
 			);
 			if (stale()) return 'current';
 			if (response.status === 410) return 'expired';
-			if (response.status === 404) {
+			if (unreached(response)) {
 				await this.#lose(id);
 				return 'current';
 			}
@@ -1473,8 +1478,8 @@ export class CatalogSync {
 				? { range: `bytes=${partial.size}-`, 'if-range': `"${partial.etag}"` }
 				: {};
 			const response = await this.#get(`/libraries/${id}/catalog`, headers);
-			if (response.status === 404 || response.status === 416) await this.#unlink(partial?.name);
-			if (response.status === 404) return null;
+			if (unreached(response) || response.status === 416) await this.#unlink(partial?.name);
+			if (unreached(response)) return null;
 			// The download is whole and only its import was cut short: it is asked for again whole.
 			if (response.status === 416 && partial) {
 				partial = undefined;

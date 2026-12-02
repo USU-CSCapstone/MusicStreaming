@@ -75,14 +75,11 @@ impl Catalog {
     /// Attaches the library's sidecar, the pool file `name` (created if there is none), as `dl`.
     /// A sidecar a newer build wrote is detached again and left as it is; one SQLite finds
     /// malformed or not a database answers `damaged`, and any other that will not attach or
-    /// migrate `failed`, both leaving the connection detached and answering as before. A second
-    /// call while one is attached changes nothing and answers `ok`. Free or detach any other
-    /// connection holding `name` first: within one worker the pool's lock does not stop two.
+    /// migrate `failed`, both leaving the connection detached and answering as before. Free or
+    /// detach any other connection holding `name` first: within one worker the pool's lock does
+    /// not stop two.
     #[wasm_bindgen(js_name = attachDownloads)]
     pub fn attach_downloads(&self, name: &str) -> Attached {
-        if self.downloads_attached().unwrap_or(false) {
-            return Attached::Ok;
-        }
         // A failed `ATTACH` leaves nothing attached.
         match self.conn.execute("ATTACH DATABASE ?1 AS dl", [name]) {
             Err(error) if malformed(&error) => return Attached::Damaged,
@@ -136,10 +133,18 @@ impl Catalog {
     }
 
     /// Recomputes the tracks of `library` from the track ID `from` up to `limit` of them, as
-    /// [`downloads::sweep`] does, and answers where the next slice starts, or nothing after the
-    /// last.
-    pub fn sweep(&self, library: &str, from: i64, limit: u32) -> Result<Option<i64>, JsError> {
-        Ok(downloads::sweep(&self.conn, number(library, "library")?, from, limit)?)
+    /// [`downloads::sweep`] does, stamping a track it un-wants `unwanted_at` (milliseconds since
+    /// the epoch, or 0 after an unpin), and answers where the next slice starts, or nothing after
+    /// the last.
+    pub fn sweep(
+        &self,
+        library: &str,
+        from: i64,
+        limit: u32,
+        unwanted_at: f64,
+    ) -> Result<Option<i64>, JsError> {
+        let library = number(library, "library")?;
+        Ok(downloads::sweep(&self.conn, library, from, limit, unwanted_at as i64)?)
     }
 
     /// Whether the sidecar holds no pin and no download.
