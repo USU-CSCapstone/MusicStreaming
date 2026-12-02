@@ -625,6 +625,21 @@ async fn the_tags_section_pages_through_one_type() {
 
     let (status, _, _) = send(app.clone(), "GET", base).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "the tags of no type");
-    let (status, _, _) = send(app.clone(), "GET", &format!("{base}&tagType=genre&sort=name")).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "tags have no sorts");
+
+    // Sorted as the tag list sorts them, among the type's: Punk Rock is on two songs, Rock on one.
+    let names = async |query: &str| {
+        let (status, body) = json(&app, &format!("{base}&tagType=genre&{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        let items = body["items"].as_array().unwrap();
+        items
+            .iter()
+            .map(|item| item["tag"]["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names("sort=name").await, ["Punk Rock", "Rock"]);
+    assert_eq!(names("sort=name&order=desc").await, ["Rock", "Punk Rock"]);
+    assert_eq!(names("sort=trackCount").await, ["Rock", "Punk Rock"]);
+    let (status, _, _) =
+        send(app.clone(), "GET", &format!("{base}&tagType=genre&sort=album")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a sort the tag list does not take");
 }
