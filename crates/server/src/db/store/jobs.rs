@@ -38,11 +38,13 @@ pub fn next_unanalyzed(
 }
 
 /// Saves `result`'s loudness, waveform and audio hash on the track, refreshes its album's
-/// loudness, and records both in the feed. Raises the track's `audio_rev` when a scan found its
-/// file changed since a hash was stored (it is back at analyzer version 0 with one) and the new
-/// hash differs; a result with no hash raises nothing. Does nothing when the track is not in
-/// `lib`, or when its file's size or mtime differs from those it was picked with: a scan found
-/// the file changed during the decode, so the result may have measured other audio.
+/// loudness, and records both in the feed. Raises the track's `extras_rev` when the waveform
+/// stored differs from the one held, or one is stored or removed where there was none or one.
+/// Raises the track's `audio_rev` when a scan found its file changed since a hash was stored (it
+/// is back at analyzer version 0 with one) and the new hash differs; a result with no hash raises
+/// nothing. Does nothing when the track is not in `lib`, or when its file's size or mtime differs
+/// from those it was picked with: a scan found the file changed during the decode, so the result
+/// may have measured other audio.
 pub fn store_analysis(
     store: &SqliteStore,
     lib: i64,
@@ -79,14 +81,19 @@ pub fn store_analysis(
         else {
             return Ok(());
         };
-        if result.waveform.is_empty() {
-            tx.prepare_cached("DELETE FROM track_waveforms WHERE track_id = ?1")?.execute([id])?;
+        let changed = if result.waveform.is_empty() {
+            tx.prepare_cached("DELETE FROM track_waveforms WHERE track_id = ?1")?.execute([id])?
         } else {
             tx.prepare_cached(
-                "INSERT OR REPLACE INTO track_waveforms (library_id, track_id, data) \
-                 VALUES (?1, ?2, ?3)",
+                "INSERT INTO track_waveforms (library_id, track_id, data) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (track_id) DO UPDATE SET data = excluded.data \
+                 WHERE data IS NOT excluded.data",
             )?
-            .execute(params![lib, id, waveform::encode(&result.waveform)])?;
+            .execute(params![lib, id, waveform::encode(&result.waveform)])?
+        };
+        if changed > 0 {
+            tx.prepare_cached("UPDATE tracks SET extras_rev = extras_rev + 1 WHERE id = ?1")?
+                .execute([id])?;
         }
         catalog::recompute_album_loudness(tx, album_id)?;
         feed::record(tx, lib, Entity::Album, album_id, Op::Upsert, now)?;

@@ -128,3 +128,48 @@ fn only_lyrics_that_change_move_the_lyrics_version() {
     assert!(removed > changed, "lyrics removed");
     assert_eq!(plain, None);
 }
+
+/// The track's `extras_rev` and its position in the library feed.
+fn extras_rev(store: &SqliteStore) -> (i64, i64) {
+    let sql = "SELECT t.extras_rev, c.seq FROM tracks t JOIN library_changes c \
+               ON c.entity_type = 'track' AND c.entity_id = t.id";
+    store
+        .db()
+        .read_blocking(|conn| conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?))))
+        .unwrap()
+}
+
+/// Lyrics scanned again unchanged raise the track's `extras_rev` nothing; lyrics added, changed
+/// and removed each raise it once, as a change to the track on the feed.
+#[test]
+fn lyrics_raise_the_extras_revision_only_when_they_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let lrc = root.join("a/1.lrc");
+    tagged(&root, "a/1.wav", &[(ItemKey::TrackTitle, "1")]);
+    let store = make(&root);
+    let lib = testing::library(&root);
+    testing::scan_library(&store, &lib);
+    assert_eq!(extras_rev(&store).0, 0, "no lyrics stored");
+
+    let mut before = extras_rev(&store);
+    let mut rescan = |what: &str, raised: i64| {
+        assert_eq!(testing::scan_library(&store, &lib).progress.updated, 1, "{what}");
+        let after = extras_rev(&store);
+        assert_eq!(after.0, before.0 + raised, "{what}");
+        assert!(after.1 > before.1, "{what}: on the feed");
+        before = after;
+    };
+    std::fs::write(&lrc, "first").unwrap();
+    rescan("added", 1);
+    tagged(&root, "a/1.wav", &[(ItemKey::TrackTitle, "retitled")]);
+    rescan("the file changed, the lyrics did not", 0);
+    std::fs::write(&lrc, "second line").unwrap();
+    rescan("changed", 1);
+    std::fs::write(&lrc, "[00:01.00]x").unwrap();
+    rescan("changed to timed", 1);
+    std::fs::write(&lrc, "[00:02.00]x").unwrap();
+    rescan("timing changed", 1);
+    std::fs::remove_file(&lrc).unwrap();
+    rescan("removed", 1);
+}
