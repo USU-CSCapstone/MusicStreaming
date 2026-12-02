@@ -37,10 +37,12 @@ pub fn next_unanalyzed(
     Ok(files(&store.roots, lib, found))
 }
 
-/// Saves `result`'s loudness and waveform on the track, refreshes its album's loudness, and
-/// records both in the feed. Does nothing when the track is not in `lib`, or when its file's size
-/// or mtime differs from those it was picked with: a scan found the file changed during the
-/// decode, so the result may have measured other audio.
+/// Saves `result`'s loudness, waveform and audio hash on the track, refreshes its album's
+/// loudness, and records both in the feed. Raises the track's `audio_rev` when a scan found its
+/// file changed since a hash was stored (it is back at analyzer version 0 with one) and the new
+/// hash differs; a result with no hash raises nothing. Does nothing when the track is not in
+/// `lib`, or when its file's size or mtime differs from those it was picked with: a scan found
+/// the file changed during the decode, so the result may have measured other audio.
 pub fn store_analysis(
     store: &SqliteStore,
     lib: i64,
@@ -54,7 +56,9 @@ pub fn store_analysis(
         // may change.
         let Some(album_id) = tx
             .prepare_cached(
-                "UPDATE tracks SET loudness_lufs = ?2, peak_dbtp = ?3, analyzer_version = ?4 \
+                "UPDATE tracks SET loudness_lufs = ?2, peak_dbtp = ?3, analyzer_version = ?4, \
+                 audio_hash = ?8, audio_rev = audio_rev + (analyzer_version = 0 \
+                 AND audio_hash IS NOT NULL AND ?8 IS NOT NULL AND audio_hash IS NOT ?8) \
                  WHERE id = ?1 AND library_id = ?5 AND file_size = ?6 AND file_mtime = ?7 \
                  RETURNING album_id",
             )?
@@ -66,7 +70,8 @@ pub fn store_analysis(
                     result.analyzer_version,
                     lib,
                     track.size,
-                    track.mtime_ms
+                    track.mtime_ms,
+                    result.audio_hash
                 ],
                 |r| r.get::<_, i64>(0),
             )
