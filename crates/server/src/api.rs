@@ -11,6 +11,7 @@ mod catalog_snapshot;
 mod changes;
 mod connections;
 mod devices;
+mod download_key;
 mod extract;
 mod health;
 mod hidden;

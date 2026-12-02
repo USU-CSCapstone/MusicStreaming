@@ -75,6 +75,22 @@ fn open() -> (tempfile::TempDir, Arc<Database>) {
     (temp, db)
 }
 
+/// Account `user`'s download key.
+fn key(user: i64) -> [u8; 32] {
+    [user.to_le_bytes(); 4].concat().try_into().unwrap()
+}
+
+/// Whether some account holds `key`.
+fn held(db: &Database, key: [u8; 32]) -> bool {
+    db.read_blocking(move |conn| {
+        conn.query_row("SELECT count(*) FROM users WHERE download_key = ?1", [key], |r| {
+            r.get::<_, i64>(0)
+        })
+    })
+    .unwrap()
+        > 0
+}
+
 /// Adds account `user` with rows of every kind: plays that each name one of its devices, with
 /// their events; playlists, one of them large, and a Liked Songs; account changes, hidden tracks,
 /// mark and search events, recent searches; a live and a kept queue using three large lists;
@@ -84,6 +100,7 @@ fn open() -> (tempfile::TempDir, Arc<Database>) {
 fn populate(conn: &Connection, user: i64) -> Result<()> {
     let base = user * 1000;
     User::new(user, "user").insert(conn)?;
+    conn.execute("UPDATE users SET download_key = ?2 WHERE id = ?1", params![user, key(user)])?;
     access(conn, user, 1)?;
     for id in base..base + 3 {
         let mut hash = [0; 32];
@@ -583,10 +600,13 @@ fn a_deletion_cut_short_is_finished_by_the_next_sweep() {
     assert!(!left.contains_key("plays.user_id"));
     assert_eq!(left.get("account_changes.user_id"), Some(&(MANY - 200)));
     let others = rows(&db, GONE);
+    assert!(held(&db, key(GONE)));
 
     testing::sweep(&db, NOW);
 
     assert_eq!(self::left(&db, GONE), BTreeMap::new());
+    assert!(!held(&db, key(GONE)), "the key goes with the account's row");
+    assert!(held(&db, key(OTHER)));
     assert_eq!(rows(&db, GONE), others);
 }
 
