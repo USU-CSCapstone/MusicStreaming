@@ -10,6 +10,7 @@
 	import { albumCard, artistCard, type Card } from '$lib/cards';
 	import { albumTitle } from '$lib/format';
 	import { fullText } from '$lib/full-text';
+	import { marks } from '$lib/marks.svelte';
 	import { player } from '$lib/player.svelte';
 	import { albumRecipe, artistRecipe, type PlayFrom } from '$lib/queue';
 	import type { Selected } from '$lib/recent';
@@ -43,6 +44,8 @@
 	const track = $derived<TrackSummary | null>(result.track ?? null);
 	// A song whose file is gone shows as its row does, and has nothing to play.
 	const missing = $derived(track?.availability === 'missing');
+	// A song hidden since the search was read is gone from it, here as from its section.
+	const hidden = $derived(track ? marks.hidden(libraryId, track.id) : false);
 	const adding = $derived<Adding | null>(
 		card ? cardAdding(fetch, libraryId, card) : track ? songs([track]) : null
 	);
@@ -81,51 +84,55 @@
 	}
 </script>
 
-<section class="top" aria-label="Top result">
-	<div class="art">
-		{#if card}
-			<Artwork image={card.image} seed={card.id} size={120} icon={card.icon} round={card.round} />
-		{:else if track}
-			<Artwork
-				image={track.album?.image ?? null}
-				seed={track.album?.id ?? track.id}
-				size={120}
-				icon="song"
-			/>
-		{/if}
-	</div>
-	<div class="text">
-		<span class="kind muted">{kind}</span>
-		{#if card}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in cards.ts -->
-			<a class="title" href={card.href} {@attach fullText}>{card.title}</a>
-			<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
-		{:else if track}
-			<span class="name">
-				<span class="title" {@attach fullText}>{track.title}</span>
-				{#if missing}<UnavailableBadge />{/if}
-			</span>
-			<span class="subtitle muted">
-				<ArtistLinks artists={track.artists} />
-				{#if track.album}
-					<span class="sep">·</span>
-					<a class="album" href={resolve('/albums/[id]', { id: track.album.id })} {@attach fullText}
-						>{albumTitle(track.album.title)}</a
-					>
-				{/if}
-			</span>
-		{/if}
-		<div class="buttons">
-			<PlayButton
-				label="Play {card?.title ?? track?.title ?? ''}"
-				busy={starting}
-				disabled={missing}
-				onclick={play}
-			/>
-			{#if adding}<AddToPlaylistButton what={adding} song={track ?? undefined} />{/if}
+{#if !hidden}
+	<section class="top" aria-label="Top result">
+		<div class="art">
+			{#if card}
+				<Artwork image={card.image} seed={card.id} size={120} icon={card.icon} round={card.round} />
+			{:else if track}
+				<Artwork
+					image={track.album?.image ?? null}
+					seed={track.album?.id ?? track.id}
+					size={120}
+					icon="song"
+				/>
+			{/if}
 		</div>
-	</div>
-</section>
+		<div class="text">
+			<span class="kind muted">{kind}</span>
+			{#if card}
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in cards.ts -->
+				<a class="title" href={card.href} {@attach fullText}>{card.title}</a>
+				<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
+			{:else if track}
+				<span class="name">
+					<span class="title" {@attach fullText}>{track.title}</span>
+					{#if missing}<UnavailableBadge />{/if}
+				</span>
+				<span class="subtitle muted">
+					<ArtistLinks artists={track.artists} />
+					{#if track.album}
+						<span class="sep">·</span>
+						<a
+							class="album"
+							href={resolve('/albums/[id]', { id: track.album.id })}
+							{@attach fullText}>{albumTitle(track.album.title)}</a
+						>
+					{/if}
+				</span>
+			{/if}
+			<div class="buttons">
+				<PlayButton
+					label="Play {card?.title ?? track?.title ?? ''}"
+					busy={starting}
+					disabled={missing}
+					onclick={play}
+				/>
+				{#if adding}<AddToPlaylistButton what={adding} song={track ?? undefined} />{/if}
+			</div>
+		</div>
+	</section>
+{/if}
 
 <style>
 	.top {
