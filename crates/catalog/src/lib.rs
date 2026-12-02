@@ -9,6 +9,7 @@ pub mod artists;
 pub mod by_ids;
 pub mod credit;
 pub mod cursor;
+pub mod downloads;
 pub mod hidden;
 mod id;
 mod json;
