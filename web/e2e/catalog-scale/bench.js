@@ -71,13 +71,16 @@ window.runBench = async () => {
 	];
 	rows.push(...env);
 	const library = (await (await fetch('/data/library')).text()).trim();
+	// The phases the page's address names (`?phases=import,downloads`), or all of them.
+	const only = new URLSearchParams(location.search).get('phases')?.split(',');
 	for (const message of [
 		{ phase: 'import' },
 		{ phase: 'query', db: 'import.db' },
 		{ phase: 'index' },
 		{ phase: 'recipe' },
-		{ phase: 'catchUp' }
-	]) {
+		{ phase: 'catchUp' },
+		{ phase: 'downloads' }
+	].filter(({ phase }) => !only || only.includes(phase))) {
 		rows.push(...(await phase({ ...message, library })));
 	}
 	return table(rows);

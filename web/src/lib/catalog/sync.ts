@@ -55,6 +55,21 @@ const SLICE_MS = 50;
 const APPLY_CHUNK = 50;
 /** The most staged changes in one slice of an apply. */
 const APPLY_MAX = 1000;
+/**
+ * The IDs a slice of the library feed touched that one transaction on the sidecar reconciles: the
+ * first transaction's and the fewest in any, and the most. Each next one adapts to the time the
+ * last took, as an apply's slices do: with the CPU throttled, 500 rows inserted at scattered IDs
+ * take about 270 ms, and 500 that change little about 75 ms (spike A5).
+ */
+const RECONCILE_CHUNK = 100;
+const RECONCILE_MAX = 500;
+/**
+ * The first slice of a sweep of a library's downloads, in track IDs, and the fewest and most in
+ * any: each next slice adapts to the time the last took, as an apply's do (spike A5).
+ */
+const SWEEP_CHUNK = 2000;
+const SWEEP_MIN = 500;
+const SWEEP_MAX = 50_000;
 /** The first slice of an index build, in documents read or sorted elements' worth of work. */
 const INDEX_CHUNK = 2000;
 /** The most work in one slice of an index build, in the same units as `INDEX_CHUNK`. */
@@ -104,6 +119,8 @@ const FILE = /^lib-(\d+)-(\d+)\.db(-journal)?$/;
  * downloads and outlives every generation of the library's file; its journal adds `-journal`.
  */
 const SIDECAR = (user: string, library: string) => `dl-${user}-${library}.db`;
+/** The name a sweep of library `id`'s downloads runs under ([`#run`](#run)). */
+const SWEEP = (id: string) => `dl:${id}`;
 
 /** One entry of a feed: `rows` are the entity's rows, by table, for anything but a delete. */
 type Change = { position: number; op: string; kind: string; id: string; rows?: Rows };
@@ -257,6 +274,11 @@ export class CatalogSync {
 	 * downloads are unavailable (`newer`, `failed`, or `damaged` until it is replaced).
 	 */
 	readonly sidecars = new Map<string, Attached>();
+	/**
+	 * The pins found gone, each once: its entity was deleted with nothing to follow. Kept for the
+	 * page to tell the user of.
+	 */
+	readonly gonePins: { library: string; kind: string; id: string }[] = [];
 
 	#api: string;
 	#user: string;
@@ -401,6 +423,15 @@ export class CatalogSync {
 		}
 		if (this.#online()) void this.#run('all', () => this.#pullAll());
 		return had;
+	}
+
+	/**
+	 * Sweeps the downloads of every library on the device, which repairs what a worker closed
+	 * between a slice and its reconcile left. The worker asks for it once it has said it started,
+	 * so a device with many downloads never runs out the time an owner has to start.
+	 */
+	sweep() {
+		for (const id of this.catalogs.keys()) this.#sweep(id);
 	}
 
 	/**
@@ -848,7 +879,7 @@ export class CatalogSync {
 	 * downloading its snapshot again when the feed cannot be followed or is too long. `refresh`
 	 * starts with a snapshot, as when the account feed no longer reaches back.
 	 */
-	async #syncLibrary(id: string, refresh = false) {
+	async #syncLibrary(id: string, refresh = false): Promise<void> {
 		if (this.#outdated.has(id)) return;
 		let rebuilds = 0;
 		let fresh = false;
@@ -866,11 +897,9 @@ export class CatalogSync {
 			let catalog = this.catalogs.get(id);
 			if (!catalog || outcome !== 'current') {
 				if (catalog && outcome === 'damaged') {
-					// Only the sidecar was damaged, and is replaced: the file is caught up again.
-					if (await this.#sidecarDamaged(id, catalog)) {
-						outcome = 'current';
-						continue;
-					}
+					// Only the sidecar was damaged, and is replaced: the file is caught up again, from
+					// what either feed left part-way in it.
+					if (await this.#sidecarDamaged(id, catalog)) return this.#syncLibrary(id);
 					await this.#discard(id);
 				}
 				// A snapshot behind the feed's own reach replaces the copy; the copy serves until then.
@@ -942,10 +971,15 @@ export class CatalogSync {
 			if (!fresh && pulled > this.#entities(id, catalog) * REDOWNLOAD_SHARE) return 'far';
 			catalog.stage(LIBRARY, page.epoch, JSON.stringify(page.changes));
 			if (page.next >= page.head) {
-				// The library feed writes no row a device write's undo holds (playlists, their items,
-				// hidden tracks), so the device's own writes stay as they are through it.
-				await this.#apply(id, catalog, LIBRARY, BigInt(page.next), stale, false);
-				if (pulled > 0 && !stale()) this.#announce(id, told(kinds));
+				try {
+					// The library feed writes no row a device write's undo holds (playlists, their items,
+					// hidden tracks), so the device's own writes stay as they are through it.
+					await this.#apply(id, catalog, LIBRARY, BigInt(page.next), stale, false);
+				} finally {
+					// Even where the downloads' work failed after the changes were in: the pull after brings
+					// none to announce.
+					if (pulled > 0 && !stale()) this.#announce(id, told(kinds));
+				}
 				return 'current';
 			}
 			after = page.next;
@@ -1000,6 +1034,13 @@ export class CatalogSync {
 				} catch (error) {
 					throw fail(error);
 				}
+				if (feed === LIBRARY) {
+					try {
+						await this.#reconcile(id, catalog, stale);
+					} catch (error) {
+						throw fail(error);
+					}
+				}
 				if (done) {
 					// Readable again only once neither feed's changes are left part-way in it.
 					if (catalog.applying(LIBRARY) === undefined && catalog.applying(ACCOUNT) === undefined)
@@ -1013,6 +1054,124 @@ export class CatalogSync {
 				await this.#queue;
 			}
 		});
+		this.#settle(id, catalog);
+	}
+
+	/**
+	 * Brings library `id`'s downloads up to what the slice of its feed that `catalog` just committed
+	 * touched: the pins followed first, so one whose album or artist was re-created keeps its tracks
+	 * wanted, then the touched IDs in transactions sized to take about `SLICE_MS`, the worker
+	 * answering between them.
+	 * Nothing where the library has no downloads to keep. Stops once `stale` says the file is not
+	 * the one to write; a closed worker's next start sweeps instead. A failure is reported and the
+	 * library swept, unless it is damage, which is thrown.
+	 */
+	async #reconcile(id: string, catalog: Catalog, stale: () => boolean) {
+		try {
+			if (this.sidecars.get(id) !== 'ok' || catalog.idle()) return;
+			await new Promise((resolve) => setTimeout(resolve));
+			await this.#queue;
+			if (stale()) return;
+			this.#followPins(id, catalog, this.#deletable(id));
+			for (let limit = RECONCILE_CHUNK; ;) {
+				await new Promise((resolve) => setTimeout(resolve));
+				await this.#queue;
+				if (stale()) return;
+				const started = performance.now();
+				if (catalog.reconcile(limit)) return;
+				limit = Math.max(RECONCILE_CHUNK, slice(limit, performance.now() - started, RECONCILE_MAX));
+			}
+		} catch (error) {
+			if (damaged(error)) throw error;
+			this.#fail(error);
+			this.#sweep(id);
+		}
+	}
+
+	/**
+	 * Gives up the pins of library `id` whose entity is gone with nothing to follow, once the
+	 * deletion gate is open: what an apply or a sweep could not while it closed the gate, such as
+	 * an album deleted outright, which no later change would prompt. A failure is reported.
+	 */
+	#settle(id: string, catalog: Catalog) {
+		if (this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok') return;
+		try {
+			if (!catalog.idle() && this.#deletable(id)) this.#followPins(id, catalog, true);
+		} catch (error) {
+			this.#fail(error);
+		}
+	}
+
+	/**
+	 * Keeps the pins of library `id`'s file `catalog` on their entities, marking one gone only when
+	 * `settled`, and keeps those marked gone for the page.
+	 */
+	#followPins(id: string, catalog: Catalog, settled: boolean) {
+		const gone = JSON.parse(catalog.followPins(settled)) as { kind: string; id: string }[];
+		for (const pin of gone) this.gonePins.push({ library: id, ...pin });
+	}
+
+	/**
+	 * Whether library `id`'s deletion gate is open: nothing in flight may yet change what its
+	 * downloads want, so a file no longer wanted may be deleted and a pin with nothing to follow
+	 * given up. It is closed while the file is part-way through an apply of either feed (its mark,
+	 * which a closed worker leaves, or an apply or a rebase under way), while a sweep of it is asked
+	 * for or under way, and while the file holds a write of the device's own the server has not
+	 * answered. That is read from the file, not the log, which empties before the rebase that may
+	 * take the write back.
+	 */
+	#deletable(id: string) {
+		const catalog = this.catalogs.get(id);
+		return (
+			catalog !== undefined &&
+			catalog.applying(LIBRARY) === undefined &&
+			catalog.applying(ACCOUNT) === undefined &&
+			!this.#applying.has(catalog) &&
+			!this.#runs.has(SWEEP(id)) &&
+			!catalog.unanswered()
+		);
+	}
+
+	/** Whether library `id`'s deletion gate is open ([`#deletable`](#deletable)). */
+	deletable(id: string) {
+		return this.#deletable(id);
+	}
+
+	/**
+	 * Sweeps library `id`'s downloads once the sweep under way, if any, is over, and then gives up
+	 * the pins it may have left gone ([`#settle`](#settle)).
+	 */
+	#sweep(id: string) {
+		void this.#run(SWEEP(id), () => this.#sweepLibrary(id), true).then(() => {
+			const catalog = this.catalogs.get(id);
+			if (catalog) this.#settle(id, catalog);
+		});
+	}
+
+	/**
+	 * Recomputes every download of library `id` from its file, in slices of track IDs sized to take
+	 * about `SLICE_MS`, each after any apply under way, the worker answering between them. Stops
+	 * where the file is swapped, closed or has no downloads to keep. A sidecar found damaged is
+	 * replaced.
+	 */
+	async #sweepLibrary(id: string) {
+		const catalog = this.catalogs.get(id);
+		let limit = SWEEP_CHUNK;
+		for (let from: bigint | undefined = 0n; from !== undefined;) {
+			await new Promise((resolve) => setTimeout(resolve));
+			await this.#queue;
+			while (catalog && this.#applying.has(catalog)) await this.#applying.get(catalog);
+			if (!catalog || this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok') return;
+			const started = performance.now();
+			try {
+				if (catalog.idle()) return;
+				from = catalog.sweep(id, from, limit);
+			} catch (error) {
+				if (damaged(error) && (await this.#sidecarDamaged(id, catalog))) return;
+				throw error;
+			}
+			limit = Math.max(SWEEP_MIN, slice(limit, performance.now() - started, SWEEP_MAX));
+		}
 	}
 
 	/**
@@ -1422,6 +1581,8 @@ export class CatalogSync {
 		this.catalogs.get(id)?.free();
 		this.catalogs.set(id, catalog);
 		this.#attach(id, catalog);
+		// A new copy may bring a newer revision or lose a track, as a feed slice may.
+		this.#sweep(id);
 		this.#noRoom.delete(id);
 		this.#publish();
 		await this.#removeFiles(id, file);

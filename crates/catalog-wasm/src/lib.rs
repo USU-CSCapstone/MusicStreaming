@@ -3,6 +3,9 @@
 //! dedicated worker or in memory (node, the unit tests). Natively this crate is empty.
 #![cfg(target_family = "wasm")]
 
+use std::cell::RefCell;
+
+use jewelcase_catalog::downloads::Touched;
 use jewelcase_catalog::page::Totals;
 use jewelcase_catalog::{SCHEMA_VERSION, create_schema};
 use jewelcase_core::Index;
@@ -45,6 +48,8 @@ pub struct Catalog {
     building: Option<query::Building>,
     /// The memo of counted totals, which every write to the file must clear.
     totals: Totals,
+    /// What the last `commit` touched and `reconcile` has not taken yet.
+    touched: RefCell<Touched>,
 }
 
 #[wasm_bindgen]
@@ -88,8 +93,13 @@ impl Catalog {
     /// The value of the connection setting `name` (a PRAGMA), as text. Only the tests call it, to
     /// read back what `ready` set.
     pub fn pragma(&self, name: &str) -> Result<String, JsError> {
-        let value: rusqlite::types::Value =
-            self.conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))?;
+        self.value(&format!("PRAGMA {name}"))
+    }
+
+    /// The first column of the first row `query` answers, as text. Only the tests call it, to
+    /// read what the app has no query for.
+    pub fn value(&self, query: &str) -> Result<String, JsError> {
+        let value: rusqlite::types::Value = self.conn.query_row(query, [], |row| row.get(0))?;
         Ok(match value {
             rusqlite::types::Value::Text(text) => text,
             rusqlite::types::Value::Integer(number) => number.to_string(),
@@ -118,7 +128,13 @@ impl Catalog {
     /// version's error says "newer", so the sync keeps that file for the build that wrote it.
     fn ready(conn: Connection) -> Result<Catalog, JsError> {
         Self::tune(&conn)?;
-        let catalog = Catalog { conn, index: None, building: None, totals: Totals::default() };
+        let catalog = Catalog {
+            conn,
+            index: None,
+            building: None,
+            totals: Totals::default(),
+            touched: RefCell::default(),
+        };
         match catalog.schema_version()? {
             0 => create_schema(&catalog.conn)?,
             SCHEMA_VERSION => {}

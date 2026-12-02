@@ -61,7 +61,7 @@ impl Kind {
     }
 
     /// The kind as `pins.kind` spells it.
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Kind::Track => "track",
             Kind::Album => "album",
