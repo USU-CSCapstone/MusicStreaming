@@ -74,14 +74,41 @@ fn rows(conn: &Connection) -> Vec<i64> {
     ids(conn, "SELECT track_id FROM dl.downloads ORDER BY 1")
 }
 
-/// A whole sweep of library 1 in slices of `limit`, checking after each slice that the tracks
+/// Every row's track and `unwanted_at`.
+fn stamps(conn: &Connection) -> Vec<(i64, Option<i64>)> {
+    conn.prepare("SELECT track_id, unwanted_at FROM dl.downloads ORDER BY 1")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Sweeps library 1 whole in one slice, stamping what it un-wants `unwanted_at`.
+fn settle(conn: &Connection, unwanted_at: i64) {
+    assert_eq!(sweep(conn, 1, 0, 100, unwanted_at).unwrap(), None);
+}
+
+/// Pins the entity `id` of `kind` at 100, then sweeps library 1 as the caller would.
+fn pinned(conn: &Connection, kind: Kind, id: i64) {
+    pin(conn, kind, id, 100).unwrap();
+    settle(conn, 100);
+}
+
+/// Unpins the entity `id` of `kind`, then sweeps library 1 with the stamp 0 as the caller would.
+fn unpinned(conn: &Connection, kind: Kind, id: i64) {
+    unpin(conn, kind, id).unwrap();
+    settle(conn, 0);
+}
+
+/// A whole sweep of library 1 in slices of `limit`, stamping what it un-wants 0, checking after each slice that the tracks
 /// wanted below where the next starts are those of `all`.
 fn sweep_all(conn: &Connection, limit: u32, all: &[i64]) {
     let below =
         |ids: &[i64], end: i64| ids.iter().copied().filter(|&id| id < end).collect::<Vec<_>>();
     let mut from = 0;
     let library = ids(conn, "SELECT id FROM tracks WHERE library_id = 1 ORDER BY id");
-    while let Some(next) = sweep(conn, 1, from, limit).unwrap() {
+    while let Some(next) = sweep(conn, 1, from, limit, 0).unwrap() {
         let covered = library.iter().filter(|&&id| id >= from && id < next).count();
         assert_eq!(covered, limit as usize, "the slice from {from} covers `limit` tracks");
         assert_eq!(below(&wanted(conn), next), below(all, next), "after the slice from {from}");
@@ -136,17 +163,13 @@ fn each_path_wants_its_tracks_until_its_pin_goes() {
     ] {
         let conn = device();
         pin(&conn, kind, id, 100).unwrap();
-        if kind == Kind::Library {
-            assert!(rows(&conn).is_empty(), "a library pin writes its pin alone");
-            sweep_all(&conn, 2, &reached);
-        }
-        assert_eq!(wanted(&conn), reached, "{kind:?} {id}");
+        assert!(rows(&conn).is_empty(), "{kind:?} {id}: a pin writes its pin alone");
+        sweep_all(&conn, 2, &reached);
         assert_totals(&conn);
 
         unpin(&conn, kind, id).unwrap();
-        if kind == Kind::Library {
-            sweep_all(&conn, 2, &[]);
-        }
+        assert_eq!(wanted(&conn), reached, "{kind:?} {id}: an unpin removes its pin alone");
+        sweep_all(&conn, 2, &[]);
         assert!(wanted(&conn).is_empty(), "{kind:?} {id} unpinned");
         assert!(rows(&conn).is_empty(), "{kind:?} {id}: rows holding nothing are deleted");
         assert_totals(&conn);
@@ -156,33 +179,33 @@ fn each_path_wants_its_tracks_until_its_pin_goes() {
 #[test]
 fn a_track_in_two_pinned_playlists_stays_wanted_when_one_is_unpinned() {
     let conn = device();
-    pin(&conn, Kind::Playlist, 30, 100).unwrap();
-    pin(&conn, Kind::Playlist, 31, 100).unwrap();
-    unpin(&conn, Kind::Playlist, 30).unwrap();
+    pinned(&conn, Kind::Playlist, 30);
+    pinned(&conn, Kind::Playlist, 31);
+    unpinned(&conn, Kind::Playlist, 30);
     assert_eq!(wanted(&conn), [4]);
-    unpin(&conn, Kind::Playlist, 31).unwrap();
+    unpinned(&conn, Kind::Playlist, 31);
     assert!(wanted(&conn).is_empty());
 }
 
 #[test]
 fn a_hidden_track_is_not_wanted() {
     let conn = device();
-    pin(&conn, Kind::Track, 5, 100).unwrap();
+    pinned(&conn, Kind::Track, 5);
     assert!(rows(&conn).is_empty());
     // The same track pinned while not hidden is wanted, so the hiding is what left it out.
     conn.execute_batch("DELETE FROM hidden_tracks").unwrap();
-    pin(&conn, Kind::Track, 5, 100).unwrap();
+    pinned(&conn, Kind::Track, 5);
     assert_eq!(wanted(&conn), [5]);
 }
 
 #[test]
 fn a_missing_track_is_wanted_only_while_its_row_is_done() {
     let conn = device();
-    pin(&conn, Kind::Track, 6, 100).unwrap();
+    pinned(&conn, Kind::Track, 6);
     assert!(rows(&conn).is_empty());
 
     // Track 1 goes missing while queued: it leaves the queue.
-    pin(&conn, Kind::Track, 1, 100).unwrap();
+    pinned(&conn, Kind::Track, 1);
     conn.execute_batch("UPDATE tracks SET missing_since = 5 WHERE id = 1").unwrap();
     sweep_all(&conn, 10, &[]);
     assert!(rows(&conn).is_empty());
@@ -196,10 +219,10 @@ fn a_missing_track_is_wanted_only_while_its_row_is_done() {
     )
     .unwrap();
     sweep_all(&conn, 10, &[1, 6]);
-    unpin(&conn, Kind::Track, 6).unwrap();
+    unpinned(&conn, Kind::Track, 6);
     assert_eq!(wanted(&conn), [1]);
     assert_eq!(rows(&conn), [1, 6]);
-    pin(&conn, Kind::Track, 6, 100).unwrap();
+    pinned(&conn, Kind::Track, 6);
     assert_eq!(wanted(&conn), [1, 6]);
 
     // Its file fetched or queued again, it is no longer wanted.
@@ -214,9 +237,9 @@ fn a_missing_track_is_wanted_only_while_its_row_is_done() {
 #[test]
 fn an_unwanted_row_holding_something_stays_for_the_deletion_pass() {
     let conn = device();
-    pin(&conn, Kind::Artist, 23, 100).unwrap();
-    pin(&conn, Kind::Album, 10, 100).unwrap();
-    pin(&conn, Kind::Track, 3, 100).unwrap();
+    pinned(&conn, Kind::Artist, 23);
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Track, 3);
     assert_eq!(wanted(&conn), [1, 2, 3, 4]);
     conn.execute_batch(
         "UPDATE dl.downloads SET state = 'failed', bytes = 50 WHERE track_id = 1;
@@ -227,9 +250,9 @@ fn an_unwanted_row_holding_something_stays_for_the_deletion_pass() {
     )
     .unwrap();
     assert_totals(&conn);
-    unpin(&conn, Kind::Album, 10).unwrap();
-    unpin(&conn, Kind::Track, 3).unwrap();
-    unpin(&conn, Kind::Artist, 23).unwrap();
+    unpinned(&conn, Kind::Album, 10);
+    unpinned(&conn, Kind::Track, 3);
+    unpinned(&conn, Kind::Artist, 23);
     assert!(wanted(&conn).is_empty());
     // Each is kept by one thing it holds: bytes, a fetch under way, lyrics, a waveform.
     let states: Vec<(i64, String)> = conn
@@ -316,8 +339,8 @@ fn a_track_gone_from_the_catalog_is_unwanted_by_the_sweep_over_its_id() {
 #[test]
 fn totals_follow_every_change_and_uncounted_columns_fire_nothing() {
     let conn = device();
-    pin(&conn, Kind::Artist, 23, 100).unwrap();
-    pin(&conn, Kind::Album, 10, 100).unwrap();
+    pinned(&conn, Kind::Artist, 23);
+    pinned(&conn, Kind::Album, 10);
     assert_totals(&conn);
     for sql in [
         "UPDATE dl.downloads SET state = 'downloading' WHERE track_id = 1",
@@ -343,10 +366,48 @@ fn totals_follow_every_change_and_uncounted_columns_fire_nothing() {
     let before = conn.total_changes();
     conn.execute_batch(
         "UPDATE dl.downloads SET variant = 'original', audio_rev = 1, extras_rev = 1, size = 9,
-             etag = 'e', attempts = 1, retry_at = 5, error = 'x'",
+             etag = 'e', attempts = 1, retry_at = 5, error = 'x', unwanted_at = 5",
     )
     .unwrap();
     assert_eq!(conn.total_changes() - before, conn.changes(), "only the rows themselves");
+}
+
+#[test]
+fn the_sweep_after_an_unpin_stamps_what_it_unwants_0() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Track, 3);
+    conn.execute_batch("UPDATE dl.downloads SET state = 'done', bytes = 5").unwrap();
+    assert_eq!(stamps(&conn), [(1, None), (2, None), (3, None)]);
+    unpinned(&conn, Kind::Album, 10);
+    assert_eq!(stamps(&conn), [(1, Some(0)), (2, Some(0)), (3, None)]);
+}
+
+#[test]
+fn a_sweep_stamps_a_row_once_when_it_goes_unwanted_and_clears_it_when_wanted_again() {
+    let conn = device();
+    pin(&conn, Kind::Library, 1, 100).unwrap();
+    sweep_all(&conn, 10, &[1, 2, 3, 4]);
+    conn.execute_batch("UPDATE dl.downloads SET state = 'done', bytes = 5").unwrap();
+    unpin(&conn, Kind::Library, 1).unwrap();
+    let all = |stamp| [1, 2, 3, 4].map(|id| (id, stamp));
+    assert_eq!(sweep(&conn, 1, 0, 10, 500).unwrap(), None);
+    assert_eq!(stamps(&conn), all(Some(500)));
+
+    // A row already unwanted keeps the stamp it went unwanted with.
+    sweep(&conn, 1, 0, 10, 900).unwrap();
+    assert_eq!(stamps(&conn), all(Some(500)));
+
+    // Wanted again, the stamp is cleared and the file kept; unwanted again, it is stamped anew.
+    pin(&conn, Kind::Library, 1, 1000).unwrap();
+    sweep(&conn, 1, 0, 10, 1000).unwrap();
+    assert_eq!(stamps(&conn), all(None));
+    let held: Vec<i64> = ids(&conn, "SELECT bytes FROM dl.downloads WHERE state = 'done'");
+    assert_eq!(held, [5, 5, 5, 5]);
+    unpin(&conn, Kind::Library, 1).unwrap();
+    sweep(&conn, 1, 0, 10, 2000).unwrap();
+    assert_eq!(stamps(&conn), all(Some(2000)));
+    assert_totals(&conn);
 }
 
 #[test]
@@ -458,31 +519,22 @@ fn plan(conn: &Connection, sql: &str, params: &[&dyn ToSql]) -> Vec<(i64, i64, S
 fn every_statement_searches_by_key_from_the_track() {
     let conn = device();
     let mut checked = Vec::new();
-    for kind in [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist] {
-        for sql in reach_statements(kind).unwrap() {
-            checked.push((format!("{kind:?}"), plan(&conn, &sql, params![1])));
-        }
-    }
     for sql in sweep_statements() {
-        checked.push(("sweep".to_owned(), plan(&conn, &sql, params![1, 0, 9])));
+        checked.push(("sweep".to_owned(), plan(&conn, &sql, params![0, 1, 0, 9])));
     }
     checked.push(("range".to_owned(), plan(&conn, RANGE_END, params![1, 0, 9])));
     for (what, steps) in checked {
         let shown = steps.iter().map(|(_, _, step)| step.as_str()).collect::<Vec<_>>().join("\n");
         for (_, parent, step) in &steps {
-            // The set's own rows are read through, and the user once from the first hidden row.
+            // The user is read once from the first hidden row.
             let once =
                 steps.iter().any(|(id, _, up)| id == parent && up.starts_with("SCALAR SUBQUERY"));
-            let allowed = !step.starts_with("SCAN")
-                || ["SCAN c", "SCAN CONSTANT ROW"].contains(&step.as_str())
-                || (step.starts_with("SCAN main.hidden_tracks") && once);
+            let allowed =
+                !step.starts_with("SCAN") || (step.starts_with("SCAN main.hidden_tracks") && once);
             assert!(allowed, "{what}: {step}\n{shown}");
         }
-        // A slice reads its range by ID, never the library's whole index. Only a set's own rows
-        // may be sorted, to drop an artist's or a playlist's duplicates.
-        if ["sweep", "range"].contains(&what.as_str()) {
-            assert!(steps[0].2.contains("USING INTEGER PRIMARY KEY (rowid>?"), "{what}:\n{shown}");
-            assert!(!shown.contains("TEMP B-TREE"), "{what}:\n{shown}");
-        }
+        // A slice reads its range by ID, never the library's whole index, and sorts nothing.
+        assert!(steps[0].2.contains("USING INTEGER PRIMARY KEY (rowid>?"), "{what}:\n{shown}");
+        assert!(!shown.contains("TEMP B-TREE"), "{what}:\n{shown}");
     }
 }
