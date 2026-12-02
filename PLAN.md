@@ -184,13 +184,14 @@ Stage 10 is two plans. The first makes the catalog, search and queue building wo
 
 #### Part 2: downloads (next)
 
-- Downloads with a storage budget, choosing between local and stream, a download as a standing instruction, and reconciliation ([`requirements/offline.md`](requirements/offline.md)).
-- IndexedDB holds the queue's lists, so they stop depending on Cache Storage. A parity suite compares what a device builds with the server's resolves, since sorts a device cannot reproduce (personal-data sorts, search ranking) always travel as lists.
-- The account feed grows to carry plays as downloads need them.
+- Downloads with a storage budget, choosing between local and stream, a download as a standing instruction, and reconciliation ([`requirements/offline.md`](requirements/offline.md)). Art, lyrics and waveforms of downloaded tracks are kept current with them, and everything kept is encrypted at rest ([ADR 0009](adr/0009-encrypted-opfs-downloads.md)).
+- IndexedDB holds the queue's lists, so they stop depending on Cache Storage.
+- Lyric search on the device, once the lyric search work is merged.
+- Not in this part: plays on the account feed. The existing parity test already compares every recipe the device builds, so no new parity suite is built.
 
 **Open questions:**
-1. Where downloaded audio lives (Cache API, OPFS, or IndexedDB), and what iOS's storage limits allow ([`offline.md` §11](requirements/offline.md#11-platform-parity)).
-2. Background downloading in a PWA, especially on iOS.
+1. ~~Where downloaded audio lives (Cache API, OPFS, or IndexedDB), and what iOS's storage limits allow~~ Answered: OPFS files written by the catalog worker. Playing them offline in the iPhone PWA needs iOS 18 or later, which the interface states ([`offline.md` §11](requirements/offline.md#11-platform-parity)).
+2. ~~Background downloading in a PWA, especially on iOS~~ Answered: foreground only on the web, on every browser; downloads resume when the app is next opened.
 
 **End goal:** The web app behaves the same with or without a network, apart from what audio can play and what there is to search. [`general.md` §3.4–3.5](requirements/general.md#34-optimistic-by-default), [`offline.md`](requirements/offline.md), [`search.md` §2](requirements/search.md#2-where-search-runs), and [`libraries.md` §5](requirements/libraries.md#5-staying-current) are met.
 
