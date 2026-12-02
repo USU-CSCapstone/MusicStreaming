@@ -24,6 +24,16 @@ import type { LibraryState } from './protocol';
 const PAGE = 1000;
 /** The kinds of rows the device's own writes change: what taking them back may change. */
 const REWOUND: readonly Kind[] = ['playlists', 'liked', 'hidden', 'searches'];
+/**
+ * The kinds of rows whose change may change what a library's downloads want from the account: a
+ * like is a change to `playlists` too, since Liked Songs is one.
+ */
+const WANTED: readonly Kind[] = ['playlists', 'hidden'];
+/**
+ * The device's own writes that change only recent searches, and so nothing a download wants: a
+ * write's kinds are known only once it is made, after the scope it may need is marked.
+ */
+const SEARCHES = new Set(['recordSearch', 'deleteSearch', 'clearSearches']);
 /** A catch-up of more than this share of a library's entities downloads its snapshot again. */
 const REDOWNLOAD_SHARE = 0.1;
 /** Downloads of a snapshot that did not match its ETag or would not inflate, before giving up. */
@@ -318,6 +328,8 @@ export class CatalogSync {
 	#commits = new WeakMap<Catalog, number>();
 	/** The files whose apply failed part-way, which answer nothing until they are replaced. */
 	#broken = new WeakSet<Catalog>();
+	/** The files holding a scope's mark ([`#mark`](#mark)) no reconcile has taken up yet. */
+	#marked = new WeakSet<Catalog>();
 	/** Bootstraps under way: snapshot downloads that a stop would throw away. */
 	#booting = 0;
 	/** How many answers to the device's own writes the sync has been told of. */
@@ -862,7 +874,8 @@ export class CatalogSync {
 			if (page.next >= page.head && answers === this.#answers) {
 				// A new file not swapped in yet has the device's own writes made as it is installed.
 				const rebase = staged > 0 && this.catalogs.get(id) === catalog;
-				await this.#apply(id, catalog, ACCOUNT, BigInt(page.next), stale, rebase);
+				const scoped = WANTED.some((kind) => kinds.has(kind));
+				await this.#apply(id, catalog, ACCOUNT, BigInt(page.next), stale, rebase, scoped);
 				// A file not yet swapped in announces itself when it is.
 				if (kinds.size > 0 && this.catalogs.get(id) === catalog) this.#changed(id, told(kinds));
 				return true;
@@ -996,8 +1009,10 @@ export class CatalogSync {
 	 * reads of the file go to the server or wait ([`onDevice`](#onDevice)). With `rebase`, the
 	 * device's own writes are taken back first and made again after, as the log has them then
 	 * ([`#rewind`](#rewind), [`#replay`](#replay)), so the server's rows land on the rows they were
-	 * written over and a pending change is shown on top of them. Stops once `stale` says the file is
-	 * not the one to write, leaving the file's mark for the next pull to finish. A slice that fails
+	 * written over and a pending change is shown on top of them. With `scoped`, the changes staged
+	 * may change what the library's downloads want, as a rewind and a replay may: those are
+	 * reconciled once all are in ([`#mark`](#mark)). Stops once `stale` says the file is not the
+	 * one to write, leaving the file's mark for the next pull to finish. A slice that fails
 	 * marks the file broken, so it answers nothing until an apply completes, and throws
 	 * [`Unapplied`], which callers treat as damage; or, where the device is full, the error itself,
 	 * reported as a quota error with the copy kept.
@@ -1008,7 +1023,8 @@ export class CatalogSync {
 		feed: string,
 		through: bigint,
 		stale: () => boolean,
-		rebase: boolean
+		rebase: boolean,
+		scoped = false
 	) {
 		await this.#exclusive(catalog, async () => {
 			let rewound: boolean;
@@ -1021,6 +1037,7 @@ export class CatalogSync {
 			};
 			try {
 				rewound = rebase && catalog.applied() > 0;
+				if (scoped || rewound) this.#mark(id, catalog);
 				// The feed brings what the server answered, so that is dropped, not kept to make again.
 				if (rebase && !(await this.#rewind(catalog, stale, true))) return;
 			} catch (error) {
@@ -1043,6 +1060,7 @@ export class CatalogSync {
 					if (catalog.applying(LIBRARY) === undefined && catalog.applying(ACCOUNT) === undefined)
 						this.#broken.delete(catalog);
 					if (rebase) await this.#replay(id, catalog, stale, await this.#pending(id), rewound);
+					await this.#unmark(id, catalog, stale);
 					return;
 				}
 				// Told only once an apply takes more than a slice: one that is done at once is never seen.
@@ -1081,6 +1099,49 @@ export class CatalogSync {
 			}
 		} catch (error) {
 			if (damaged(error)) throw error;
+			this.#fail(error);
+			void this.#sweep(id);
+		}
+	}
+
+	/**
+	 * Marks, before a change to library `id`'s playlists or hidden tracks, the tracks it may change
+	 * the wants of, for [`#unmark`](#unmark) to reconcile those it moved once it is over: a removal
+	 * leaves no row saying which track it held, and a rewind reports nothing. A mark already held
+	 * stands, so it covers every change since. Nothing where the library has no downloads to keep,
+	 * or `catalog` is not its file. A failure is reported and the library swept.
+	 */
+	#mark(id: string, catalog: Catalog) {
+		if (this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok' || this.#marked.has(catalog))
+			return;
+		try {
+			if (catalog.idle()) return;
+			catalog.scopeMark();
+			this.#marked.add(catalog);
+		} catch (error) {
+			this.#fail(error);
+			void this.#sweep(id);
+		}
+	}
+
+	/**
+	 * Brings library `id`'s downloads up to the change since [`#mark`](#mark), in transactions of
+	 * `RECONCILE_MAX` tracks, the worker answering between them. Nothing where `catalog` holds no
+	 * mark. A caller that does not hold the file (`held` false) waits for an apply that does, whose
+	 * own mark the first call would otherwise fix part-way through its change. Stops once `stale`
+	 * says the file is not the one to write. A failure is reported and the library swept.
+	 */
+	async #unmark(id: string, catalog: Catalog, stale: () => boolean, held = true) {
+		if (!this.#marked.delete(catalog)) return;
+		try {
+			for (;;) {
+				await new Promise((resolve) => setTimeout(resolve));
+				await this.#queue;
+				while (!held && this.#applying.has(catalog)) await this.#applying.get(catalog);
+				if (stale()) return;
+				if (catalog.scopeReconcile(RECONCILE_MAX) === 0) return;
+			}
+		} catch (error) {
 			this.#fail(error);
 			void this.#sweep(id);
 		}
@@ -1212,7 +1273,8 @@ export class CatalogSync {
 	 * the writes of the mutations the log holds for library `id`, in the order they were made, each
 	 * at the time it was made, in slices of about `SLICE_MS`, each one transaction. Tells the page
 	 * what they changed, every kind a write makes if writes were just taken back (`rewound`), which
-	 * may not be made again. Stops once `stale` says the file is not the one to write.
+	 * may not be made again. Marks the scope of what they change first, for the caller to reconcile
+	 * ([`#unmark`](#unmark)). Stops once `stale` says the file is not the one to write.
 	 */
 	async #replay(
 		id: string,
@@ -1222,6 +1284,7 @@ export class CatalogSync {
 		rewound = false
 	) {
 		const calls = [...(JSON.parse(catalog.answeredCalls()) as Call[]), ...pending];
+		if (calls.length > 0) this.#mark(id, catalog);
 		const kinds = new Set<Kind>();
 		let limit = APPLY_CHUNK;
 		for (let done = 0; done < calls.length;) {
@@ -1265,6 +1328,8 @@ export class CatalogSync {
 	 * server has answered the mutation, which has left the log or is about to: none is made, and
 	 * those the file holds are made again through every rebase until an apply of the account feed,
 	 * which brings them; one it lacks is left to that feed, which may have brought it already.
+	 * Writes that may change the playlists or the hidden tracks are followed by what the library's
+	 * downloads want ([`#mark`](#mark)).
 	 */
 	async mutate(library: string, calls: Call[], answered = false) {
 		if (answered) this.#answers++;
@@ -1278,12 +1343,15 @@ export class CatalogSync {
 				continue;
 			}
 			try {
+				if (!answered && calls.some((call) => !SEARCHES.has(call.name)))
+					this.#mark(library, catalog);
 				const { kinds } = this.#make(library, catalog, calls, answered);
 				if (kinds.length > 0) this.#changed(library, kinds);
 			} catch (error) {
 				void this.#run(`lib:${library}`, () => this.#rebuild(library));
 				throw error;
 			}
+			await this.#unmark(library, catalog, () => this.#gone(library, catalog), false);
 			return;
 		}
 	}
@@ -1330,7 +1398,9 @@ export class CatalogSync {
 	 * Takes back every write the device made to `library` for the log and makes again those the
 	 * server answered and those the log holds now, as after a mutation left the log unsent; readers
 	 * are kept off the file meanwhile, as during an apply. With `drop`, those the server answered are
-	 * not made again: the feed brought them.
+	 * not made again: the feed brought them. What the library's downloads want follows
+	 * ([`#mark`](#mark)), and a pin left with nothing to follow is given up once the deletion gate
+	 * is open ([`#settle`](#settle)).
 	 */
 	async rebase(library: string, drop = false) {
 		await this.#queue;
@@ -1345,9 +1415,12 @@ export class CatalogSync {
 				const rewound = catalog.applied() > 0;
 				// Nothing made and nothing to make, as at most starts.
 				if (!rewound && pending.length === 0 && catalog.answeredCalls() === '[]') return;
+				this.#mark(library, catalog);
 				if (await this.#rewind(catalog, stale, drop))
 					await this.#replay(library, catalog, stale, pending, rewound);
+				await this.#unmark(library, catalog, stale);
 			});
+			this.#settle(library, catalog);
 		} catch (error) {
 			if (damaged(error)) void this.#run(`lib:${library}`, () => this.#rebuild(library));
 			this.#fail(error);
@@ -1360,7 +1433,7 @@ export class CatalogSync {
 		for (const feed of [LIBRARY, ACCOUNT]) {
 			const through = stale() ? undefined : catalog.applying(feed);
 			if (through !== undefined)
-				await this.#apply(id, catalog, feed, through, stale, feed === ACCOUNT);
+				await this.#apply(id, catalog, feed, through, stale, feed === ACCOUNT, feed === ACCOUNT);
 		}
 	}
 
