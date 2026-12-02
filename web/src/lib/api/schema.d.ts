@@ -3306,12 +3306,24 @@ export interface components {
             /** @enum {string} */
             section: "tracks" | "lyrics";
             within?: string;
-            filter?: components["schemas"]["BrowseFilter"];
+            /**
+             * @description The search's tag filter, as of `search`: tags are all a search is filtered by
+             *     (`requirements/search.md` §5).
+             */
+            filter?: components["schemas"]["TagFilter"];
             sort?: {
                 field?: string;
                 /** @enum {string} */
                 order?: "asc" | "desc";
             };
+        };
+        /**
+         * @description Tags by ID, as the `tagAll` and `tagAny` parameters take them: every one of `tagAll`, and
+         *     one of each type in `tagAny`.
+         */
+        TagFilter: {
+            tagAll?: string[];
+            tagAny?: string[];
         };
         /** @description The browse filters, as a value (`requirements/tags.md` §7). */
         BrowseFilter: {
