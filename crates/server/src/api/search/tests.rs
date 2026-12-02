@@ -527,15 +527,19 @@ async fn a_walk_that_finds_the_matches_bunched_together_gives_way_to_the_lead() 
 }
 
 /// [`catalog::app`], plus Punk Rock (33) on tracks 1002 and 1003, beside Rock (30) and the mood
-/// Calm (32) on track 1001, once the index holds them.
+/// Calm (32) on track 1001, and the moods Together (34) on Come Together (1001) and Punk (35) on
+/// track 1005, once the index holds them.
 async fn app_with_tags() -> (tempfile::TempDir, Arc<Database>, Router) {
     let (temp, db, app) = app_with_catalog().await;
     db.write(|tx| {
         tx.execute_batch(
             "INSERT INTO tags (id, library_id, type, name, name_key, sort_key) VALUES
-                 (33, 1, 'genre', 'Punk Rock', 'punk rock', CAST('punk rock' AS BLOB));
+                 (33, 1, 'genre', 'Punk Rock', 'punk rock', CAST('punk rock' AS BLOB)),
+                 (34, 1, 'mood', 'Together', 'together', CAST('together' AS BLOB)),
+                 (35, 1, 'mood', 'Punk', 'punk', CAST('punk' AS BLOB));
              INSERT INTO track_tags (library_id, track_id, tag_id, tag_name) VALUES
-                 (1, 1002, 33, 'Punk Rock'), (1, 1003, 33, 'Punk Rock');",
+                 (1, 1002, 33, 'Punk Rock'), (1, 1003, 33, 'Punk Rock'),
+                 (1, 1001, 34, 'Together'), (1, 1005, 35, 'Punk');",
         )
     })
     .await
@@ -586,6 +590,33 @@ async fn tags_are_found_by_name_in_a_section_for_each_type() {
     // Under a tag filter, which only music carries, no tag is found.
     let (_, body) = json(&app, "/api/v1/libraries/1/search?q=rock&tagAny=30").await;
     assert_eq!(tag_sections(&body), []);
+}
+
+#[tokio::test]
+async fn each_type_of_tag_found_is_a_section_placed_by_its_best_match() {
+    let (_temp, _db, app) = app_with_tags().await;
+    let (_, body) = json(&app, "/api/v1/libraries/1/search?q=punk").await;
+    // The mood Punk is exact and the genre Punk Rock is not, so the moods come first.
+    let tags = |kind: &str, id: &str| (kind.to_owned(), vec![id.to_owned()]);
+    assert_eq!(tag_sections(&body), [tags("mood", "35"), tags("genre", "33")]);
+}
+
+#[tokio::test]
+async fn a_type_of_tag_leaves_the_music_sections_be() {
+    let (_temp, _db, app) = app_with_tags().await;
+    let search = async |query: &str| {
+        let (status, body) =
+            json(&app, &format!("/api/v1/libraries/1/search?q=together{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        sections(&body)
+    };
+    let section = |kind: &str, id: &str| (kind.to_owned(), vec![id.to_owned()]);
+    // Come Together, and the mood Together.
+    let (song, mood) = (section("tracks", "1001"), section("tags", "34"));
+    let all = search("").await;
+    assert!(all.contains(&song) && all.contains(&mood), "{all:?}");
+    assert_eq!(search("&tagType=mood").await, all);
+    assert_eq!(search("&tagType=genre").await, [song]);
 }
 
 #[tokio::test]
