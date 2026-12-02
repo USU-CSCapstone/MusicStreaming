@@ -12,7 +12,7 @@ use super::*;
 /// | 6 | 12 | 23 | missing |
 ///
 /// and library 2 holds track 7 (album 13, artist 24).
-fn device() -> Connection {
+pub(super) fn device() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     crate::create_schema(&conn).unwrap();
     conn.execute_batch("ATTACH ':memory:' AS dl").unwrap();
@@ -55,7 +55,7 @@ fn device() -> Connection {
 }
 
 /// The IDs of `sql`'s rows, in order.
-fn ids(conn: &Connection, sql: &str) -> Vec<i64> {
+pub(super) fn ids(conn: &Connection, sql: &str) -> Vec<i64> {
     conn.prepare(sql)
         .unwrap()
         .query_map([], |row| row.get(0))
@@ -65,12 +65,12 @@ fn ids(conn: &Connection, sql: &str) -> Vec<i64> {
 }
 
 /// The tracks wanted.
-fn wanted(conn: &Connection) -> Vec<i64> {
+pub(super) fn wanted(conn: &Connection) -> Vec<i64> {
     ids(conn, "SELECT track_id FROM dl.downloads WHERE wanted = 1 ORDER BY 1")
 }
 
 /// Every row's track.
-fn rows(conn: &Connection) -> Vec<i64> {
+pub(super) fn rows(conn: &Connection) -> Vec<i64> {
     ids(conn, "SELECT track_id FROM dl.downloads ORDER BY 1")
 }
 
@@ -84,13 +84,16 @@ fn stamps(conn: &Connection) -> Vec<(i64, Option<i64>)> {
         .collect()
 }
 
-/// Sweeps library 1 whole in one slice, stamping what it un-wants `unwanted_at`.
+/// Sweeps library 1 whole, stamping what it un-wants `unwanted_at`.
 fn settle(conn: &Connection, unwanted_at: i64) {
-    assert_eq!(sweep(conn, 1, 0, 100, unwanted_at).unwrap(), None);
+    let mut from = Some(0);
+    while let Some(start) = from {
+        from = sweep(conn, 1, start, 1000, unwanted_at).unwrap();
+    }
 }
 
 /// Pins the entity `id` of `kind` at 100, then sweeps library 1 as the caller would.
-fn pinned(conn: &Connection, kind: Kind, id: i64) {
+pub(super) fn pinned(conn: &Connection, kind: Kind, id: i64) {
     pin(conn, kind, id, 100).unwrap();
     settle(conn, 100);
 }
@@ -101,9 +104,9 @@ fn unpinned(conn: &Connection, kind: Kind, id: i64) {
     settle(conn, 0);
 }
 
-/// A whole sweep of library 1 in slices of `limit`, stamping what it un-wants 0, checking after each slice that the tracks
-/// wanted below where the next starts are those of `all`.
-fn sweep_all(conn: &Connection, limit: u32, all: &[i64]) {
+/// A whole sweep of library 1 in slices of `limit`, stamping what it un-wants 0, checking after
+/// each slice that the tracks wanted below where the next starts are those of `all`.
+pub(super) fn sweep_all(conn: &Connection, limit: u32, all: &[i64]) {
     let below =
         |ids: &[i64], end: i64| ids.iter().copied().filter(|&id| id < end).collect::<Vec<_>>();
     let mut from = 0;
@@ -118,7 +121,7 @@ fn sweep_all(conn: &Connection, limit: u32, all: &[i64]) {
 }
 
 /// Asserts that `download_totals` holds what counting `downloads` and `art` gives.
-fn assert_totals(conn: &Connection) {
+pub(super) fn assert_totals(conn: &Connection) {
     let read = |sql: &str| -> Vec<(String, String, i64, i64, i64)> {
         conn.prepare(sql)
             .unwrap()
@@ -506,7 +509,7 @@ fn idle_is_true_only_with_no_pin_and_no_row() {
 }
 
 /// The steps of the plan of `sql` with `params`, each as (id, parent, what it does).
-fn plan(conn: &Connection, sql: &str, params: &[&dyn ToSql]) -> Vec<(i64, i64, String)> {
+pub(super) fn plan(conn: &Connection, sql: &str, params: &[&dyn ToSql]) -> Vec<(i64, i64, String)> {
     conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
         .unwrap()
         .query_map(params, |row| Ok((row.get(0)?, row.get(1)?, row.get(3)?)))
