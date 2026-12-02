@@ -136,7 +136,7 @@ Administrative actions affecting an account are recorded, so the history of who 
 
 ## 9. Account Lifecycle
 
-- **Suspension.** Cannot sign in, all devices signed out, active playback stops. Everything owned is preserved untouched, and restoring returns the account exactly as it was. The owner cannot be suspended.
+- **Suspension.** Cannot sign in, all devices signed out, active playback stops. Everything owned is preserved untouched, and restoring returns the account exactly as it was. A device's downloads are kept, unreadable until the restored account signs in again ([`offline.md` §9](offline.md#9-download-lifecycle)). The owner cannot be suspended.
 - **Deletion.** Explicitly confirmed, permanent, removing all personal data — playlists, queues, downloads, devices, history, statistics. It **never touches audio files, metadata, or artwork.** No account operation can damage a collection. **Deletion does not recall what plugins already received from the account** ([§7](#7-privacy--personal-data)): it does not ask them to forget, so that it never depends on a plugin being reachable, and the confirmation says so. The owner cannot be deleted; removing them requires transferring ownership first.
 - **Export.** A user can export their own data in a portable, documented format useful outside Jewelcase. Admins can export on a user's behalf, including for a suspended account, so someone leaving can be given their data without their account first being restored.
 
