@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-01 19:37 -0700
 - **Status:** Proposed
-- **Commit:** pending
+- **Commit:** (when it merges)
 
 ## Context
 Downloads must survive a password change, an admin reset and a suspension without being sent again, yet the next person to use the browser must not be able to read them ([`requirements/offline.md` §9](../requirements/offline.md#9-download-lifecycle)). They must play offline on a phone, from files of tens of gigabytes.
