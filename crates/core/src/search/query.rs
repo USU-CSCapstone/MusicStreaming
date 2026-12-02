@@ -38,6 +38,29 @@ pub(super) struct RankedSection {
     pub(super) total: usize,
 }
 
+/// One section's best matches, best first, with its kind and group (an index of the index's
+/// groups) and how many matched in all.
+struct Found {
+    kind: Kind,
+    group: u32,
+    hits: Vec<(Score, u32)>,
+    total: usize,
+}
+
+/// A page's best matches, best first, how many matched in all, and whether more follow them.
+struct PageHits {
+    hits: Vec<(Score, u32)>,
+    total: usize,
+    more: bool,
+}
+
+/// Orders sections by each one's best match. They come in kind order, and a kind's groups in the
+/// groups' order, as `matches`' slots and a union's merge both give them, so the sort, which is
+/// stable, leaves sections that tie in that order.
+pub(super) fn order_by_best<T>(sections: &mut [(Score, T)]) {
+    sections.sort_by_key(|(score, _)| *score);
+}
+
 /// Where the matches of `kind`, and of the group with index `group`, go among `matches`' slots:
 /// one for each kind, and one for each group of tags after them.
 fn slot(kind: Kind, group: u32) -> usize {
@@ -94,21 +117,15 @@ impl Index {
         if limit == 0 {
             return Vec::new();
         }
-        let mut sections: Vec<(Score, Section)> = Vec::new();
-        for mut hits in self.matches(query, kinds, keep) {
-            let Some(&(_, d)) = hits.first() else {
-                continue;
-            };
-            let (kind, group) = (self.kinds[d as usize], self.group_of(d));
-            let total = hits.len();
-            best(&mut hits, limit);
-            let ids = self.hit_ids(&hits);
-            let section = Section { kind, group: self.group(group), ids, total };
-            sections.push((hits[0].0, section));
-        }
-        // By each one's best match. The slots come in kind order, and a kind's groups in the
-        // groups' order, so the sort, which is stable, leaves sections that tie in that order.
-        sections.sort_by_key(|(score, _)| *score);
+        let mut sections: Vec<(Score, Section)> = self
+            .found_sections(query, kinds, limit, keep)
+            .into_iter()
+            .map(|Found { kind, group, hits, total }| {
+                let ids = self.hit_ids(&hits);
+                (hits[0].0, Section { kind, group: self.group(group), ids, total })
+            })
+            .collect();
+        order_by_best(&mut sections);
         sections.into_iter().map(|(_, section)| section).collect()
     }
 
@@ -126,16 +143,11 @@ impl Index {
         limit: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> SectionPage {
-        let Some(slot) = self.slot_of(kind, group) else {
+        let Some(PageHits { hits, total, more }) =
+            self.page_hits(query, kind, group, after, limit, keep)
+        else {
             return SectionPage { ids: Vec::new(), total: 0, next: None };
         };
-        let mut hits = std::mem::take(&mut self.matches(query, &[kind], keep)[slot]);
-        let total = hits.len();
-        if let Some(after) = after {
-            hits.retain(|&(score, d)| self.ranks_after(score, d, after));
-        }
-        let more = hits.len() > limit;
-        best(&mut hits, limit);
         let next = hits.last().filter(|_| more).map(|&(score, d)| self.rank(score, d));
         SectionPage { ids: self.hit_ids(&hits), total, next }
     }
@@ -150,23 +162,15 @@ impl Index {
         limit: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> Vec<RankedSection> {
-        let mut sections = Vec::new();
-        for mut hits in self.matches(query, kinds, keep) {
-            let Some(&(_, d)) = hits.first() else {
-                continue;
-            };
-            let (kind, group) = (self.kinds[d as usize], self.group_of(d));
-            let total = hits.len();
-            best(&mut hits, limit);
-            let hits = hits.iter().map(|&(score, d)| (self.rank(score, d), self.ids[d as usize]));
-            sections.push(RankedSection {
+        let found = self.found_sections(query, kinds, limit, keep).into_iter();
+        found
+            .map(|Found { kind, group, hits, total }| RankedSection {
                 kind,
                 group: self.group(group),
-                hits: hits.collect(),
+                hits: self.ranked_hits(&hits),
                 total,
-            });
-        }
-        sections
+            })
+            .collect()
     }
 
     /// As [`Index::page`], with each match's rank, and up to `limit` of them: what [`Union`]
@@ -180,17 +184,61 @@ impl Index {
         limit: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> (Vec<(Rank, i64)>, usize) {
-        let Some(slot) = self.slot_of(kind, group) else {
-            return (Vec::new(), 0);
-        };
+        match self.page_hits(query, kind, group, after, limit, keep) {
+            Some(PageHits { hits, total, .. }) => (self.ranked_hits(&hits), total),
+            None => (Vec::new(), 0),
+        }
+    }
+
+    /// Each section's best `limit` matches for `query` of each of `kinds` that `keep` keeps, best
+    /// first, in `matches`' slots' order: what a search and its ranked twin make their sections of.
+    /// A section with no match is left out.
+    fn found_sections(
+        &self,
+        query: &str,
+        kinds: &[Kind],
+        limit: usize,
+        keep: impl Fn(Kind, i64) -> bool,
+    ) -> Vec<Found> {
+        let mut sections = Vec::new();
+        for mut hits in self.matches(query, kinds, keep) {
+            let Some(&(_, d)) = hits.first() else {
+                continue;
+            };
+            let (kind, group) = (self.kinds[d as usize], self.group_of(d));
+            let total = hits.len();
+            best(&mut hits, limit);
+            sections.push(Found { kind, group, hits, total });
+        }
+        sections
+    }
+
+    /// The best `limit` matches for `query` of `kind`'s section, or `group`'s, that `keep` keeps
+    /// and that rank after `after`, best first; how many matched in all; and whether more follow
+    /// them. None where the index lacks the group: what a page and its ranked twin are read from.
+    fn page_hits(
+        &self,
+        query: &str,
+        kind: Kind,
+        group: Option<&str>,
+        after: Option<&Rank>,
+        limit: usize,
+        keep: impl Fn(Kind, i64) -> bool,
+    ) -> Option<PageHits> {
+        let slot = self.slot_of(kind, group)?;
         let mut hits = std::mem::take(&mut self.matches(query, &[kind], keep)[slot]);
         let total = hits.len();
         if let Some(after) = after {
             hits.retain(|&(score, d)| self.ranks_after(score, d, after));
         }
+        let more = hits.len() > limit;
         best(&mut hits, limit);
-        let hits = hits.iter().map(|&(score, d)| (self.rank(score, d), self.ids[d as usize]));
-        (hits.collect(), total)
+        Some(PageHits { hits, total, more })
+    }
+
+    /// Each of `hits` with its rank and ID, in their order.
+    fn ranked_hits(&self, hits: &[(Score, u32)]) -> Vec<(Rank, i64)> {
+        hits.iter().map(|&(score, d)| (self.rank(score, d), self.ids[d as usize])).collect()
     }
 
     /// The slot of `kind`'s section, or `group`'s of a kind that has groups, among `matches`',
