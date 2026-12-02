@@ -12,12 +12,13 @@ use axum::Router;
 
 use jewelcase_catalog::sync::{Kind, Rows, apply, export, export_for};
 use jewelcase_catalog::{create_schema, mutate, query, search};
+use jewelcase_core::sort_key;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::super::testing::{TOKEN, call, catalog};
 use crate::db::Database;
-use crate::db::testing::User;
+use crate::db::testing::{Track, User};
 
 /// The library every query asks, and the account whose playlists it asks for.
 const LIBRARY: i64 = 1;
@@ -373,6 +374,23 @@ async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
                  (34, 1, 'decade', '1960s', '1960s', CAST('1960s' AS BLOB)), \
                  (35, 2, 'venue', 'Arena', 'arena', CAST('arena' AS BLOB));",
         )?;
+        // A second song "come" finds, on another album by another artist, so a sorted search has
+        // an order the device and the server could disagree on.
+        let key = |text: &str| sort_key(text, None).into_bytes();
+        Track {
+            title: "Come Undone".to_owned(),
+            sort_key: key("Come Undone"),
+            artist_sort_key: key("Radiohead"),
+            album_sort_key: key("Kid A"),
+            added_at: 1007,
+            ..Track::new(1007, 1, 102)
+        }
+        .insert(tx)?;
+        tx.execute_batch(
+            "INSERT INTO track_artists (library_id, track_id, position, artist_id) VALUES \
+                 (1, 1007, 0, 11); \
+             UPDATE libraries SET track_count = 7 WHERE id = 1;",
+        )?;
         // The account's playlists, one pinned and holding a duplicate and a missing track, one
         // with artwork; and the ones it must not see: another account's, and one in library 2.
         User::new(2, "user").insert(tx)?;
@@ -598,7 +616,7 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
     };
     let on_server = db.read(move |conn| Ok(documents(conn))).await.unwrap();
     assert_eq!(documents(&device), on_server, "the documents of the library");
-    assert_eq!(on_server.len(), 6 + 3 + 3, "the library's tracks, its named albums and artists");
+    assert_eq!(on_server.len(), 7 + 3 + 3, "the library's tracks, its named albums and artists");
     for limit in [1, 4, 100] {
         let (mut batched, mut reading) = (Vec::new(), search::Reading::default());
         let mut add = |document| batched.push(format!("{document:?}"));
