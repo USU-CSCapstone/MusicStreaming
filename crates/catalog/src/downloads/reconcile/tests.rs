@@ -1,6 +1,8 @@
 use super::*;
 use crate::downloads::pin;
-use crate::downloads::tests::{assert_totals, device, ids, pinned, plan, rows, sweep_all, wanted};
+use crate::downloads::tests::{
+    assert_totals, device, ids, pinned, plan, rows, stamps, sweep_all, unpinned, wanted,
+};
 
 /// The [`device`] with its albums 10–13 and artists 20–24 in the catalog.
 fn catalog() -> Connection {
@@ -53,7 +55,7 @@ fn big_playlist(conn: &Connection) {
 }
 
 /// Each call of [`scope_reconcile`] in slices of `limit` until none remain, with what remained.
-fn scope_all(conn: &Connection, limit: u32) -> Vec<u64> {
+fn scope_all(conn: &Connection, limit: u32) -> Vec<u32> {
     let mut remaining = vec![scope_reconcile(conn, limit).unwrap()];
     while remaining.last() != Some(&0) {
         remaining.push(scope_reconcile(conn, limit).unwrap());
@@ -91,13 +93,34 @@ fn a_touched_album_artist_and_track_each_recompute_what_they_reach() {
         (Touched { tracks: vec![4], ..Touched::default() }, vec![4]),
         (Touched { tracks: vec![5, 6], ..Touched::default() }, vec![]),
     ] {
-        // A library pin writes no row until a sweep, so what a reconcile reaches is what it wants.
+        // A pin writes no row until a sweep, so what a reconcile reaches is what the library pin
+        // wants. A touched artist reaches its tracks through a pin on it.
         let conn = device();
         pin(&conn, Kind::Library, 1, 100).unwrap();
-        reconcile(&conn, &touched).unwrap();
+        for &artist in &touched.artists {
+            pin(&conn, Kind::Artist, artist, 100).unwrap();
+        }
+        reconcile(&conn, &touched, 100).unwrap();
         assert_eq!(wanted(&conn), reached, "{touched:?}");
         assert_totals(&conn);
     }
+}
+
+#[test]
+fn a_touched_artist_reaches_its_tracks_only_when_pinned() {
+    // Artist 21 (credited on tracks) and 22 (on an album) carry gone pins, and 23 none.
+    let conn = device();
+    pin(&conn, Kind::Library, 1, 100).unwrap();
+    pin(&conn, Kind::Artist, 21, 100).unwrap();
+    pin(&conn, Kind::Artist, 22, 100).unwrap();
+    conn.execute("UPDATE dl.pins SET gone = 1 WHERE kind = 'artist'", []).unwrap();
+    let before = conn.total_changes();
+    reconcile(&conn, &Touched { artists: vec![21, 22, 23], ..Touched::default() }, 100).unwrap();
+    assert_eq!(conn.total_changes(), before);
+
+    pin(&conn, Kind::Artist, 21, 100).unwrap();
+    reconcile(&conn, &Touched { artists: vec![21, 23], ..Touched::default() }, 100).unwrap();
+    assert_eq!(wanted(&conn), [2, 3]);
 }
 
 #[test]
@@ -109,7 +132,7 @@ fn a_deleted_track_is_unwanted_from_its_id() {
          DELETE FROM tracks WHERE id IN (1, 2);",
     )
     .unwrap();
-    reconcile(&conn, &Touched { tracks: vec![1, 2], ..Touched::default() }).unwrap();
+    reconcile(&conn, &Touched { tracks: vec![1, 2], ..Touched::default() }, 100).unwrap();
     assert!(wanted(&conn).is_empty());
     // The one holding a file stays for the deletion pass.
     assert_eq!(rows(&conn), [1]);
@@ -133,7 +156,7 @@ fn a_reconcile_over_rows_already_right_writes_nothing() {
     .unwrap();
     let before = conn.total_changes();
     let touched = Touched { tracks: vec![1, 2, 3, 4, 900], albums: vec![10], artists: vec![21] };
-    reconcile(&conn, &touched).unwrap();
+    reconcile(&conn, &touched, 100).unwrap();
     assert_eq!(conn.total_changes(), before);
 }
 
@@ -149,7 +172,7 @@ fn replaced_audio_queues_a_done_or_unplayable_row_again() {
          UPDATE tracks SET audio_rev = 1 WHERE id IN (1, 2);",
     )
     .unwrap();
-    reconcile(&conn, &Touched { albums: vec![10], ..Touched::default() }).unwrap();
+    reconcile(&conn, &Touched { albums: vec![10], ..Touched::default() }, 100).unwrap();
     type Download = (i64, String, i64, Option<String>, Option<String>);
     let found: Vec<Download> = conn
         .prepare("SELECT track_id, state, bytes, etag, error FROM dl.downloads ORDER BY 1")
@@ -180,7 +203,8 @@ fn extras_behind_the_track_are_cleared_by_reconcile_and_by_sweep() {
         )
         .unwrap();
         if pass == "reconcile" {
-            reconcile(&conn, &Touched { tracks: vec![1, 2, 3, 4], ..Touched::default() }).unwrap();
+            reconcile(&conn, &Touched { tracks: vec![1, 2, 3, 4], ..Touched::default() }, 100)
+                .unwrap();
         } else {
             sweep_all(&conn, 2, &[1, 2]);
         }
@@ -299,7 +323,7 @@ fn a_deleted_large_pinned_playlist_is_reconciled_in_calls_of_500() {
     )
     .unwrap();
     remaining.extend(scope_all(&conn, 500));
-    let expected: Vec<u64> = (0..40).rev().map(|n| n * 500).collect();
+    let expected: Vec<u32> = (0..40).rev().map(|n| n * 500).collect();
     assert_eq!(remaining, expected);
     assert_eq!(wanted(&conn), [20999], "the last call recomputed the track brought back");
     assert_eq!(rows(&conn), [20999]);
@@ -319,11 +343,15 @@ fn an_album_recreated_under_a_new_id_keeps_its_pin_and_rows() {
          DELETE FROM albums WHERE id = 10;",
     )
     .unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("album", 40, 1, None)]);
     assert_eq!(wanted(&conn), [1, 2]);
-    reconcile(&conn, &Touched { tracks: vec![1, 2], albums: vec![10, 40], ..Touched::default() })
-        .unwrap();
+    reconcile(
+        &conn,
+        &Touched { tracks: vec![1, 2], albums: vec![10, 40], ..Touched::default() },
+        100,
+    )
+    .unwrap();
     assert_eq!(wanted(&conn), [1, 2]);
     assert_eq!(rows(&conn), [1, 2]);
     assert_totals(&conn);
@@ -344,7 +372,7 @@ fn an_artist_recreated_under_a_new_id_keeps_its_pin() {
          DELETE FROM artists WHERE id IN (20, 22);",
     )
     .unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("artist", 50, 1, Some(0)), held("artist", 52, 3, Some(0))]);
     assert_eq!(wanted(&conn), [1, 2, 3]);
 }
@@ -355,13 +383,13 @@ fn an_album_emptied_in_one_slice_and_deleted_in_the_next_keeps_its_pin() {
     pinned(&conn, Kind::Album, 10);
     add_album(&conn, 40);
     conn.execute_batch("UPDATE tracks SET album_id = 40 WHERE album_id = 10").unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
-    reconcile(&conn, &Touched { tracks: vec![1, 2], albums: vec![40], ..Touched::default() })
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
+    reconcile(&conn, &Touched { tracks: vec![1, 2], albums: vec![40], ..Touched::default() }, 100)
         .unwrap();
 
     conn.execute_batch("DELETE FROM albums WHERE id = 10").unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("album", 40, 1, None)]);
     assert_eq!(wanted(&conn), [1, 2]);
 }
@@ -372,11 +400,11 @@ fn an_artist_uncredited_in_one_slice_and_deleted_in_the_next_keeps_its_pin() {
     pinned(&conn, Kind::Artist, 20);
     add_artist(&conn, 50);
     conn.execute_batch("UPDATE track_artists SET artist_id = 50 WHERE artist_id = 20").unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
 
     conn.execute_batch("DELETE FROM artists WHERE id = 20").unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("artist", 50, 1, Some(0))]);
     assert_eq!(wanted(&conn), [1]);
 }
@@ -387,22 +415,22 @@ fn a_pin_whose_album_is_deleted_is_gone_only_once_settled() {
     pinned(&conn, Kind::Album, 10);
     // Deleted before its tracks are re-pointed: kept while unsettled.
     conn.execute_batch("DELETE FROM albums WHERE id = 10").unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("album", 10, 1, None)]);
     assert_eq!(wanted(&conn), [1, 2]);
 
     add_album(&conn, 40);
     conn.execute_batch("UPDATE tracks SET album_id = 40 WHERE album_id = 10").unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("album", 40, 1, None)]);
 
     conn.execute_batch("DELETE FROM tracks WHERE album_id = 40; DELETE FROM albums WHERE id = 40")
         .unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
     assert_eq!(pins(&conn)[0].4, 0);
-    assert_eq!(follow_pins(&conn, true).unwrap(), [(Kind::Album, 40)]);
+    assert_eq!(follow_pins(&conn, true, 100).unwrap(), [(Kind::Album, 40)]);
     assert_eq!(pins(&conn)[0].4, 1);
-    assert!(follow_pins(&conn, true).unwrap().is_empty(), "said once");
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty(), "said once");
 }
 
 #[test]
@@ -415,8 +443,8 @@ fn a_track_or_playlist_pin_whose_entity_is_deleted_cannot_be_followed() {
          DELETE FROM playlist_items WHERE playlist_id = 31; DELETE FROM playlists WHERE id = 31;",
     )
     .unwrap();
-    assert!(follow_pins(&conn, false).unwrap().is_empty());
-    assert_eq!(follow_pins(&conn, true).unwrap(), [(Kind::Track, 3), (Kind::Playlist, 31)]);
+    assert!(follow_pins(&conn, false, 100).unwrap().is_empty());
+    assert_eq!(follow_pins(&conn, true, 100).unwrap(), [(Kind::Track, 3), (Kind::Playlist, 31)]);
     assert!(pins(&conn).iter().all(|pin| pin.4 == 1));
     // A gone pin wants nothing: the deleted track's row goes with it.
     assert!(!rows(&conn).contains(&3));
@@ -429,7 +457,7 @@ fn a_pin_takes_a_new_sample_when_its_own_leaves_it() {
     pinned(&conn, Kind::Artist, 21);
     pinned(&conn, Kind::Playlist, 30);
     let before = conn.total_changes();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(conn.total_changes(), before, "every sample still its own");
 
     conn.execute_batch(
@@ -438,7 +466,7 @@ fn a_pin_takes_a_new_sample_when_its_own_leaves_it() {
          DELETE FROM playlist_items WHERE playlist_id = 30 AND track_id = 4;",
     )
     .unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(
         pins(&conn),
         [held("album", 10, 2, None), held("artist", 21, 3, Some(0)), held("playlist", 30, 5, None)]
@@ -446,16 +474,108 @@ fn a_pin_takes_a_new_sample_when_its_own_leaves_it() {
 }
 
 #[test]
+fn an_album_recreated_over_two_slices_holds_its_moved_rows_in_grace_until_the_pin_follows() {
+    let conn = catalog();
+    add_album(&conn, 40);
+    pinned(&conn, Kind::Album, 10);
+    conn.execute("UPDATE dl.downloads SET state = 'done', bytes = 9", []).unwrap();
+    let touched = Touched { tracks: vec![1, 2], albums: vec![10, 40], ..Touched::default() };
+
+    // The first slice moves track 1, then a whole catch-up ends with album 10 still holding 2.
+    conn.execute("UPDATE tracks SET album_id = 40 WHERE id = 1", []).unwrap();
+    assert!(follow_pins(&conn, false, 500).unwrap().is_empty());
+    reconcile(&conn, &touched, 500).unwrap();
+    assert!(follow_pins(&conn, true, 600).unwrap().is_empty());
+    assert_eq!(stamps(&conn), [(1, Some(500)), (2, None)]);
+
+    // The second slice moves track 2 and deletes album 10: the pin follows its sample.
+    conn.execute_batch(
+        "UPDATE tracks SET album_id = 40 WHERE id = 2; DELETE FROM albums WHERE id = 10;",
+    )
+    .unwrap();
+    assert!(follow_pins(&conn, false, 700).unwrap().is_empty());
+    reconcile(&conn, &touched, 700).unwrap();
+    assert!(follow_pins(&conn, true, 800).unwrap().is_empty());
+    assert_eq!(pins(&conn), [held("album", 40, 2, None)]);
+    assert_eq!(wanted(&conn), [1, 2]);
+    assert_eq!(stamps(&conn), [(1, None), (2, None)]);
+    let done = ids(&conn, "SELECT track_id FROM dl.downloads WHERE state = 'done' ORDER BY 1");
+    assert_eq!(done, [1, 2]);
+}
+
+#[test]
+fn a_pin_marked_gone_stamps_what_it_unwants_now() {
+    let conn = catalog();
+    pinned(&conn, Kind::Album, 10);
+    conn.execute_batch(
+        "UPDATE dl.downloads SET state = 'done', bytes = 9; DELETE FROM albums WHERE id = 10;",
+    )
+    .unwrap();
+    assert_eq!(follow_pins(&conn, true, 500).unwrap(), [(Kind::Album, 10)]);
+    assert_eq!(stamps(&conn), [(1, Some(500)), (2, Some(500))]);
+}
+
+#[test]
+fn a_row_wanted_again_and_unwanted_again_gets_a_fresh_stamp() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    conn.execute("UPDATE dl.downloads SET state = 'done', bytes = 9", []).unwrap();
+    let touched = Touched { tracks: vec![1], ..Touched::default() };
+    for (album, now, stamp) in
+        [(11, 500, Some(500)), (10, 600, None), (11, 700, Some(700)), (11, 800, Some(700))]
+    {
+        conn.execute("UPDATE tracks SET album_id = ?1 WHERE id = 1", [album]).unwrap();
+        reconcile(&conn, &touched, now).unwrap();
+        assert_eq!(stamps(&conn)[0], (1, stamp), "at {now}");
+    }
+}
+
+#[test]
+fn a_playlist_removal_and_a_hide_stamp_what_they_unwant_0() {
+    let conn = device();
+    pinned(&conn, Kind::Playlist, 31);
+    pinned(&conn, Kind::Album, 10);
+    conn.execute("UPDATE dl.downloads SET state = 'done', bytes = 9", []).unwrap();
+    for change in [
+        "DELETE FROM playlist_items WHERE playlist_id = 31",
+        "INSERT INTO hidden_tracks VALUES (7, 1, 1, 0)",
+    ] {
+        scope_mark(&conn).unwrap();
+        conn.execute_batch(change).unwrap();
+        scope_all(&conn, 500);
+    }
+    assert_eq!(stamps(&conn), [(1, Some(0)), (2, None), (4, Some(0))]);
+}
+
+#[test]
+fn a_mark_left_when_the_sidecar_turned_idle_does_not_stand_for_the_next_change() {
+    let conn = device();
+    pinned(&conn, Kind::Playlist, 31);
+    scope_mark(&conn).unwrap();
+    unpinned(&conn, Kind::Playlist, 31);
+    assert_eq!(scope_reconcile(&conn, 500).unwrap(), 0);
+
+    // Track 1 was in no set the old mark holds.
+    conn.execute("INSERT INTO playlist_items VALUES (30, 4, 1, 1, 0)", []).unwrap();
+    pinned(&conn, Kind::Playlist, 30);
+    assert_eq!(wanted(&conn), [1, 4]);
+    scope_mark(&conn).unwrap();
+    conn.execute("DELETE FROM playlist_items WHERE playlist_id = 30 AND track_id = 1", []).unwrap();
+    scope_all(&conn, 500);
+    assert_eq!(wanted(&conn), [4]);
+}
+
+#[test]
 fn with_no_pins_and_no_rows_nothing_is_written() {
     let conn = device();
     let before = conn.total_changes();
     let touched = Touched { tracks: vec![1, 2], albums: vec![10], artists: vec![20, 22] };
-    reconcile(&conn, &touched).unwrap();
+    reconcile(&conn, &touched, 100).unwrap();
     scope_mark(&conn).unwrap();
     conn.execute_batch("DELETE FROM hidden_tracks").unwrap();
     let deleted = conn.changes();
     assert_eq!(scope_reconcile(&conn, 500).unwrap(), 0);
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 100).unwrap().is_empty());
     assert_eq!(conn.total_changes() - before, deleted);
     // Neither scope call read the sets, so neither made its table.
     assert_eq!(ids(&conn, "SELECT count(*) FROM temp.sqlite_schema"), [0]);
@@ -468,7 +588,7 @@ fn every_statement_searches_by_key_from_its_set() {
     let json = "[1]";
     let mut checked = Vec::new();
     for sql in touched_statements() {
-        checked.push(plan(&conn, &sql, params![json, json, json]));
+        checked.push(plan(&conn, &sql, params![0, json, json, json]));
     }
     for sql in scope_statements() {
         checked.push(plan(&conn, &sql, params![1]));
@@ -504,15 +624,15 @@ fn an_album_recreated_while_one_of_its_tracks_is_missing_keeps_its_pin_on_the_mo
 
         // A scan finds one file gone: the server keeps the track on album 10, which survives.
         conn.execute("UPDATE tracks SET missing_since = 5 WHERE id = ?1", [missing]).unwrap();
-        assert!(follow_pins(&conn, true).unwrap().is_empty());
-        reconcile(&conn, &Touched { tracks: vec![missing], ..Touched::default() }).unwrap();
+        assert!(follow_pins(&conn, true, 200).unwrap().is_empty());
+        reconcile(&conn, &Touched { tracks: vec![missing], ..Touched::default() }, 200).unwrap();
         assert_eq!(pins(&conn), [held("album", 10, moved, None)], "missing {missing}");
 
         // The album is retitled: the track still there moves to the new album 40.
         conn.execute("UPDATE tracks SET album_id = 40 WHERE id = ?1", [moved]).unwrap();
-        assert!(follow_pins(&conn, true).unwrap().is_empty());
+        assert!(follow_pins(&conn, true, 200).unwrap().is_empty());
         let touched = Touched { tracks: vec![moved], albums: vec![10, 40], ..Touched::default() };
-        reconcile(&conn, &touched).unwrap();
+        reconcile(&conn, &touched, 200).unwrap();
         assert_eq!(pins(&conn), [held("album", 40, moved, None)], "missing {missing}");
         assert_eq!(wanted(&conn), [moved], "missing {missing}");
         assert_totals(&conn);
@@ -525,16 +645,21 @@ fn an_artist_recreated_while_one_of_its_tracks_is_missing_keeps_its_pin_on_the_m
     add_artist(&conn, 51);
     pinned(&conn, Kind::Artist, 21);
     assert_eq!(pins(&conn), [held("artist", 21, 2, Some(0))]);
+    conn.execute("UPDATE dl.downloads SET state = 'done', bytes = 9", []).unwrap();
 
     // Track 2 goes missing, so the sample is taken from track 3; then the artist is renamed, and
     // only the credit of the track still there moves to the new artist 51.
     conn.execute_batch("UPDATE tracks SET missing_since = 5 WHERE id = 2").unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 200).unwrap().is_empty());
+    reconcile(&conn, &Touched { tracks: vec![2], ..Touched::default() }, 200).unwrap();
     assert_eq!(pins(&conn), [held("artist", 21, 3, Some(0))]);
+    assert_eq!(wanted(&conn), [2, 3], "a missing track keeps its complete file while pinned");
     conn.execute_batch("UPDATE track_artists SET artist_id = 51 WHERE track_id = 3").unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 200).unwrap().is_empty());
     assert_eq!(pins(&conn), [held("artist", 51, 3, Some(0))]);
+    // The missing track the old artist keeps is no longer under a pin.
     assert_eq!(wanted(&conn), [3]);
+    assert_totals(&conn);
 }
 
 #[test]
@@ -545,9 +670,9 @@ fn a_pin_whose_every_track_is_missing_stays_as_it_is() {
     let before = pins(&conn);
     // A drive not mounted: nothing leads anywhere, and nothing is given up.
     conn.execute_batch("UPDATE tracks SET missing_since = 5").unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 200).unwrap().is_empty());
     assert_eq!(pins(&conn), before);
     conn.execute_batch("UPDATE tracks SET missing_since = NULL").unwrap();
-    assert!(follow_pins(&conn, true).unwrap().is_empty());
+    assert!(follow_pins(&conn, true, 200).unwrap().is_empty());
     assert_eq!(pins(&conn), before);
 }
