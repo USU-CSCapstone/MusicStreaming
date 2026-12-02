@@ -17,7 +17,7 @@
 	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
-	import Icon from './Icon.svelte';
+	import PlayButton from './PlayButton.svelte';
 
 	let {
 		result,
@@ -110,15 +110,7 @@
 			</span>
 		{/if}
 		<div class="buttons">
-			<button
-				type="button"
-				class="play"
-				aria-label="Play {card?.title ?? track?.title ?? ''}"
-				disabled={starting}
-				onclick={play}
-			>
-				<Icon name="play" size={16} /> Play
-			</button>
+			<PlayButton label="Play {card?.title ?? track?.title ?? ''}" busy={starting} onclick={play} />
 			{#if adding}<AddToPlaylistButton what={adding} />{/if}
 		</div>
 	</div>
@@ -192,29 +184,6 @@
 		align-items: center;
 		gap: var(--space-2);
 		margin-top: var(--space-2);
-	}
-
-	.play {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		height: 38px;
-		padding: 0 var(--space-5) 0 var(--space-4);
-		border: 0;
-		border-radius: 19px;
-		background: var(--accent);
-		color: var(--accent-text);
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.play:hover {
-		filter: brightness(1.08);
-	}
-
-	.play:disabled {
-		cursor: progress;
-		opacity: 0.7;
 	}
 
 	@media (max-width: 767px) {
