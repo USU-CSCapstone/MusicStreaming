@@ -90,6 +90,7 @@ macro_rules! store_suite {
             a_scan_stopped_partway_through_a_folder_marks_nothing_there,
             a_scan_stopped_partway_through_marking_marks_the_rest_on_resume,
             queue_drains_and_broken_files_do_not_repeat,
+            replaced_audio_raises_the_revision_and_a_retag_keeps_it,
         );
         #[test]
         #[ignore = "track identity across moves is open decision 3 (design/general.md §11)"]

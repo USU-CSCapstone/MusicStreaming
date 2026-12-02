@@ -60,7 +60,9 @@ const COLUMNS: [&str; 39] = [
 /// Inserts track `:id` with [`COLUMNS`], or updates it with them when it is a track of
 /// `:library_id`, returning its id and analyzer version. Either way the track copies the sort
 /// keys of its album and of `:artist_id`, its first artist, and the copies then follow changes
-/// to those keys (`design/database.md` §3). An update whose file size or mtime changed clears the analysis.
+/// to those keys (`design/database.md` §3). An update whose file size or mtime changed clears the
+/// analysis but keeps its audio hash, which the next analysis compares with, and raises the audio
+/// revision when there is no hash to compare with.
 /// Unqualified column names on the right of the update's `=` are the row's values before it.
 static UPSERT: LazyLock<String> = LazyLock::new(|| {
     let columns = COLUMNS.join(", ");
@@ -78,6 +80,8 @@ static UPSERT: LazyLock<String> = LazyLock::new(|| {
          THEN loudness_lufs END, \
          peak_dbtp = CASE WHEN file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
          THEN peak_dbtp END, \
+         audio_rev = CASE WHEN file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
+         OR audio_hash IS NOT NULL THEN audio_rev ELSE audio_rev + 1 END, \
          {updates} \
          WHERE tracks.library_id = excluded.library_id \
          RETURNING id, analyzer_version"

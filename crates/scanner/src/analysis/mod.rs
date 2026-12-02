@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use ebur128::{EbuR128, Mode};
 use jewelcase_ffmpeg::{Ffmpeg, ProbeInfo};
+use sha2::{Digest, Sha256};
 
 use crate::clock::now_ms;
 use crate::jobs::{Failure, RETRY_AFTER, Retries, RunReport};
@@ -58,6 +59,9 @@ pub struct AnalysisResult {
     pub true_peak_dbtp: Option<f64>,
     /// The RMS level of each waveform bin, on the scale of `jewelcase_core::waveform_level`.
     pub waveform: Vec<u8>,
+    /// A fingerprint of the audio ([`audio_hash`]), which a retag keeps and replaced audio
+    /// changes. `None` when nothing was measured.
+    pub audio_hash: Option<[u8; 32]>,
 }
 
 impl AnalysisResult {
@@ -69,6 +73,7 @@ impl AnalysisResult {
             integrated_lufs: None,
             true_peak_dbtp: None,
             waveform: Vec::new(),
+            audio_hash: None,
         }
     }
 }
@@ -107,6 +112,7 @@ impl Analyzer {
 
         let mut block: Vec<f32> = Vec::with_capacity(BLOCK_FRAMES * channels);
         let mut mono: Vec<f32> = Vec::with_capacity(BLOCK_FRAMES);
+        let mut decoded: u64 = 0;
         loop {
             if stop.asked() {
                 return Err(AnalysisError::Stopped);
@@ -115,6 +121,7 @@ impl Analyzer {
             if frames == 0 {
                 break;
             }
+            decoded += frames as u64;
             meter.add_frames_f32(&block)?;
             downmix(&block, channels, &mut mono);
             waveform.push_mono(&mono);
@@ -134,6 +141,7 @@ impl Analyzer {
             integrated_lufs: integrated,
             true_peak_dbtp,
             waveform: waveform.finish(),
+            audio_hash: Some(audio_hash(decoded, integrated, true_peak_dbtp)),
         })
     }
 
@@ -178,6 +186,24 @@ fn failed_result() -> AnalysisResult {
     AnalysisResult::empty(ANALYZER_VERSION)
 }
 
+/// A SHA-256 of the frames decoded, the integrated loudness and the true peak. The decode is
+/// bit-identical across retags and remuxes, so these follow the audio alone. The waveform is left
+/// out: its bins are sized from the container's reported duration, which a retag can move.
+fn audio_hash(frames: u64, lufs: Option<f64>, peak: Option<f64>) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(frames.to_le_bytes());
+    for value in [lufs, peak] {
+        match value {
+            Some(v) => {
+                hash.update([1]);
+                hash.update(v.to_bits().to_le_bytes());
+            }
+            None => hash.update([0]),
+        }
+    }
+    hash.finalize().into()
+}
+
 /// Average the channels of an interleaved block into `mono`.
 fn downmix(interleaved: &[f32], channels: usize, mono: &mut Vec<f32>) {
     mono.clear();
@@ -188,5 +214,39 @@ fn downmix(interleaved: &[f32], channels: usize, mono: &mut Vec<f32>) {
     let scale = 1.0 / channels as f32;
     for frame in interleaved.chunks_exact(channels) {
         mono.push(frame.iter().sum::<f32>() * scale);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use jewelcase_ffmpeg::{Config, Ffmpeg};
+
+    use super::{Analyzer, audio_hash};
+    use crate::testing::{BareStore, write_sine_wav};
+    use crate::worker::Stop;
+
+    #[test]
+    fn the_fingerprint_changes_with_each_input_and_tells_none_apart() {
+        let (n, l, p) = (44_100, Some(-6.7), Some(-6.0));
+        let hash = audio_hash(n, l, p);
+        assert_ne!(hash, audio_hash(n + 1, l, p));
+        assert_ne!(hash, audio_hash(n, Some(-6.8), p));
+        assert_ne!(hash, audio_hash(n, l, Some(-6.1)));
+        assert_ne!(hash, audio_hash(n, None, p));
+        assert_ne!(hash, audio_hash(n, l, None));
+        assert_ne!(audio_hash(n, None, p), audio_hash(n, p, None));
+    }
+
+    #[test]
+    fn the_fingerprint_counts_the_frames_decoded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wav = tmp.path().join("sine.wav");
+        write_sine_wav(&wav, 440.0, 0.5, 1.0);
+        let analyzer =
+            Analyzer::new(Ffmpeg::new(Config::default()).unwrap(), Arc::new(BareStore::default()));
+        let r = analyzer.analyze_file(&wav, &Stop::never()).unwrap();
+        assert_eq!(r.audio_hash, Some(audio_hash(44_100, r.integrated_lufs, r.true_peak_dbtp)));
     }
 }

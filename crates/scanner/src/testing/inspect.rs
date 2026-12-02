@@ -35,6 +35,8 @@ pub struct InspectTrack {
     pub analyzed: bool,
     /// Whether its analysis measured a loudness.
     pub measured: bool,
+    /// How many times its audio was found or assumed replaced.
+    pub audio_rev: i64,
     /// Its tags by type, each as the file spells it, in that order.
     pub tags: BTreeMap<String, Vec<String>>,
 }
