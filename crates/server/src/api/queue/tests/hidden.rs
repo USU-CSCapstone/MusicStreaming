@@ -128,6 +128,38 @@ async fn each_recipe_leaves_out_what_the_caller_hid() {
 }
 
 #[tokio::test]
+async fn a_sorted_search_recipe_leaves_out_what_the_caller_hid() {
+    let (_temp, state, app) = fixture().await;
+    let sorted = |q: &str, sort: &str, order: &str| json!({ "type": "search", "q": q, "sort": sort, "order": order });
+    // "song" and "aria" find hidden tracks, sorted as the Songs tab sorts them.
+    let cases = [("song", "name", "asc"), ("song", "duration", "desc"), ("aria", "album", "asc")];
+    let mut before = Vec::new();
+    for (q, sort, order) in cases {
+        before.push(resolved(&state, &sorted(q, sort, order)).await);
+    }
+    hide(&app, &HIDDEN).await;
+
+    let mut lost = 0;
+    for ((q, sort, order), before) in cases.into_iter().zip(&before) {
+        let recipe = sorted(q, sort, order);
+        let ids = resolved(&state, &recipe).await;
+        assert_eq!(ids, shown(before), "{recipe}");
+        let uri = format!("/api/v1/libraries/1/search/tracks?q={q}&sort={sort}&order={order}");
+        let section: Vec<String> = page_through(&app, &uri, 2, "track")
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|track| track["id"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(ids, section, "{recipe} plays what its sorted section shows");
+        assert_eq!(&resolved_as(&state, USER2, &recipe).await, before, "{recipe}, user 2's");
+        lost += before.len() - ids.len();
+    }
+    assert!(lost > 0, "the hidden tracks were in the lists");
+}
+
+#[tokio::test]
 async fn a_playlist_recipe_leaves_out_what_its_owner_hid() {
     let (_temp, state, app) = fixture().await;
     playlists(&state).await;
