@@ -1049,7 +1049,9 @@ export interface paths {
          *     Search is not filtered by year or listening data, and the shipped apps do not filter it by
          *     tag either: they find tags by name, and narrow to one by searching within it
          *     (`requirements/search.md` §5). `tagAll` and `tagAny` stay for clients that narrow a
-         *     search by tag all the same, and for a search's queue recipe.
+         *     search by tag all the same, and for a search's queue recipe. They keep only music that
+         *     carries the tags, and a tag carries none, so under either no tag is found: no `tags`
+         *     section comes back, and `types=tags` with a tag filter finds nothing.
          */
         get: operations["search"];
         put?: never;
@@ -1077,9 +1079,10 @@ export interface paths {
          *     list sorts it. A ranked page continues after the last match of the one before, so a
          *     library that changes between pages neither repeats a match nor passes over one still
          *     there. What the caller hid is left out as `search` leaves it out. The `tags` section is
-         *     one type of tag, which `tagType` names; without it, `422`. The `playlists` section is
-         *     empty until playlists are searched, and `lyrics` answers `422` until they are indexed. A
-         *     section that is none of these is `404`.
+         *     one type of tag, which `tagType` names; without it, `422`. Under `tagAll` or `tagAny` it
+         *     is empty, as no tag carries tags. The `playlists` section is empty until playlists are
+         *     searched, and `lyrics` answers `422` until they are indexed. A section that is none of
+         *     these is `404`.
          */
         get: operations["searchSection"];
         put?: never;
@@ -3118,7 +3121,8 @@ export interface components {
                 type: components["schemas"]["SearchSectionType"];
                 /**
                  * @description On a `tags` section, and only there: its tags' type (`TagType.key`). Its tags
-                 *     that match equally well come with the most tracks first.
+                 *     that match equally well come with the most tracks in the library first: tracks
+                 *     the caller hid count here, though not in the `trackCount` they see.
                  */
                 tagType?: string;
                 items: components["schemas"]["SearchResult"][];
