@@ -37,7 +37,7 @@ The device footprint is **bounded well below what the music itself would cost** 
 Imagery a user has seen or downloaded is real; the rest is a deliberate placeholder ([`conventions.md` §5](conventions.md#5-imagery)), never a blank grid.
 
 ### 1.2 When the Catalog Does Not Fit
-The footprint budget ([§1.1](#11-footprint)) is set so this should not happen. Where a device genuinely cannot carry the full catalog anyway, the guarantee that survives is: **anything downloaded remains completely self-sufficient** ([§2](#2-a-download-is-complete)), as do the user's playlists, queues, and history.
+The footprint budget ([§1.1](#11-footprint)) is set so this should not happen. Where a device genuinely cannot carry the full catalog anyway, **that library offers no downloads**, since a download is complete only beside the catalog it belongs to ([§2](#2-a-download-is-complete)). What survives is the user's playlists, queues, and history.
 
 Any shortfall is a **bounded and stated** scope — the user is told what their device holds, and search says what it covered ([`search.md` §2.2](search.md#22-saying-what-was-searched)). What must never happen is the device answering a question *less well* than the server would; a smaller catalog is acceptable, a weaker search is not ([`search.md` §2.1](search.md#21-one-search-two-places-to-run-it)).
 
@@ -128,13 +128,15 @@ Work done offline is not provisional. It syncs when a connection returns, with n
 
 ## 9. Download Lifecycle
 
-- **A downloaded track whose file leaves the server keeps playing on that device**, marked as no longer in the library. It stops counting against server retention ([`scanning.md` §8](scanning.md#8-missing-files)).
+- **A downloaded track whose file leaves the server keeps playing on that device**, marked as no longer in the library, for as long as the server lists it. It stops counting against server retention ([`scanning.md` §8](scanning.md#8-missing-files)); when retention drops the track, its downloaded file goes with it.
 - **Retagging updates metadata, not audio.** Identity follows content ([`scanning.md` §6](scanning.md#6-track-identity)), so a retagged or moved file is the same download.
 - **Replaced audio re-downloads.**
 - **Losing access to a library removes its downloads from the device** — access is the boundary ([`general.md` §3.6](general.md#36-libraries-are-the-isolation-boundary)). Playlists survive and return if access is restored, and history and statistics stay ([`users.md` §5](users.md#5-library-access)).
-- **Signing a device out removes its downloads**, as does deleting the account ([`users.md` §9](users.md#9-account-lifecycle)).
-- **A password change is not that case for downloads.** Changing a password signs other devices out ([`users.md` §3](users.md#3-authentication)), but those devices **keep their downloaded audio**, usable again the moment the same account signs back in. The same holds for an admin-initiated reset. A user securing their account must not pay for it by re-downloading their library over cellular.
-- **Whenever the server ends a session, the device's copy of the catalog, its kept art and its lists are wiped**, for a revocation of any reason, a password change or reset, or a refusal of a session that was good. The next person to use the browser must never see what the last one kept.
+- **A user who signs a device out, or an admin who does, removes its downloads**, as does deleting the account, on a device that hears of it, and another account signing in ([`users.md` §9](users.md#9-account-lifecycle)).
+- **A sign-out the user did not choose is not that case for downloads.** A password change signs other devices out ([`users.md` §3](users.md#3-authentication)), and an admin-initiated reset and a suspension ([`users.md` §9](users.md#9-account-lifecycle)) sign every device out, but those devices **keep their downloads**, unreadable until the same account signs back in. So does a device signed out with no reason given, which it cannot tell from these. A user securing their account, or restored after a suspension, must not pay for it by downloading their library again over cellular.
+- **Whatever a device keeps after its session ends is unreadable without the account.** Downloaded audio, imagery, lyrics and waveforms are the only content kept, and they are useless to the next person to use the browser; everything else the session held is wiped, as the next bullet says.
+- **A deleted account's device that was closed at the time keeps unreadable files** until another account signs in or the browser's storage is cleared, since it learns of the deletion only as an unexplained sign-out. The trade is accepted: telling that device the reason would let anyone probe which accounts were deleted ([`users.md` §10](users.md#10-access-semantics)).
+- **Whenever the server ends a session, the device's copy of the catalog, its image cache, its lists and its unsent changes are wiped**, for a revocation of any reason, a password change or reset, or a refusal of a session that was good. The next person to use the browser must never see what the last one kept.
 - **An unreachable server ends nothing.** A device that cannot reach the server keeps everything and carries on offline. It is signed out only when the server says so.
 - **Logging out offline still logs out.** The device is wiped at once, and the server is told the first time it can be reached. Until then the app shows only the login page.
 
@@ -155,5 +157,6 @@ Work done offline is not provisional. It syncs when a connection returns, with n
 **Offline audio works on the responsive web app and the Android app alike.** iOS reaches Jewelcase only through the PWA ([`general.md` §4](general.md#4-target-platforms)), so anything less means no offline listening on iPhone at all.
 
 - **Both platforms hold audio durably**, surviving app closure and device restart.
-- **Background download and background playback** work on both.
+- **Background playback** works on both. **Background download** is a goal on Android only: on the web, downloads run only while the app is open and resume when it is next opened, on every browser.
+- **Offline playback of downloads in the iPhone PWA needs iOS 18 or later**, and the interface says so.
 - **Where a platform imposes a real limit**, the interface states it plainly and enforces the budget honestly rather than accepting downloads it cannot keep.
