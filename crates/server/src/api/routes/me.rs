@@ -7,7 +7,8 @@ use axum::routing::{delete, get, post, put};
 use tower_http::compression::CompressionLayer;
 
 use crate::api::{
-    AppState, account_changes, connections, devices, me, password, player, plays, queue,
+    AppState, account_changes, connections, devices, download_key, me, password, player, plays,
+    queue,
 };
 
 /// Every route under `/me`.
@@ -16,6 +17,7 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(me::get))
         // Rows repeat the same few names, so a page is gzipped like the library's feed.
         .route("/me/changes", get(account_changes::list).layer(CompressionLayer::new()))
+        .route("/me/download-key", get(download_key::get))
         .route("/me/devices", get(devices::list).delete(devices::sign_out_mine_others))
         .route("/me/devices/{device_id}", delete(devices::sign_out_mine))
         .route("/me/password", put(password::change::change))
