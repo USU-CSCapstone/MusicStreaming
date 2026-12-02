@@ -765,6 +765,18 @@ async fn the_playlists_section_pages_through_the_callers_playlists() {
     );
     let (_, found) = json(&app, "/api/v1/libraries/1/search/playlists?q=liked").await;
     assert_eq!(found["items"][0]["playlist"]["id"], json!(liked));
-    let (status, _, _) = send(app.clone(), "GET", &format!("{base}&sort=name")).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "playlists have no sorts here");
+
+    // Sorted as the playlist list sorts them: Road Trip was made first.
+    let titles = async |query: &str| {
+        let (status, body) = json(&app, &format!("{base}&{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        let items = body["items"].as_array().unwrap();
+        let titles = items.iter().map(|item| item["playlist"]["title"].as_str().unwrap());
+        titles.map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(titles("sort=name").await, ["Road Songs", "Road Trip"]);
+    assert_eq!(titles("sort=name&order=desc").await, ["Road Trip", "Road Songs"]);
+    assert_eq!(titles("sort=created").await, ["Road Trip", "Road Songs"]);
+    let (status, _, _) = send(app.clone(), "GET", &format!("{base}&sort=album")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a sort the playlist list does not take");
 }
