@@ -405,7 +405,8 @@ async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
                  (1, 1005, 36, 'Hard Rock'), (1, 1007, 36, 'Hard Rock');",
         )?;
         // The account's playlists, one pinned and holding a duplicate and a missing track, one
-        // with artwork; and the ones it must not see: another account's, and one in library 2.
+        // with artwork, and two more that "road" finds, made in the other order to their names';
+        // and the ones it must not see: another account's, and one in library 2.
         User::new(2, "user").insert(tx)?;
         tx.execute_batch(
             "INSERT INTO playlists (id, library_id, user_id, title, folded, sort_key, description, \
@@ -417,7 +418,11 @@ async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
                     (503, 1, 2, 'Theirs', 'theirs', CAST('theirs' AS BLOB), NULL, 0, 1, 1, 1, 1, \
                          1, NULL), \
                     (504, 2, 1, 'Road Elsewhere', 'road elsewhere', CAST('road elsewhere' AS BLOB), \
-                         NULL, 0, 1, 1, 1, 1, 1, NULL); \
+                         NULL, 0, 1, 1, 1, 1, 1, NULL), \
+                    (506, 1, 1, 'Road Songs', 'road songs', CAST('road songs' AS BLOB), NULL, 0, 1, \
+                         50, 50, 0, 0, NULL), \
+                    (507, 1, 1, 'Back Roads', 'back roads', CAST('back roads' AS BLOB), NULL, 0, 1, \
+                         60, 60, 0, 0, NULL); \
              INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at) VALUES \
                  (501, 100, 1, 1001, 5000), (501, 200, 1, 1002, 4000), (501, 300, 1, 1001, 3000), \
                  (501, 400, 1, 1004, 2000), (502, 100, 1, 1003, 1000), (502, 200, 1, 1006, 6000), \
@@ -667,11 +672,14 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
         }
     }
     // Sorted as each section's list sorts, both ways, a page at a time: the genres "rock" finds,
-    // Rock and Hard Rock, sort one way by name and the other by their songs.
+    // Rock and Hard Rock, sort one way by name and the other by their songs, as the playlists
+    // "road" finds do by name and by when they were made.
     for (section, q, sort, tag_type) in [
         ("albums", "a", "name", None),
         ("albums", "a", "dateAdded", None),
         ("tracks", "come", "name", None),
+        ("playlists", "road", "name", None),
+        ("playlists", "road", "created", None),
         ("tags", "rock", "name", Some("genre")),
         ("tags", "rock", "trackCount", Some("genre")),
     ] {

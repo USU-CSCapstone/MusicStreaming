@@ -25,7 +25,7 @@ use crate::hidden::{self, Losses};
 use crate::page::{
     self, IdWalk, Lead, Order, Page, Request, Sort, Source, Table, Total, Walk, library_number,
 };
-use crate::playlists::{self, Playlist};
+use crate::playlists::{self, Playlist, PlaylistSort};
 use crate::tag_filter::{LEAD_SHARE, TagFilter, Tagged, Tags};
 use crate::tags::{self, Tag, TagSort};
 use crate::tracks::{self, TrackSort, TrackSummary};
@@ -207,9 +207,8 @@ fn list_sort(kind: Kind, name: &str) -> Result<&'static Sort, Invalid> {
         Kind::Track => TrackSort::deserialize(name).map(TrackSort::sort),
         Kind::Album => AlbumSort::deserialize(name).map(AlbumSort::sort),
         Kind::Artist => ArtistSort::deserialize(name).map(ArtistSort::sort),
+        Kind::Playlist => PlaylistSort::deserialize(name).map(PlaylistSort::sort),
         Kind::Tag => TagSort::deserialize(name).map(TagSort::sort),
-        // Not searched yet, so nothing to sort.
-        Kind::Playlist => return Err(Invalid("this section has no sorts".to_owned())),
     }
     .map_err(|_| Invalid(format!("sort must be one the {} list takes", section_type(kind))))
 }
@@ -255,6 +254,7 @@ pub fn section(
             // Every match, unranked: the sort orders them.
             let ids = index.matching(&q, kind, |kind, id| keep.keeps(kind, id));
             let page = match kind {
+                Kind::Playlist => sorted_playlists(conn, user, library, request, &ids, losses)?,
                 Kind::Tag => sorted_tags(conn, user, library, group, request, &ids, losses)?,
                 kind => sorted(conn, user, library, kind, request, &ids, losses)?,
             };
@@ -281,13 +281,36 @@ fn sorted(
         Kind::Track => (&tracks::TRACKS, &["t.id"]),
         Kind::Album => (&albums::ALBUMS, &["al.id"]),
         Kind::Artist => (&artists::ARTISTS, &["ar.id"]),
-        // A tags section is sorted by `sorted_tags`, and `list_sort` refuses a sort of playlists.
-        Kind::Tag | Kind::Playlist => {
+        // Each sorted by a reader of its own: `sorted_playlists` and `sorted_tags`.
+        Kind::Playlist | Kind::Tag => {
             return Ok(Page { items: Vec::new(), next_cursor: None, total: 0 });
         }
     };
     let page = read_matches(conn, library, table, id, request, ids)?;
     let found = Found { kind, group: None, ids: page.items, total: ids.len() };
+    let items = sections(conn, user, library, vec![found], losses)?.pop();
+    let items = items.map_or_else(Vec::new, |section| section.items);
+    Ok(Page { items, next_cursor: page.next_cursor, total: page.total })
+}
+
+/// The page `request` asks for of the matches `ids` of the playlists section, `user`'s own,
+/// sorted as their list sorts them, pinned first. A user's playlists are few, so the matches are
+/// read through the list's own query, narrowed to them, rather than walked.
+fn sorted_playlists(
+    conn: &Connection,
+    user: i64,
+    library: i64,
+    request: Request,
+    ids: &[i64],
+    losses: &Losses,
+) -> rusqlite::Result<Page<SearchResult>> {
+    let mut source = playlists::source(user, library, None);
+    source.select = &["p.id"];
+    source.filter += " AND p.id IN (SELECT value FROM json_each(?))";
+    source.params.push(Value::Text(serde_json::to_string(ids).expect("IDs are JSON")));
+    let page = request.read(conn, &source, |row| row.get::<_, i64>(0))?;
+    let total = usize::try_from(page.total).unwrap_or(0);
+    let found = Found { kind: Kind::Playlist, group: None, ids: page.items, total };
     let items = sections(conn, user, library, vec![found], losses)?.pop();
     let items = items.map_or_else(Vec::new, |section| section.items);
     Ok(Page { items, next_cursor: page.next_cursor, total: page.total })

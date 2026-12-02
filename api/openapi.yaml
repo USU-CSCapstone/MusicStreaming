@@ -1472,10 +1472,10 @@ paths:
           in: query
           description: |
             One of the sorts the section's list takes, as it takes them: `listTracks`' for
-            `tracks`, `listAlbums`' for `albums`, `listArtists`' for `artists`, and `listTags`'
-            for `tags`, among the tags of its `tagType`, the planned ones answering `422` as
-            there; `playlists` has none. Left out, the matches come in the search's ranking, which
-            has no `order`.
+            `tracks`, `listAlbums`' for `albums`, `listArtists`' for `artists`, `listPlaylists`' for
+            `playlists`, pinned first, and `listTags`' for `tags`, among the tags of its `tagType`,
+            the planned ones answering `422` as there. Left out, the matches come in the search's
+            ranking, which has no `order`.
           schema: { type: string }
         - name: order
           in: query
