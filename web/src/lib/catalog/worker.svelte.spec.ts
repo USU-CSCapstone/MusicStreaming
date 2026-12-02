@@ -6,6 +6,7 @@ const work = vi.hoisted(() => ({
 	finish: () => {},
 	running: false,
 	signedOut: false,
+	swept: [] as unknown[],
 	state: undefined as unknown as (libraries: Record<string, unknown>) => void,
 	heavy: undefined as unknown as (on: boolean) => void
 }));
@@ -26,6 +27,7 @@ vi.mock('./sync', () => ({
 				work.finish = resolve;
 			});
 		busy = () => true;
+		sweep = () => work.swept.push('sweep');
 		signOut = async () => {
 			work.signedOut = true;
 		};
@@ -71,4 +73,20 @@ it('answers a request it does not know, as from a newer build, with an error, an
 		expect(said).toContainEqual({ type: 'answer', id: 4, error: expect.any(String) })
 	);
 	expect(work.signedOut).toBe(false);
+});
+
+it('says it started before the sync sweeps the downloads', async () => {
+	work.running = false;
+	vi.spyOn(window, 'postMessage').mockImplementation(((message: FromWorker) =>
+		work.swept.push(message.type)) as never);
+	await import('./worker');
+	const send = (message: ToWorker) =>
+		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
+
+	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'start' });
+	await vi.waitFor(() => expect(work.running).toBe(true));
+	work.swept = [];
+	work.finish();
+	await vi.waitFor(() => expect(work.swept).toEqual(['started', 'sweep']));
 });

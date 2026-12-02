@@ -472,3 +472,61 @@ test('a damaged sidecar is told apart from a damaged catalog', () => {
 	expect(detached.downloadsDamaged()).toBe(false);
 	detached.free();
 });
+
+test('a commit keeps the tracks, albums and artists it touched for reconcile, which takes a limit of them a call', () => {
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-touched.db')).toBe('ok');
+	catalog.pin('album', '101', 0);
+	catalog.sql('DELETE FROM dl.downloads');
+	const wanted = () => catalog.value('SELECT count(*) FROM dl.downloads WHERE wanted = 1');
+	const touched = ['track:1001', 'track:1003', 'album:101', 'artist:12'];
+	const golden = (parity('library.json') as Rows[]).filter(({ kind, id }) =>
+		touched.includes(`${kind}:${id}`)
+	);
+	const changes = golden.map(({ kind, id, tables }, at) => ({
+		position: 100 + at,
+		op: 'upsert',
+		kind,
+		id,
+		rows: tables
+	}));
+	catalog.stage('library:1', '1', JSON.stringify(changes));
+	expect(catalog.commit('library:1', 103n, 10)).toBe(true);
+
+	// One ID a call, whatever its kind: the tracks first.
+	expect(catalog.reconcile(1)).toBe(false);
+	expect(wanted()).toBe('1');
+	expect(catalog.reconcile(1)).toBe(false);
+	expect(wanted()).toBe('2');
+	expect(catalog.reconcile(1)).toBe(false);
+	expect(catalog.reconcile(1)).toBe(true);
+	catalog.free();
+});
+
+test('follows pins, answering those it marks gone, only when settled', () => {
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-follow.db')).toBe('ok');
+	catalog.pin('album', '102', 0);
+	catalog.stage(
+		'library:1',
+		'1',
+		JSON.stringify([{ position: 100, op: 'delete', kind: 'album', id: '102' }])
+	);
+	catalog.commit('library:1', 100n, 10);
+
+	expect(catalog.followPins(false)).toBe('[]');
+	expect(JSON.parse(catalog.followPins(true))).toEqual([{ kind: 'album', id: '102' }]);
+	expect(catalog.followPins(true)).toBe('[]');
+	catalog.free();
+});
+
+test('says whether it holds a write of its own the server has not answered', () => {
+	const catalog = device();
+	expect(catalog.unanswered()).toBe(false);
+	const like = [{ id: 'm1/0', name: 'like', args: { trackId: '1001', likedId: '9001' }, at: 1 }];
+	catalog.applyCalls('1', '1', JSON.stringify(like), false);
+	expect(catalog.unanswered()).toBe(true);
+	catalog.applyCalls('1', '1', JSON.stringify(like), true);
+	expect(catalog.unanswered()).toBe(false);
+	catalog.free();
+});

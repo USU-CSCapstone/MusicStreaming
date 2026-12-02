@@ -199,6 +199,15 @@ impl Catalog {
         Ok(serde_json::to_string(&calls)?)
     }
 
+    /// Whether the file holds a write `applyCalls` applied that the server has not answered.
+    pub fn unanswered(&self) -> Result<bool, JsError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM mutation_undo WHERE answered = 0 AND undo <> '')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// How many writes `applyCalls` applied that are not rewound.
     pub fn applied(&self) -> Result<u32, JsError> {
         Ok(self.conn.query_row(

@@ -379,6 +379,125 @@ async function catchUpPhase(rows, library) {
 	catalog.free();
 }
 
+/** The slicing of a sweep and of a reconcile, as the sync does. */
+const SWEEP_CHUNK = 2000;
+const SWEEP_MIN = 500;
+const SWEEP_MAX = 50_000;
+const RECONCILE_CHUNK = 100;
+const RECONCILE_MAX = 500;
+
+/**
+ * Measures how long the downloads' work holds the worker on `import.db`, with a sidecar attached as
+ * the sync does: a start with nothing pinned, sweeps with mixed pins, a library pin's sweep, and
+ * the reconcile after a slice of 500 tracks, with mixed pins and with the library pinned and every
+ * touched track's row to insert again (the worst case).
+ */
+async function downloadsPhase(rows, library) {
+	const section = 'downloads on import.db';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	/** The parsed answer to the query `name` of the library. */
+	const query = (name, params) =>
+		JSON.parse(catalog.query('1', library, name, JSON.stringify(params)));
+	/** The IDs of the first `n` items of the list `name`, a page of 100 at a time. */
+	const ids = (name, n) => {
+		const found = [];
+		for (let cursor; found.length < n;) {
+			const page = query(name, { limit: 100, cursor });
+			found.push(...page.items.map((item) => item.id));
+			if (!(cursor = page.nextCursor)) break;
+		}
+		return found.slice(0, n);
+	};
+	/** A whole sweep of the library in slices, as the sync runs one, and its holds of the worker. */
+	const sweep = () => {
+		let from = 0n;
+		return sliced(
+			(limit) => (from = catalog.sweep(library, from, limit)) === undefined,
+			SWEEP_CHUNK,
+			SWEEP_MAX,
+			SWEEP_MIN
+		);
+	};
+	/**
+	 * Applies the first 500 track changes of feed page `page` in one commit and times the
+	 * reconcile that follows it, as the sync runs one: the pins followed, then each transaction.
+	 * With `again`, the touched tracks' rows are deleted first, so every wanted one is inserted.
+	 */
+	const reconcile = async (page, again) => {
+		const response = await fetch(`/data/changes/${String(page).padStart(4, '0')}.json.gz`);
+		const text = await new Response(
+			response.body.pipeThrough(new DecompressionStream('gzip'))
+		).text();
+		const { changes, epoch } = JSON.parse(text);
+		const tracks = changes.filter((change) => change.kind === 'track').slice(0, RECONCILE_MAX);
+		if (again) {
+			catalog.sql(
+				`DELETE FROM dl.downloads WHERE track_id IN (${tracks.map((t) => t.id).join(',')})`
+			);
+		}
+		catalog.stage('library', epoch, JSON.stringify(tracks));
+		catalog.commit('library', BigInt(tracks.at(-1).position), RECONCILE_MAX);
+		const before = now();
+		catalog.followPins(false);
+		const followed = now() - before;
+		const holds = await sliced(
+			(limit) => catalog.reconcile(limit),
+			RECONCILE_CHUNK,
+			RECONCILE_MAX,
+			RECONCILE_CHUNK
+		);
+		return { followed, holds };
+	};
+	/** A row of the three reconciles' holds: pins followed, then the reconciles. */
+	const reconciles = async (label, pages, again) => {
+		const runs = [];
+		for (const page of pages) runs.push(await reconcile(page, again));
+		rows.push(
+			[section, `${label}: follow the pins`, runs.map(({ followed }) => ms(followed)).join(', ')],
+			[section, `${label}: reconcile`, holdsRow(runs.flatMap(({ holds }) => holds))]
+		);
+	};
+
+	const attachStart = now();
+	const attached = catalog.attachDownloads('dl-bench.db');
+	rows.push([section, `attach a new sidecar (${attached})`, ms(now() - attachStart)]);
+	// A start's sweep and what follows it, with nothing pinned: two checks of the sidecar.
+	rows.push([
+		section,
+		'start with nothing pinned',
+		timed(() => catalog.idle() && catalog.idle(), 20)
+	]);
+
+	const albums = ids('listAlbums', 200);
+	const artists = ids('listArtists', 50);
+	const pinned = ids('listTracks', 100);
+	const pinStart = now();
+	for (const id of albums) catalog.pin('album', id, Date.now());
+	for (const id of artists) catalog.pin('artist', id, Date.now());
+	for (const id of pinned) catalog.pin('track', id, Date.now());
+	rows.push([
+		section,
+		`pin ${albums.length} albums, ${artists.length} artists, ${pinned.length} tracks`,
+		ms(now() - pinStart)
+	]);
+	rows.push(
+		[section, 'sweep, mixed pins, rows to insert', holdsRow(await sweep())],
+		[section, 'sweep, mixed pins, steady', holdsRow(await sweep())]
+	);
+	await reconciles('500 touched tracks, mixed pins', [0, 1, 2], false);
+
+	catalog.pin('library', library, Date.now());
+	rows.push(
+		[section, 'pin the library: its sweep', holdsRow(await sweep())],
+		[section, 'sweep, library pinned, steady', holdsRow(await sweep())]
+	);
+	await reconciles('500 touched tracks, library pinned, every row inserted', [3, 4, 5], true);
+	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
+	catalog.free();
+}
+
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */
 self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 	const rows = [];
@@ -394,6 +513,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await recipePhase(rows, library);
 		} else if (phase === 'catchUp') {
 			await catchUpPhase(rows, library);
+		} else if (phase === 'downloads') {
+			await downloadsPhase(rows, library);
 		} else {
 			await queryPhase(rows, db, spawned, library);
 		}
