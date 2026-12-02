@@ -44,14 +44,10 @@ impl IndexBuilder {
         self.kinds.push(document.kind);
         let group = match document.group {
             None => 0,
-            Some(group) => match self.group_numbers.get(group.as_str()) {
-                Some(&number) => number,
-                None => {
-                    let next = self.group_numbers.len() as u32 + 1;
-                    self.group_numbers.insert(group.into(), next);
-                    next
-                }
-            },
+            Some(group) => {
+                let next = self.group_numbers.len() as u32 + 1;
+                *self.group_numbers.entry(group.into()).or_insert(next)
+            }
         };
         self.groups_of.push(group);
         self.weights.push(document.weight);
