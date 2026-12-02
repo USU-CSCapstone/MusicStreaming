@@ -1,11 +1,19 @@
 <script lang="ts">
-	// ⋯ beside a detail page's Play, and on a card, which opens the actions for the whole album,
-	// artist, or playlist: queue it, or add it to a playlist.
+	// ⋯ beside a detail page's Play, on a card, and on a search's top result, which opens the actions
+	// for what it stands for: queue it, or add it to a playlist, and for one song like or hide it.
 	import type { Adding } from '$lib/adding.svelte';
+	import type { TrackSummary } from '$lib/api/types';
 	import AddToPlaylistMenu from './AddToPlaylistMenu.svelte';
 	import Icon from './Icon.svelte';
 
-	let { what }: { what: Adding } = $props();
+	let {
+		what,
+		song
+	}: {
+		what: Adding;
+		/** The one song `what` is, which the menu also offers to like and hide. */
+		song?: TrackSummary;
+	} = $props();
 
 	let button = $state<HTMLButtonElement>();
 	let open = $state(false);
@@ -30,7 +38,7 @@
 	<Icon name="more" size={18} />
 </button>
 {#if open && button}
-	<AddToPlaylistMenu {what} anchor={button} onclose={close} />
+	<AddToPlaylistMenu {what} {song} anchor={button} onclose={close} />
 {/if}
 
 <style>

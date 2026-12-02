@@ -122,7 +122,7 @@
 				disabled={missing}
 				onclick={play}
 			/>
-			{#if adding}<AddToPlaylistButton what={adding} />{/if}
+			{#if adding}<AddToPlaylistButton what={adding} song={track ?? undefined} />{/if}
 		</div>
 	</div>
 </section>

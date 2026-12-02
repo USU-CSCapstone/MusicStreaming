@@ -17,7 +17,8 @@ vi.mock('$lib/api/client', async (actual) => ({
 	listTracks: (_f: unknown, _l: string, query: Record<string, unknown>) => {
 		fake.listed.push(query);
 		return fake.tracks();
-	}
+	},
+	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
 }));
 
 const { toaster } = await import('$lib/toast.svelte');
@@ -135,6 +136,17 @@ describe('TopResult.svelte', () => {
 		await vi.waitFor(() => expect(toaster.current?.message).toBe("Couldn't play Blue Album."));
 		expect(fake.plays).toEqual([]);
 		expect(acted).not.toHaveBeenCalled();
+	});
+
+	it('offers to like and hide a song, as its row does', async () => {
+		const song = track('5', "Say It Ain't So");
+		render(TopResult, {
+			props: { result: { type: 'track', track: song }, context, from, onact: vi.fn() }
+		});
+
+		await page.getByRole('button', { name: "Actions for “Say It Ain't So”" }).click();
+		await expect.element(page.getByRole('menuitem', { name: 'Add to Liked Songs' })).toBeVisible();
+		await expect.element(page.getByRole('menuitem', { name: 'Hide song' })).toBeVisible();
 	});
 
 	it('offers the actions for what it is', async () => {
