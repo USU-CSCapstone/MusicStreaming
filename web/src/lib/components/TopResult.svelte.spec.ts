@@ -228,10 +228,10 @@ describe('TopResult.svelte', () => {
 
 	it('plays a playlist from its first song, leaving out what was hidden, and keeps the search', async () => {
 		const acted = vi.fn();
-		const [one, hidden, two] = [track('7', 'One'), track('8', 'Gone'), track('9', 'Two')];
-		(hidden as { hidden?: true }).hidden = true;
+		const [one, gone, two] = [track('7', 'One'), track('8', 'Gone'), track('9', 'Two')];
+		// The caller's hide is on the playlist's item, not its track.
 		fake.items = async () => ({
-			items: [{ track: one }, { track: hidden }, { track: two }],
+			items: [{ track: one }, { track: gone, hidden: true }, { track: two }],
 			nextCursor: null,
 			total: 3
 		});
