@@ -176,6 +176,21 @@ impl Catalog {
         Ok(done)
     }
 
+    /// Marks, before a change to the playlists or the hidden tracks, the tracks it may change the
+    /// wants of, as [`downloads::scope_mark`] does.
+    #[wasm_bindgen(js_name = scopeMark)]
+    pub fn scope_mark(&self) -> Result<(), JsError> {
+        Ok(downloads::scope_mark(&self.conn)?)
+    }
+
+    /// Recomputes at most `limit` of the tracks the change since `scopeMark` moved into or out of
+    /// the marked sets, as [`downloads::scope_reconcile`] does, and answers how many remain.
+    #[wasm_bindgen(js_name = scopeReconcile)]
+    pub fn scope_reconcile(&self, limit: u32) -> Result<u32, JsError> {
+        let remaining = downloads::scope_reconcile(&self.conn, limit)?;
+        Ok(u32::try_from(remaining).unwrap_or(u32::MAX))
+    }
+
     /// Keeps the pins on their entities as [`downloads::follow_pins`] does, marking one gone only
     /// when `settled`, a track a re-pointed pin un-wants stamped `now`, and answers JSON text of
     /// those marked gone now: `[{"kind", "id"}]`.
