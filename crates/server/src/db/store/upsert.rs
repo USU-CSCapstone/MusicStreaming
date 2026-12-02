@@ -209,19 +209,34 @@ fn replace_tags(
     Ok(())
 }
 
-/// Replaces track `id`'s lyrics with `lyrics`, or removes them when it is `None`.
+/// Replaces track `id`'s lyrics with `lyrics`, or removes them when it is `None`. Lyrics
+/// rewritten as they were are left alone and raise nothing, so rescanning a file does not make a
+/// device download its lyrics again; any other change raises the track's `extras_rev`.
 fn replace_lyrics(tx: &Transaction<'_>, lib: i64, id: i64, lyrics: Option<&Lyrics>) -> Result<()> {
-    tx.prepare_cached("DELETE FROM track_lyrics WHERE track_id = ?1")?.execute([id])?;
-    if let Some(lyrics) = lyrics {
-        let (plain, synced) = match lyrics {
-            Lyrics::Plain(text) => (Some(text), None),
-            Lyrics::Synced(lines) => (None, Some(Json(lines))),
-        };
-        tx.prepare_cached(
-            "INSERT INTO track_lyrics (library_id, track_id, plain, synced) \
-             VALUES (?1, ?2, ?3, ?4)",
+    let Some(lyrics) = lyrics else {
+        let removed =
+            tx.prepare_cached("DELETE FROM track_lyrics WHERE track_id = ?1")?.execute([id])?;
+        return raise_extras_rev(tx, id, removed);
+    };
+    let (plain, synced) = match lyrics {
+        Lyrics::Plain(text) => (Some(text), None),
+        Lyrics::Synced(lines) => (None, Some(Json(lines))),
+    };
+    let changed = tx
+        .prepare_cached(
+        "INSERT INTO track_lyrics (library_id, track_id, plain, synced) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT (track_id) DO UPDATE SET plain = excluded.plain, synced = excluded.synced \
+         WHERE plain IS NOT excluded.plain OR synced IS NOT excluded.synced",
         )?
         .execute(params![lib, id, plain, synced])?;
+    raise_extras_rev(tx, id, changed)
+}
+
+/// Raises track `id`'s `extras_rev` by one when `changed` rows of its lyrics changed.
+fn raise_extras_rev(tx: &Transaction<'_>, id: i64, changed: usize) -> Result<()> {
+    if changed > 0 {
+        tx.prepare_cached("UPDATE tracks SET extras_rev = extras_rev + 1 WHERE id = ?1")?
+            .execute([id])?;
     }
     Ok(())
 }
