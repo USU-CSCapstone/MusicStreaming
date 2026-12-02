@@ -35,6 +35,29 @@ fn album_lufs(store: &SqliteStore) -> Option<f64> {
         .map(|l| (l * 10.0).round() / 10.0)
 }
 
+/// Every track's audio hash and audio revision, by path.
+fn revisions(store: &SqliteStore) -> Vec<(Option<Vec<u8>>, i64)> {
+    store
+        .db()
+        .read_blocking(|conn| {
+            conn.prepare("SELECT audio_hash, audio_rev FROM tracks ORDER BY path")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+        .unwrap()
+}
+
+/// A measured result whose audio hash is `byte` repeated.
+fn hashed(byte: u8) -> AnalysisResult {
+    AnalysisResult { audio_hash: Some([byte; 32]), ..measured(-10.0) }
+}
+
+/// Puts every track back at analyzer version 1, as a release with a newer analyzer finds them.
+fn age_analysis(store: &SqliteStore) {
+    let aged = "UPDATE tracks SET analyzer_version = 1";
+    store.db().write_blocking(move |tx| tx.execute(aged, [])).unwrap();
+}
+
 /// A result that measured `lufs`, a peak of -1 dBTP, and a waveform.
 fn measured(lufs: f64) -> AnalysisResult {
     AnalysisResult {
@@ -79,9 +102,86 @@ fn a_result_for_replaced_audio_writes_nothing() {
 
     testing::replace_audio(&file.path, "Track 1");
     assert_eq!(testing::scan_library(&store, &lib).progress.updated, 1);
-    store.store_analysis(lib.id, picked, measured(-10.0)).unwrap();
+    assert_eq!(revisions(&store), [(None, 1)], "replaced before its first analysis");
+    store.store_analysis(lib.id, picked, hashed(1)).unwrap();
     assert_eq!(analysis(&store), [("A/X/01 - Track 1.wav".to_owned(), 0, None, None, false)]);
+    assert_eq!(revisions(&store), [(None, 1)]);
     assert_eq!(store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap().len(), 1);
+}
+
+/// A first analysis stores its hash and raises nothing, and a newer analyzer's replaces the hash
+/// and raises nothing either.
+#[test]
+fn a_first_analysis_and_a_newer_analyzers_raise_nothing() {
+    let (_tmp, store, lib, _) = scanned_album(1);
+    let pick = || store.next_unanalyzed(lib.id, ANALYZER_VERSION, 1).unwrap().remove(0).0;
+    store.store_analysis(lib.id, pick(), hashed(1)).unwrap();
+    assert_eq!(revisions(&store), [(Some(vec![1; 32]), 0)]);
+
+    age_analysis(&store);
+    store.store_analysis(lib.id, pick(), hashed(2)).unwrap();
+    assert_eq!(revisions(&store), [(Some(vec![2; 32]), 0)]);
+}
+
+/// A file found changed keeps its hash, and the analysis that follows raises the revision once
+/// when its hash differs (replaced audio) and not when it is the same (a retag). A newer
+/// analyzer's result after that raises nothing more, and neither does an empty result for a file
+/// judged broken after it changed, which drops the hash.
+#[test]
+fn a_changed_file_raises_the_revision_only_when_its_hash_differs() {
+    let (_tmp, store, lib, root) = scanned_album(2);
+    for (track, _) in store.next_unanalyzed(lib.id, ANALYZER_VERSION, 2).unwrap() {
+        store.store_analysis(lib.id, track, hashed(1)).unwrap();
+    }
+    let (one, two) = (root.join("A/X/01 - Track 1.wav"), root.join("A/X/02 - Track 2.wav"));
+    testing::replace_audio(&one, "Track 1");
+    testing::tag_wav(&two, "Track Two", "A", "X");
+    assert_eq!(testing::scan_library(&store, &lib).progress.updated, 2);
+    let kept = Some(vec![1; 32]);
+    assert_eq!(revisions(&store), [(kept.clone(), 0), (kept.clone(), 0)], "kept at the scan");
+
+    for (track, file) in store.next_unanalyzed(lib.id, ANALYZER_VERSION, 2).unwrap() {
+        let result = if file.path == one { hashed(2) } else { hashed(1) };
+        store.store_analysis(lib.id, track, result).unwrap();
+    }
+    assert_eq!(revisions(&store), [(Some(vec![2; 32]), 1), (kept, 0)]);
+
+    age_analysis(&store);
+    for (track, _) in store.next_unanalyzed(lib.id, ANALYZER_VERSION, 2).unwrap() {
+        store.store_analysis(lib.id, track, hashed(3)).unwrap();
+    }
+    assert_eq!(revisions(&store), [(Some(vec![3; 32]), 1), (Some(vec![3; 32]), 0)]);
+
+    testing::replace_audio(&two, "Track Two");
+    assert_eq!(testing::scan_library(&store, &lib).progress.updated, 1);
+    let (track, _) = store.next_unanalyzed(lib.id, ANALYZER_VERSION, 1).unwrap().remove(0);
+    store.store_analysis(lib.id, track, AnalysisResult::empty(ANALYZER_VERSION)).unwrap();
+    assert_eq!(revisions(&store)[1], (None, 0), "a file judged broken raises nothing");
+}
+
+/// A file found changed with no hash to compare raises the revision at the scan: one never
+/// analyzed, and one judged broken, whose result has no hash and raises nothing. The analysis
+/// that follows raises nothing more.
+#[test]
+fn a_changed_file_without_a_hash_raises_the_revision_at_the_scan() {
+    let (_tmp, store, lib, root) = scanned_album(2);
+    let (one, two) = (root.join("A/X/01 - Track 1.wav"), root.join("A/X/02 - Track 2.wav"));
+    for (track, file) in store.next_unanalyzed(lib.id, ANALYZER_VERSION, 2).unwrap() {
+        if file.path == two {
+            store.store_analysis(lib.id, track, AnalysisResult::empty(ANALYZER_VERSION)).unwrap();
+        }
+    }
+    assert_eq!(revisions(&store), [(None, 0), (None, 0)]);
+
+    testing::replace_audio(&one, "Track 1");
+    testing::replace_audio(&two, "Track 2");
+    assert_eq!(testing::scan_library(&store, &lib).progress.updated, 2);
+    assert_eq!(revisions(&store), [(None, 1), (None, 1)]);
+
+    for (track, _) in store.next_unanalyzed(lib.id, ANALYZER_VERSION, 2).unwrap() {
+        store.store_analysis(lib.id, track, hashed(1)).unwrap();
+    }
+    assert_eq!(revisions(&store), [(Some(vec![1; 32]), 1), (Some(vec![1; 32]), 1)]);
 }
 
 /// Tracks analyzed by versions 1 and 2, whose waveforms this server does not read (linear values
