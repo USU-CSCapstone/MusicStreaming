@@ -22,7 +22,7 @@ function ask(page: Page, request: object) {
 				const reply = `jewelcase-catalog-reply-${id}`;
 				const answers = new BroadcastChannel(reply);
 				const send = () =>
-					channel.postMessage({ protocol: 2, type: 'request', id, reply, request });
+					channel.postMessage({ protocol: 3, type: 'request', id, reply, request });
 				answers.onmessage = ({ data }) => {
 					if (data.id !== id) return;
 					clearInterval(timer);
@@ -66,7 +66,7 @@ function ownerState(page: Page) {
 					};
 					const timer = setTimeout(() => done(null as never), 1000);
 					channel.onmessage = ({ data }) => data.type === 'state' && done(data.state);
-					channel.postMessage({ protocol: 2, type: 'who' });
+					channel.postMessage({ protocol: 3, type: 'who' });
 				}
 			)
 	);
