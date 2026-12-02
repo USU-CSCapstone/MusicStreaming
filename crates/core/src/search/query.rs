@@ -85,7 +85,7 @@ impl Index {
         if limit == 0 {
             return Vec::new();
         }
-        let mut sections: Vec<(Score, u32, Section)> = Vec::new();
+        let mut sections: Vec<(Score, Section)> = Vec::new();
         for mut hits in self.matches(query, kinds, keep) {
             let Some(&(_, d)) = hits.first() else {
                 continue;
@@ -95,11 +95,12 @@ impl Index {
             best(&mut hits, limit);
             let ids = self.hit_ids(&hits);
             let section = Section { kind, group: self.group(group), ids, total };
-            sections.push((hits[0].0, group, section));
+            sections.push((hits[0].0, section));
         }
-        // Groups compare as their indexes do, since they are sorted.
-        sections.sort_by(|(a, g, x), (b, h, y)| a.cmp(b).then(x.kind.cmp(&y.kind)).then(g.cmp(h)));
-        sections.into_iter().map(|(_, _, section)| section).collect()
+        // By each one's best match. The slots come in kind order, and a kind's groups in the
+        // groups' order, so the sort, which is stable, leaves sections that tie in that order.
+        sections.sort_by_key(|(score, _)| *score);
+        sections.into_iter().map(|(_, section)| section).collect()
     }
 
     /// The best `limit` matches for `query` of `kind`, and of `group` for a kind that has groups,
