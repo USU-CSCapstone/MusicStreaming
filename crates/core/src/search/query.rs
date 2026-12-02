@@ -29,8 +29,8 @@ fn leading_article<T>(words: &[T], is_article: impl Fn(&T) -> bool) -> usize {
     usize::from(words.len() > 1 && is_article(&words[0]))
 }
 
-/// One index's section, as [`Union`](super::Union) merges it: its best matches with their ranks and IDs, best
-/// first, and how many matched in all.
+/// One index's section, as [`Union`](super::Union) merges it: its best matches with their ranks
+/// and IDs, best first, and how many matched in all.
 pub(super) struct RankedSection {
     pub(super) kind: Kind,
     pub(super) group: Option<String>,
@@ -153,8 +153,8 @@ impl Index {
     }
 
     /// Each section's best `limit` matches for `query` of each of `kinds` that `keep` keeps,
-    /// with their ranks, best first, and how many matched in all: what [`Union`](super::Union) merges with
-    /// another index's.
+    /// with their ranks, best first, and how many matched in all: what [`Union`](super::Union)
+    /// merges with another index's.
     pub(super) fn ranked_sections(
         &self,
         query: &str,
@@ -173,8 +173,8 @@ impl Index {
             .collect()
     }
 
-    /// As [`Index::page`], with each match's rank, and up to `limit` of them: what [`Union`]
-    /// merges with another index's page.
+    /// As [`Index::page`], with each match's rank, and up to `limit` of them: what
+    /// [`Union`](super::Union) merges with another index's page.
     pub(super) fn ranked_page(
         &self,
         query: &str,
