@@ -526,9 +526,9 @@ fn indexes_searched_as_one_find_what_one_index_of_them_all_would() {
     let documents = corpus();
     let whole = Index::build(documents.clone());
     let keep = |kind: Kind, id: i64| kind != Kind::Album || id % 4 != 2;
-    // Split by kind as the server splits them, and every other way.
-    let splits: [fn(&Document) -> bool; 3] =
-        [|doc| doc.kind == Kind::Playlist, |doc| doc.id % 2 == 0, |doc| doc.id < 10];
+    // Split by kind as the server splits them, every other way, and all to one side.
+    let splits: [fn(&Document) -> bool; 4] =
+        [|doc| doc.kind == Kind::Playlist, |doc| doc.id % 2 == 0, |doc| doc.id < 10, |_| true];
     for split in splits {
         let (one, other): (Vec<_>, Vec<_>) = documents.iter().cloned().partition(split);
         let (one, other) = (Index::build(one), Index::build(other));
