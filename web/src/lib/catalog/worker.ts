@@ -88,7 +88,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 				});
 				post({ type: 'started', found });
 				// Only now, so a start never waits for it.
-				sync.sweep();
+				void sync.sweep();
 			} else if (data.type === 'message') sync.message(data.message);
 			else if (data.type === 'pause') {
 				pausing = true;

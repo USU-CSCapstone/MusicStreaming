@@ -191,6 +191,11 @@ export type Options = {
 	 */
 	downloadsLost?: (libraryId: string) => Promise<void> | void;
 	/**
+	 * Told of a library's pins found gone, each once: its entity was deleted with nothing to follow.
+	 * The page tells the user of them.
+	 */
+	pinsGone?: (libraryId: string, pins: { kind: string; id: string }[]) => void;
+	/**
 	 * The writes of the mutations the log holds for a library, in the order they were made: what the
 	 * device shows over the server's rows until each is answered (`$lib/sync`).
 	 */
@@ -274,11 +279,6 @@ export class CatalogSync {
 	 * downloads are unavailable (`newer`, `failed`, or `damaged` until it is replaced).
 	 */
 	readonly sidecars = new Map<string, Attached>();
-	/**
-	 * The pins found gone, each once: its entity was deleted with nothing to follow. Kept for the
-	 * page to tell the user of.
-	 */
-	readonly gonePins: { library: string; kind: string; id: string }[] = [];
 
 	#api: string;
 	#user: string;
@@ -288,6 +288,9 @@ export class CatalogSync {
 	#changed: (libraryId: string, kinds: readonly Kind[]) => void;
 	#lost: (libraryId: string) => Promise<void> | void;
 	#downloadsLost: (libraryId: string) => Promise<void> | void;
+	#pinsGone: (libraryId: string, pins: { kind: string; id: string }[]) => void;
+	/** The libraries whose next sweep an unpin asked for, which stamps what it un-wants 0. */
+	#unpinned = new Set<string>();
 	#pending: (libraryId: string) => Promise<Call[]>;
 	#state: (libraries: Record<string, LibraryState>) => void;
 	#heavy: (heavy: boolean) => void;
@@ -348,6 +351,7 @@ export class CatalogSync {
 		heavy = () => {},
 		lost = () => {},
 		downloadsLost = () => {},
+		pinsGone = () => {},
 		pending = async () => []
 	}: Options) {
 		this.#api = api;
@@ -360,6 +364,7 @@ export class CatalogSync {
 		this.#heavy = heavy;
 		this.#lost = lost;
 		this.#downloadsLost = downloadsLost;
+		this.#pinsGone = pinsGone;
 		this.#pending = pending;
 	}
 
@@ -426,12 +431,15 @@ export class CatalogSync {
 	}
 
 	/**
-	 * Sweeps the downloads of every library on the device, which repairs what a worker closed
-	 * between a slice and its reconcile left. The worker asks for it once it has said it started,
-	 * so a device with many downloads never runs out the time an owner has to start.
+	 * Sweeps the downloads of the libraries `ids`, every library on the device by default, and
+	 * resolves once they are over. At the start it repairs what a worker closed between a slice and
+	 * its reconcile left; the worker asks for it once it has said it started, so a device with many
+	 * downloads never runs out the time an owner has to start. After a pin it works out the tracks
+	 * the pin reaches, and after an unpin, `unpinned`, it stamps those it no longer reaches to go at
+	 * once.
 	 */
-	sweep() {
-		for (const id of this.catalogs.keys()) this.#sweep(id);
+	async sweep(ids = [...this.catalogs.keys()], unpinned = false) {
+		await Promise.all(ids.map((id) => this.#sweep(id, unpinned)));
 	}
 
 	/**
@@ -1031,15 +1039,9 @@ export class CatalogSync {
 					done = catalog.commit(feed, through, limit);
 					if (feed === LIBRARY) this.#commits.set(catalog, (this.#commits.get(catalog) ?? 0) + 1);
 					limit = Math.max(APPLY_CHUNK, slice(limit, performance.now() - started, APPLY_MAX));
+					if (feed === LIBRARY) await this.#reconcile(id, catalog, stale);
 				} catch (error) {
 					throw fail(error);
-				}
-				if (feed === LIBRARY) {
-					try {
-						await this.#reconcile(id, catalog, stale);
-					} catch (error) {
-						throw fail(error);
-					}
 				}
 				if (done) {
 					// Readable again only once neither feed's changes are left part-way in it.
@@ -1072,19 +1074,20 @@ export class CatalogSync {
 			await new Promise((resolve) => setTimeout(resolve));
 			await this.#queue;
 			if (stale()) return;
-			this.#followPins(id, catalog, this.#deletable(id));
+			// Inside the apply the deletion gate is closed, so no pin is marked gone here.
+			catalog.followPins(false, Date.now());
 			for (let limit = RECONCILE_CHUNK; ;) {
 				await new Promise((resolve) => setTimeout(resolve));
 				await this.#queue;
 				if (stale()) return;
 				const started = performance.now();
-				if (catalog.reconcile(limit)) return;
+				if (catalog.reconcile(limit, Date.now())) return;
 				limit = Math.max(RECONCILE_CHUNK, slice(limit, performance.now() - started, RECONCILE_MAX));
 			}
 		} catch (error) {
 			if (damaged(error)) throw error;
 			this.#fail(error);
-			this.#sweep(id);
+			void this.#sweep(id);
 		}
 	}
 
@@ -1096,19 +1099,15 @@ export class CatalogSync {
 	#settle(id: string, catalog: Catalog) {
 		if (this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok') return;
 		try {
-			if (!catalog.idle() && this.#deletable(id)) this.#followPins(id, catalog, true);
+			if (catalog.idle() || !this.deletable(id)) return;
+			const gone = JSON.parse(catalog.followPins(true, Date.now())) as {
+				kind: string;
+				id: string;
+			}[];
+			if (gone.length > 0) this.#pinsGone(id, gone);
 		} catch (error) {
 			this.#fail(error);
 		}
-	}
-
-	/**
-	 * Keeps the pins of library `id`'s file `catalog` on their entities, marking one gone only when
-	 * `settled`, and keeps those marked gone for the page.
-	 */
-	#followPins(id: string, catalog: Catalog, settled: boolean) {
-		const gone = JSON.parse(catalog.followPins(settled)) as { kind: string; id: string }[];
-		for (const pin of gone) this.gonePins.push({ library: id, ...pin });
 	}
 
 	/**
@@ -1120,7 +1119,7 @@ export class CatalogSync {
 	 * answered. That is read from the file, not the log, which empties before the rebase that may
 	 * take the write back.
 	 */
-	#deletable(id: string) {
+	deletable(id: string) {
 		const catalog = this.catalogs.get(id);
 		return (
 			catalog !== undefined &&
@@ -1132,17 +1131,14 @@ export class CatalogSync {
 		);
 	}
 
-	/** Whether library `id`'s deletion gate is open ([`#deletable`](#deletable)). */
-	deletable(id: string) {
-		return this.#deletable(id);
-	}
-
 	/**
-	 * Sweeps library `id`'s downloads once the sweep under way, if any, is over, and then gives up
-	 * the pins it may have left gone ([`#settle`](#settle)).
+	 * Sweeps library `id`'s downloads, from its first track again once the sweep under way, if any,
+	 * is over, and then gives up the pins it may have left gone ([`#settle`](#settle)). `unpinned`
+	 * where an unpin asks for it. Resolves once it is over.
 	 */
-	#sweep(id: string) {
-		void this.#run(SWEEP(id), () => this.#sweepLibrary(id), true).then(() => {
+	#sweep(id: string, unpinned = false) {
+		if (unpinned) this.#unpinned.add(id);
+		return this.#run(SWEEP(id), () => this.#sweepLibrary(id), true).then(() => {
 			const catalog = this.catalogs.get(id);
 			if (catalog) this.#settle(id, catalog);
 		});
@@ -1152,10 +1148,12 @@ export class CatalogSync {
 	 * Recomputes every download of library `id` from its file, in slices of track IDs sized to take
 	 * about `SLICE_MS`, each after any apply under way, the worker answering between them. Stops
 	 * where the file is swapped, closed or has no downloads to keep. A sidecar found damaged is
-	 * replaced.
+	 * replaced. A track it un-wants is stamped now, so it waits out a library change that may want
+	 * it again, or 0 to go at once once an unpin has asked for a sweep, this one or the next.
 	 */
 	async #sweepLibrary(id: string) {
 		const catalog = this.catalogs.get(id);
+		const unpinned = this.#unpinned.delete(id);
 		let limit = SWEEP_CHUNK;
 		for (let from: bigint | undefined = 0n; from !== undefined;) {
 			await new Promise((resolve) => setTimeout(resolve));
@@ -1165,7 +1163,8 @@ export class CatalogSync {
 			const started = performance.now();
 			try {
 				if (catalog.idle()) return;
-				from = catalog.sweep(id, from, limit);
+				const stamp = unpinned || this.#unpinned.has(id) ? 0 : Date.now();
+				from = catalog.sweep(id, from, limit, stamp);
 			} catch (error) {
 				if (damaged(error) && (await this.#sidecarDamaged(id, catalog))) return;
 				throw error;
@@ -1582,7 +1581,7 @@ export class CatalogSync {
 		this.catalogs.set(id, catalog);
 		this.#attach(id, catalog);
 		// A new copy may bring a newer revision or lose a track, as a feed slice may.
-		this.#sweep(id);
+		void this.#sweep(id);
 		this.#noRoom.delete(id);
 		this.#publish();
 		await this.#removeFiles(id, file);
