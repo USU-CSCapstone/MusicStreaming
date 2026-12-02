@@ -155,7 +155,7 @@ impl Index {
             let Some(&(_, d)) = hits.first() else {
                 continue;
             };
-            let (kind, group) = (self.kinds[d as usize], self.groups_of[d as usize]);
+            let (kind, group) = (self.kinds[d as usize], self.group_of(d));
             let total = hits.len();
             best(&mut hits, limit);
             let hits = hits.iter().map(|&(score, d)| (self.rank(score, d), self.ids[d as usize]));
