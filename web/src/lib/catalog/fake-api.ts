@@ -51,7 +51,7 @@ export class FakeApi {
 	/** The server's run, and the runs it can go on from. */
 	#epoch = '1';
 	#epochs = new Set(['1']);
-	#failures: { match: string; after: number; status: number }[] = [];
+	#failures: { match: string; after: number; status: number; signed: boolean }[] = [];
 	#building = 0;
 	#wrongEtags = 0;
 	#bodyHeld: { release: () => void; reached: boolean } | undefined;
@@ -129,10 +129,11 @@ export class FakeApi {
 	}
 
 	/**
-	 * Answers requests whose path contains `match` with `status`, once `after` have been answered.
+	 * Answers requests whose path contains `match` with `status`, once `after` have been answered;
+	 * unless `signed`, without naming the account, as a reverse proxy in front of the server does.
 	 */
-	failAfter(match: string, after: number, status = 500) {
-		this.#failures.push({ match, after, status });
+	failAfter(match: string, after: number, status = 500, signed = true) {
+		this.#failures.push({ match, after, status, signed });
 	}
 
 	/** Stops failing. */
@@ -223,9 +224,11 @@ export class FakeApi {
 				path.includes(f.match) && this.requests.filter((r) => r.includes(f.match)).length > f.after
 		);
 		// Answered when asked, though delivered when released.
-		const response = this.#signed(
-			failure ? problem(failure.status) : this.#answer(url, new Headers(init?.headers))
-		);
+		const response = failure
+			? failure.signed
+				? this.#signed(problem(failure.status))
+				: problem(failure.status)
+			: this.#signed(this.#answer(url, new Headers(init?.headers)));
 		const held = this.#held;
 		if (held && path.includes(held.match) && !held.reached) {
 			held.reached = true;
