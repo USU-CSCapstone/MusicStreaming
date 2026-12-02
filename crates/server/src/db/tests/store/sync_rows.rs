@@ -46,10 +46,8 @@ const SERVER_ONLY: &[(&str, &[&str])] = &[
             "analyzer_version",
             "artist_image_id",
             "audio_hash",
-            "audio_rev",
             "biography_id",
             "compilation",
-            "extras_rev",
             "file_album_artist_sort_key",
             "file_album_sort_key",
             "file_artist_sort_key",
@@ -189,7 +187,7 @@ fn the_device_schema_changes_only_with_its_version() {
     let hash = format!("{:x}", Sha256::digest(SCHEMA));
     assert_eq!(
         (SCHEMA_VERSION, hash.as_str()),
-        (9, "fdc109151b789ec3ccee1bab13e1a0110f77c626e3a2dc2163b1810df1dc97ff"),
+        (10, "89eedfc4716cc99c4164572a5c62684974bd803e42967e84d6b21345874f3b1a"),
         "schema.sql changed: raise SCHEMA_VERSION, and pin its new hash here"
     );
 }
@@ -291,6 +289,33 @@ fn ids_travel_as_strings_and_blobs_as_base64() {
     let image = &wire["tables"]["images"][0];
     assert_eq!(image["id"], track["image_id"], "the track's image_id");
     assert_eq!(image["placeholder"], "AP8Q", "the placeholder");
+}
+
+/// A raised `audio_rev` and a raised `extras_rev` leave in the track's rows and reach a device.
+#[test]
+fn a_tracks_revisions_travel_to_a_device() {
+    let (_tmp, store) = fixture();
+    let device = device();
+    store
+        .db()
+        .write_blocking(|tx| tx.execute("UPDATE tracks SET audio_rev = 3, extras_rev = 5", []))
+        .unwrap();
+    let wire = store
+        .db()
+        .read_blocking(|conn| {
+            let id: i64 =
+                conn.query_row("SELECT id FROM tracks WHERE title = 'One'", [], |r| r.get(0))?;
+            let rows = export(conn, 1, Kind::Track, &id.to_string(), 0).unwrap().unwrap();
+            Ok(serde_json::to_value(rows).unwrap())
+        })
+        .unwrap();
+    let track = &wire["tables"]["tracks"][0];
+    assert_eq!((&track["audio_rev"], &track["extras_rev"]), (&3.into(), &5.into()));
+    apply(&device, &serde_json::from_value(wire).unwrap()).unwrap();
+    let on_device: (i64, i64) = device
+        .query_row("SELECT audio_rev, extras_rev FROM tracks", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!(on_device, (3, 5));
 }
 
 #[test]
