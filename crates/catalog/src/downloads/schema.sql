@@ -37,7 +37,10 @@ CREATE TABLE dl.downloads (
     attempts   INTEGER NOT NULL DEFAULT 0,
     -- When a failed row may be tried again; 0 for at once
     retry_at   INTEGER NOT NULL DEFAULT 0,
-    error      TEXT
+    error      TEXT,
+    -- When the row last went unwanted, in ms: 0 for at once, a time for the deletion pass to give
+    -- a library change its grace (D51); NULL while wanted
+    unwanted_at INTEGER
 ) STRICT;
 
 -- The work queue: the wanted rows still to fetch, soonest first
