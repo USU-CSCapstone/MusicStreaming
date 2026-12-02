@@ -18,9 +18,14 @@ vi.mock('$lib/api/client', async (actual) => ({
 		fake.listed.push(query);
 		return fake.tracks();
 	},
-	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
+	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 }),
+	hideTrack: async () => {},
+	unhideTrack: async () => {}
 }));
 
+const { marks } = await import('$lib/marks.svelte');
+const { sender } = await import('$lib/sync/sender');
+const { memoryEnv } = await import('$lib/sync/store');
 const { toaster } = await import('$lib/toast.svelte');
 const { default: TopResult } = await import('./TopResult.svelte');
 
@@ -147,6 +152,33 @@ describe('TopResult.svelte', () => {
 		await page.getByRole('button', { name: "Actions for “Say It Ain't So”" }).click();
 		await expect.element(page.getByRole('menuitem', { name: 'Add to Liked Songs' })).toBeVisible();
 		await expect.element(page.getByRole('menuitem', { name: 'Hide song' })).toBeVisible();
+	});
+
+	it('is gone once its song is hidden, and back with Undo', async () => {
+		marks.clear();
+		sender.start('1', { env: memoryEnv() });
+		try {
+			render(TopResult, {
+				props: {
+					result: { type: 'track', track: track('5', "Say It Ain't So") },
+					context,
+					from,
+					onact: vi.fn()
+				}
+			});
+			const top = page.getByRole('region', { name: 'Top result' });
+			await expect.element(top).toBeVisible();
+
+			await page.getByRole('button', { name: "Actions for “Say It Ain't So”" }).click();
+			await page.getByRole('menuitem', { name: 'Hide song' }).click();
+			expect(marks.hidden('1', '5')).toBe(true);
+			await expect.element(top).not.toBeInTheDocument();
+
+			toaster.current?.action?.run();
+			await expect.element(top).toBeVisible();
+		} finally {
+			sender.stop();
+		}
 	});
 
 	it('offers the actions for what it is', async () => {
