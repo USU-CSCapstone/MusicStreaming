@@ -285,6 +285,9 @@ export async function restoreKeptQueue(
 /** The signed-in user; kept for starting offline. */
 export const getMe = (f: Fetch) => kept('me', get<User>(f, '/me'));
 
+/** The account's download key, base64; only `downloads/key.ts` decodes it. */
+export const getDownloadKey = (f: Fetch) => get<{ key: string }>(f, '/me/download-key');
+
 /** Records plays. With `keepalive`, the request outlives the page, for one closing. */
 export const recordPlays = (f: Fetch, items: PlayReport[], keepalive = false) =>
 	send<void>((input, init) => f(input, { ...init, keepalive }), 'POST', '/me/plays', { items });
