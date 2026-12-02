@@ -30,9 +30,6 @@ impl Union<'_> {
         limit: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> Vec<Section> {
-        if let [index] = self.0 {
-            return index.search_within(query, kinds, limit, keep);
-        }
         if limit == 0 {
             return Vec::new();
         }
@@ -72,9 +69,6 @@ impl Union<'_> {
         limit: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> SectionPage {
-        if let [index] = self.0 {
-            return index.page(query, kind, group, after, limit, keep);
-        }
         let (mut hits, mut total) = (Vec::new(), 0);
         for index in self.0 {
             // One more than the page, so the merged page knows whether more follow it.

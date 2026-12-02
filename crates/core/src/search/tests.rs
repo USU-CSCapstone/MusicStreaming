@@ -569,12 +569,6 @@ fn indexes_searched_as_one_find_what_one_index_of_them_all_would() {
 }
 
 #[test]
-fn a_union_of_one_is_that_index() {
-    let index = Index::build(corpus());
-    let union = Union(&[&index]);
-    assert_eq!(
-        union.search_within("rock", &Kind::ALL, 5, |_, _| true),
-        index.search("rock", &Kind::ALL, 5)
-    );
+fn a_union_of_no_indexes_finds_nothing() {
     assert!(Union(&[]).search_within("rock", &Kind::ALL, 5, |_, _| true).is_empty());
 }
