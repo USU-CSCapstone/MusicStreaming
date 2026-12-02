@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
@@ -11,14 +12,20 @@ import { toaster } from '$lib/toast.svelte';
 import { IdbPort } from '$lib/sync/store';
 import { CatalogClient } from './client.svelte';
 import { FakeClock } from './fake-clock';
-import { PROTOCOL, type FromWorker, type LibraryState, type ToWorker } from './protocol';
+import {
+	PROTOCOL,
+	type DownloadRequest,
+	type FromWorker,
+	type LibraryState,
+	type ToWorker
+} from './protocol';
 import { CatalogRouter, Unanswered } from './router';
 
 beforeEach(() => localStorage.clear());
 
 /** What a library on a fake worker's device says of itself, unless a test changes it. */
 const HERE: Record<string, LibraryState> = {
-	'1': { onDevice: true, applying: false, indexed: true }
+	'1': { onDevice: true, applying: false, indexed: true, downloads: 'ok' }
 };
 
 /** A worker the test plays the catalog for; it answers a query with the name of its tab. */
@@ -62,6 +69,8 @@ class FakeWorker {
 		else if (message.type === 'pause') this.say({ type: 'paused' });
 		else if (message.type === 'signOut' && !this.flags.mute)
 			this.say({ type: 'answer', id: message.id, result: '' });
+		else if (message.type === 'download')
+			this.say({ type: 'answer', id: message.id, result: JSON.stringify(message.request) });
 		else if (message.type === 'query' && !this.silent())
 			this.say({
 				type: 'answer',
@@ -301,11 +310,11 @@ describe('CatalogClient', () => {
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 		expect(first.client.onDevice('1')).toBe(true);
 		expect(second.client.onDevice('2')).toBe(false);
-		b.libraries({ '1': { onDevice: false, applying: false, indexed: false } });
+		b.libraries({ '1': { onDevice: false, applying: false, indexed: false, downloads: 'ok' } });
 		await vi.waitFor(() => expect(first.client.onDevice('1')).toBe(false));
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(false));
 		// A library being updated is read from the server while online.
-		b.libraries({ '1': { onDevice: true, applying: true, indexed: true } });
+		b.libraries({ '1': { onDevice: true, applying: true, indexed: true, downloads: 'ok' } });
 		await vi.waitFor(() => expect(second.client.indexed('1')).toBe(true));
 		expect(second.client.onDevice('1')).toBe(false);
 		first.client.disconnect();
@@ -349,7 +358,7 @@ describe('CatalogClient', () => {
 		second.hide();
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.indexed('1')).toBe(true));
-		b.libraries({ '1': { onDevice: true, applying: false, indexed: false } });
+		b.libraries({ '1': { onDevice: true, applying: false, indexed: false, downloads: 'ok' } });
 		await vi.waitFor(() => expect(second.client.indexed('1')).toBe(false));
 		// An owner that lets go says so, whatever it held.
 		b.libraries(HERE);
@@ -415,8 +424,8 @@ describe('CatalogClient', () => {
 	it('the libraries kept for the next launch are the ones on the device, under the owner’s account', async () => {
 		const b = browser();
 		b.flags.libraries = {
-			'1': { onDevice: true, applying: false, indexed: false },
-			'2': { onDevice: false, applying: false, indexed: false }
+			'1': { onDevice: true, applying: false, indexed: false, downloads: 'ok' },
+			'2': { onDevice: false, applying: false, indexed: false, downloads: 'ok' }
 		};
 		const { client, workers } = b.tab('owner');
 		client.connect(b.realtime, '7');
@@ -1216,10 +1225,11 @@ describe('CatalogClient', () => {
 		const { client } = b.tab('a');
 		client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(client.libraries).toEqual(HERE));
-		const short = {
+		const short: LibraryState = {
 			onDevice: false,
 			applying: false,
 			indexed: false,
+			downloads: 'unavailable',
 			noRoom: { need: 9, free: 3 }
 		};
 		b.libraries({ ...HERE, '2': short });
@@ -1517,5 +1527,166 @@ describe('CatalogClient', () => {
 		await vi.waitFor(() => expect(second.client.changedSince(two, '1', ['hidden'])).toBe(true));
 		first.client.disconnect();
 		second.client.disconnect();
+	});
+});
+
+describe('the downloads asks', () => {
+	/** One of each ask, for the library on the fake devices. */
+	const ASKS: DownloadRequest[] = [
+		{ type: 'pin', library: '1', kind: 'album', id: '101' },
+		{ type: 'unpin', library: '1', kind: 'album', id: '101' },
+		{ type: 'downloadsSummary', library: '1' },
+		{ type: 'local', library: '1', track: '1001' },
+		{ type: 'repair', library: '1', track: '1001', etag: 'e', decode: true }
+	];
+
+	it('a tab that is not the owner asks it, with the entity’s ID and its own account, wrapped for the worker', async () => {
+		const b = browser();
+		const first = b.tab('first');
+		const second = b.tab('second');
+		first.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		second.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
+
+		const answer = await second.client.download({
+			type: 'pin',
+			library: '1',
+			kind: 'album',
+			id: '101'
+		});
+		const sent = { type: 'pin', library: '1', kind: 'album', id: '101', user: '7' };
+		expect(JSON.parse(answer)).toEqual(sent);
+		expect(first.workers[0].sent.find((m) => m.type === 'download')).toMatchObject({
+			request: sent
+		});
+		expect(second.workers).toHaveLength(0);
+		// A pin does not wait for the device as a player's ask does.
+		await expect(
+			second.client.download({ type: 'pin', library: '9', kind: 'album', id: '1' })
+		).resolves.toBeDefined();
+		first.client.disconnect();
+		second.client.disconnect();
+	});
+
+	it('an owner serving another account answers none of them, and the worker is not asked', async () => {
+		const session = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(async () => Response.json({ id: '7' }));
+		onTestFinished(() => session.mockRestore());
+		const b = browser();
+		const { client, workers } = b.tab('owner');
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await vi.waitFor(() => expect(client.onDevice('1')).toBe(true));
+
+		const asker = b.router();
+		for (const request of ASKS) {
+			await expect(asker.ask({ ...request, user: '8' })).rejects.toThrow(/another account/);
+		}
+		expect(types(workers[0])).not.toContain('download');
+		// The same asks for its own account are answered.
+		for (const request of ASKS) {
+			expect(JSON.parse(await asker.ask({ ...request, user: '7' }))).toEqual({
+				...request,
+				user: '7'
+			});
+		}
+		client.disconnect();
+	});
+
+	it('a local or repair ask waits for an owner that is not serving yet, and fails if the device does not hold the library', async () => {
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		client.connect(b.realtime, '7');
+		await expect(client.download({ type: 'local', library: '9', track: '1' })).rejects.toThrow(
+			/not on this device/
+		);
+		await expect(
+			client.download({ type: 'repair', library: '9', track: '1', etag: 'e', decode: false })
+		).rejects.toThrow(/not on this device/);
+
+		rememberDevice('7', ['1']);
+		const asked = client.download({
+			type: 'repair',
+			library: '1',
+			track: '1',
+			etag: 'e',
+			decode: false
+		});
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		expect(JSON.parse(await asked)).toMatchObject({ type: 'repair', user: '7' });
+		client.disconnect();
+	});
+
+	it('every tab holds the progress the owner’s worker says, and it re-runs no reader of what is on the device', async () => {
+		const b = browser();
+		const first = b.tab('first');
+		const second = b.tab('second');
+		first.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		second.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
+		expect(second.client.progress).toBeNull();
+
+		let device = 0;
+		const seen: unknown[] = [];
+		const stop = $effect.root(() => {
+			$effect(() => {
+				second.client.onDevice('1');
+				second.client.indexed('1');
+				device++;
+			});
+			$effect(() => void seen.push(second.client.progress));
+		});
+		flushSync();
+		expect([device, seen]).toEqual([1, [null]]);
+
+		const progress = { active: 2, done: 5, total: 9, bytes: 1234 };
+		first.workers[0].say({ type: 'progress', ...progress });
+		await vi.waitFor(() => expect(second.client.progress).toEqual(progress));
+		expect(first.client.progress).toEqual(progress);
+		// A tab that is not the owner has no word of the progress while this one serves.
+		const other = b.router();
+		other.publishProgress({ ...progress, done: 99 });
+		await vi.waitFor(() => expect(second.client.progress?.done).toBe(99));
+		expect(first.client.progress).toEqual(progress);
+		first.workers[0].say({ type: 'progress', ...progress });
+		await vi.waitFor(() => expect(second.client.progress?.done).toBe(5));
+		first.workers[0].say({ type: 'progress', ...progress, done: 6, paused: 'offline' });
+		await vi.waitFor(() => expect(second.client.progress?.done).toBe(6));
+		flushSync();
+		expect(seen.at(-1)).toMatchObject({ done: 6, paused: 'offline' });
+		expect(device).toBe(1);
+
+		// What a device is reads again for its own change.
+		b.libraries({ '1': { onDevice: true, applying: false, indexed: false, downloads: 'ok' } });
+		await vi.waitFor(() => expect(device).toBe(2));
+
+		// Nor does another account's tab see the progress of an owner that is not its own.
+		const stranger = b.tab('stranger');
+		stranger.client.connect(b.realtime, '8');
+		await flush(b.name);
+		expect(stranger.client.progress).toBeNull();
+		stop();
+		first.client.disconnect();
+		second.client.disconnect();
+	});
+
+	it('forgets the progress once the owner stops serving', async () => {
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(client.onDevice('1')).toBe(true));
+		workers[0].say({ type: 'progress', active: 1, done: 0, total: 3, bytes: 0 });
+		await vi.waitFor(() => expect(client.progress?.total).toBe(3));
+
+		client.disconnect();
+		await vi.waitFor(() => expect(client.progress).toBeNull());
+		// The next owner has said nothing yet.
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(client.onDevice('1')).toBe(true));
+		expect(client.progress).toBeNull();
+		client.disconnect();
 	});
 });

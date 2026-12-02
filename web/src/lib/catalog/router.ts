@@ -5,7 +5,7 @@
 // again. Plain browser APIs, so it runs in a page and in a worker alike.
 
 import type { Kind } from './kinds';
-import { PROTOCOL, type CatalogState, type Request } from './protocol';
+import { PROTOCOL, type CatalogState, type Progress, type Request } from './protocol';
 
 /** The channel every tab and worker of the origin talks on. */
 export const CHANNEL = 'jewelcase-catalog';
@@ -43,6 +43,8 @@ type Wire =
 	 * tab.
 	 */
 	| { type: 'state'; state: CatalogState }
+	/** How the owner's downloads are going, sent when it changes and to a joining tab. */
+	| { type: 'progress'; progress: Progress }
 	/** The owner changed the library's rows on the device, in `kinds`. */
 	| { type: 'changed'; library: string; kinds: readonly Kind[] }
 	/**
@@ -93,10 +95,13 @@ export class CatalogRouter {
 	#handler: Handler | null = null;
 	/** The state this end last published as the owner, which it repeats to a tab that asks. */
 	#published: CatalogState | null = null;
+	/** The progress this end last published as the owner, which it repeats to a tab that asks. */
+	#progress: Progress | null = null;
 	#overheard?: (request: Request) => void;
 	#listeners = new Set<(library: string, kinds: readonly Kind[]) => void>();
 	#turns?: (kind: Turn) => void;
 	#states?: (state: CatalogState, own: boolean) => void;
+	#progresses?: (progress: Progress, own: boolean) => void;
 
 	/**
 	 * Joins the channel `name`; tests use their own name, a short timeout and a clock they run by
@@ -160,6 +165,21 @@ export class CatalogRouter {
 	 */
 	onState(listener: (state: CatalogState, own: boolean) => void) {
 		this.#states = listener;
+	}
+
+	/** Tells every tab, this one included, how the owner's downloads are going, as `publish` does. */
+	publishProgress(progress: Progress) {
+		this.#progress = progress;
+		this.#post(this.#channel, { type: 'progress', progress });
+		this.#progresses?.(progress, true);
+	}
+
+	/**
+	 * Calls `listener` with each progress the owner publishes, this tab's own included, and whether
+	 * it is this tab's own.
+	 */
+	onProgress(listener: (progress: Progress, own: boolean) => void) {
+		this.#progresses = listener;
 	}
 
 	/** Asks the owner, if there is one, to publish its state again. */
@@ -278,9 +298,13 @@ export class CatalogRouter {
 			this.#settle(wire.id, wire);
 		} else if (wire.type === 'state') {
 			this.#states?.(wire.state, false);
+		} else if (wire.type === 'progress') {
+			this.#progresses?.(wire.progress, false);
 		} else if (wire.type === 'who') {
 			if (this.#handler && this.#published)
 				this.#post(this.#channel, { type: 'state', state: this.#published });
+			if (this.#handler && this.#progress)
+				this.#post(this.#channel, { type: 'progress', progress: this.#progress });
 		} else if (wire.type === 'changed') {
 			for (const listener of this.#listeners) listener(wire.library, wire.kinds);
 		} else if (wire.type === 'turn') {

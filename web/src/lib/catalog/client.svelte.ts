@@ -20,9 +20,12 @@ import {
 	PROTOCOL,
 	type Ask,
 	type CatalogState,
+	type DownloadRequest,
 	type FromWorker,
+	type Progress,
 	type Request,
-	type ToWorker
+	type ToWorker,
+	type WithoutUser
 } from './protocol';
 import { Changes } from './changes';
 import {
@@ -60,6 +63,10 @@ const COLD_MS = 5000;
  */
 const available = () => !!navigator.locks;
 
+/** Whether `request` is one of the downloads', which the worker is sent wrapped. */
+const isDownload = (request: Ask): request is DownloadRequest =>
+	['pin', 'unpin', 'downloadsSummary', 'local', 'repair'].includes(request.type);
+
 /** Starts the catalog worker. */
 const spawn = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 
@@ -90,6 +97,11 @@ export class CatalogClient {
 	#serving = false;
 	/** What the owner last told every tab of the catalog; null until one has. */
 	#state = $state.raw<CatalogState | null>(null);
+	/**
+	 * How the owner's downloads last said they are going. Held apart from `#state`, which every
+	 * reader of what is on the device runs again for.
+	 */
+	#progress = $state.raw<Progress | null>(null);
 	/**
 	 * What this tab's worker last said of each library, which this tab tells the others while it owns
 	 * the catalog.
@@ -315,6 +327,14 @@ export class CatalogClient {
 	}
 
 	/**
+	 * How the downloads are going, as the owner last said; null while no owner of this tab's account
+	 * is serving or none has said.
+	 */
+	get progress() {
+		return this.#current() ? this.#progress : null;
+	}
+
+	/**
 	 * Whether an owner of another version of the app is there that this tab cannot talk to, so the
 	 * app needs updating to read the device.
 	 */
@@ -375,6 +395,22 @@ export class CatalogClient {
 		await this.#route()
 			.ask({ type: 'confirmed', library, playlistId, version, user })
 			.catch((error) => console.error(error));
+	}
+
+	/**
+	 * Asks whichever tab owns the catalog about the downloads of a library, for this tab's account,
+	 * and resolves with the JSON it answers. Rejects if the library is not on the device, nobody
+	 * answers or the browser has no Web Locks. A `local` or a `repair` waits for the owner as
+	 * `waitForDevice` does, since a player asks them with the server out of reach.
+	 */
+	async download(request: WithoutUser<DownloadRequest>) {
+		if (!available()) throw new Error('the catalog is not available');
+		if (
+			(request.type === 'local' || request.type === 'repair') &&
+			!(await this.waitForDevice(request.library))
+		)
+			throw new Error('the library is not on this device');
+		return this.#route().ask({ ...request, user: this.#user || undefined });
 	}
 
 	/** Resolves with whether the owner is serving, as soon as it says so, or false after `ms`. */
@@ -524,7 +560,11 @@ export class CatalogClient {
 			// tab took over, and reached it late, as another channel's message can.
 			if (this.#serving && !own) return;
 			this.#state = state;
+			if (!state.serving) this.#progress = null;
 			if (state.serving) for (const done of [...this.#waiting]) done(true);
+		});
+		router.onProgress((progress, own) => {
+			if (!(this.#serving && !own)) this.#progress = progress;
 		});
 		router.who();
 		return router;
@@ -710,7 +750,7 @@ export class CatalogClient {
 		return new Promise<string>((resolve, reject) => {
 			const id = ++this.#callId;
 			this.#calls.set(id, { resolve, reject });
-			this.#send({ ...request, id });
+			this.#send(isDownload(request) ? { type: 'download', id, request } : { ...request, id });
 		});
 	}
 
@@ -729,6 +769,9 @@ export class CatalogClient {
 			if (message.quota) toast('There is no room on this device for the music library’s details.');
 		} else if (message.type === 'changed') {
 			this.#route().announce(message.libraryId, message.kinds);
+		} else if (message.type === 'progress') {
+			const { active, done, total, bytes, paused } = message;
+			this.#route().publishProgress({ active, done, total, bytes, paused });
 		} else if (message.type === 'heavy') {
 			this.#heavy = message.on;
 			if (this.#serving) this.#publish();

@@ -79,7 +79,7 @@ export const onDevice = (page: Page, library: string) =>
 					channel.close();
 					resolve(!!data.state?.libraries?.[library]?.onDevice);
 				};
-				channel.postMessage({ protocol: 2, type: 'who' });
+				channel.postMessage({ protocol: 3, type: 'who' });
 			}),
 		library
 	);

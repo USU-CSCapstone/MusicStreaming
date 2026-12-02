@@ -13,6 +13,7 @@ import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
 import type { LibraryState } from './protocol';
 import { FakeApi } from './fake-api';
+import { AudioFiles, path } from '$lib/downloads/files';
 
 /** What a test can ask of the worker. */
 export class Harness {
@@ -63,6 +64,7 @@ export class Harness {
 	/** Whether the next commit closes the sync once it is in, as a closed tab does. */
 	private closing = false;
 	#sync: CatalogSync | undefined;
+	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
 	/**
 	 * Closes any sync, deletes every file and download, and clears the fake server, with the
@@ -73,6 +75,7 @@ export class Harness {
 		for (const name of await storeNames()) await storeRemove(name);
 		const root = await navigator.storage.getDirectory();
 		for (const name of await this.downloads()) await root.removeEntry(name);
+		await root.removeEntry('audio', { recursive: true }).catch(() => {});
 		this.api = new FakeApi();
 		delete (navigator.storage as { estimate?: unknown }).estimate;
 		await this.api.setSnapshot(snapshot);
@@ -403,6 +406,71 @@ export class Harness {
 	async unpin(library: string, kind: string, id: string) {
 		this.#sync!.catalogs.get(library)!.unpin(kind, id);
 		await this.#sync!.sweep([library], true);
+	}
+
+	/**
+	 * Asks the sync to pin the entity `id` of `kind`, and says how many download rows there are once
+	 * the ask is answered, which is before the sweep it asks for has run.
+	 */
+	async pinAsk(library: string, kind: string, id: string) {
+		await this.#sync!.pin(library, kind, id);
+		return Object.keys(await this.downloadRows(library)).length;
+	}
+
+	/** Asks the sync to remove the pin on the entity `id` of `kind`; resolves once it is removed. */
+	unpinAsk(library: string, kind: string, id: string) {
+		return this.#sync!.pin(library, kind, id, true);
+	}
+
+	/**
+	 * Asks the sync to pin once the library's file is part-way through an apply, and says whether the
+	 * file was still part-way through it once the pin was written.
+	 */
+	async pinMidApply(library: string, kind: string, id: string) {
+		await this.untilMidApply(library);
+		await this.#sync!.pin(library, kind, id);
+		return this.#sync!.catalogs.get(library)!.applying('library') !== undefined;
+	}
+
+	/** What the sync answers to the downloads asks. */
+	summary(library: string) {
+		return this.#sync!.downloadsSummary(library).then(JSON.parse);
+	}
+	local(library: string, track: string) {
+		return this.#sync!.local(library, track);
+	}
+	repair(library: string, track: string, etag: string, decode: boolean) {
+		return this.#sync!.repair(library, track, etag, decode);
+	}
+
+	/** Writes a file of audio for `track` of the signed-in account's `library`. */
+	async putAudio(library: string, track: string) {
+		const names = path('1', library, track);
+		let dir = await navigator.storage.getDirectory();
+		for (const name of names.slice(0, -1))
+			dir = await dir.getDirectoryHandle(name, { create: true });
+		const file = await dir.getFileHandle(names.at(-1)!, { create: true });
+		const writable = await file.createWritable();
+		await writable.write(new Uint8Array(100));
+		await writable.close();
+	}
+
+	/** Has every removal of a file fail, or not any more. */
+	failRemovals(on: boolean) {
+		const proto = FileSystemDirectoryHandle.prototype;
+		this.#removeEntry ??= proto.removeEntry;
+		proto.removeEntry = on ? () => Promise.reject(new Error('stopped')) : this.#removeEntry;
+	}
+
+	/** Whether the account's `library` has a file of audio for `track`. */
+	async hasAudio(library: string, track: string) {
+		return (
+			(await new AudioFiles(await navigator.storage.getDirectory()).size({
+				user: '1',
+				library,
+				track
+			})) !== null
+		);
 	}
 
 	/** Has the next sweep slice pin the entity `id` of `kind` once it is in ([`pin`](#pin)). */

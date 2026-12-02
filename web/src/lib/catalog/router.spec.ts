@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { FakeClock } from './fake-clock';
-import { PROTOCOL, type CatalogState } from './protocol';
+import { PROTOCOL, type CatalogState, type Progress } from './protocol';
 import { CatalogRouter, REPLY_IDLE_MS, Unanswered } from './router';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -14,8 +14,11 @@ const state = (serving = true): CatalogState => ({
 	user: '7',
 	serving,
 	heavy: false,
-	libraries: { '1': { onDevice: true, applying: false, indexed: false } }
+	libraries: { '1': { onDevice: true, applying: false, indexed: false, downloads: 'ok' } }
 });
+
+/** How the downloads could be going. */
+const progress: Progress = { active: 2, done: 5, total: 9, bytes: 1234 };
 
 /**
  * Resolves with the next message of `name` that `match` accepts, heard by a probe that is closed
@@ -160,6 +163,8 @@ it('a message of another protocol is no owner’s word: it settles nothing, tell
 	const asker = new CatalogRouter(name, undefined, undefined, clock);
 	const told = vi.fn();
 	asker.onState(told);
+	const progressed = vi.fn();
+	asker.onProgress(progressed);
 	const old = new BroadcastChannel(name);
 	// A version 1 owner answers on the shared channel with the ID of the request it heard.
 	const request = hear(name, (data) => data.type === 'request');
@@ -171,8 +176,13 @@ it('a message of another protocol is no owner’s word: it settles nothing, tell
 	old.postMessage({ type: 'answer', id, result: 'json' });
 	old.postMessage({ type: 'state', state: state() });
 	old.postMessage({ type: 'state', protocol: 1, state: state() });
+	// What a build of the version before this one sends, as its tabs still open do.
+	old.postMessage({ type: 'state', protocol: 2, state: state() });
+	old.postMessage({ type: 'progress', protocol: 2, progress });
+	old.postMessage({ type: 'answer', protocol: 2, id, result: 'json' });
 	await vi.waitFor(() => expect(asker.foreign).toBe(true));
 	expect(told).not.toHaveBeenCalled();
+	expect(progressed).not.toHaveBeenCalled();
 	// Its answer is not taken: the request waits out its time and fails.
 	await clock.advance(50);
 	expect(await outcome).toBeInstanceOf(Unanswered);
@@ -187,10 +197,54 @@ it('an owner ignores a request of another protocol, as from a tab of an older bu
 	owner.serve(handled);
 	const old = new BroadcastChannel(name);
 	old.postMessage({ type: 'request', id: 'old', request: { type: 'prepareIndex', library: '1' } });
+	old.postMessage({
+		type: 'request',
+		id: 'older',
+		protocol: 2,
+		reply: 'nowhere',
+		request: { type: 'prepareIndex', library: '1' }
+	});
 	// Heard in order, so once this one is answered the old one has been dealt with.
 	expect(await asker.ask({ type: 'prepareIndex', library: '2' })).toBe('json');
 	expect(handled).toHaveBeenCalledTimes(1);
 	expect(handled).toHaveBeenCalledWith({ type: 'prepareIndex', library: '2' });
 	expect(owner.foreign).toBe(true);
 	old.close();
+});
+
+it('a download request goes to the owner whole, from a tab that is not it, with the entity’s ID and the user', async () => {
+	const name = channel();
+	const owner = new CatalogRouter(name);
+	const asker = new CatalogRouter(name);
+	const handled = vi.fn(async () => '');
+	owner.serve(handled);
+	const request = {
+		type: 'pin',
+		library: '1',
+		kind: 'album',
+		id: '101',
+		user: '7'
+	} as const;
+
+	expect(await asker.ask(request)).toBe('');
+	expect(handled).toHaveBeenCalledWith(request);
+});
+
+it('tells every tab how the downloads are going, and a tab that joins later when it asks', async () => {
+	const name = channel();
+	const owner = new CatalogRouter(name);
+	const other = new CatalogRouter(name);
+	const heardHere = vi.fn();
+	const heardThere = vi.fn();
+	owner.onProgress(heardHere);
+	other.onProgress(heardThere);
+
+	owner.serve(async () => '');
+	owner.publishProgress(progress);
+	expect(heardHere).toHaveBeenCalledWith(progress, true);
+	await vi.waitFor(() => expect(heardThere).toHaveBeenCalledWith(progress, false));
+	heardThere.mockClear();
+
+	other.who();
+	await vi.waitFor(() => expect(heardThere).toHaveBeenCalledWith(progress, false));
 });
