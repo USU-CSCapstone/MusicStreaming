@@ -136,11 +136,15 @@ pub struct Index {
     postings: Vec<u32>,
     posting_ends: Vec<u32>,
     /// Documents in tie-break order (by kind, then group, then weight, heaviest first, then folded
-    /// name, then ID): each one's kind, group (an index of `groups`, 0 for none), weight and ID.
+    /// name, then ID): each one's kind and ID.
     kinds: Vec<Kind>,
+    ids: Vec<i64>,
+    /// Where the tags start. Only a tag has a group or a weight, and tags sort last, so those are
+    /// kept for that block alone: document `d`'s are at `d - tags_from`.
+    tags_from: u32,
+    /// Each tag's group, an index of `groups`, and weight.
     groups_of: Vec<u32>,
     weights: Vec<u32>,
-    ids: Vec<i64>,
     /// Every distinct group, sorted, after the empty one of the documents with none, so group
     /// indexes compare as the groups do.
     groups: Vec<String>,
@@ -165,6 +169,16 @@ impl Index {
     /// The vocabulary's word `w`.
     fn word(&self, w: usize) -> &str {
         &self.text[span(&self.word_ends, w)]
+    }
+
+    /// Document `d`'s group, an index of `groups`: 0, none, for all but a tag.
+    fn group_of(&self, d: u32) -> u32 {
+        d.checked_sub(self.tags_from).map_or(0, |t| self.groups_of[t as usize])
+    }
+
+    /// Document `d`'s weight: 0 for all but a tag.
+    fn weight(&self, d: u32) -> u32 {
+        d.checked_sub(self.tags_from).map_or(0, |t| self.weights[t as usize])
     }
 
     /// The documents holding word `w`, ascending.

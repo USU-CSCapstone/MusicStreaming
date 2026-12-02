@@ -90,7 +90,7 @@ impl Index {
             let Some(&(_, d)) = hits.first() else {
                 continue;
             };
-            let (kind, group) = (self.kinds[d as usize], self.groups_of[d as usize]);
+            let (kind, group) = (self.kinds[d as usize], self.group_of(d));
             let total = hits.len();
             best(&mut hits, limit);
             let ids = self.hit_ids(&hits);
@@ -160,7 +160,7 @@ impl Index {
     /// The rank of document `d`, scored `score`.
     fn rank(&self, score: Score, d: u32) -> Rank {
         let words = self.doc_words(d).map(str::to_owned).collect();
-        Rank { score, weight: Reverse(self.weights[d as usize]), words, id: self.ids[d as usize] }
+        Rank { score, weight: Reverse(self.weight(d)), words, id: self.ids[d as usize] }
     }
 
     /// Whether document `d`, scored `score`, ranks after `after`. Its words are read only when
@@ -168,7 +168,7 @@ impl Index {
     fn ranks_after(&self, score: Score, d: u32, after: &Rank) -> bool {
         score
             .cmp(&after.score)
-            .then_with(|| Reverse(self.weights[d as usize]).cmp(&after.weight))
+            .then_with(|| Reverse(self.weight(d)).cmp(&after.weight))
             .then_with(|| self.doc_words(d).cmp(after.words.iter().map(String::as_str)))
             .then_with(|| self.ids[d as usize].cmp(&after.id))
             .is_gt()
@@ -231,7 +231,7 @@ impl Index {
             let Some(score) = self.score(d, &best, optional, exact.as_deref()) else {
                 continue;
             };
-            scored[slot(kind, self.groups_of[d as usize])].push((score, d));
+            scored[slot(kind, self.group_of(d))].push((score, d));
         }
         scored
     }
