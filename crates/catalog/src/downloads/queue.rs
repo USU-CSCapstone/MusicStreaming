@@ -1,0 +1,279 @@
+//! The work the download engine takes from the sidecar: the rows to fetch ([`next`]), what
+//! becomes of each fetch ([`begin`], [`complete`], [`fail`], [`undecodable`]), the rows to
+//! delete ([`unwanted`], [`forget`]), the extras to fetch ahead of audio ([`needs_extras`]), a
+//! re-key ([`requeue_all`]) and the totals a status shows ([`summary`]). Each statement reads the
+//! rows it touches through an index of `downloads/schema.sql`, never the table.
+
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::Json;
+
+/// The pause after a row's first failure, in milliseconds, doubled by each failure after it.
+const BACKOFF_MS: i64 = 5_000;
+
+/// The longest pause before a failed row is tried again, in milliseconds.
+const BACKOFF_CAP_MS: i64 = 300_000;
+
+/// The statement over the rows a re-key has still to queue again: the tracks of rows holding a
+/// file, a revision or bytes (the predicate of index `downloads_held`) and of every body, at most
+/// `?1` of them.
+const HELD: &str = "\
+    SELECT track_id FROM (SELECT track_id FROM dl.downloads INDEXED BY downloads_held \
+        WHERE state IN ('done', 'failed') OR audio_rev IS NOT NULL OR extras_rev IS NOT NULL \
+        OR bytes <> 0 LIMIT ?1) \
+    UNION SELECT track_id FROM (SELECT track_id FROM dl.lyrics LIMIT ?1) \
+    UNION SELECT track_id FROM (SELECT track_id FROM dl.waveforms LIMIT ?1) \
+    LIMIT ?1";
+
+/// What [`undecodable`] did about a file that would not decode.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Undecodable {
+    /// The first failure: the row is queued again, to fetch the file anew.
+    Repair,
+    /// The file fetched anew failed the same way: the row is `unplayable`.
+    Unplayable,
+    /// The row is no longer `done` with that ETag, and is untouched.
+    Stale,
+}
+
+/// A count of rows and the bytes they hold.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Count {
+    pub items: i64,
+    pub bytes: i64,
+}
+
+/// The downloads in numbers, as [`summary`] reads them from the counted totals.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub queued: Count,
+    pub downloading: Count,
+    pub done: Count,
+    pub failed: Count,
+    pub unplayable: Count,
+    /// The tracks in any state that are wanted.
+    pub wanted: i64,
+    /// The art held.
+    pub art: Count,
+}
+
+/// The tracks of up to `n` wanted rows that are `queued`, or `failed` and due at `now`, soonest
+/// first, leaving out a track whose file the library no longer has.
+pub fn next(conn: &Connection, now: i64, n: u32) -> rusqlite::Result<Vec<i64>> {
+    conn.prepare_cached(
+        "SELECT d.track_id FROM dl.downloads d INDEXED BY downloads_queue \
+         WHERE d.wanted = 1 AND d.state IN ('queued', 'failed') AND d.retry_at <= ?1 \
+         AND NOT EXISTS (SELECT 1 FROM main.tracks t \
+             WHERE t.id = d.track_id AND t.missing_since IS NOT NULL) \
+         ORDER BY d.retry_at LIMIT ?2",
+    )?
+    .query_map(params![now, n], |row| row.get(0))?
+    .collect()
+}
+
+/// Marks the row as being fetched.
+pub fn begin(conn: &Connection, track: i64) -> rusqlite::Result<()> {
+    conn.prepare_cached("UPDATE dl.downloads SET state = 'downloading' WHERE track_id = ?1")?
+        .execute([track])?;
+    Ok(())
+}
+
+/// Marks the row `done` with its file of `size` bytes whole, of `etag` and of `audio_rev`. A
+/// `decode` error stays while the ETag is the one it was recorded against.
+pub fn complete(
+    conn: &Connection,
+    track: i64,
+    size: i64,
+    etag: &str,
+    audio_rev: i64,
+) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE dl.downloads SET state = 'done', size = ?2, bytes = ?2, audio_rev = ?4, \
+         attempts = 0, retry_at = 0, \
+         error = iif(error = 'decode' AND etag IS ?3, error, NULL), etag = ?3 \
+         WHERE track_id = ?1",
+    )?
+    .execute(params![track, size, etag, audio_rev])?;
+    Ok(())
+}
+
+/// Marks the row `failed` with `error`, to be tried again after a pause that starts at 5 s and
+/// doubles with each failure up to 5 min. `now` is in milliseconds.
+pub fn fail(conn: &Connection, track: i64, error: &str, now: i64) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE dl.downloads SET state = 'failed', error = ?2, \
+         retry_at = ?3 + min(?4 << min(attempts, 6), ?5), attempts = attempts + 1 \
+         WHERE track_id = ?1",
+    )?
+    .execute(params![track, error, now, BACKOFF_MS, BACKOFF_CAP_MS])?;
+    Ok(())
+}
+
+/// Records that the file of `etag` held for the row would not decode. The caller deletes the
+/// file whatever is answered.
+pub fn undecodable(conn: &Connection, track: i64, etag: &str) -> rusqlite::Result<Undecodable> {
+    let tx = conn.unchecked_transaction()?;
+    let first = tx
+        .prepare_cached(
+            "UPDATE dl.downloads SET error = 'decode', state = 'queued', bytes = 0 \
+             WHERE track_id = ?1 AND state = 'done' AND etag IS ?2 AND error IS NOT 'decode'",
+        )?
+        .execute(params![track, etag])?;
+    let again = tx
+        .prepare_cached(
+            "UPDATE dl.downloads SET state = 'unplayable', bytes = 0 \
+             WHERE track_id = ?1 AND state = 'done' AND etag IS ?2 AND error = 'decode'",
+        )?
+        .execute(params![track, etag])?;
+    tx.commit()?;
+    Ok(match (first, again) {
+        (1, _) => Undecodable::Repair,
+        (_, 1) => Undecodable::Unplayable,
+        _ => Undecodable::Stale,
+    })
+}
+
+/// Queues again the rows left `downloading`, keeping the bytes they hold.
+pub fn requeue_on_start(conn: &Connection) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE dl.downloads INDEXED BY downloads_active SET state = 'queued' \
+         WHERE state = 'downloading'",
+    )?
+    .execute([])?;
+    Ok(())
+}
+
+/// The tracks of up to `n` rows no longer wanted, whose files are to be deleted.
+pub fn unwanted(conn: &Connection, n: u32) -> rusqlite::Result<Vec<i64>> {
+    conn.prepare_cached(
+        "SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted WHERE wanted = 0 \
+         LIMIT ?1",
+    )?
+    .query_map([n], |row| row.get(0))?
+    .collect()
+}
+
+/// Removes the track's row and its lyrics and waveform.
+pub fn forget(conn: &Connection, track: i64) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for table in ["lyrics", "waveforms", "downloads"] {
+        tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
+            .execute([track])?;
+    }
+    tx.commit()
+}
+
+/// The tracks of up to `n` wanted rows, not `unplayable`, whose lyrics and waveform are to be
+/// fetched.
+pub fn needs_extras(conn: &Connection, n: u32) -> rusqlite::Result<Vec<i64>> {
+    conn.prepare_cached(
+        "SELECT track_id FROM dl.downloads INDEXED BY downloads_extras \
+         WHERE wanted = 1 AND extras_rev IS NULL AND state <> 'unplayable' LIMIT ?1",
+    )?
+    .query_map([n], |row| row.get(0))?
+    .collect()
+}
+
+/// The check value of the key the library's files and bodies were written under, if one was set.
+pub fn key_check(conn: &Connection) -> rusqlite::Result<Option<Vec<u8>>> {
+    let value = conn
+        .query_row("SELECT value FROM dl.state WHERE name = 'key_check'", [], |row| {
+            row.get::<_, Option<Vec<u8>>>(0)
+        })
+        .optional()?;
+    Ok(value.flatten())
+}
+
+/// Sets the check value of the key the library's files and bodies are written under.
+pub fn set_key_check(conn: &Connection, value: &[u8]) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO dl.state (name, value) VALUES ('key_check', ?1) \
+         ON CONFLICT DO UPDATE SET value = excluded.value",
+        [value],
+    )?;
+    Ok(())
+}
+
+/// Queues the library's downloads again after a re-key, at most `limit` (at least 1) rows at a
+/// time, and returns how many rows and art items are still to do, each kind counted up to `limit`
+/// so a call reads no more than a slice or two, to be called again until it returns 0. A row
+/// that holds a file, a revision, a body or bytes is set `queued` with no revision, ETag, size,
+/// bytes or error and no lyrics or waveform, `unplayable` rows included (their file
+/// was deleted, but a revision or bytes they hold are reset like any other row's). Once no row
+/// is left the art is marked not held, then the `key_check` row is removed with the last of
+/// either. Pins and `wanted` are untouched.
+pub fn requeue_all(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
+    let limit = limit.max(1);
+    let tx = conn.unchecked_transaction()?;
+    let tracks: Vec<i64> = tx
+        .prepare_cached(HELD)?
+        .query_map([limit], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if tracks.is_empty() {
+        tx.prepare_cached(
+            "UPDATE dl.art SET done = 0, bytes = 0 WHERE image_key IN \
+             (SELECT image_key FROM dl.art INDEXED BY art_held WHERE done = 1 OR bytes <> 0 \
+              LIMIT ?1)",
+        )?
+        .execute([limit])?;
+    } else {
+        let ids = Json(&tracks);
+        tx.prepare_cached(
+            "UPDATE dl.downloads SET state = 'queued', audio_rev = NULL, extras_rev = NULL, \
+             size = NULL, bytes = 0, etag = NULL, attempts = 0, retry_at = 0, error = NULL \
+             WHERE track_id IN (SELECT value FROM json_each(?1))",
+        )?
+        .execute(params![ids])?;
+        for table in ["lyrics", "waveforms"] {
+            tx.prepare_cached(&format!(
+                "DELETE FROM dl.{table} WHERE track_id IN (SELECT value FROM json_each(?1))"
+            ))?
+            .execute(params![ids])?;
+        }
+    }
+    let remaining: i64 = tx.query_row(
+        &format!(
+            "SELECT (SELECT count(*) FROM ({HELD})) \
+             + (SELECT count(*) FROM (SELECT 1 FROM dl.art INDEXED BY art_held \
+                WHERE done = 1 OR bytes <> 0 LIMIT ?1))"
+        ),
+        [limit],
+        |row| row.get(0),
+    )?;
+    if remaining == 0 {
+        tx.execute("DELETE FROM dl.state WHERE name = 'key_check'", [])?;
+    }
+    tx.commit()?;
+    Ok(remaining.cast_unsigned())
+}
+
+/// The downloads in numbers, from the counted totals alone.
+pub fn summary(conn: &Connection) -> rusqlite::Result<Summary> {
+    let mut summary = Summary::default();
+    let mut totals = conn.prepare_cached(
+        "SELECT kind, state, wanted, items, bytes FROM dl.download_totals WHERE items <> 0",
+    )?;
+    let mut rows = totals.query([])?;
+    while let Some(row) = rows.next()? {
+        let (kind, state, wanted, items, bytes): (String, String, bool, i64, i64) =
+            (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
+        let count = match (kind.as_str(), state.as_str()) {
+            ("art", "done") => &mut summary.art,
+            ("art", _) => continue,
+            (_, "queued") => &mut summary.queued,
+            (_, "downloading") => &mut summary.downloading,
+            (_, "done") => &mut summary.done,
+            (_, "failed") => &mut summary.failed,
+            _ => &mut summary.unplayable,
+        };
+        count.items += items;
+        count.bytes += bytes;
+        if kind == "track" && wanted {
+            summary.wanted += items;
+        }
+    }
+    Ok(summary)
+}
+
+#[cfg(test)]
+mod tests;

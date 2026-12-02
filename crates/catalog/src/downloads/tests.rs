@@ -536,8 +536,14 @@ fn every_statement_searches_by_key_from_the_track() {
                 !step.starts_with("SCAN") || (step.starts_with("SCAN main.hidden_tracks") && once);
             assert!(allowed, "{what}: {step}\n{shown}");
         }
-        // A slice reads its range by ID, never the library's whole index, and sorts nothing.
-        assert!(steps[0].2.contains("USING INTEGER PRIMARY KEY (rowid>?"), "{what}:\n{shown}");
+        // A slice reads its range by ID (through a partial index of the rows it changes, where one
+        // implies the statement's condition), never the library's whole index, and sorts nothing.
+        let first = &steps[0].2;
+        assert!(
+            first.contains("USING INTEGER PRIMARY KEY (rowid>?")
+                || first.contains("USING INDEX downloads_") && first.contains("(track_id>?"),
+            "{what}:\n{shown}"
+        );
         assert!(!shown.contains("TEMP B-TREE"), "{what}:\n{shown}");
     }
 }
