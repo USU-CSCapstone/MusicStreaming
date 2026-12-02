@@ -49,8 +49,8 @@ CREATE INDEX dl.downloads_queue ON downloads (retry_at)
 -- The extras queue: the wanted rows whose lyrics and waveform are to fetch
 CREATE INDEX dl.downloads_extras ON downloads (track_id)
     WHERE wanted = 1 AND extras_rev IS NULL AND state <> 'unplayable';
--- The rows no longer wanted, whose files the deletion pass is to remove
-CREATE INDEX dl.downloads_unwanted ON downloads (track_id) WHERE wanted = 0;
+-- The rows no longer wanted, whose files the deletion pass is to remove, by when they went
+CREATE INDEX dl.downloads_unwanted ON downloads (unwanted_at) WHERE wanted = 0;
 -- The rows left downloading, which the next start queues again
 CREATE INDEX dl.downloads_active ON downloads (track_id) WHERE state = 'downloading';
 -- The rows holding a file, a revision or bytes, which a re-key queues again in slices

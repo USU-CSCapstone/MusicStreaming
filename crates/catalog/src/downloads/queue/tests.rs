@@ -1,11 +1,15 @@
 use super::*;
-use crate::downloads::tests::{assert_totals, device, ids};
-use crate::downloads::{Kind, Touched, pin, reconcile};
+use crate::downloads::tests::{assert_totals, device, ids, pinned, unpinned};
+use crate::downloads::{Kind, Touched, pin, reconcile, scope_mark, scope_reconcile};
 
-/// Adds a row for `track`, wanted or not, in `state`.
+/// The deletion pass's grace for a library change, as step 15 will hold it (D51).
+const GRACE_MS: i64 = 86_400_000;
+
+/// Adds a row for `track`, wanted or not (stamped 0), in `state`.
 fn add(conn: &Connection, track: i64, wanted: bool, state: &str) {
     conn.execute(
-        "INSERT INTO dl.downloads (track_id, wanted, state) VALUES (?1, ?2, ?3)",
+        "INSERT INTO dl.downloads (track_id, wanted, state, unwanted_at) \
+         VALUES (?1, ?2, ?3, iif(?2, NULL, 0))",
         params![track, wanted, state],
     )
     .unwrap();
@@ -89,7 +93,7 @@ fn next_leaves_out_missing_unwanted_and_unplayable_and_a_new_revision_queues_the
     assert_eq!(undecodable(&conn, 7, "e").unwrap(), Undecodable::Unplayable);
     assert!(!next(&conn, 0, 10).unwrap().contains(&7));
     conn.execute("UPDATE tracks SET audio_rev = 1 WHERE id = 7", []).unwrap();
-    reconcile(&conn, &Touched { tracks: vec![7], ..Touched::default() }).unwrap();
+    reconcile(&conn, &Touched { tracks: vec![7], ..Touched::default() }, 0).unwrap();
     assert!(next(&conn, 0, 10).unwrap().contains(&7));
     assert_eq!(column(&conn, 7, "error"), "NULL");
 }
@@ -209,8 +213,8 @@ fn forget_removes_the_row_and_its_bodies_alone() {
          INSERT INTO dl.waveforms VALUES (1, x'01'), (2, x'02');",
     )
     .unwrap();
-    assert_eq!(unwanted(&conn, 10).unwrap(), [1, 2]);
-    assert_eq!(unwanted(&conn, 1).unwrap(), [1]);
+    assert_eq!(unwanted(&conn, 10, 0, 0).unwrap(), [1, 2]);
+    assert_eq!(unwanted(&conn, 1, 0, 0).unwrap(), [1]);
     forget(&conn, 1).unwrap();
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.downloads"), [2]);
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.lyrics"), [2]);
@@ -324,8 +328,10 @@ fn the_statements_read_through_their_indexes() {
             "downloads_extras",
         ),
         (
-            "SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted WHERE wanted = 0 \
-             LIMIT 5",
+            "SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted \
+             WHERE wanted = 0 AND unwanted_at <= 1 \
+             UNION ALL SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted \
+             WHERE wanted = 0 AND unwanted_at > 1 LIMIT 5",
             "downloads_unwanted",
         ),
         (&held, "downloads_held"),
@@ -356,5 +362,43 @@ fn the_statements_read_through_their_indexes() {
         // A scan of a partial index reads only the rows it holds, and `LIMIT` stops it. Only the
         // union of slices sorts, at most as many rows as it takes.
         assert!(index == "downloads_held" || !shown.contains("TEMP B-TREE"), "{shown}");
+        // Rows still in their grace are outside both ranges, never read.
+        assert!(index != "downloads_unwanted" || !shown.contains("SCAN"), "{shown}");
     }
+}
+
+#[test]
+fn rows_unwanted_by_an_unpin_a_playlist_removal_or_a_hide_go_at_once() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Playlist, 31);
+    pinned(&conn, Kind::Track, 3);
+    conn.execute("UPDATE dl.downloads SET state = 'done', bytes = 9", []).unwrap();
+    unpinned(&conn, Kind::Album, 10);
+    for change in [
+        "DELETE FROM playlist_items WHERE playlist_id = 31",
+        "INSERT INTO hidden_tracks VALUES (7, 1, 3, 0)",
+    ] {
+        scope_mark(&conn).unwrap();
+        conn.execute_batch(change).unwrap();
+        while scope_reconcile(&conn, 500).unwrap() > 0 {}
+    }
+    let now = 10 * GRACE_MS;
+    assert_eq!(unwanted(&conn, 10, now - GRACE_MS, now).unwrap(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn a_row_unwanted_by_a_library_change_waits_until_its_stamp_or_a_clock_set_back() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    conn.execute_batch(
+        "UPDATE dl.downloads SET state = 'done', bytes = 9; UPDATE tracks SET album_id = 11 WHERE id = 1;",
+    )
+    .unwrap();
+    reconcile(&conn, &Touched { tracks: vec![1], ..Touched::default() }, GRACE_MS).unwrap();
+    assert!(unwanted(&conn, 10, 0, GRACE_MS).unwrap().is_empty(), "in its grace");
+    assert!(unwanted(&conn, 10, GRACE_MS - 1, 2 * GRACE_MS - 1).unwrap().is_empty());
+    assert_eq!(unwanted(&conn, 10, GRACE_MS, 2 * GRACE_MS).unwrap(), [1], "its grace passed");
+    // A clock set back before the stamp
+    assert_eq!(unwanted(&conn, 10, -GRACE_MS, 0).unwrap(), [1]);
 }
