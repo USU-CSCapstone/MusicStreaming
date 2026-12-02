@@ -33,18 +33,13 @@ pub struct Playlist {
 }
 
 impl Playlist {
-    /// The playlist as its user sees it, less its items of tracks they hid, `(count, duration)`
-    /// (`requirements/conventions.md` §8).
-    pub fn lose(&mut self, (count, duration): (i64, i64)) {
-        self.track_count -= count;
-        self.duration_us -= duration;
-    }
-
-    /// The playlist less its items of hidden tracks, if `lost`, by playlist as
-    /// [`hidden::playlists`] reads it, has any.
-    pub fn lose_from(&mut self, lost: &HashMap<i64, (i64, i64)>) {
-        if let Some(&lost) = lost.get(&self.id.0) {
-            self.lose(lost);
+    /// The playlist as its user sees it, less its items of tracks they hid
+    /// (`requirements/conventions.md` §8): the `(count, duration)` that `lost`, by playlist as
+    /// [`hidden::playlists`] reads it, has for it, if any.
+    pub(crate) fn lose_from(&mut self, lost: &HashMap<i64, (i64, i64)>) {
+        if let Some(&(count, duration)) = lost.get(&self.id.0) {
+            self.track_count -= count;
+            self.duration_us -= duration;
         }
     }
 }
@@ -101,10 +96,8 @@ pub fn get(
         ))?
         .query_row(rusqlite::params![id, user, library], playlist)
         .optional()?;
-    if let Some(playlist) = &mut found
-        && let Some(&lost) = hidden::playlists(conn, user, library)?.get(&id)
-    {
-        playlist.lose(lost);
+    if let Some(playlist) = &mut found {
+        playlist.lose_from(&hidden::playlists(conn, user, library)?);
     }
     Ok(found)
 }

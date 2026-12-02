@@ -103,11 +103,7 @@ pub fn list(
 ) -> rusqlite::Result<Page<Playlist>> {
     let mut page = request.read(conn, &source(user, library, q), playlist)?;
     let lost = hidden::playlists(conn, user, library)?;
-    for playlist in &mut page.items {
-        if let Some(&lost) = lost.get(&playlist.id.0) {
-            playlist.lose(lost);
-        }
-    }
+    page.items.iter_mut().for_each(|playlist| playlist.lose_from(&lost));
     Ok(page)
 }
 
