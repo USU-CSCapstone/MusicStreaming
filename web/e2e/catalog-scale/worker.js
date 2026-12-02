@@ -414,7 +414,7 @@ async function downloadsPhase(rows, library) {
 	const sweep = () => {
 		let from = 0n;
 		return sliced(
-			(limit) => (from = catalog.sweep(library, from, limit)) === undefined,
+			(limit) => (from = catalog.sweep(library, from, limit, Date.now())) === undefined,
 			SWEEP_CHUNK,
 			SWEEP_MAX,
 			SWEEP_MIN
@@ -440,10 +440,10 @@ async function downloadsPhase(rows, library) {
 		catalog.stage('library', epoch, JSON.stringify(tracks));
 		catalog.commit('library', BigInt(tracks.at(-1).position), RECONCILE_MAX);
 		const before = now();
-		catalog.followPins(false);
+		catalog.followPins(false, Date.now());
 		const followed = now() - before;
 		const holds = await sliced(
-			(limit) => catalog.reconcile(limit),
+			(limit) => catalog.reconcile(limit, Date.now()),
 			RECONCILE_CHUNK,
 			RECONCILE_MAX,
 			RECONCILE_CHUNK

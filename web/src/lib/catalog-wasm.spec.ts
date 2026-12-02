@@ -494,12 +494,12 @@ test('a commit keeps the tracks, albums and artists it touched for reconcile, wh
 	expect(catalog.commit('library:1', 103n, 10)).toBe(true);
 
 	// One ID a call, whatever its kind: the tracks first.
-	expect(catalog.reconcile(1)).toBe(false);
+	expect(catalog.reconcile(1, Date.now())).toBe(false);
 	expect(wanted()).toBe('1');
-	expect(catalog.reconcile(1)).toBe(false);
+	expect(catalog.reconcile(1, Date.now())).toBe(false);
 	expect(wanted()).toBe('2');
-	expect(catalog.reconcile(1)).toBe(false);
-	expect(catalog.reconcile(1)).toBe(true);
+	expect(catalog.reconcile(1, Date.now())).toBe(false);
+	expect(catalog.reconcile(1, Date.now())).toBe(true);
 	catalog.free();
 });
 
@@ -514,9 +514,9 @@ test('follows pins, answering those it marks gone, only when settled', () => {
 	);
 	catalog.commit('library:1', 100n, 10);
 
-	expect(catalog.followPins(false)).toBe('[]');
-	expect(JSON.parse(catalog.followPins(true))).toEqual([{ kind: 'album', id: '102' }]);
-	expect(catalog.followPins(true)).toBe('[]');
+	expect(catalog.followPins(false, Date.now())).toBe('[]');
+	expect(JSON.parse(catalog.followPins(true, Date.now()))).toEqual([{ kind: 'album', id: '102' }]);
+	expect(catalog.followPins(true, Date.now())).toBe('[]');
 	catalog.free();
 });
 
