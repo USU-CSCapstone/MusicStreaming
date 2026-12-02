@@ -1,0 +1,247 @@
+//! Keeping `wanted` current from what changed, without walking the library: a feed slice's
+//! touched IDs ([`reconcile`]), an account-side change's before and after ([`scope_mark`] and
+//! [`scope_reconcile`]), and pins whose entity was re-created under a new ID ([`follow_pins`]).
+
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
+
+use super::{Kind, Sample, idle, recompute, sample, statements};
+use crate::Json;
+
+#[cfg(test)]
+mod tests;
+
+/// What a change to the catalog touched, by ID. Deleted entities' IDs included.
+#[derive(Debug, Default)]
+pub struct Touched {
+    pub tracks: Vec<i64>,
+    pub albums: Vec<i64>,
+    pub artists: Vec<i64>,
+}
+
+/// Recomputes `wanted` and the revisions for the tracks `touched` reaches, in one transaction:
+/// each touched track, every track of a touched album, every track crediting a touched artist on
+/// itself or on its album. A touched track that no longer exists is unwanted from its ID. The
+/// caller keeps each call to a few hundred tracks, and calls [`follow_pins`] first, so a pin whose
+/// album or artist was re-created holds its tracks before they are recomputed.
+pub fn reconcile(conn: &Connection, touched: &Touched) -> rusqlite::Result<()> {
+    if idle(conn)? {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    let ids = params![Json(&touched.tracks), Json(&touched.albums), Json(&touched.artists)];
+    recompute(&tx, &touched_statements(), ids)?;
+    tx.commit()
+}
+
+/// Marks the tracks an account-side change may change the wants of: those in pinned playlists
+/// and the hidden ones, in a temp table. Marked twice without a [`scope_reconcile`] between, the
+/// first mark stands, so the changes after it are all reconciled.
+pub fn scope_mark(conn: &Connection) -> rusqlite::Result<()> {
+    if idle(conn)? {
+        return Ok(());
+    }
+    conn.execute_batch(&format!("CREATE TEMP TABLE IF NOT EXISTS dl_scope_mark AS {SCOPE}"))
+}
+
+/// Recomputes at most `limit` (at least 1) of the tracks in the marked set or the set now but not
+/// both, and returns how many remain, to be called again until none do. The first call after
+/// [`scope_mark`] fixes that difference, so later changes to the sets cannot keep it from ending.
+pub fn scope_reconcile(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
+    if idle(conn)? {
+        return Ok(0);
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS dl_scope_todo (id INTEGER PRIMARY KEY)")?;
+    let marked: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM temp.sqlite_schema WHERE name = 'dl_scope_mark')",
+        [],
+        |row| row.get(0),
+    )?;
+    if marked {
+        tx.execute(
+            &format!(
+                "WITH s(id, hidden) AS ({SCOPE}) INSERT OR IGNORE INTO temp.dl_scope_todo \
+                 SELECT id FROM temp.dl_scope_mark WHERE (id, hidden) NOT IN (SELECT * FROM s) \
+                 UNION ALL SELECT id FROM s \
+                 WHERE (id, hidden) NOT IN (SELECT id, hidden FROM temp.dl_scope_mark)"
+            ),
+            [],
+        )?;
+        tx.execute_batch("DROP TABLE temp.dl_scope_mark")?;
+    }
+    let last: i64 = tx
+        .query_row(
+            "SELECT id FROM temp.dl_scope_todo ORDER BY id LIMIT 1 OFFSET ?1",
+            [limit.max(1) - 1],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(i64::MAX);
+    recompute(&tx, &scope_statements(), params![last])?;
+    tx.execute("DELETE FROM temp.dl_scope_todo WHERE id <= ?1", [last])?;
+    let remaining: i64 =
+        tx.query_row("SELECT count(*) FROM temp.dl_scope_todo", [], |row| row.get(0))?;
+    tx.commit()?;
+    // A count, never negative
+    Ok(remaining.unsigned_abs())
+}
+
+/// Keeps each pin that is not gone and not on a library on its entity, and returns those marked
+/// gone now (D14):
+///
+/// - one whose entity exists keeps it, its sample taken again when the sample track is no longer
+///   its own and the entity still covers a track;
+/// - an album or artist pin whose entity no longer exists follows its sample track to the album
+///   it is on now, or the artist now at its place in the credits, merging with a pin already
+///   there, and the tracks of both entities are recomputed;
+/// - any other is marked gone, and wants nothing, only when `settled`: until the catalog is caught
+///   up and the device's own changes answered, its entity may yet come back or its sample move.
+pub fn follow_pins(conn: &Connection, settled: bool) -> rusqlite::Result<Vec<(Kind, i64)>> {
+    let tx = conn.unchecked_transaction()?;
+    let mut gone = Vec::new();
+    for kind in [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist] {
+        let pins: Vec<(i64, Sample)> = tx
+            .prepare_cached(
+                "SELECT entity_id, sample_track_id, sample_position, sample_credit FROM dl.pins \
+                 WHERE kind = ?1 AND gone = 0",
+            )?
+            .query_map([kind.name()], |row| {
+                Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, held) in pins {
+            let target = target(&tx, kind, id, &held)?;
+            if target == Some(id) {
+                continue;
+            }
+            let exists: bool =
+                tx.prepare_cached(kind.exists())?.query_row([id], |row| row.get(0))?;
+            if exists {
+                // An entity left with no track keeps its old sample, to follow once it is deleted.
+                let fresh = sample(&tx, kind, id)?;
+                if fresh.0.is_some() && fresh != held {
+                    tx.execute(
+                        "UPDATE dl.pins SET sample_track_id = ?3, sample_position = ?4, \
+                         sample_credit = ?5 WHERE kind = ?1 AND entity_id = ?2",
+                        params![kind.name(), id, fresh.0, fresh.1, fresh.2],
+                    )?;
+                }
+                continue;
+            }
+            // Only an album or an artist leads elsewhere: a track or a playlist leads to itself.
+            let reached = match target {
+                Some(new) => {
+                    tx.execute(
+                        "UPDATE OR REPLACE dl.pins SET entity_id = ?3 \
+                         WHERE kind = ?1 AND entity_id = ?2",
+                        params![kind.name(), id, new],
+                    )?;
+                    vec![id, new]
+                }
+                None if settled => {
+                    tx.execute(
+                        "UPDATE dl.pins SET gone = 1 WHERE kind = ?1 AND entity_id = ?2",
+                        params![kind.name(), id],
+                    )?;
+                    gone.push((kind, id));
+                    vec![id]
+                }
+                None => continue,
+            };
+            let mut touched = Touched::default();
+            match kind {
+                Kind::Track => touched.tracks = reached,
+                Kind::Album => touched.albums = reached,
+                Kind::Artist => touched.artists = reached,
+                // A deleted playlist's items went with it, so it reaches no track.
+                Kind::Playlist | Kind::Library => {}
+            }
+            let ids = params![Json(&touched.tracks), Json(&touched.albums), Json(&touched.artists)];
+            recompute(&tx, &touched_statements(), ids)?;
+        }
+    }
+    tx.commit()?;
+    Ok(gone)
+}
+
+impl Kind {
+    /// Whether the entity `?1` exists.
+    fn exists(self) -> &'static str {
+        match self {
+            Kind::Track => "SELECT EXISTS (SELECT 1 FROM main.tracks WHERE id = ?1)",
+            Kind::Album => "SELECT EXISTS (SELECT 1 FROM main.albums WHERE id = ?1)",
+            Kind::Artist => "SELECT EXISTS (SELECT 1 FROM main.artists WHERE id = ?1)",
+            Kind::Playlist => "SELECT EXISTS (SELECT 1 FROM main.playlists WHERE id = ?1)",
+            Kind::Library => "SELECT EXISTS (SELECT 1 FROM main.libraries WHERE id = ?1)",
+        }
+    }
+}
+
+/// The existing entity of `kind` a pin with the sample `held` now leads to: the sample track
+/// itself, the album it is on, the artist at the sample's place in its credits, or the playlist
+/// `entity` if it still holds the track. `None` with no sample or when that entity does not exist.
+fn target(
+    conn: &Connection,
+    kind: Kind,
+    entity: i64,
+    held: &Sample,
+) -> rusqlite::Result<Option<i64>> {
+    let (Some(track), position, credit) = held else {
+        return Ok(None);
+    };
+    let (sql, params): (&str, &[&dyn ToSql]) = match kind {
+        Kind::Track => ("SELECT id FROM main.tracks WHERE id = ?1", &[track]),
+        Kind::Album => (
+            "SELECT al.id FROM main.tracks t CROSS JOIN main.albums al \
+             WHERE t.id = ?1 AND al.id = t.album_id",
+            &[track],
+        ),
+        Kind::Artist => (
+            "SELECT ar.id FROM main.track_artists a CROSS JOIN main.artists ar \
+             WHERE ?3 = 'track' AND a.track_id = ?1 AND a.position = ?2 AND ar.id = a.artist_id \
+             UNION ALL SELECT ar.id FROM main.tracks t CROSS JOIN main.album_artists a \
+             CROSS JOIN main.artists ar WHERE ?3 = 'album' AND t.id = ?1 \
+             AND a.album_id = t.album_id AND a.position = ?2 AND ar.id = a.artist_id",
+            &[track, position, credit],
+        ),
+        Kind::Playlist => (
+            "SELECT i.playlist_id FROM main.tracks t CROSS JOIN main.playlist_items i \
+             CROSS JOIN main.playlists p WHERE t.id = ?1 AND i.library_id = t.library_id \
+             AND i.track_id = t.id AND i.playlist_id = ?2 AND p.id = i.playlist_id LIMIT 1",
+            &[track, &entity],
+        ),
+        Kind::Library => return Ok(Some(entity)),
+    };
+    conn.prepare_cached(sql)?.query_row(params, |row| row.get(0)).optional()
+}
+
+/// The tracks an account-side change can change the wants of, each with the set it is in
+/// (`hidden` 0 or 1): those of the pinned playlists not gone, and the hidden ones. A track in both
+/// is listed in each, so leaving one of them is a difference.
+const SCOPE: &str = "SELECT i.track_id AS id, 0 AS hidden FROM dl.pins p \
+    CROSS JOIN main.playlist_items i \
+    WHERE p.kind = 'playlist' AND p.gone = 0 AND i.playlist_id = p.entity_id \
+    UNION SELECT track_id, 1 FROM main.hidden_tracks";
+
+/// A recompute of what the JSON arrays of track (`?1`), album (`?2`) and artist (`?3`) IDs reach.
+/// Each list leads its join, so every catalog read is a key search.
+fn touched_statements() -> [String; 5] {
+    over(
+        "WITH x(id) AS (SELECT value FROM json_each(?1) \
+         UNION SELECT t.id FROM json_each(?2) j CROSS JOIN main.tracks t WHERE t.album_id = j.value \
+         UNION SELECT a.track_id FROM json_each(?3) j CROSS JOIN main.track_artists a \
+             WHERE a.artist_id = j.value \
+         UNION SELECT t.id FROM json_each(?3) j CROSS JOIN main.album_artists a \
+             CROSS JOIN main.tracks t WHERE a.artist_id = j.value AND t.album_id = a.album_id)",
+    )
+}
+
+/// A recompute of the account side's remaining tracks up to the ID `?1`.
+fn scope_statements() -> [String; 5] {
+    over("WITH x(id) AS (SELECT id FROM temp.dl_scope_todo WHERE id <= ?1)")
+}
+
+/// A recompute of the set of track IDs `x` that `with` defines, those with no track included.
+fn over(with: &str) -> [String; 5] {
+    statements(with, "x CROSS JOIN main.tracks t WHERE t.id = x.id", "r.track_id IN x", "0")
+}

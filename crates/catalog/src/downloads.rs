@@ -3,13 +3,19 @@
 //! the library's catalog connection, whose `main` is the device schema, with the sidecar attached
 //! as `dl`. Device-only: the server never calls this.
 //!
-//! Which tracks the device should hold is one predicate, [`WANTED`], recomputed by a [`sweep`]
-//! over a range of a library's tracks, which the caller runs in slices after a pin or unpin.
+//! Which tracks the device should hold is one predicate, [`WANTED`], recomputed for the tracks a
+//! change reaches: a [`sweep`] over a range of a library's tracks, which the caller runs in slices
+//! after a pin or unpin, and a [`reconcile`] for what a change to the catalog touched. The same
+//! pass queues again a file whose audio was replaced and marks lyrics and waveforms behind the
+//! track's.
 
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
+mod reconcile;
 #[cfg(test)]
 mod tests;
+
+pub use reconcile::{Touched, follow_pins, reconcile, scope_mark, scope_reconcile};
 
 /// The sidecar schema's version, stamped as `dl.user_version`.
 pub const VERSION: i32 = 1;
@@ -125,13 +131,7 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<Migrated> {
 /// reaches.
 pub fn pin(conn: &Connection, kind: Kind, id: i64, now: i64) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
-    let sample: Option<(i64, Option<i64>, Option<String>)> = tx
-        .query_row(kind.sample(), [id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .optional()?;
-    let (track, position, credit) = match sample {
-        Some((track, position, credit)) => (Some(track), position, credit),
-        None => (None, None, None),
-    };
+    let (track, position, credit) = sample(&tx, kind, id)?;
     tx.execute(
         "INSERT INTO dl.pins
              (kind, entity_id, pinned_at, sample_track_id, sample_position, sample_credit)
@@ -143,6 +143,19 @@ pub fn pin(conn: &Connection, kind: Kind, id: i64, now: i64) -> rusqlite::Result
     tx.commit()
 }
 
+/// A sample of the entity `id` of `kind` as [`Kind::sample`] reads it, all `None` when it covers
+/// no track.
+fn sample(conn: &Connection, kind: Kind, id: i64) -> rusqlite::Result<Sample> {
+    let sample = conn
+        .prepare_cached(kind.sample())?
+        .query_row([id], |row| Ok((Some(row.get(0)?), row.get(1)?, row.get(2)?)))
+        .optional()?;
+    Ok(sample.unwrap_or_default())
+}
+
+/// A pin's sample: its track, and for an artist its place in a credit list and which list.
+type Sample = (Option<i64>, Option<i64>, Option<String>);
+
 /// Removes the pin on the entity `id` of `kind`. Only the pin is removed: the caller sweeps its
 /// library with the stamp 0, so the tracks it reached free their files at once.
 pub fn unpin(conn: &Connection, kind: Kind, id: i64) -> rusqlite::Result<()> {
@@ -150,11 +163,11 @@ pub fn unpin(conn: &Connection, kind: Kind, id: i64) -> rusqlite::Result<()> {
         .map(drop)
 }
 
-/// Recomputes `wanted` for the tracks of `library` from the ID `from` up to and including the
-/// `limit`th of them, and for the rows in that range, those whose track is gone included. Returns
-/// where the next slice starts, or `None` when this one reached past the library's last track. A
-/// whole sweep starts from 0; the caller sizes `limit`, at least 1. A row the slice un-wants is
-/// stamped `unwanted_at`: now, or 0 for a sweep an unpin asked for.
+/// Recomputes `wanted` and the revisions for the tracks of `library` from the ID `from` up to and
+/// including the `limit`th of them, and for the rows in that range, those whose track is gone
+/// included. Returns where the next slice starts, or `None` when this one reached past the
+/// library's last track. A whole sweep starts from 0; the caller sizes `limit`, at least 1. A row
+/// the slice un-wants is stamped `unwanted_at`: now, or 0 for a sweep an unpin asked for.
 pub fn sweep(
     conn: &Connection,
     library: i64,
@@ -189,7 +202,7 @@ const RANGE_END: &str = "SELECT id FROM main.tracks \
 /// A recompute of the tracks of library `?2` and the rows with IDs from `?3` to `?4`, a row
 /// un-wanted stamped `?1`. The library is left out of the index choice, so the range is read by
 /// ID alone.
-fn sweep_statements() -> [String; 3] {
+fn sweep_statements() -> [String; 5] {
     statements(
         "",
         "main.tracks t WHERE +t.library_id = ?2 AND t.id BETWEEN ?3 AND ?4",
@@ -198,26 +211,37 @@ fn sweep_statements() -> [String; 3] {
     )
 }
 
-/// The three statements of a recompute over a set of tracks, each after `with`. `tracks` is the
-/// set as a `FROM` of tracks `t` ending in a `WHERE`, and `rows` the same set as a condition on a
+/// The statements of a recompute over a set of tracks, each after `with`. `tracks` is the set as
+/// a `FROM` of tracks `t` ending in a `WHERE`, and `rows` the same set as a condition on a
 /// download `r`'s `track_id`, which in a sweep's range also takes in rows whose track is gone.
 /// `unwanted_at` is the SQL of the stamp a row un-wanted gets (D51):
 ///
 /// 1. the tracks wanted and not yet wanted, inserted as queued or set wanted again with the stamp
 ///    cleared;
-/// 2. the rows wanted and no longer so, set unwanted and stamped, keeping their state;
-/// 3. the unwanted rows that hold nothing (no bytes, not being fetched, not done, no lyrics or
-///    waveform), deleted, since there is no file for the deletion pass to wait on.
+/// 2. the wanted rows done or unplayable whose track's audio revision is not theirs, queued again
+///    with their error cleared (D6), before the next statement so that a missing track's file
+///    being replaced leaves it unwanted;
+/// 3. the rows wanted and no longer so, set unwanted and stamped, keeping their state;
+/// 4. the unwanted rows that hold nothing (no bytes, not being fetched, not done, no lyrics or
+///    waveform), deleted, since there is no file for the deletion pass to wait on;
+/// 5. the rows, wanted or not, whose extras revision is behind their track's, set to none so the
+///    extras are fetched again (D46). One ahead of the track's is left alone.
 ///
 /// The first skips rows already wanted before evaluating [`WANTED`], so a steady recompute reads
 /// each track once and writes nothing.
-fn statements(with: &str, tracks: &str, rows: &str, unwanted_at: &str) -> [String; 3] {
+fn statements(with: &str, tracks: &str, rows: &str, unwanted_at: &str) -> [String; 5] {
     [
         format!(
             "{with} INSERT INTO dl.downloads (track_id, wanted) SELECT t.id, 1 FROM {tracks} \
              AND NOT EXISTS (SELECT 1 FROM dl.downloads d WHERE d.track_id = t.id AND d.wanted = 1) \
              AND {WANTED} \
              ON CONFLICT (track_id) DO UPDATE SET wanted = 1, unwanted_at = NULL"
+        ),
+        format!(
+            "{with} UPDATE dl.downloads AS r SET state = 'queued', error = NULL \
+             WHERE {rows} AND r.wanted = 1 AND r.state IN ('done', 'unplayable') \
+             AND EXISTS (SELECT 1 FROM main.tracks t \
+                 WHERE t.id = r.track_id AND t.audio_rev <> r.audio_rev)"
         ),
         format!(
             "{with} UPDATE dl.downloads AS r SET wanted = 0, unwanted_at = {unwanted_at} \
@@ -230,13 +254,17 @@ fn statements(with: &str, tracks: &str, rows: &str, unwanted_at: &str) -> [Strin
              AND NOT EXISTS (SELECT 1 FROM dl.lyrics l WHERE l.track_id = r.track_id) \
              AND NOT EXISTS (SELECT 1 FROM dl.waveforms w WHERE w.track_id = r.track_id)"
         ),
+        format!(
+            "{with} UPDATE dl.downloads AS r SET extras_rev = NULL WHERE {rows} \
+             AND r.extras_rev < (SELECT t.extras_rev FROM main.tracks t WHERE t.id = r.track_id)"
+        ),
     ]
 }
 
 /// Runs `statements` with `params`.
 fn recompute(
     conn: &Connection,
-    statements: &[String; 3],
+    statements: &[String; 5],
     params: &[&dyn ToSql],
 ) -> rusqlite::Result<()> {
     for sql in statements {
