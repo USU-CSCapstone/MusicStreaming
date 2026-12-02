@@ -2961,6 +2961,36 @@ describe('downloads through the account side', () => {
 		expect(await wanted()).toBe(0);
 	});
 
+	it('an account-feed page that deletes a pinned playlist gives its pin up, said once', async () => {
+		await pinned();
+		await account({ op: 'delete', kind: 'playlist', id: '502' });
+		expect(await wanted()).toBe(0);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 1 });
+		expect(await h.gonePins()).toEqual([{ library: '1', kind: 'playlist', id: '502' }]);
+	});
+
+	it('an account-feed page staged by a worker closed before applying it un-wants its track once applied after a restart', async () => {
+		await pinned();
+		// One change a page, so the removal is staged while the page after it is still asked for.
+		await h.api.setPageSize(1);
+		await h.api.hold(`/me/changes?after=${accountHead + 1}&`);
+		const pulled = account({ op: 'delete', kind: 'playlistItem', id: '502', key: 100 }, search);
+		while (!(await h.api.holding())) await new Promise((resolve) => setTimeout(resolve));
+		await h.stop();
+		await pulled;
+		const asked = (await h.api.asked('/me/changes')).length;
+
+		await h.start();
+		await h.idle();
+		// The removal was staged: the next worker asks only after it.
+		expect((await h.api.asked('/me/changes')).slice(asked)).toEqual([
+			`/me/changes?after=${accountHead + 1}&epoch=1&limit=1000`
+		]);
+		expect(await h.cursor('1', 'account')).toBe(accountHead + 2);
+		expect(await quiet()).not.toContain(TRACK);
+		expect(await wanted()).toBe(0);
+	});
+
 	it('an account-feed page un-wants the track it removes through the rewind and replay of a write of the device’s own', async () => {
 		await pinned();
 		await h.setLog('1', [like]);

@@ -28,7 +28,7 @@ const REWOUND: readonly Kind[] = ['playlists', 'liked', 'hidden', 'searches'];
  * The kinds of rows whose change may change what a library's downloads want from the account: a
  * like is a change to `playlists` too, since Liked Songs is one.
  */
-const WANTED: readonly Kind[] = ['playlists', 'hidden'];
+const SCOPED: readonly Kind[] = ['playlists', 'hidden'];
 /**
  * The device's own writes that change only recent searches, and so nothing a download wants: a
  * write's kinds are known only once it is made, after the scope it may need is marked.
@@ -847,6 +847,8 @@ export class CatalogSync {
 	async #catchUpAccount(id: string, catalog: Catalog, stale: () => boolean) {
 		if (stale()) return true;
 		let after = Number(catalog.pulled(ACCOUNT));
+		// Pages a closed worker staged and never applied are committed with these, their kinds unknown.
+		const resumed = after > Number(catalog.cursor(ACCOUNT));
 		const kinds = new Set<Kind>();
 		const liked = catalog.liked(this.#user, id);
 		let staged = 0;
@@ -874,7 +876,7 @@ export class CatalogSync {
 			if (page.next >= page.head && answers === this.#answers) {
 				// A new file not swapped in yet has the device's own writes made as it is installed.
 				const rebase = staged > 0 && this.catalogs.get(id) === catalog;
-				const scoped = WANTED.some((kind) => kinds.has(kind));
+				const scoped = resumed || SCOPED.some((kind) => kinds.has(kind));
 				await this.#apply(id, catalog, ACCOUNT, BigInt(page.next), stale, rebase, scoped);
 				// A file not yet swapped in announces itself when it is.
 				if (kinds.size > 0 && this.catalogs.get(id) === catalog) this.#changed(id, told(kinds));
