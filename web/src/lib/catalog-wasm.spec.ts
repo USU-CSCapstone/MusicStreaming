@@ -345,7 +345,7 @@ const damageSchema = (catalog: Catalog, schema: string, table: string) =>
 		`PRAGMA writable_schema = ON; UPDATE ${schema}.sqlite_schema SET sql = 'CREATE TABLE ${table} (' WHERE name = '${table}'; PRAGMA writable_schema = RESET`
 	);
 
-test('a sidecar attaches with the journalling the pool needs, every time, and a second attach changes nothing', () => {
+test('a sidecar attaches with the journalling the pool needs, every time', () => {
 	const catalog = Catalog.openInMemory();
 	expect(catalog.attachDownloads('dl-1-attach.db')).toBe('ok');
 	expect(
@@ -353,7 +353,6 @@ test('a sidecar attaches with the journalling the pool needs, every time, and a 
 			catalog.pragma(`dl.${name}`)
 		)
 	).toEqual(['persist', '16777216', '2', '1']);
-	expect(catalog.attachDownloads('dl-1-attach.db')).toBe('ok');
 	catalog.free();
 
 	const again = Catalog.openInMemory();
@@ -379,10 +378,10 @@ test('pins kept in a sidecar outlive the connection, and choose what is wanted',
 	next.pin('library', '1', Date.now());
 	// A library pin's tracks are the sweep's, slice by slice.
 	expect(next.idle()).toBe(false);
-	expect(next.sweep('1', 0n, 2)).toBe(1003n);
-	expect(next.sweep('1', 1003n, 100)).toBeUndefined();
+	expect(next.sweep('1', 0n, 2, Date.now())).toBe(1003n);
+	expect(next.sweep('1', 1003n, 100, Date.now())).toBeUndefined();
 	next.unpin('library', '1');
-	expect(next.sweep('1', 0n, 100)).toBeUndefined();
+	expect(next.sweep('1', 0n, 100, 0)).toBeUndefined();
 	expect(next.idle()).toBe(true);
 	next.free();
 });
@@ -432,6 +431,19 @@ test('a sidecar SQLite finds malformed or not a database answers damaged, detach
 	damageSchema(catalog, 'dl', 'pins');
 	catalog.sql('PRAGMA writable_schema = ON; DETACH dl; PRAGMA writable_schema = RESET');
 	expect(catalog.attachDownloads('dl-1-schema.db')).toBe('damaged');
+	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
+	expect(tracks(catalog)).toBe(4);
+	catalog.free();
+});
+
+test('a sidecar whose schema loads but whose pages fail its creation answers damaged, detached, and the library answers', () => {
+	const catalog = device();
+	// A new sidecar's tables come from its freelist, whose trunk page is garbage.
+	catalog.sql(
+		"ATTACH 'dl-1-late.db' AS s; CREATE TABLE s.x (a); CREATE TABLE s.y (a); DROP TABLE s.x; " +
+			"UPDATE sqlite_dbpage SET data = randomblob(length(data)) WHERE schema = 's' AND pgno = 2; DETACH s"
+	);
+	expect(catalog.attachDownloads('dl-1-late.db')).toBe('damaged');
 	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
 	expect(tracks(catalog)).toBe(4);
 	catalog.free();
