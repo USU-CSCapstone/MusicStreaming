@@ -244,10 +244,11 @@ fn searches() -> Vec<Value> {
     ] {
         searches.push(json!({ "q": q, "sectionLimit": 5 }));
     }
-    // A type of tag alone, of the tags sections.
+    // A type of tag alone, of the tags sections, and the music sections left be.
     for tag_type in ["genre", "mood", "era"] {
         searches.push(json!({ "q": "rock", "tagType": tag_type, "sectionLimit": 5 }));
     }
+    searches.push(json!({ "q": "come", "tagType": "genre", "sectionLimit": 5 }));
     for q in ["a", "e"] {
         for types in ["tracks", "albums,artists", "playlists", "artists,tracks"] {
             searches.push(json!({ "q": q, "types": types, "sectionLimit": 1 }));
