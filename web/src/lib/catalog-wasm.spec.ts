@@ -253,7 +253,7 @@ test('catalog-wasm takes the API defaults for the parameters a request leaves ou
 	expect(ask('listAlbums', { sort: 'name' })).toEqual(ask('listAlbums', {}));
 	expect(ask('listArtists', {})).toEqual(ask('listArtists', { sort: 'name', order: 'asc' }));
 	expect(ask('listTags', {})).toEqual(ask('listTags', { sort: 'name', order: 'asc' }));
-	expect(ask('listPlaylists', {}).total).toBe(3);
+	expect(ask('listPlaylists', {}).total).toBe(5);
 	expect(ask('listTracks', { albumId: '101', sort: 'album', limit: 1000 }).items.length).toBe(3);
 	expect(ask('search', { q: 'a' })).toEqual(ask('search', { q: 'a', sectionLimit: 5 }));
 	catalog.free();

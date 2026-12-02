@@ -763,7 +763,7 @@ describe('catalog sync', () => {
 
 	it('410 from the account feed bootstraps the library again', async () => {
 		await started('1');
-		expect(await total('listPlaylists')).toBe(3);
+		expect(await total('listPlaylists')).toBe(5);
 		// The server's account feed is behind the device's position, and holds no playlists now.
 		await h.api.setAccount([], 1);
 		await h.message({ type: 'accountChanged', position: accountHead + 1 });
@@ -973,7 +973,7 @@ describe('catalog sync', () => {
 
 	it("a re-downloaded snapshot keeps the library's playlists", async () => {
 		await started('1');
-		expect(await total('listPlaylists')).toBe(3);
+		expect(await total('listPlaylists')).toBe(5);
 
 		const more = [tag(12, '91', 'Jazz'), tag(13, '92', 'Soul'), tag(14, '93', 'Folk')];
 		await h.api.setFeed('1', more, 14);
@@ -982,13 +982,13 @@ describe('catalog sync', () => {
 		await h.idle();
 		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(2);
 		expect(await h.api.asked('/me/changes?after=0')).toHaveLength(2);
-		expect(await total('listPlaylists')).toBe(3);
+		expect(await total('listPlaylists')).toBe(5);
 		expect(await h.cursor('1', 'account')).toBe(accountHead);
 	});
 
 	it("takes only a library's own playlists from the account feed, and later changes to them", async () => {
 		await started('1');
-		expect(await total('listPlaylists')).toBe(3);
+		expect(await total('listPlaylists')).toBe(5);
 		// The playlist of library 2 is in no row of library 1's file.
 		expect(await h.queryAs('1', '2', 'listPlaylists', {})).toMatchObject({ total: 0 });
 
@@ -1000,7 +1000,12 @@ describe('catalog sync', () => {
 		await h.message({ type: 'accountChanged', position: accountHead + 2 });
 		await h.idle();
 		const titles = (await h.query('1', 'listPlaylists', {})) as { items: { title: string }[] };
-		expect(titles.items.map((item) => item.title)).toEqual(['Liked Songs', 'Renamed']);
+		expect(titles.items.map((item) => item.title)).toEqual([
+			'Liked Songs',
+			'Renamed',
+			'Road Songs',
+			'Back Roads'
+		]);
 		expect(await h.cursor('1', 'account')).toBe(accountHead + 2);
 	});
 
