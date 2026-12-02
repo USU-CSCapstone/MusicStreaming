@@ -15,6 +15,7 @@ import type { PlayContext, Playable, Playlist, QueueRecipe, TrackSummary } from 
 import type { Card } from './cards';
 import { connectivity } from './connectivity.svelte';
 import { plural } from './format';
+import { marks } from './marks.svelte';
 import { albumRecipe, artistRecipe, playlistRecipe, tagRecipe, type PlayFrom } from './queue';
 import { catalog } from './catalog/client.svelte';
 import { mintId } from './sync/mutations/marks';
@@ -130,7 +131,10 @@ function cardSongs(fetch: Fetch, libraryId: string, card: Card): CardSongs {
 			return {
 				page: async (cursor, limit) => {
 					const page = await listPlaylistItems(fetch, libraryId, id, { cursor, limit });
-					const items = page.items.flatMap((item) => (item.track ? [item.track] : []));
+					// The caller's hide is on the item, so each song carries its item's.
+					const items = page.items.flatMap(({ track, hidden }) =>
+						!track ? [] : hidden ? [{ ...track, hidden: true as const }] : [track]
+					);
 					return { ...page, items };
 				},
 				context: { type: 'playlist', id },
@@ -158,8 +162,8 @@ export function cardAdding(fetch: Fetch, libraryId: string, card: Card): Adding 
 /**
  * The first page of `card`'s songs, as its Play starts it, as its page's Play does: the songs,
  * what they are played in, and how the server resolves the rest, as queueing it would. The songs
- * lead what the server resolves, so they leave out those the caller hid, as it does: a playlist's
- * items still carry them.
+ * lead what the server resolves, so they leave out those the caller hid, as it does, and those
+ * hidden since they were read: a playlist's items still carry them.
  */
 export async function cardFirst(
 	fetch: Fetch,
@@ -168,7 +172,9 @@ export async function cardFirst(
 ): Promise<{ tracks: TrackSummary[]; context: PlayContext; from: PlayFrom }> {
 	const { page, context, recipe } = cardSongs(fetch, libraryId, card);
 	const first = await page();
-	const tracks = first.items.filter((track) => !track.hidden);
+	const tracks = first.items.filter(
+		(track) => !marks.hidden(libraryId, track.id, track.hidden ?? false)
+	);
 	return { tracks, context, from: { recipe, total: first.total } };
 }
 
