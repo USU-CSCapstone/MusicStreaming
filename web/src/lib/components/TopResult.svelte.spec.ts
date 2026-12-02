@@ -76,6 +76,16 @@ describe('TopResult.svelte', () => {
 		expect(acted).toHaveBeenCalledWith({ type: 'track', id: '5' });
 	});
 
+	it('shows a song whose file is missing as its row does, with nothing to play', async () => {
+		const song = { ...track('5', "Say It Ain't So"), availability: 'missing' } as TrackSummary;
+		render(TopResult, {
+			props: { result: { type: 'track', track: song }, context, from, onact: vi.fn() }
+		});
+
+		await expect.element(page.getByText('Unavailable', { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: "Play Say It Ain't So" })).toBeDisabled();
+	});
+
 	it('plays an album from its first song, the server resolving the rest', async () => {
 		const acted = vi.fn();
 		const first = [track('7', 'My Name Is Jonas'), track('8', 'No One Else')];

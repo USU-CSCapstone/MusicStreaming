@@ -18,6 +18,7 @@
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
 	import PlayButton from './PlayButton.svelte';
+	import UnavailableBadge from './UnavailableBadge.svelte';
 
 	let {
 		result,
@@ -40,6 +41,8 @@
 		result.album ? albumCard(result.album) : result.artist ? artistCard(result.artist) : null
 	);
 	const track = $derived<TrackSummary | null>(result.track ?? null);
+	// A song whose file is gone shows as its row does, and has nothing to play.
+	const missing = $derived(track?.availability === 'missing');
 	const adding = $derived<Adding | null>(
 		card ? cardAdding(fetch, libraryId, card) : track ? songs([track]) : null
 	);
@@ -98,7 +101,10 @@
 			<a class="title" href={card.href} {@attach fullText}>{card.title}</a>
 			<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
 		{:else if track}
-			<span class="title" {@attach fullText}>{track.title}</span>
+			<span class="name">
+				<span class="title" {@attach fullText}>{track.title}</span>
+				{#if missing}<UnavailableBadge />{/if}
+			</span>
 			<span class="subtitle muted">
 				<ArtistLinks artists={track.artists} />
 				{#if track.album}
@@ -110,7 +116,12 @@
 			</span>
 		{/if}
 		<div class="buttons">
-			<PlayButton label="Play {card?.title ?? track?.title ?? ''}" busy={starting} onclick={play} />
+			<PlayButton
+				label="Play {card?.title ?? track?.title ?? ''}"
+				busy={starting}
+				disabled={missing}
+				onclick={play}
+			/>
 			{#if adding}<AddToPlaylistButton what={adding} />{/if}
 		</div>
 	</div>
@@ -157,6 +168,13 @@
 		text-decoration: none;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.name {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		max-width: 100%;
 	}
 
 	a.title:hover,

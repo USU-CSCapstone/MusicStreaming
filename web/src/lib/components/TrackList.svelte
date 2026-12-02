@@ -36,6 +36,7 @@
 	import LikeButton from './LikeButton.svelte';
 	import SortMenu from './SortMenu.svelte';
 	import FilterPicker from './FilterPicker.svelte';
+	import UnavailableBadge from './UnavailableBadge.svelte';
 
 	let {
 		tracks,
@@ -717,7 +718,7 @@
 						>
 							{track.title}
 						</button>
-						{#if missing}<span class="badge">Unavailable</span>{/if}
+						{#if missing}<UnavailableBadge />{/if}
 					</span>
 					<!-- Under the title where there is no room for its own column. -->
 					<span class="artist-col muted" {@attach fullText}
@@ -1248,15 +1249,6 @@
 	.artist-col {
 		display: flex;
 		min-width: 0;
-	}
-
-	.badge {
-		flex-shrink: 0;
-		padding: 0 6px;
-		border-radius: 4px;
-		background: var(--surface-2);
-		font-size: 11px;
-		line-height: 18px;
 	}
 
 	.album-col {

@@ -5,17 +5,20 @@
 	let {
 		onclick,
 		label,
-		busy = false
+		busy = false,
+		disabled = false
 	}: {
 		onclick: () => void;
 		/** What it plays, for a screen reader, where the button's place does not say. */
 		label?: string;
 		/** Starting to play, so a second press would do nothing. */
 		busy?: boolean;
+		/** Nothing to play, such as a song whose file is gone. */
+		disabled?: boolean;
 	} = $props();
 </script>
 
-<button type="button" aria-label={label} disabled={busy} {onclick}>
+<button type="button" class:busy aria-label={label} disabled={busy || disabled} {onclick}>
 	<Icon name="play" size={16} /> Play
 </button>
 
@@ -39,6 +42,12 @@
 	}
 
 	button:disabled {
+		cursor: default;
+		opacity: 0.5;
+		filter: none;
+	}
+
+	button.busy {
 		cursor: progress;
 		opacity: 0.7;
 	}
