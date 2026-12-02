@@ -133,8 +133,8 @@ impl Index {
                 continue;
             }
             let at = d as usize;
-            let (kind, group) = (self.kinds[at], self.groups_of[at]);
-            let (weight, id) = (self.weights[at], self.ids[at]);
+            let (kind, group) = (self.kinds[at], self.group_of(d));
+            let (weight, id) = (self.weight(d), self.ids[at]);
             let words = self.doc_words(d).map(str::to_owned).collect();
             let group = self.group(group);
             misses.push(Miss { nearness, kind, group, weight: Reverse(weight), words, id });
