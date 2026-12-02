@@ -209,22 +209,36 @@ fn replace_tags(
     Ok(())
 }
 
-/// Replaces track `id`'s lyrics with `lyrics`, or removes them when it is `None`. Lyrics rewritten
-/// as they were leave the library's lyrics version alone, as the `lyrics_changed` trigger checks,
-/// so rescanning a file does not make the lyric index rebuild.
+/// Replaces track `id`'s lyrics with `lyrics`, or removes them when it is `None`. Lyrics
+/// rewritten as they were are left alone and raise nothing, so rescanning a file neither makes a
+/// device download its lyrics again nor moves the library's lyrics version, which the
+/// `lyrics_changed` trigger raises only for a change, so the lyric index is not rebuilt; any
+/// other change raises the track's `extras_rev`.
 fn replace_lyrics(tx: &Transaction<'_>, lib: i64, id: i64, lyrics: Option<&Lyrics>) -> Result<()> {
     let Some(lyrics) = lyrics else {
-        tx.prepare_cached("DELETE FROM track_lyrics WHERE track_id = ?1")?.execute([id])?;
-        return Ok(());
+        let removed =
+            tx.prepare_cached("DELETE FROM track_lyrics WHERE track_id = ?1")?.execute([id])?;
+        return raise_extras_rev(tx, id, removed);
     };
     let (plain, synced) = match lyrics {
         Lyrics::Plain(text) => (Some(text), None),
         Lyrics::Synced(lines) => (None, Some(Json(lines))),
     };
-    tx.prepare_cached(
+    let changed = tx
+        .prepare_cached(
         "INSERT INTO track_lyrics (library_id, track_id, plain, synced) VALUES (?1, ?2, ?3, ?4) \
-         ON CONFLICT (track_id) DO UPDATE SET plain = excluded.plain, synced = excluded.synced",
-    )?
-    .execute(params![lib, id, plain, synced])?;
+         ON CONFLICT (track_id) DO UPDATE SET plain = excluded.plain, synced = excluded.synced \
+         WHERE plain IS NOT excluded.plain OR synced IS NOT excluded.synced",
+        )?
+        .execute(params![lib, id, plain, synced])?;
+    raise_extras_rev(tx, id, changed)
+}
+
+/// Raises track `id`'s `extras_rev` by one when `changed` rows of its lyrics changed.
+fn raise_extras_rev(tx: &Transaction<'_>, id: i64, changed: usize) -> Result<()> {
+    if changed > 0 {
+        tx.prepare_cached("UPDATE tracks SET extras_rev = extras_rev + 1 WHERE id = ?1")?
+            .execute([id])?;
+    }
     Ok(())
 }

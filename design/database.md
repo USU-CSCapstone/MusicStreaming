@@ -210,6 +210,8 @@ Migrations are the exception: they run with foreign keys off, because rebuilding
 
 **A track's audio revision is two columns beside its analysis.** `tracks.audio_hash` is the SHA-256 of what the last analysis measured, `NULL` until one measured something, and kept when a scan finds the file changed so the next analysis can compare. `tracks.audio_rev` starts at 0 and is raised when the audio is shown, or must be assumed, to have been replaced (`design/scanning.md` §12). Both are server-only for now.
 
+**A track's extras revision is one column.** `tracks.extras_rev` starts at 0 and is raised when what `getLyrics` or `getWaveform` answers for the track changes (`design/scanning.md` §12), so a device downloading a track's lyrics and waveform knows when to fetch them again. It is server-only for now.
+
 **Tracks carry no identity fingerprint yet.** The scanner keys on path until track identity is settled, and the fingerprint column arrives with that design (`design/scanning.md` §6). `audio_hash` tells replaced audio apart, not one track from another. `images.placeholder` is `NULL` until the placeholder job decodes the file into a ThumbHash, and empty when it cannot; the scanner fills the dimensions and hash from the header. A placeholder stored is a change, on the library feed, of each album and artist showing the image, and of a track only where its album shows another: a device keeps one row per image, so the album's change brings the placeholder to its tracks. An image is one row per content in its library, found by its hash, and its path is wherever a scan last found that content, so art still loads after its folder is renamed.
 
 ---
