@@ -203,8 +203,8 @@ const libraryChanged = (position: number, libraryId = '1') => ({
 /** The name the device's catalog holds for tag `id`, or undefined when it has none. */
 const tagName = async (id: string) =>
 	((await h.query('1', 'getTag', { tagId: id })) as { name: string } | null)?.name;
-/** The golden library's tracks the account sees: its six, less the two it hid. */
-const SHOWN = 4;
+/** The golden library's tracks the account sees: its seven, less the two it hid. */
+const SHOWN = 5;
 
 /**
  * The device's answer to the query `name` of library `library` with `params`, or `{ error }` where
