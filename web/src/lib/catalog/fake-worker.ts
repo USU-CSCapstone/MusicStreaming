@@ -50,6 +50,10 @@ export class Harness {
 	sidecarCalls: string[] = [];
 	/** How many sweep slices since the last reset ran on a file part-way through a library apply. */
 	sweptApplying = 0;
+	/** The pins the sync found gone since the last reset, in order. */
+	private pinsFoundGone: { library: string; kind: string; id: string }[] = [];
+	/** A pin the next sweep slice makes once it is in, as a user's that lands while a sweep runs. */
+	pinInSweep?: { library: string; kind: string; id: string };
 	/**
 	 * The library whose deletion gate `gates` notes after each commit and before each sweep slice
 	 * (`watchGate`), and what it found.
@@ -92,6 +96,8 @@ export class Harness {
 		this.applyBatches = [];
 		this.sidecarCalls = [];
 		this.sweptApplying = 0;
+		this.pinsFoundGone = [];
+		this.pinInSweep = undefined;
 		this.gateOf = undefined;
 		this.gates = [];
 		this.closing = false;
@@ -117,10 +123,12 @@ export class Harness {
 			heavy: (heavy) => this.heavies.push(heavy),
 			lost: (library) => void this.gone.push(library),
 			downloadsLost: (library) => void this.sidecarsLost.push(library),
+			pinsGone: (library, pins) =>
+				this.pinsFoundGone.push(...pins.map((pin) => ({ library, ...pin }))),
 			pending: async (library) => this.log.get(library) ?? []
 		});
 		const found = await this.#sync.start();
-		this.#sync.sweep();
+		void this.#sync.sweep();
 		return found;
 	}
 
@@ -169,7 +177,7 @@ export class Harness {
 
 	/** The pins the sync found gone, in order. */
 	gonePins() {
-		return this.#sync!.gonePins;
+		return this.pinsFoundGone;
 	}
 
 	/** Each download row of the library's sidecar, by track ID: whether it is wanted, its state, its bytes. */
@@ -180,6 +188,14 @@ export class Harness {
 				"SELECT json_group_object(track_id, json_object('wanted', wanted, 'state', state, 'bytes', bytes)) FROM dl.downloads"
 			);
 		return JSON.parse(rows) as Record<string, { wanted: number; state: string; bytes: number }>;
+	}
+
+	/** When each download row of the library's sidecar was un-wanted, by track ID; null while wanted. */
+	unwantedAt(library: string) {
+		const rows = this.#sync!.catalogs
+			.get(library)!
+			.value('SELECT json_group_object(track_id, unwanted_at) FROM dl.downloads');
+		return JSON.parse(rows) as Record<string, number | null>;
 	}
 
 	/** The pins of the library's sidecar, as `kind:id`, each with whether it is gone. */
@@ -374,9 +390,24 @@ export class Harness {
 		return Object.fromEntries(this.#sync!.sidecars);
 	}
 
-	/** Pins the entity `id` of `kind` in the library's sidecar, as the user asks to download it. */
-	pin(library: string, kind: string, id: string) {
+	/**
+	 * Pins the entity `id` of `kind` in the library's sidecar, as the user asks to download it, and
+	 * resolves once the sweep that works out its tracks is over.
+	 */
+	async pin(library: string, kind: string, id: string) {
 		this.#sync!.catalogs.get(library)!.pin(kind, id, Date.now());
+		await this.#sync!.sweep([library]);
+	}
+
+	/** Unpins the entity `id` of `kind`, and resolves once the sweep that lets its tracks go is over. */
+	async unpin(library: string, kind: string, id: string) {
+		this.#sync!.catalogs.get(library)!.unpin(kind, id);
+		await this.#sync!.sweep([library], true);
+	}
+
+	/** Has the next sweep slice pin the entity `id` of `kind` once it is in ([`pin`](#pin)). */
+	pinDuringSweep(library: string, kind: string, id: string) {
+		this.pinInSweep = { library, kind, id };
 	}
 
 	/** Whether the library's sidecar holds no pin and no download. */
@@ -815,19 +846,23 @@ Catalog.prototype.attachDownloads = function (name) {
 
 // The harness notes the calls that recompute a sidecar's downloads, and the gate at each sweep.
 const { sweep, reconcile, followPins } = Catalog.prototype;
-Catalog.prototype.sweep = function (library, from, limit) {
+Catalog.prototype.sweep = function (library, from, limit, unwantedAt) {
 	harness.sidecarCalls.push('sweep');
 	harness.noteGate();
 	if (this.applying('library') !== undefined) harness.sweptApplying++;
-	return sweep.call(this, library, from, limit);
+	const next = sweep.call(this, library, from, limit, unwantedAt);
+	const pin = harness.pinInSweep;
+	harness.pinInSweep = undefined;
+	if (pin) void harness.pin(pin.library, pin.kind, pin.id);
+	return next;
 };
-Catalog.prototype.reconcile = function (limit) {
+Catalog.prototype.reconcile = function (limit, now) {
 	harness.sidecarCalls.push('reconcile');
-	return reconcile.call(this, limit);
+	return reconcile.call(this, limit, now);
 };
-Catalog.prototype.followPins = function (settled) {
+Catalog.prototype.followPins = function (settled, now) {
 	harness.sidecarCalls.push('followPins');
-	return followPins.call(this, settled);
+	return followPins.call(this, settled, now);
 };
 
 // The harness notes how many of the device's own writes each transaction makes.

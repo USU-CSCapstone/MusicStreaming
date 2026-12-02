@@ -154,8 +154,9 @@ impl Catalog {
 
     /// Recomputes, as [`downloads::reconcile`] does, what at most `limit` (at least 1) of the IDs
     /// the last `commit` touched reach, and answers whether none is left for another call. Each ID
-    /// counts as one, an album's or an artist's too.
-    pub fn reconcile(&self, limit: u32) -> Result<bool, JsError> {
+    /// counts as one, an album's or an artist's too. A track it un-wants is stamped `now`,
+    /// milliseconds since the epoch.
+    pub fn reconcile(&self, limit: u32, now: f64) -> Result<bool, JsError> {
         let (part, done) = {
             let mut held = self.touched.borrow_mut();
             let mut left = limit.max(1) as usize;
@@ -171,15 +172,16 @@ impl Catalog {
             };
             (part, held.tracks.is_empty() && held.albums.is_empty() && held.artists.is_empty())
         };
-        downloads::reconcile(&self.conn, &part)?;
+        downloads::reconcile(&self.conn, &part, now as i64)?;
         Ok(done)
     }
 
     /// Keeps the pins on their entities as [`downloads::follow_pins`] does, marking one gone only
-    /// when `settled`, and answers JSON text of those marked gone now: `[{"kind", "id"}]`.
+    /// when `settled`, a track a re-pointed pin un-wants stamped `now`, and answers JSON text of
+    /// those marked gone now: `[{"kind", "id"}]`.
     #[wasm_bindgen(js_name = followPins)]
-    pub fn follow_pins(&self, settled: bool) -> Result<String, JsError> {
-        let gone: Vec<_> = downloads::follow_pins(&self.conn, settled)?
+    pub fn follow_pins(&self, settled: bool, now: f64) -> Result<String, JsError> {
+        let gone: Vec<_> = downloads::follow_pins(&self.conn, settled, now as i64)?
             .into_iter()
             .map(|(kind, id)| serde_json::json!({ "kind": kind.name(), "id": id.to_string() }))
             .collect();
