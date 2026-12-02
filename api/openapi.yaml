@@ -4810,7 +4810,12 @@ components:
         within:
           type: string
           pattern: '^(artist|album|playlist):.+$'
-        filter: { $ref: '#/components/schemas/BrowseFilter' }
+        filter:
+          allOf:
+            - $ref: '#/components/schemas/TagFilter'
+          description: |
+            The search's tag filter, as of `search`: tags are all a search is filtered by
+            (`requirements/search.md` §5).
         sort:
           type: object
           properties:
@@ -4818,6 +4823,19 @@ components:
             order:
               type: string
               enum: [asc, desc]
+
+    TagFilter:
+      type: object
+      description: |
+        Tags by ID, as the `tagAll` and `tagAny` parameters take them: every one of `tagAll`, and
+        one of each type in `tagAny`.
+      properties:
+        tagAll:
+          type: array
+          items: { type: string }
+        tagAny:
+          type: array
+          items: { type: string }
 
     BrowseFilter:
       type: object
