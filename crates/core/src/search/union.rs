@@ -50,8 +50,7 @@ impl Union<'_> {
                 hits.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
                 hits.truncate(limit);
                 let ids = hits.iter().map(|&(_, id)| id).collect();
-                let best = hits.swap_remove(0).0;
-                (best.score, Section { kind, group, ids, total })
+                (hits[0].0.score, Section { kind, group, ids, total })
             })
             .collect();
         order_by_best(&mut sections);
