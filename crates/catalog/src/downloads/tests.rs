@@ -75,7 +75,7 @@ pub(super) fn rows(conn: &Connection) -> Vec<i64> {
 }
 
 /// Every row's track and `unwanted_at`.
-fn stamps(conn: &Connection) -> Vec<(i64, Option<i64>)> {
+pub(super) fn stamps(conn: &Connection) -> Vec<(i64, Option<i64>)> {
     conn.prepare("SELECT track_id, unwanted_at FROM dl.downloads ORDER BY 1")
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -99,7 +99,7 @@ pub(super) fn pinned(conn: &Connection, kind: Kind, id: i64) {
 }
 
 /// Unpins the entity `id` of `kind`, then sweeps library 1 with the stamp 0 as the caller would.
-fn unpinned(conn: &Connection, kind: Kind, id: i64) {
+pub(super) fn unpinned(conn: &Connection, kind: Kind, id: i64) {
     unpin(conn, kind, id).unwrap();
     settle(conn, 0);
 }

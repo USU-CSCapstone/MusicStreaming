@@ -20,17 +20,23 @@ pub struct Touched {
 
 /// Recomputes `wanted` and the revisions for the tracks `touched` reaches, in one transaction:
 /// each touched track, every track of a touched album, every track crediting a touched artist on
-/// itself or on its album. A touched track that no longer exists is unwanted from its ID. The
+/// itself or on its album, for an artist that carries a pin. A touched track that no longer exists
+/// is unwanted from its ID. A row un-wanted is stamped `now`, as a library-side change (D51). The
 /// caller keeps each call to a few hundred tracks, and calls [`follow_pins`] first, so a pin whose
 /// album or artist was re-created holds its tracks before they are recomputed.
-pub fn reconcile(conn: &Connection, touched: &Touched) -> rusqlite::Result<()> {
+pub fn reconcile(conn: &Connection, touched: &Touched, now: i64) -> rusqlite::Result<()> {
     if idle(conn)? {
         return Ok(());
     }
     let tx = conn.unchecked_transaction()?;
-    let ids = params![Json(&touched.tracks), Json(&touched.albums), Json(&touched.artists)];
-    recompute(&tx, &touched_statements(), ids)?;
+    recompute_touched(&tx, touched, now)?;
     tx.commit()
+}
+
+/// Recomputes what `touched` reaches, a row un-wanted stamped `now`.
+fn recompute_touched(conn: &Connection, touched: &Touched, now: i64) -> rusqlite::Result<()> {
+    let Touched { tracks, albums, artists } = touched;
+    recompute(conn, &touched_statements(), params![now, Json(tracks), Json(albums), Json(artists)])
 }
 
 /// Marks the tracks an account-side change may change the wants of: those in pinned playlists
@@ -46,8 +52,13 @@ pub fn scope_mark(conn: &Connection) -> rusqlite::Result<()> {
 /// Recomputes at most `limit` (at least 1) of the tracks in the marked set or the set now but not
 /// both, and returns how many remain, to be called again until none do. The first call after
 /// [`scope_mark`] fixes that difference, so later changes to the sets cannot keep it from ending.
-pub fn scope_reconcile(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
+/// A row un-wanted is stamped 0, as an account-side change (D51). Idle, it drops both tables, so a
+/// mark left from before cannot stand for the next change.
+pub fn scope_reconcile(conn: &Connection, limit: u32) -> rusqlite::Result<u32> {
     if idle(conn)? {
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS temp.dl_scope_mark; DROP TABLE IF EXISTS temp.dl_scope_todo",
+        )?;
         return Ok(0);
     }
     let tx = conn.unchecked_transaction()?;
@@ -61,9 +72,9 @@ pub fn scope_reconcile(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
         tx.execute(
             &format!(
                 "WITH s(id, hidden) AS ({SCOPE}) INSERT OR IGNORE INTO temp.dl_scope_todo \
-                 SELECT id FROM temp.dl_scope_mark WHERE (id, hidden) NOT IN (SELECT * FROM s) \
-                 UNION ALL SELECT id FROM s \
-                 WHERE (id, hidden) NOT IN (SELECT id, hidden FROM temp.dl_scope_mark)"
+                 SELECT id FROM (SELECT id, hidden FROM temp.dl_scope_mark EXCEPT SELECT * FROM s) \
+                 UNION ALL \
+                 SELECT id FROM (SELECT * FROM s EXCEPT SELECT id, hidden FROM temp.dl_scope_mark)"
             ),
             [],
         )?;
@@ -79,11 +90,10 @@ pub fn scope_reconcile(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
         .unwrap_or(i64::MAX);
     recompute(&tx, &scope_statements(), params![last])?;
     tx.execute("DELETE FROM temp.dl_scope_todo WHERE id <= ?1", [last])?;
-    let remaining: i64 =
+    let remaining =
         tx.query_row("SELECT count(*) FROM temp.dl_scope_todo", [], |row| row.get(0))?;
     tx.commit()?;
-    // A count, never negative
-    Ok(remaining.unsigned_abs())
+    Ok(remaining)
 }
 
 /// Keeps each pin that is not gone and not on a library on its entity, and returns those marked
@@ -96,7 +106,13 @@ pub fn scope_reconcile(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
 ///   there, and the tracks of both entities are recomputed;
 /// - any other is marked gone, and wants nothing, only when `settled`: until the catalog is caught
 ///   up and the device's own changes answered, its entity may yet come back or its sample move.
-pub fn follow_pins(conn: &Connection, settled: bool) -> rusqlite::Result<Vec<(Kind, i64)>> {
+///
+/// A row un-wanted by a recompute is stamped `now`, as a library-side change (D51).
+pub fn follow_pins(
+    conn: &Connection,
+    settled: bool,
+    now: i64,
+) -> rusqlite::Result<Vec<(Kind, i64)>> {
     let tx = conn.unchecked_transaction()?;
     let mut gone = Vec::new();
     for kind in [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist] {
@@ -156,8 +172,7 @@ pub fn follow_pins(conn: &Connection, settled: bool) -> rusqlite::Result<Vec<(Ki
                 // A deleted playlist's items went with it, so it reaches no track.
                 Kind::Playlist | Kind::Library => {}
             }
-            let ids = params![Json(&touched.tracks), Json(&touched.albums), Json(&touched.artists)];
-            recompute(&tx, &touched_statements(), ids)?;
+            recompute_touched(&tx, &touched, now)?;
         }
     }
     tx.commit()?;
@@ -223,25 +238,36 @@ const SCOPE: &str = "SELECT i.track_id AS id, 0 AS hidden FROM dl.pins p \
     WHERE p.kind = 'playlist' AND p.gone = 0 AND i.playlist_id = p.entity_id \
     UNION SELECT track_id, 1 FROM main.hidden_tracks";
 
-/// A recompute of what the JSON arrays of track (`?1`), album (`?2`) and artist (`?3`) IDs reach.
-/// Each list leads its join, so every catalog read is a key search.
+/// A recompute of what the JSON arrays of track (`?2`), album (`?3`) and artist (`?4`) IDs reach,
+/// a row un-wanted stamped `?1`. Each list leads its join, so every catalog read is a key search.
+///
+/// An artist reaches its tracks only through a pin on it: [`super::WANTED`] reads credits, never
+/// the artist's own row, and a change of credits touches the track or album that holds it. So an
+/// unpinned artist, however many tracks it credits, costs one key search.
 fn touched_statements() -> [String; 5] {
     over(
-        "WITH x(id) AS (SELECT value FROM json_each(?1) \
-         UNION SELECT t.id FROM json_each(?2) j CROSS JOIN main.tracks t WHERE t.album_id = j.value \
-         UNION SELECT a.track_id FROM json_each(?3) j CROSS JOIN main.track_artists a \
-             WHERE a.artist_id = j.value \
-         UNION SELECT t.id FROM json_each(?3) j CROSS JOIN main.album_artists a \
-             CROSS JOIN main.tracks t WHERE a.artist_id = j.value AND t.album_id = a.album_id)",
+        "WITH x(id) AS (SELECT value FROM json_each(?2) \
+         UNION SELECT t.id FROM json_each(?3) j CROSS JOIN main.tracks t WHERE t.album_id = j.value \
+         UNION SELECT a.track_id FROM json_each(?4) j CROSS JOIN dl.pins p \
+             CROSS JOIN main.track_artists a \
+             WHERE p.kind = 'artist' AND p.entity_id = j.value AND p.gone = 0 \
+             AND a.artist_id = p.entity_id \
+         UNION SELECT t.id FROM json_each(?4) j CROSS JOIN dl.pins p \
+             CROSS JOIN main.album_artists a CROSS JOIN main.tracks t \
+             WHERE p.kind = 'artist' AND p.entity_id = j.value AND p.gone = 0 \
+             AND a.artist_id = p.entity_id AND t.album_id = a.album_id)",
+        "?1",
     )
 }
 
-/// A recompute of the account side's remaining tracks up to the ID `?1`.
+/// A recompute of the account side's remaining tracks up to the ID `?1`, a row un-wanted stamped
+/// 0.
 fn scope_statements() -> [String; 5] {
-    over("WITH x(id) AS (SELECT id FROM temp.dl_scope_todo WHERE id <= ?1)")
+    over("WITH x(id) AS (SELECT id FROM temp.dl_scope_todo WHERE id <= ?1)", "0")
 }
 
-/// A recompute of the set of track IDs `x` that `with` defines, those with no track included.
-fn over(with: &str) -> [String; 5] {
-    statements(with, "x CROSS JOIN main.tracks t WHERE t.id = x.id", "r.track_id IN x", "0")
+/// A recompute of the set of track IDs `x` that `with` defines, those with no track included, a
+/// row un-wanted stamped by the SQL `unwanted_at`.
+fn over(with: &str, unwanted_at: &str) -> [String; 5] {
+    statements(with, "x CROSS JOIN main.tracks t WHERE t.id = x.id", "r.track_id IN x", unwanted_at)
 }
