@@ -11,10 +11,17 @@
 
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
+#[cfg(test)]
+mod bench;
+mod queue;
 mod reconcile;
 #[cfg(test)]
 mod tests;
 
+pub use queue::{
+    Count, Summary, Undecodable, begin, complete, fail, forget, key_check, needs_extras, next,
+    requeue_all, requeue_on_start, set_key_check, summary, undecodable, unwanted,
+};
 pub use reconcile::{Touched, follow_pins, reconcile, scope_mark, scope_reconcile};
 
 /// The sidecar schema's version, stamped as `dl.user_version`.
