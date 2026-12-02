@@ -17,9 +17,10 @@ import {
 } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
+import { Engine, retryAfterMs } from '$lib/downloads/engine';
 import { AudioFiles } from '$lib/downloads/files';
 import { ALL, collect, told, type Kind } from './kinds';
-import type { LibraryState } from './protocol';
+import type { LibraryState, Progress } from './protocol';
 import { onlyOnServer } from './server-only';
 
 /** The page size asked of both feeds: the API's largest. */
@@ -132,6 +133,8 @@ const FILE = /^lib-(\d+)-(\d+)\.db(-journal)?$/;
 const SIDECAR = (user: string, library: string) => `dl-${user}-${library}.db`;
 /** The name a sweep of library `id`'s downloads runs under ([`#run`](#run)). */
 const SWEEP = (id: string) => `dl:${id}`;
+/** The name the download engine runs under. */
+const ENGINE = 'engine';
 
 /** One entry of a feed: `rows` are the entity's rows, by table, for anything but a delete. */
 type Change = { position: number; op: string; kind: string; id: string; rows?: Rows };
@@ -206,6 +209,13 @@ export type Options = {
 	 * The page tells the user of them.
 	 */
 	pinsGone?: (libraryId: string, pins: { kind: string; id: string }[]) => void;
+	/** Told how the downloads are going, at most a few times a second. */
+	progress?: (progress: Progress) => void;
+	/**
+	 * Told of a library whose downloads were written under another key than the account's and are
+	 * fetched again (D39), once.
+	 */
+	rekeyed?: (libraryId: string) => void;
 	/**
 	 * The writes of the mutations the log holds for a library, in the order they were made: what the
 	 * device shows over the server's rows until each is answered (`$lib/sync`).
@@ -354,6 +364,12 @@ export class CatalogSync {
 
 	/** The device's downloaded audio, opened on first use. */
 	#audio?: Promise<AudioFiles>;
+	/** The download engine, run as one of the sync's runs ([`#download`](#download)). */
+	#engine: Engine;
+	/** Whether a sweep was asked for and is over, as the start's is before the engine first runs. */
+	#swept = false;
+	/** When the engine is to run again unless asked first. */
+	#wake?: ReturnType<typeof setTimeout>;
 
 	/** Makes an inert sync; nothing is read or fetched until [`start`](#start). */
 	constructor({
@@ -368,6 +384,8 @@ export class CatalogSync {
 		lost = () => {},
 		downloadsLost = () => {},
 		pinsGone = () => {},
+		progress = () => {},
+		rekeyed = () => {},
 		pending = async () => []
 	}: Options) {
 		this.#api = api;
@@ -382,6 +400,28 @@ export class CatalogSync {
 		this.#downloadsLost = downloadsLost;
 		this.#pinsGone = pinsGone;
 		this.#pending = pending;
+		this.#engine = new Engine({
+			user,
+			libraries: () => [...this.catalogs.keys()],
+			catalog: async (id) => {
+				await this.#queue;
+				if (this.#closed || this.sidecars.get(id) !== 'ok') return undefined;
+				return this.catalogs.get(id);
+			},
+			get: (path, headers) => this.#get(path, headers),
+			unreachable: (error) => error instanceof Offline,
+			signal: this.#abort.signal,
+			online: () => this.#online(),
+			sleep: (ms) => this.#sleep(ms),
+			yield: async () => {
+				await new Promise((resolve) => setTimeout(resolve));
+				await this.#queue;
+			},
+			audio: () => this.#files(),
+			progress,
+			rekeyed,
+			changed: (library) => this.#changed(library, ['downloads'])
+		});
 	}
 
 	/**
@@ -452,10 +492,45 @@ export class CatalogSync {
 	 * its reconcile left; the worker asks for it once it has said it started, so a device with many
 	 * downloads never runs out the time an owner has to start. After a pin it works out the tracks
 	 * the pin reaches, and after an unpin, `unpinned`, it stamps those it no longer reaches to go at
-	 * once.
+	 * once. Once it is over the download engine runs, the first time after the start's.
 	 */
 	async sweep(ids = [...this.catalogs.keys()], unpinned = false) {
 		await Promise.all(ids.map((id) => this.#sweep(id, unpinned)));
+		this.#swept = true;
+		this.#download();
+	}
+
+	/**
+	 * Runs the download engine, unless it is under way, which this makes run once more; and again
+	 * when it says, as when a failed row is due or a pause ends. Nothing until the start sweep has
+	 * been asked for. A sidecar the engine found damaged is replaced, as one a sweep finds is.
+	 */
+	#download() {
+		if (!this.#swept || this.#closed) return;
+		void this.#run(
+			ENGINE,
+			async () => {
+				let after: number | undefined;
+				try {
+					after = await this.#engine.run();
+				} catch (error) {
+					if (!damaged(error)) throw error;
+					let replaced = false;
+					for (const [id, catalog] of [...this.catalogs])
+						replaced = (await this.#sidecarDamaged(id, catalog)) || replaced;
+					if (!replaced) throw error;
+				}
+				clearTimeout(this.#wake);
+				if (after !== undefined && !this.#closed)
+					this.#wake = setTimeout(() => this.#download(), after);
+			},
+			true
+		);
+	}
+
+	/** The device's downloaded audio, opened on first use. */
+	#files() {
+		return (this.#audio ??= navigator.storage.getDirectory().then((root) => new AudioFiles(root)));
 	}
 
 	/**
@@ -507,8 +582,7 @@ export class CatalogSync {
 	async repair(library: string, track: string, etag: string, decode: boolean) {
 		const catalog = await this.#sidecar(library);
 		if (catalog.held(track) !== etag) return 'stale';
-		this.#audio ??= navigator.storage.getDirectory().then((root) => new AudioFiles(root));
-		await (await this.#audio).remove({ user: this.#user, library, track });
+		await (await this.#files()).remove({ user: this.#user, library, track });
 		const answer = decode
 			? (catalog.undecodable(track, etag) as 'repaired' | 'unplayable' | 'stale')
 			: catalog.repair(track, etag)
@@ -527,6 +601,7 @@ export class CatalogSync {
 		const heard = message as Heard;
 		if (heard.type === 'hello') {
 			void this.#run('all', () => this.#pullAll(), true);
+			this.#download();
 		} else if (heard.type === 'libraryChanged') {
 			// The cursor is read from the file, so not while a pool operation is under way.
 			void this.#pool(async () => {
@@ -775,6 +850,7 @@ export class CatalogSync {
 	/** Stops pulling and lets go of the files, which stay on the device. */
 	async close() {
 		this.#closed = true;
+		clearTimeout(this.#wake);
 		this.#abort.abort();
 		await this.idle();
 		for (const catalog of this.catalogs.values()) catalog.free();
@@ -1227,9 +1303,11 @@ export class CatalogSync {
 	/**
 	 * Gives up the pins of library `id` whose entity is gone with nothing to follow, once the
 	 * deletion gate is open: what an apply or a sweep could not while it closed the gate, such as
-	 * an album deleted outright, which no later change would prompt. A failure is reported.
+	 * an album deleted outright, which no later change would prompt. A failure is reported. Runs
+	 * the download engine first, since what was reconciled or swept may have queued rows.
 	 */
 	#settle(id: string, catalog: Catalog) {
+		this.#download();
 		if (this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok') return;
 		try {
 			if (catalog.idle() || !this.deletable(id)) return;
@@ -1429,6 +1507,7 @@ export class CatalogSync {
 				throw error;
 			}
 			await this.#unmark(library, catalog, () => this.#gone(library, catalog), false);
+			this.#download();
 			return;
 		}
 	}
@@ -1687,7 +1766,7 @@ export class CatalogSync {
 					void response.body?.cancel();
 					if (++older === BUILD_TRIES) return existing;
 					// Asking for a stale snapshot starts the build of a newer one.
-					await this.#sleep(this.#retryAfter(response, REBUILD_WAIT));
+					await this.#sleep(retryAfterMs(response, REBUILD_WAIT * 1000));
 					continue;
 				}
 			}
@@ -1800,7 +1879,7 @@ export class CatalogSync {
 				}
 				return response;
 			}
-			await this.#sleep(this.#retryAfter(response, 1));
+			await this.#sleep(retryAfterMs(response, 1000));
 			// A build that has finished gives the sizes its `HEAD` could not, so they are checked before
 			// the download; while it still runs there are none, and this asks again.
 			await this.#room(id);
@@ -1982,12 +2061,6 @@ export class CatalogSync {
 	/** Fetches `path` as JSON. */
 	async #json<T>(path: string): Promise<T> {
 		return (await this.#page(await this.#get(path))) as T;
-	}
-
-	/** The milliseconds `response`'s `Retry-After` asks to wait, or `seconds` when it has none. */
-	#retryAfter(response: Response, seconds: number) {
-		const after = response.headers.get('retry-after');
-		return (after === null ? seconds : Number(after) || 0) * 1000;
 	}
 
 	/** Waits `ms`, or less if closed. */

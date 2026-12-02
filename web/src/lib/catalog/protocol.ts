@@ -101,6 +101,11 @@ export type FromWorker =
 	 * what is on the device run again; the sender spaces them out.
 	 */
 	| ({ type: 'progress' } & Progress)
+	/**
+	 * The library's downloads were written under another key than the account's, as after the server
+	 * was restored from an older backup: they were deleted and are fetched again (D39).
+	 */
+	| { type: 'rekeyed'; libraryId: string }
 	/** The worker is about to enter, or has left, a call that holds it for seconds. */
 	| { type: 'heavy'; on: boolean }
 	/** The pool is released. */

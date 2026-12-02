@@ -1,6 +1,6 @@
-//! The work the download engine takes from the sidecar: the rows to fetch ([`next`]), what
-//! becomes of each fetch ([`begin`], [`complete`], [`fail`], [`undecodable`]), the copy a row
-//! holds ([`held`], [`repair`]), the rows to
+//! The work the download engine takes from the sidecar: the rows to fetch ([`next`], [`next_due`]),
+//! what becomes of each fetch ([`begin`], [`recorded`], [`began`], [`complete`], [`fail`],
+//! [`undecodable`]), the copy a row holds ([`held`], [`repair`]), the rows to
 //! delete ([`unwanted`], [`forget`]), the extras to fetch ahead of audio ([`needs_extras`]), a
 //! re-key ([`requeue_all`]) and the totals a status shows ([`summary`]). Each statement reads the
 //! rows it touches through an index of `downloads/schema.sql`, never the table.
@@ -47,6 +47,7 @@ pub struct Count {
 
 /// The downloads in numbers, as [`summary`] reads them from the counted totals.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub queued: Count,
     pub downloading: Count,
@@ -55,6 +56,8 @@ pub struct Summary {
     pub unplayable: Count,
     /// The tracks in any state that are wanted.
     pub wanted: i64,
+    /// The wanted tracks that are `done`.
+    pub wanted_done: i64,
     /// The art held.
     pub art: Count,
 }
@@ -71,6 +74,55 @@ pub fn next(conn: &Connection, now: i64, n: u32) -> rusqlite::Result<Vec<i64>> {
     )?
     .query_map(params![now, n], |row| row.get(0))?
     .collect()
+}
+
+/// When the first row [`next`] leaves for later becomes due: the soonest `retry_at` of the wanted
+/// rows still to fetch whose track the library has a file for, if there are any.
+pub fn next_due(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    conn.prepare_cached(
+        "SELECT d.retry_at FROM dl.downloads d INDEXED BY downloads_queue \
+         WHERE d.wanted = 1 AND d.state IN ('queued', 'failed') \
+         AND NOT EXISTS (SELECT 1 FROM main.tracks t \
+             WHERE t.id = d.track_id AND t.missing_since IS NOT NULL) \
+         ORDER BY d.retry_at LIMIT 1",
+    )?
+    .query_row([], |row| row.get(0))
+    .optional()
+}
+
+/// What a fetch of a row's file goes on from: the ETag and length [`began`] recorded for the file
+/// on disk, and the track's audio revision now.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recorded {
+    pub etag: Option<String>,
+    pub total: Option<i64>,
+    pub audio_rev: i64,
+}
+
+/// What a fetch of the track's file goes on from, or nothing where the row or the track is gone.
+pub fn recorded(conn: &Connection, track: i64) -> rusqlite::Result<Option<Recorded>> {
+    conn.prepare_cached(
+        "SELECT d.etag, d.size, t.audio_rev FROM dl.downloads d \
+         JOIN main.tracks t ON t.id = d.track_id WHERE d.track_id = ?1",
+    )?
+    .query_row([track], |row| {
+        Ok(Recorded { etag: row.get(0)?, total: row.get(1)?, audio_rev: row.get(2)? })
+    })
+    .optional()
+}
+
+/// Records the ETag and length of the file the row's fetch has started from byte 0, so a fetch cut
+/// short goes on only against them. A `decode` error goes unless the ETag is the one it was
+/// recorded against, as [`complete`] keeps it.
+pub fn began(conn: &Connection, track: i64, etag: &str, total: i64) -> rusqlite::Result<()> {
+    conn.prepare_cached(
+        "UPDATE dl.downloads SET size = ?3, \
+         error = iif(error = 'decode' AND etag IS ?2, error, NULL), etag = ?2 \
+         WHERE track_id = ?1",
+    )?
+    .execute(params![track, etag, total])?;
+    Ok(())
 }
 
 /// Marks the row as being fetched.
@@ -298,6 +350,9 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<Summary> {
         count.bytes += bytes;
         if kind == "track" && wanted {
             summary.wanted += items;
+            if state == "done" {
+                summary.wanted_done += items;
+            }
         }
     }
     Ok(summary)
