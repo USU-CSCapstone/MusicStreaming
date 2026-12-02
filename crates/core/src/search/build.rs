@@ -201,13 +201,17 @@ impl Finishing {
         } = self;
         let order = sort.items;
         let doc_words = |d: usize| &words[span(&ends, d)];
+        // The kind sorts first, and a tag last of the kinds, so the tags are the order's last block.
+        let tags_from = order.partition_point(|&d| kinds[d as usize] != Kind::Tag);
+        let tags = &order[tags_from..];
         let mut index = Index {
             text,
             word_ends,
             kinds: order.iter().map(|&d| kinds[d as usize]).collect(),
-            groups_of: order.iter().map(|&d| groups_of[d as usize]).collect(),
-            weights: order.iter().map(|&d| weights[d as usize]).collect(),
             ids: order.iter().map(|&d| ids[d as usize]).collect(),
+            tags_from: tags_from as u32,
+            groups_of: tags.iter().map(|&d| groups_of[d as usize]).collect(),
+            weights: tags.iter().map(|&d| weights[d as usize]).collect(),
             groups,
             words: Vec::with_capacity(words.len()),
             ends: Vec::with_capacity(ends.len()),
