@@ -4,15 +4,14 @@
 	// §4). It is a shortcut, so it stays in its section too.
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { cardAdding, songs, type Adding } from '$lib/adding.svelte';
-	import { listTracks } from '$lib/api/client';
+	import { cardAdding, cardFirst, songs, type Adding } from '$lib/adding.svelte';
 	import type { PlayContext, SearchResult, TrackSummary } from '$lib/api/types';
-	import { albumCard, artistCard, type Card } from '$lib/cards';
+	import { resultCard, type Card } from '$lib/cards';
 	import { albumTitle } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { marks } from '$lib/marks.svelte';
 	import { player } from '$lib/player.svelte';
-	import { albumRecipe, artistRecipe, type PlayFrom } from '$lib/queue';
+	import type { PlayFrom } from '$lib/queue';
 	import type { Selected } from '$lib/recent';
 	import { toast } from '$lib/toast.svelte';
 	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
@@ -38,9 +37,7 @@
 
 	const libraryId = $derived(page.data.library?.id ?? '');
 	// An album or an artist is what its card is; a track is the song alone.
-	const card = $derived<Card | null>(
-		result.album ? albumCard(result.album) : result.artist ? artistCard(result.artist) : null
-	);
+	const card = $derived<Card | null>(resultCard(result));
 	const track = $derived<TrackSummary | null>(result.track ?? null);
 	// A song whose file is gone shows as its row does, and has nothing to play.
 	const missing = $derived(track?.availability === 'missing');
@@ -67,15 +64,10 @@
 		if (!card || starting) return;
 		starting = true;
 		try {
-			const id = card.id;
-			const [query, played, recipe] =
-				card.type === 'album'
-					? [{ albumId: id }, { type: 'album', id } as const, albumRecipe(id)]
-					: [{ artistId: id }, { type: 'artist', id, scope: 'all' } as const, artistRecipe(id)];
-			const first = await listTracks(fetch, libraryId, { ...query, sort: 'album' });
-			if (!first.items.length) return;
-			player.play(first.items, 0, played, { recipe, total: first.total });
-			onact({ type: card.type as 'album' | 'artist', id });
+			const { tracks, context: played, from: by } = await cardFirst(fetch, libraryId, card);
+			if (!tracks.length) return;
+			player.play(tracks, 0, played, by);
+			onact({ type: card.type as 'album' | 'artist', id: card.id });
 		} catch {
 			toast(`Couldn't play ${card.title}.`);
 		} finally {

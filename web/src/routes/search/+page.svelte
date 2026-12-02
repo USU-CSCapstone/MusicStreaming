@@ -5,8 +5,8 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { view } from '$lib/adding.svelte';
-	import type { PlayContext, SearchResult } from '$lib/api/types';
-	import { albumCard, artistCard, playlistCard, type Card } from '$lib/cards';
+	import type { PlayContext } from '$lib/api/types';
+	import { resultCard } from '$lib/cards';
 	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import FilterPicker from '$lib/components/FilterPicker.svelte';
@@ -32,13 +32,6 @@
 		playlists: 'Playlists',
 		lyrics: 'Lyrics'
 	};
-
-	function card(r: SearchResult): Card[] {
-		if (r.album) return [albumCard(r.album)];
-		if (r.artist) return [artistCard(r.artist)];
-		if (r.playlist) return [playlistCard(r.playlist)];
-		return [];
-	}
 
 	const sections = $derived(data.results?.sections ?? []);
 	const filtered = $derived(isFiltered(data.filter));
@@ -203,7 +196,7 @@
 					onplay={(track) => settler.settle({ type: 'track', id: track.id })}
 				/>
 			{:else}
-				<CollectionView cards={section.items.flatMap(card)} />
+				<CollectionView cards={section.items.flatMap((r) => resultCard(r) ?? [])} />
 			{/if}
 		</section>
 	{/each}
