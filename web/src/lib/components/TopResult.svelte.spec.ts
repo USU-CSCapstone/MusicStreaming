@@ -125,7 +125,12 @@ describe('TopResult.svelte', () => {
 
 		await vi.waitFor(() => expect(fake.plays).toHaveLength(1));
 		expect(fake.listed).toEqual([{ artistId: '21', sort: 'album' }]);
-		expect(fake.plays[0][2]).toEqual({ type: 'artist', id: '21', scope: 'all' });
+		const [, , played, by] = fake.plays[0];
+		expect(played).toEqual({ type: 'artist', id: '21', scope: 'all' });
+		expect(by).toEqual({
+			recipe: expect.objectContaining({ type: 'artist', artistId: '21', scope: 'all' }),
+			total: 1
+		});
 		expect(acted).toHaveBeenCalledWith({ type: 'artist', id: '21' });
 	});
 
