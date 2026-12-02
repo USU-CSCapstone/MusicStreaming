@@ -231,4 +231,78 @@ impl Catalog {
         };
         Ok(answer.to_owned())
     }
+
+    /// The tracks of up to `n` wanted rows due at `now` (milliseconds since the epoch), soonest
+    /// first, as [`downloads::next`] reads them.
+    pub fn next(&self, now: f64, n: u32) -> Result<Vec<String>, JsError> {
+        let tracks = downloads::next(&self.conn, now as i64, n)?;
+        Ok(tracks.into_iter().map(|track| track.to_string()).collect())
+    }
+
+    /// When the first row `next` leaves for later becomes due, in milliseconds since the epoch, as
+    /// [`downloads::next_due`] reads it, or nothing with no row to fetch.
+    #[wasm_bindgen(js_name = nextDue)]
+    pub fn next_due(&self) -> Result<Option<f64>, JsError> {
+        Ok(downloads::next_due(&self.conn)?.map(|at| at as f64))
+    }
+
+    /// Marks the track's row as being fetched, as [`downloads::begin`] does.
+    pub fn begin(&self, track: &str) -> Result<(), JsError> {
+        Ok(downloads::begin(&self.conn, number(track, "track")?)?)
+    }
+
+    /// What a fetch of the track's file goes on from, as [`downloads::recorded`] reads it, as JSON
+    /// text: `{"etag", "total", "audioRev"}`, or `null` where the row or the track is gone.
+    pub fn recorded(&self, track: &str) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&downloads::recorded(&self.conn, number(track, "track")?)?)?)
+    }
+
+    /// Records the ETag and length of the file the track's fetch started from byte 0, as
+    /// [`downloads::began`] does.
+    pub fn began(&self, track: &str, etag: &str, total: f64) -> Result<(), JsError> {
+        Ok(downloads::began(&self.conn, number(track, "track")?, etag, total as i64)?)
+    }
+
+    /// Marks the track's row `done` with its whole file, as [`downloads::complete`] does.
+    pub fn complete(
+        &self,
+        track: &str,
+        size: f64,
+        etag: &str,
+        audio_rev: f64,
+    ) -> Result<(), JsError> {
+        let track = number(track, "track")?;
+        Ok(downloads::complete(&self.conn, track, size as i64, etag, audio_rev as i64)?)
+    }
+
+    /// Marks the track's row `failed` with `error` at `now`, milliseconds since the epoch, as
+    /// [`downloads::fail`] does.
+    pub fn fail(&self, track: &str, error: &str, now: f64) -> Result<(), JsError> {
+        Ok(downloads::fail(&self.conn, number(track, "track")?, error, now as i64)?)
+    }
+
+    /// Queues again the rows left `downloading`, as [`downloads::requeue_on_start`] does.
+    #[wasm_bindgen(js_name = requeueOnStart)]
+    pub fn requeue_on_start(&self) -> Result<(), JsError> {
+        Ok(downloads::requeue_on_start(&self.conn)?)
+    }
+
+    /// The check value of the key the library's files were written under, if one was set.
+    #[wasm_bindgen(js_name = keyCheck)]
+    pub fn key_check(&self) -> Result<Option<Vec<u8>>, JsError> {
+        Ok(downloads::key_check(&self.conn)?)
+    }
+
+    /// Sets the check value of the key the library's files are written under.
+    #[wasm_bindgen(js_name = setKeyCheck)]
+    pub fn set_key_check(&self, value: &[u8]) -> Result<(), JsError> {
+        Ok(downloads::set_key_check(&self.conn, value)?)
+    }
+
+    /// Queues at most `limit` of the library's downloads again after a re-key, as
+    /// [`downloads::requeue_all`] does, and answers how many are still to do.
+    #[wasm_bindgen(js_name = requeueAll)]
+    pub fn requeue_all(&self, limit: u32) -> Result<u32, JsError> {
+        Ok(downloads::requeue_all(&self.conn, limit)?)
+    }
 }

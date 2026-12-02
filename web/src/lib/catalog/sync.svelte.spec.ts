@@ -2446,6 +2446,8 @@ describe('the sidecar', () => {
 		await started('1', '2');
 		await h.pin('1', 'album', '101');
 		await h.pin('2', 'album', '101');
+		// The download engine a pin starts is over before the damage, so the read finds it first.
+		await h.idle();
 		await h.damageSidecar('1');
 		await expect(h.query('1', 'listTracks', {})).rejects.toThrow(/malformed/);
 		await h.idle();
@@ -2834,8 +2836,9 @@ describe('downloads through the library feed', () => {
 		expect((await h.downloadRows('1'))['2001']).toMatchObject({ wanted: 1 });
 	});
 
-	it('with nothing pinned, a catch-up and a start write nothing to any sidecar', async () => {
+	it('with nothing pinned, a catch-up and a start write nothing to any sidecar and ask for no key', async () => {
 		await started('1', '2');
+		await h.api.setKey(btoa('k'.repeat(32)));
 		await grown();
 		const before = [await h.sidecarPages('1'), await h.sidecarPages('2')];
 		await h.stop();
@@ -2848,12 +2851,15 @@ describe('downloads through the library feed', () => {
 		});
 		expect([await h.sidecarPages('1'), await h.sidecarPages('2')]).toEqual(before);
 		expect(await h.sidecarWork()).toEqual([]);
+		expect(await h.api.asked('/me/download-key')).toEqual([]);
+		expect(await h.progress()).toEqual([]);
 	});
 
 	it('damaged in its pages, found by a reconcile, is replaced, and the library is caught up without a new download', async () => {
 		await started('1');
 		await grown();
 		await h.pin('1', 'album', '101');
+		await h.idle();
 		await h.damagePins('1');
 		const announced = (await h.changes()).length;
 		await pull(tag(BASE + 1, '99', 'Late'));

@@ -1,6 +1,7 @@
 // A fake server for the catalog sync's tests: the library list, each library's gzipped snapshot and
-// change feed, and the account feed, held in memory and served as `fetch` does. A test sets
-// what the server holds and how it misbehaves, and reads what was asked.
+// change feed, the account feed, the account's download key and every track's audio, held in memory
+// and served as `fetch` does. A test sets what the server holds and how it misbehaves, and reads
+// what was asked.
 
 import { schemaVersion } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 
@@ -21,6 +22,14 @@ const PIECE = 1024;
 
 /** The time to wait for a held response, so a test that forgets to release one fails. */
 const HOLD_MS = 10_000;
+
+/** The bytes of every track's audio, and of each piece of it that arrives, off the cipher's blocks. */
+const AUDIO_BYTES = 60_000;
+const AUDIO_PIECE = 7001;
+
+/** Track `track`'s audio as the server holds it at `version`: the same bytes in every worker. */
+export const audioOf = (track: string, version = 0) =>
+	Uint8Array.from({ length: AUDIO_BYTES }, (_, i) => (i * 31 + Number(track) + version * 7) & 0xff);
 
 /** A JSON error as the API sends one. */
 const problem = (status: number, headers: Record<string, string> = {}) =>
@@ -51,7 +60,13 @@ export class FakeApi {
 	/** The server's run, and the runs it can go on from. */
 	#epoch = '1';
 	#epochs = new Set(['1']);
-	#failures: { match: string; after: number; status: number; signed: boolean }[] = [];
+	#failures: {
+		match: string;
+		after: number;
+		status: number;
+		signed: boolean;
+		headers: Record<string, string>;
+	}[] = [];
 	#building = 0;
 	#wrongEtags = 0;
 	#bodyHeld: { release: () => void; reached: boolean } | undefined;
@@ -60,6 +75,12 @@ export class FakeApi {
 	#ranges: string[] = [];
 	#sent = 0;
 	#held: { match: string; release: () => void; reached: boolean } | undefined;
+	#key: string | undefined;
+	#audioVersions = new Map<string, number>();
+	#audioRanges: { track: string; range: string }[] = [];
+	#audioHeld: { at: number; release: () => void; reached: boolean } | undefined;
+	#audioCut: number | undefined;
+	#unreachable: string | undefined;
 
 	/** Serves the database `bytes`, gzipped, as every library's snapshot. */
 	async setSnapshot(bytes: Uint8Array) {
@@ -129,16 +150,70 @@ export class FakeApi {
 	}
 
 	/**
-	 * Answers requests whose path contains `match` with `status`, once `after` have been answered;
-	 * unless `signed`, without naming the account, as a reverse proxy in front of the server does.
+	 * Answers requests whose path contains `match` with `status` and `headers`, once `after` have
+	 * been answered; unless `signed`, without naming the account, as a reverse proxy in front of the
+	 * server does.
 	 */
-	failAfter(match: string, after: number, status = 500, signed = true) {
-		this.#failures.push({ match, after, status, signed });
+	failAfter(
+		match: string,
+		after: number,
+		status = 500,
+		signed = true,
+		headers: Record<string, string> = {}
+	) {
+		this.#failures.push({ match, after, status, signed, headers });
 	}
 
-	/** Stops failing. */
+	/** Stops failing, and reaches every path again. */
 	healed() {
 		this.#failures = [];
+		this.#unreachable = undefined;
+	}
+
+	/** Has every request whose path contains `match` fail as a lost network does, until `healed`. */
+	unreachable(match: string) {
+		this.#unreachable = match;
+	}
+
+	/** Gives the account `key`, base64 of 32 bytes, as its download key. */
+	setKey(key: string) {
+		this.#key = key;
+	}
+
+	/** Replaces track `track`'s audio with other bytes under another ETag. */
+	replaceAudio(track: string) {
+		this.#audioVersions.set(track, (this.#audioVersions.get(track) ?? 0) + 1);
+	}
+
+	/** Track `track`'s audio as the server holds it now. */
+	audio(track: string) {
+		return audioOf(track, this.#audioVersions.get(track) ?? 0);
+	}
+
+	/** The track and `Range` (`''` for none) of each audio request, in order. */
+	audioRanges() {
+		return this.#audioRanges;
+	}
+
+	/** Stops the next audio body once `at` bytes of it are sent, until `releaseAudio`. */
+	holdAudio(at: number) {
+		this.#audioHeld = { at, release: () => {}, reached: false };
+	}
+
+	/** Whether an audio body is stopped. */
+	audioHeld() {
+		return this.#audioHeld?.reached ?? false;
+	}
+
+	/** Lets the stopped audio body go on. */
+	releaseAudio() {
+		this.#audioHeld?.release();
+		this.#audioHeld = undefined;
+	}
+
+	/** Breaks off the next audio body once `at` bytes of it are sent, as a lost network does. */
+	cutAudio(at: number) {
+		this.#audioCut = at;
 	}
 
 	/** Answers the next `times` snapshot requests `503 catalog_building`. */
@@ -219,6 +294,8 @@ export class FakeApi {
 			return this.#signed(this.#head(url));
 		}
 		this.requests.push(path);
+		if (this.#unreachable !== undefined && path.includes(this.#unreachable))
+			throw new TypeError('Failed to fetch');
 		const failure = this.#failures.find(
 			(f) =>
 				path.includes(f.match) && this.requests.filter((r) => r.includes(f.match)).length > f.after
@@ -226,9 +303,9 @@ export class FakeApi {
 		// Answered when asked, though delivered when released.
 		const response = failure
 			? failure.signed
-				? this.#signed(problem(failure.status))
-				: problem(failure.status)
-			: this.#signed(this.#answer(url, new Headers(init?.headers)));
+				? this.#signed(problem(failure.status, failure.headers))
+				: problem(failure.status, failure.headers)
+			: this.#signed(this.#answer(url, new Headers(init?.headers), init?.signal));
 		const held = this.#held;
 		if (held && path.includes(held.match) && !held.reached) {
 			held.reached = true;
@@ -265,11 +342,14 @@ export class FakeApi {
 	}
 
 	/** The answer to a request that was not made to fail, with the request's `headers`. */
-	#answer(url: URL, headers: Headers): Response {
+	#answer(url: URL, headers: Headers, signal?: AbortSignal | null): Response {
 		const path = url.pathname.replace(/^\/api\/v1/, '');
 		const json = (body: object) => Response.json(body);
 		if (path === '/libraries') return json({ items: this.#libraries.map((id) => ({ id })) });
 		if (path === '/me/changes') return this.#page(this.#account, url);
+		if (path === '/me/download-key') return this.#key ? json({ key: this.#key }) : problem(404);
+		const audio = /^\/libraries\/(\d+)\/tracks\/(\d+)\/audio$/.exec(path);
+		if (audio && this.#libraries.includes(audio[1])) return this.#audio(audio[2], headers, signal);
 		const library = /^\/libraries\/(\d+)\/(catalog|changes)$/.exec(path);
 		if (!library || !this.#libraries.includes(library[1])) return problem(404);
 		if (library[2] === 'changes') {
@@ -333,6 +413,51 @@ export class FakeApi {
 		if (!ranged) return new Response(body, { headers: answer });
 		const parted = { ...answer, 'content-range': `bytes ${start}-${length - 1}/${length}` };
 		return new Response(body, { status: 206, headers: parted });
+	}
+
+	/**
+	 * Track `track`'s audio, a range of it from where `Range` asks, as `getAudio` serves it: `If-Range`
+	 * ignored, `416` past the end. Its body arrives in pieces and fails once `signal` aborts.
+	 */
+	#audio(track: string, headers: Headers, signal?: AbortSignal | null): Response {
+		const bytes = this.audio(track);
+		const range = headers.get('range') ?? '';
+		this.#audioRanges.push({ track, range });
+		const etag = `"a${track}-${this.#audioVersions.get(track) ?? 0}"`;
+		const start = Number(/^bytes=(\d+)-$/.exec(range)?.[1] ?? 0);
+		const answer: Record<string, string> = { etag, 'content-type': 'audio/flac' };
+		if (start >= bytes.length) {
+			const refused = { ...answer, 'content-range': `bytes */${bytes.length}` };
+			return new Response(null, { status: 416, headers: refused });
+		}
+		answer['content-length'] = String(bytes.length - start);
+		if (start > 0) answer['content-range'] = `bytes ${start}-${bytes.length - 1}/${bytes.length}`;
+		const held = this.#audioHeld;
+		const cut = this.#audioCut;
+		this.#audioCut = undefined;
+		let at = start;
+		let sent = 0;
+		const body = new ReadableStream<Uint8Array>({
+			pull: async (controller) => {
+				if (held && sent >= held.at && !held.reached) {
+					held.reached = true;
+					await new Promise<void>((resolve) => {
+						held.release = resolve;
+						// A moment later, as a network stack lets go of a request.
+						signal?.addEventListener('abort', () => setTimeout(resolve, 50), { once: true });
+					});
+				}
+				if (signal?.aborted) return controller.error(new DOMException('', 'AbortError'));
+				if (cut !== undefined && sent >= cut)
+					return controller.error(new TypeError('network error'));
+				if (at >= bytes.length) return controller.close();
+				const piece = bytes.slice(at, Math.min(bytes.length, at + AUDIO_PIECE));
+				at += piece.length;
+				sent += piece.length;
+				controller.enqueue(piece);
+			}
+		});
+		return new Response(body, { status: start > 0 ? 206 : 200, headers: answer });
 	}
 
 	/**
