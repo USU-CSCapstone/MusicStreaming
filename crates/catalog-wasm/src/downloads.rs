@@ -1,0 +1,149 @@
+//! A library's downloads on the device ([`jewelcase_catalog::downloads`]): its sidecar database,
+//! attached to the library's connection as `dl`, holding the user's pins and each track's
+//! download. The sidecar outlives the catalog file, so a connection attaches it after every open
+//! and every swap. None of these writes the catalog file, so none lets go of the counted totals.
+
+use jewelcase_catalog::downloads::{self, Kind, Migrated};
+use jewelcase_catalog::query::number;
+use rusqlite::ErrorCode;
+use wasm_bindgen::prelude::*;
+
+use super::{Catalog, JOURNAL_LIMIT};
+
+/// The sidecar's schema name, as the pragmas take it.
+const DL: Option<&str> = Some("dl");
+
+/// What attaching a sidecar answered.
+#[wasm_bindgen]
+pub enum Attached {
+    /// Attached, at the version this build knows.
+    Ok = "ok",
+    /// Written by a newer build: left detached and untouched.
+    Newer = "newer",
+    /// SQLite found the file malformed or not a database: left detached, for the caller to replace.
+    Damaged = "damaged",
+    /// It would not attach or migrate for another reason: left detached and untouched.
+    Failed = "failed",
+}
+
+/// Whether `error` says a database file is damaged (`SQLITE_CORRUPT`, `SQLITE_NOTADB`).
+fn malformed(error: &rusqlite::Error) -> bool {
+    matches!(error.sqlite_error_code(), Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
+}
+
+/// The kind of pin `name` spells, or an error.
+fn pin_kind(name: &str) -> Result<Kind, JsError> {
+    Kind::named(name).ok_or_else(|| JsError::new(&format!("{name} is not a kind of pin")))
+}
+
+impl Catalog {
+    /// Whether a sidecar is attached as `dl`.
+    fn downloads_attached(&self) -> rusqlite::Result<bool> {
+        self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_database_list WHERE name = 'dl')",
+            [],
+            |row| row.get(0),
+        )
+    }
+
+    /// Sets the sidecar just attached up as `tune` sets `main` (its journal settings and
+    /// `synchronous` are not inherited), and creates or checks its schema.
+    fn ready_downloads(&self) -> rusqlite::Result<Migrated> {
+        self.conn.pragma_update(DL, "journal_mode", "PERSIST")?;
+        self.conn.pragma_update(DL, "journal_size_limit", JOURNAL_LIMIT)?;
+        self.conn.pragma_update(DL, "synchronous", "FULL")?;
+        downloads::migrate(&self.conn)
+    }
+
+    /// Detaches a sidecar whose statements fail as malformed, and answers whether the damage was
+    /// its own. SQLite loads every attached schema, `main`'s first, before any statement, so a
+    /// malformed schema in either file fails every statement, a `DETACH` too: the sidecar is
+    /// detached with schema errors ignored, and the damage was the sidecar's if `main` alone
+    /// loads afterwards.
+    fn detach_damaged(&self) -> bool {
+        let detached = self.conn.execute_batch("PRAGMA writable_schema = ON; DETACH DATABASE dl");
+        // Schema errors count again, and `main`'s schema is read again from its file.
+        let reset = self.conn.execute_batch("PRAGMA writable_schema = RESET");
+        detached.is_ok()
+            && reset.is_ok()
+            && self.conn.execute_batch("SELECT 1 FROM main.sqlite_schema LIMIT 1").is_ok()
+    }
+}
+
+#[wasm_bindgen]
+impl Catalog {
+    /// Attaches the library's sidecar, the pool file `name` (created if there is none), as `dl`.
+    /// A sidecar a newer build wrote is detached again and left as it is; one SQLite finds
+    /// malformed or not a database answers `damaged`, and any other that will not attach or
+    /// migrate `failed`, both leaving the connection detached and answering as before. A second
+    /// call while one is attached changes nothing and answers `ok`. Free or detach any other
+    /// connection holding `name` first: within one worker the pool's lock does not stop two.
+    #[wasm_bindgen(js_name = attachDownloads)]
+    pub fn attach_downloads(&self, name: &str) -> Attached {
+        if self.downloads_attached().unwrap_or(false) {
+            return Attached::Ok;
+        }
+        // A failed `ATTACH` leaves nothing attached.
+        match self.conn.execute("ATTACH DATABASE ?1 AS dl", [name]) {
+            Err(error) if malformed(&error) => return Attached::Damaged,
+            Err(_) => return Attached::Failed,
+            Ok(_) => {}
+        }
+        let attached = match self.ready_downloads() {
+            Ok(Migrated::Ready) => return Attached::Ok,
+            Ok(Migrated::Newer) => Attached::Newer,
+            Err(error) if malformed(&error) => {
+                return if self.detach_damaged() { Attached::Damaged } else { Attached::Failed };
+            }
+            Err(_) => Attached::Failed,
+        };
+        match self.conn.execute_batch("DETACH DATABASE dl") {
+            Ok(()) => attached,
+            Err(_) => Attached::Failed,
+        }
+    }
+
+    /// Whether the attached sidecar is damaged: its quick check finds a fault, or fails as
+    /// malformed with the damage the sidecar's own, which leaves it detached. False when none is
+    /// attached.
+    #[wasm_bindgen(js_name = downloadsDamaged)]
+    pub fn downloads_damaged(&self) -> bool {
+        match self.conn.query_row("PRAGMA dl.quick_check(1)", [], |row| row.get::<_, String>(0)) {
+            Ok(result) => result != "ok",
+            Err(error) if malformed(&error) => self.detach_damaged(),
+            Err(_) => false,
+        }
+    }
+
+    /// Detaches the sidecar, if one is attached, so its file can be deleted.
+    #[wasm_bindgen(js_name = detachDownloads)]
+    pub fn detach_downloads(&self) -> Result<(), JsError> {
+        if self.downloads_attached()? {
+            self.conn.execute_batch("DETACH DATABASE dl")?;
+        }
+        Ok(())
+    }
+
+    /// Pins the entity `id` (a decimal ID) of `kind` (`track`, `album`, `artist`, `playlist` or
+    /// `library`) at `now`, milliseconds since the epoch, as [`downloads::pin`] does.
+    pub fn pin(&self, kind: &str, id: &str, now: f64) -> Result<(), JsError> {
+        Ok(downloads::pin(&self.conn, pin_kind(kind)?, number(id, "id")?, now as i64)?)
+    }
+
+    /// Removes the pin on the entity `id` of `kind`, as [`downloads::unpin`] does.
+    pub fn unpin(&self, kind: &str, id: &str) -> Result<(), JsError> {
+        Ok(downloads::unpin(&self.conn, pin_kind(kind)?, number(id, "id")?)?)
+    }
+
+    /// Recomputes the tracks of `library` from the track ID `from` up to `limit` of them, as
+    /// [`downloads::sweep`] does, and answers where the next slice starts, or nothing after the
+    /// last.
+    pub fn sweep(&self, library: &str, from: i64, limit: u32) -> Result<Option<i64>, JsError> {
+        Ok(downloads::sweep(&self.conn, number(library, "library")?, from, limit)?)
+    }
+
+    /// Whether the sidecar holds no pin and no download.
+    pub fn idle(&self) -> Result<bool, JsError> {
+        Ok(downloads::idle(&self.conn)?)
+    }
+}

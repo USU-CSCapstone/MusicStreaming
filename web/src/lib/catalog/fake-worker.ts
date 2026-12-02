@@ -21,6 +21,11 @@ export class Harness {
 	private changed: string[] = [];
 	private kinds: (readonly Kind[])[] = [];
 	private gone: string[] = [];
+	private sidecarsLost: string[] = [];
+	/** The `free`s and `attachDownloads` of every catalog, in order, since the last reset. */
+	connections: ('free' | 'attach')[] = [];
+	/** Whether the next sidecar attach finds every read refused (`refuseNextAttach`). */
+	refusingAttach = false;
 	private told: Record<string, LibraryState>[] = [];
 	private heavies: boolean[] = [];
 	/** The `limit` of each `commit` since the last reset, and of each `indexStep`. */
@@ -59,6 +64,9 @@ export class Harness {
 		this.changed = [];
 		this.kinds = [];
 		this.gone = [];
+		this.sidecarsLost = [];
+		this.connections = [];
+		this.refusingAttach = false;
 		this.told = [];
 		this.heavies = [];
 		this.commitLimits = [];
@@ -90,6 +98,7 @@ export class Harness {
 			state: (libraries) => this.told.push(libraries),
 			heavy: (heavy) => this.heavies.push(heavy),
 			lost: (library) => void this.gone.push(library),
+			downloadsLost: (library) => void this.sidecarsLost.push(library),
 			pending: async (library) => this.log.get(library) ?? []
 		});
 		return this.#sync.start();
@@ -203,6 +212,100 @@ export class Harness {
 	/** The libraries the sync has said the account no longer reaches, in order. */
 	lost() {
 		return this.gone;
+	}
+
+	/** The `free`s of catalogs and the attaches of sidecars, in order. */
+	connected() {
+		return this.connections;
+	}
+
+	/**
+	 * Runs `statements` on the sidecar `name` from under a stopped sync, with the sidecar attached
+	 * as `s`, and answers its version afterwards.
+	 */
+	onSidecar(name: string, statements: string[]) {
+		const catalog = Catalog.openInMemory();
+		try {
+			catalog.sql(`ATTACH 'file:${name}?vfs=opfs-sahpool' AS s`);
+			for (const sql of statements) catalog.sql(sql);
+			return catalog.pragma('s.user_version');
+		} finally {
+			catalog.free();
+		}
+	}
+
+	/** Overwrites every page of the sidecar `name` with random bytes, from under a stopped sync. */
+	garbleSidecar(name: string) {
+		const catalog = Catalog.openInMemory();
+		try {
+			catalog.sql(
+				`ATTACH 'file:${name}?vfs=opfs-sahpool' AS s; UPDATE sqlite_dbpage SET data = randomblob(length(data)) WHERE schema = 's'`
+			);
+		} finally {
+			catalog.free();
+		}
+	}
+
+	/** Makes OPFS refuse every read during the next sidecar attach, as a failing store would. */
+	refuseNextAttach() {
+		this.refusingAttach = true;
+	}
+
+	/** The libraries whose damaged sidecar the sync has said it replaced, in order. */
+	downloadsLost() {
+		return this.sidecarsLost;
+	}
+
+	/** What attaching each library's sidecar answered. */
+	sidecars() {
+		return Object.fromEntries(this.#sync!.sidecars);
+	}
+
+	/** Pins the entity `id` of `kind` in the library's sidecar, as the user asks to download it. */
+	pin(library: string, kind: string, id: string) {
+		this.#sync!.catalogs.get(library)!.pin(kind, id, Date.now());
+	}
+
+	/** Whether the library's sidecar holds no pin and no download. */
+	pinless(library: string) {
+		return this.#sync!.catalogs.get(library)!.idle();
+	}
+
+	/**
+	 * Breaks the schema of the library's sidecar, as a failing disk would, and has the connection
+	 * read its schemas again, so the next statement finds it malformed.
+	 */
+	damageSidecar(library: string) {
+		this.#sync!.catalogs
+			.get(library)!
+			.sql(
+				"PRAGMA writable_schema = ON; UPDATE dl.sqlite_schema SET sql = 'CREATE TABLE pins (' WHERE name = 'pins'; PRAGMA writable_schema = RESET"
+			);
+	}
+
+	/**
+	 * Makes OPFS refuse every file's handle for the next `ms`, as it does for a while to the worker
+	 * after one that was terminated holding the pool.
+	 */
+	refuseHandles(ms: number) {
+		const file = FileSystemFileHandle.prototype as unknown as {
+			createSyncAccessHandle(): Promise<unknown>;
+		};
+		const create = file.createSyncAccessHandle;
+		const until = Date.now() + ms;
+		file.createSyncAccessHandle = function () {
+			if (Date.now() >= until) return create.call(this);
+			return Promise.reject(new DOMException('the file is held', 'NoModificationAllowedError'));
+		};
+	}
+
+	/** How many files the pool has room for: its slots, used or not. */
+	async capacity() {
+		const root = await navigator.storage.getDirectory();
+		const pool = await root.getDirectoryHandle('.opfs-sahpool');
+		const slots: string[] = [];
+		for await (const slot of (await pool.getDirectoryHandle('.opaque')).keys()) slots.push(slot);
+		return slots.length;
 	}
 
 	/** Closes the sync, leaving the files. */
@@ -557,6 +660,30 @@ onmessage = async ({ data: { id, path, args } }) => {
 		postMessage({ id, result });
 	} catch (error) {
 		postMessage({ id, error: error instanceof Error ? error.message : String(error) });
+	}
+};
+
+// The harness notes the order connections are let go of and sidecars attached in.
+const { free, attachDownloads } = Catalog.prototype;
+Catalog.prototype.free = function () {
+	harness.connections.push('free');
+	free.call(this);
+};
+Catalog.prototype.attachDownloads = function (name) {
+	harness.connections.push('attach');
+	if (!harness.refusingAttach) return attachDownloads.call(this, name);
+	harness.refusingAttach = false;
+	const handle = (
+		globalThis as unknown as { FileSystemSyncAccessHandle: { prototype: { read(): number } } }
+	).FileSystemSyncAccessHandle.prototype;
+	const read = handle.read;
+	handle.read = () => {
+		throw new DOMException('the store refuses', 'InvalidStateError');
+	};
+	try {
+		return attachDownloads.call(this, name);
+	} finally {
+		handle.read = read;
 	}
 };
 
