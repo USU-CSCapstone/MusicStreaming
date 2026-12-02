@@ -96,26 +96,22 @@ test.describe('on a server of its own, with many songs', () => {
 		page,
 		freshServer
 	}) => {
-		// 120 songs called Lullaby and a number, beside the one the server starts with. They are
-		// written a dozen at a time without blocking, so the connections kept open to the server
-		// notice it closing them while idle.
+		// A server of its own, a library to scan, and an index to rebuild before the page is read.
+		test.slow();
+		// 120 songs called Lullaby and a number, beside the one the server starts with: one run of
+		// ffmpeg writes them all, each an output of its own with its own tags. It runs without
+		// blocking, so the connections kept open to the server notice it closing them while idle.
 		const { url, home } = await freshServer();
 		const { username, password, api } = await setupOwner(url);
-		const write = (n: number) => {
+		const args = ['-v', 'error', '-f', 'lavfi', '-t', '1', '-i', 'anullsrc=r=8000:cl=mono'];
+		for (let n = 1; n <= 120; n++) {
 			const number = String(n).padStart(3, '0');
-			const args = ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '1'];
 			const tags = { title: `Lullaby ${number}`, artist: 'Night Owl', album: 'Lullabies' };
+			args.push('-map', '0:a', '-c:a', 'flac');
 			for (const [key, value] of Object.entries(tags)) args.push('-metadata', `${key}=${value}`);
-			return run('ffmpeg', [
-				...args,
-				'-c:a',
-				'flac',
-				join(home, 'music', `lullaby-${number}.flac`)
-			]);
-		};
-		for (let first = 1; first <= 120; first += 12) {
-			await Promise.all(Array.from({ length: 12 }, (_, i) => write(first + i)));
+			args.push(join(home, 'music', `lullaby-${number}.flac`));
 		}
+		await run('ffmpeg', args);
 		const library = (await api('/libraries')).items[0].id;
 		await expect
 			.poll(async () => (await api(`/libraries/${library}`)).trackCount, { timeout: 30_000 })
