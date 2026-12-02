@@ -378,10 +378,12 @@ async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
              INSERT INTO tags (id, library_id, type, name, name_key, sort_key) VALUES \
                  (33, 2, 'genre', 'Elsewhere', 'elsewhere', CAST('elsewhere' AS BLOB)), \
                  (34, 1, 'decade', '1960s', '1960s', CAST('1960s' AS BLOB)), \
-                 (35, 2, 'venue', 'Arena', 'arena', CAST('arena' AS BLOB));",
+                 (35, 2, 'venue', 'Arena', 'arena', CAST('arena' AS BLOB)), \
+                 (36, 1, 'genre', 'Hard Rock', 'hard rock', CAST('hard rock' AS BLOB));",
         )?;
         // A second song "come" finds, on another album by another artist, so a sorted search has
-        // an order the device and the server could disagree on.
+        // an order the device and the server could disagree on; and the genre Hard Rock on two
+        // songs, so "rock" finds two genres that sort one way by name and the other by songs.
         let key = |text: &str| sort_key(text, None).into_bytes();
         Track {
             title: "Come Undone".to_owned(),
@@ -395,7 +397,9 @@ async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
         tx.execute_batch(
             "INSERT INTO track_artists (library_id, track_id, position, artist_id) VALUES \
                  (1, 1007, 0, 11); \
-             UPDATE libraries SET track_count = 7 WHERE id = 1;",
+             UPDATE libraries SET track_count = 7 WHERE id = 1; \
+             INSERT INTO track_tags (library_id, track_id, tag_id, tag_name) VALUES \
+                 (1, 1005, 36, 'Hard Rock'), (1, 1007, 36, 'Hard Rock');",
         )?;
         // The account's playlists, one pinned and holding a duplicate and a missing track, one
         // with artwork; and the ones it must not see: another account's, and one in library 2.
@@ -624,7 +628,7 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
     assert_eq!(documents(&device), on_server, "the documents of the library");
     assert_eq!(
         on_server.len(),
-        7 + 3 + 3 + 2,
+        7 + 3 + 3 + 3,
         "the library's tracks, its named albums and artists, and the tags a track carries"
     );
     for limit in [1, 4, 100] {
@@ -653,17 +657,25 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
             }
         }
     }
-    // Sorted as each section's list sorts, both ways, a page at a time.
-    for (section, q, sort) in
-        [("albums", "a", "name"), ("albums", "a", "dateAdded"), ("tracks", "come", "name")]
-    {
+    // Sorted as each section's list sorts, both ways, a page at a time: the genres "rock" finds,
+    // Rock and Hard Rock, sort one way by name and the other by their songs.
+    for (section, q, sort, tag_type) in [
+        ("albums", "a", "name", None),
+        ("albums", "a", "dateAdded", None),
+        ("tracks", "come", "name", None),
+        ("tags", "rock", "name", Some("genre")),
+        ("tags", "rock", "trackCount", Some("genre")),
+    ] {
         for order in ["asc", "desc"] {
             let mut next: Option<String> = None;
             loop {
-                let params = json!({
+                let mut params = json!({
                     "section": section, "q": q, "sort": sort, "order": order, "limit": 1,
                     "cursor": next,
                 });
+                if let Some(tag_type) = tag_type {
+                    params["tagType"] = json!(tag_type);
+                }
                 let answer = ask(&db, &device, "searchSection", params.clone()).await;
                 next = answer["nextCursor"].as_str().map(str::to_owned);
                 cases.push(case("searchSection", params, answer));

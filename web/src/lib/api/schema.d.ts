@@ -6101,9 +6101,10 @@ export interface operations {
                 tagType?: components["parameters"]["SearchTagType"];
                 /**
                  * @description One of the sorts the section's list takes, as it takes them: `listTracks`' for
-                 *     `tracks`, `listAlbums`' for `albums`, and `listArtists`' for `artists`, the planned
-                 *     ones answering `422` as there; `playlists` and `tags` have none. Left out, the matches
-                 *     come in the search's ranking, which has no `order`.
+                 *     `tracks`, `listAlbums`' for `albums`, `listArtists`' for `artists`, and `listTags`'
+                 *     for `tags`, among the tags of its `tagType`, the planned ones answering `422` as
+                 *     there; `playlists` has none. Left out, the matches come in the search's ranking, which
+                 *     has no `order`.
                  */
                 sort?: string;
                 /**
