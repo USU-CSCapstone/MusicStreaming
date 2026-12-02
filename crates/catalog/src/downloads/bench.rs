@@ -68,7 +68,7 @@ fn benchmark_downloads_statements() {
         ..Touched::default()
     };
     time("reconcile of 500 tracks", 20.0, || {
-        reconcile(&conn, &touched).unwrap();
+        reconcile(&conn, &touched, 0).unwrap();
         touched.tracks.len()
     });
     time("next (10)", 20.0, || next(&conn, 0, 10).unwrap().len());
