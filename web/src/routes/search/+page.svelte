@@ -58,7 +58,12 @@
 				: []
 			: (data.results?.sections ?? [])
 	);
-	const libraryEmpty = $derived(data.results?.libraryEmpty ?? data.library?.trackCount === 0);
+	// All is told afresh with every search whether the library holds no music. A tab has only the
+	// count the app loaded as it started, which a scan since may have filled, so it takes the
+	// library for empty only when it found nothing too (`requirements/search.md` §8).
+	const libraryEmpty = $derived(
+		data.results ? data.results.libraryEmpty : !sections.length && data.library?.trackCount === 0
+	);
 	const nearMisses = $derived(data.results?.nearMisses ?? []);
 	// What nothing found on a tab is called, as the tab is.
 	const looking = $derived(
