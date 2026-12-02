@@ -47,10 +47,13 @@ test('the planner’s statistics are gathered once the feed grows the library to
 			return false;
 		}
 	};
+	expect(catalog.attachDownloads('dl-1-statistics.db')).toBe('ok');
 	counted(50, 1);
 	expect(gathered()).toBe(false);
 	counted(1000, 2);
 	expect(gathered()).toBe(true);
+	// The sidecar is not the catalog's to write.
+	expect(() => catalog.sql('SELECT 1 FROM dl.sqlite_stat1')).toThrow('no such table');
 	catalog.free();
 });
 
@@ -327,4 +330,133 @@ test('catalog-wasm commits nothing when a staged change fails, and only the feed
 	expect([catalog.cursor('library:1'), catalog.pulled('library:1')]).toEqual([7n, 7n]);
 	expect([catalog.cursor('account'), catalog.pulled('account')]).toEqual([0n, 1n]);
 	catalog.free();
+});
+
+/** Library 1's track total as `catalog` answers it: the query a sidecar must never stop. */
+const tracks = (catalog: Catalog) =>
+	JSON.parse(catalog.query('1', '1', 'listTracks', '{"limit":1}')).total as number;
+
+/**
+ * Breaks the schema of the database attached as `schema`, as a failing disk would, and has the
+ * connection read every schema again, as a new connection would.
+ */
+const damageSchema = (catalog: Catalog, schema: string, table: string) =>
+	catalog.sql(
+		`PRAGMA writable_schema = ON; UPDATE ${schema}.sqlite_schema SET sql = 'CREATE TABLE ${table} (' WHERE name = '${table}'; PRAGMA writable_schema = RESET`
+	);
+
+test('a sidecar attaches with the journalling the pool needs, every time, and a second attach changes nothing', () => {
+	const catalog = Catalog.openInMemory();
+	expect(catalog.attachDownloads('dl-1-attach.db')).toBe('ok');
+	expect(
+		['journal_mode', 'journal_size_limit', 'synchronous', 'user_version'].map((name) =>
+			catalog.pragma(`dl.${name}`)
+		)
+	).toEqual(['persist', '16777216', '2', '1']);
+	expect(catalog.attachDownloads('dl-1-attach.db')).toBe('ok');
+	catalog.free();
+
+	const again = Catalog.openInMemory();
+	expect(again.attachDownloads('dl-1-attach.db')).toBe('ok');
+	expect(again.pragma('dl.journal_mode')).toBe('persist');
+	again.free();
+});
+
+test('pins kept in a sidecar outlive the connection, and choose what is wanted', () => {
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-pins.db')).toBe('ok');
+	expect(catalog.idle()).toBe(true);
+	catalog.pin('album', '101', Date.now());
+	expect(catalog.idle()).toBe(false);
+	expect(() => catalog.pin('song', '1001', 0)).toThrow('song is not a kind of pin');
+	catalog.free();
+
+	const next = device();
+	expect(next.attachDownloads('dl-1-pins.db')).toBe('ok');
+	expect(next.idle()).toBe(false);
+	next.unpin('album', '101');
+	expect(next.idle()).toBe(true);
+	next.pin('library', '1', Date.now());
+	// A library pin's tracks are the sweep's, slice by slice.
+	expect(next.idle()).toBe(false);
+	expect(next.sweep('1', 0n, 2)).toBe(1003n);
+	expect(next.sweep('1', 1003n, 100)).toBeUndefined();
+	next.unpin('library', '1');
+	expect(next.sweep('1', 0n, 100)).toBeUndefined();
+	expect(next.idle()).toBe(true);
+	next.free();
+});
+
+test('a sidecar of a newer version is left detached and as it was, and the library answers', () => {
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-newer.db')).toBe('ok');
+	catalog.sql('PRAGMA dl.user_version = 99');
+	catalog.detachDownloads();
+
+	expect(catalog.attachDownloads('dl-1-newer.db')).toBe('newer');
+	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
+	expect(tracks(catalog)).toBe(5);
+	catalog.sql("ATTACH 'dl-1-newer.db' AS kept");
+	expect(catalog.pragma('kept.user_version')).toBe('99');
+	catalog.free();
+});
+
+test('a sidecar that will not attach or migrate leaves the connection detached and answering', () => {
+	const catalog = device();
+	// The attach itself throws: the connection has as many databases attached as it may.
+	for (let i = 0; i < 10; i++) catalog.sql(`ATTACH ':memory:' AS a${i}`);
+	expect(catalog.attachDownloads('dl-1-full.db')).toBe('failed');
+	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
+	expect(tracks(catalog)).toBe(5);
+	for (let i = 0; i < 10; i++) catalog.sql(`DETACH a${i}`);
+
+	// The schema cannot be created over a table of its name.
+	catalog.sql("ATTACH 'dl-1-clash.db' AS clash; CREATE TABLE clash.pins (a); DETACH clash");
+	expect(catalog.attachDownloads('dl-1-clash.db')).toBe('failed');
+	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
+	expect(tracks(catalog)).toBe(5);
+	catalog.free();
+});
+
+test('a sidecar SQLite finds malformed or not a database answers damaged, detached, and the library answers', () => {
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-garbage.db')).toBe('ok');
+	catalog.sql(
+		"UPDATE sqlite_dbpage SET data = randomblob(length(data)) WHERE schema = 'dl'; DETACH dl"
+	);
+	expect(catalog.attachDownloads('dl-1-garbage.db')).toBe('damaged');
+	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
+	expect(tracks(catalog)).toBe(5);
+
+	expect(catalog.attachDownloads('dl-1-schema.db')).toBe('ok');
+	damageSchema(catalog, 'dl', 'pins');
+	catalog.sql('PRAGMA writable_schema = ON; DETACH dl; PRAGMA writable_schema = RESET');
+	expect(catalog.attachDownloads('dl-1-schema.db')).toBe('damaged');
+	expect(() => catalog.pragma('dl.user_version')).toThrow('unknown database dl');
+	expect(tracks(catalog)).toBe(4);
+	catalog.free();
+});
+
+test('a damaged sidecar is told apart from a damaged catalog', () => {
+	const sidecar = device();
+	expect(sidecar.attachDownloads('dl-1-damaged.db')).toBe('ok');
+	expect(sidecar.downloadsDamaged()).toBe(false);
+	damageSchema(sidecar, 'dl', 'pins');
+	// Every schema loads before any statement, so the catalog's queries fail too.
+	expect(() => tracks(sidecar)).toThrow(/malformed/);
+	expect(sidecar.downloadsDamaged()).toBe(true);
+	// Detached to tell, so the catalog answers again.
+	expect(tracks(sidecar)).toBe(5);
+	sidecar.free();
+
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-intact.db')).toBe('ok');
+	damageSchema(catalog, 'main', 'tracks');
+	expect(() => tracks(catalog)).toThrow(/malformed/);
+	expect(catalog.downloadsDamaged()).toBe(false);
+	catalog.free();
+
+	const detached = Catalog.openInMemory();
+	expect(detached.downloadsDamaged()).toBe(false);
+	detached.free();
 });

@@ -53,6 +53,13 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The kind `pins.kind` spells as `name`, if it is one.
+    pub fn named(name: &str) -> Option<Kind> {
+        [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist, Kind::Library]
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
+
     /// The kind as `pins.kind` spells it.
     fn name(self) -> &'static str {
         match self {
