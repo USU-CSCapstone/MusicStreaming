@@ -546,6 +546,23 @@ mod tests {
         conn
     }
 
+    #[test]
+    fn an_account_has_no_download_key_until_one_is_made() {
+        use crate::db::testing::User;
+
+        let mut conn = configured();
+        let before = MIGRATIONS.iter().position(|m| m.name.starts_with("0018")).unwrap();
+        migrate(&mut conn, &MIGRATIONS[..before]).unwrap();
+        User::new(1, "owner").insert(&conn).unwrap();
+
+        migrate(&mut conn, MIGRATIONS).unwrap();
+
+        let key: Option<Vec<u8>> =
+            conn.query_row("SELECT download_key FROM users", [], |r| r.get(0)).unwrap();
+        assert_eq!(key, None, "no account is given one by the migration");
+        conn.execute("UPDATE users SET download_key = x'0102'", []).unwrap();
+    }
+
     /// Whether `sql` is refused by a constraint.
     fn refused(conn: &Connection, sql: &str) -> bool {
         match conn.execute_batch(sql) {

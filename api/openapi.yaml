@@ -393,6 +393,38 @@ paths:
               schema: { $ref: '#/components/schemas/User' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /me/download-key:
+    get:
+      tags: [Account]
+      summary: Get the account's download key
+      description: |
+        The account's key for the audio, art, lyrics and waveforms a device keeps offline
+        (`requirements/offline.md` §9). A device encrypts what it downloads under it, so what it
+        keeps after the account signs out is unreadable until the same account signs in again.
+        The key is random, made by the account's first request, the same on every call and from
+        every device of the account, and never changed: not by a password change, a reset link
+        or a suspension. It goes with the account when its deletion finishes. No one else is
+        given it. A suspended account, and one being deleted, is answered as signed out.
+      operationId: getDownloadKey
+      responses:
+        '200':
+          description: OK
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key]
+                properties:
+                  key:
+                    type: string
+                    format: byte
+                    description: The 32 bytes of the key, in standard base64 with padding.
+        default: { $ref: '#/components/responses/Problem' }
+
   /me/password:
     put:
       tags: [Auth]
