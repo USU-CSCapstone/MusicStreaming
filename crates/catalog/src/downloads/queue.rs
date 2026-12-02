@@ -143,13 +143,18 @@ pub fn requeue_on_start(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The tracks of up to `n` rows no longer wanted, whose files are to be deleted.
-pub fn unwanted(conn: &Connection, n: u32) -> rusqlite::Result<Vec<i64>> {
+/// The tracks of up to `n` rows no longer wanted, whose files are to be deleted: those un-wanted
+/// at or before `before`, and those stamped later than `now`, so a clock set back holds nothing
+/// for good (D51). Each is a range of the index, so rows still in their grace are never read.
+pub fn unwanted(conn: &Connection, n: u32, before: i64, now: i64) -> rusqlite::Result<Vec<i64>> {
     conn.prepare_cached(
-        "SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted WHERE wanted = 0 \
-         LIMIT ?1",
+        "SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted \
+         WHERE wanted = 0 AND unwanted_at <= ?1 \
+         UNION ALL SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted \
+         WHERE wanted = 0 AND unwanted_at > ?2 LIMIT ?3",
     )?
-    .query_map([n], |row| row.get(0))?
+    // Past `before` as well, so the ranges never meet
+    .query_map(params![before, now.max(before), n], |row| row.get(0))?
     .collect()
 }
 
@@ -202,7 +207,7 @@ pub fn set_key_check(conn: &Connection, value: &[u8]) -> rusqlite::Result<()> {
 /// was deleted, but a revision or bytes they hold are reset like any other row's). Once no row
 /// is left the art is marked not held, then the `key_check` row is removed with the last of
 /// either. Pins and `wanted` are untouched.
-pub fn requeue_all(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
+pub fn requeue_all(conn: &Connection, limit: u32) -> rusqlite::Result<u32> {
     let limit = limit.max(1);
     let tx = conn.unchecked_transaction()?;
     let tracks: Vec<i64> = tx
@@ -231,7 +236,7 @@ pub fn requeue_all(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
             .execute(params![ids])?;
         }
     }
-    let remaining: i64 = tx.query_row(
+    let remaining: u32 = tx.query_row(
         &format!(
             "SELECT (SELECT count(*) FROM ({HELD})) \
              + (SELECT count(*) FROM (SELECT 1 FROM dl.art INDEXED BY art_held \
@@ -244,7 +249,7 @@ pub fn requeue_all(conn: &Connection, limit: u32) -> rusqlite::Result<u64> {
         tx.execute("DELETE FROM dl.state WHERE name = 'key_check'", [])?;
     }
     tx.commit()?;
-    Ok(remaining.cast_unsigned())
+    Ok(remaining)
 }
 
 /// The downloads in numbers, from the counted totals alone.
