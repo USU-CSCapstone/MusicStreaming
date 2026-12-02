@@ -11,6 +11,7 @@ use sqlite_wasm_rs::WasmOsCallback;
 use sqlite_wasm_vfs::sahpool::{OpfsSAHPoolCfg, install};
 use wasm_bindgen::prelude::*;
 
+mod downloads;
 mod feed;
 mod mutate;
 mod query;
@@ -18,6 +19,10 @@ mod store;
 
 /// The sahpool VFS's registered name, which `open` names when opening the file.
 const VFS: &str = "opfs-sahpool";
+
+/// The bytes a rollback journal is kept at between transactions, at most, for the catalog file
+/// and its sidecar alike.
+const JOURNAL_LIMIT: i64 = 16 * 1024 * 1024;
 
 /// The device schema version this build reads and writes, which a snapshot must be of.
 #[wasm_bindgen(js_name = schemaVersion)]
@@ -28,8 +33,9 @@ pub fn schema_version() -> i32 {
 /// The device database, held in WebAssembly memory and (for `open`) on OPFS, with the search
 /// index built from it once `buildIndex` has run, or `indexBegin` and its `indexStep`s, and the
 /// counted totals of lists it has answered, which every write to the file lets go of. A file
-/// holds one library. Call `free()` when done with one. A snapshot is imported under another file
-/// name and opened as a new `Catalog`, so an import needs no clearing.
+/// holds one library, whose sidecar is attached to it as `dl` (`attachDownloads`). Call `free()`
+/// when done with one. A snapshot is imported under another file name and opened as a new
+/// `Catalog`, so an import needs no clearing.
 #[wasm_bindgen]
 pub struct Catalog {
     conn: Connection,
@@ -101,10 +107,10 @@ impl Catalog {
         conn.execute_batch(
             "PRAGMA locking_mode = EXCLUSIVE; \
              PRAGMA journal_mode = PERSIST; \
-             PRAGMA journal_size_limit = 16777216; \
              PRAGMA cache_size = -32768; \
              PRAGMA temp_store = MEMORY;",
-        )
+        )?;
+        conn.pragma_update(None, "journal_size_limit", JOURNAL_LIMIT)
     }
 
     /// Tunes the connection (see `tune`), creates the schema in a new database, and checks the
