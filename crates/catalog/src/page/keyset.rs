@@ -535,9 +535,11 @@ pub(super) fn part_query(
 }
 
 /// The first column of every row of `source` as an ID, in the order of `sort` and `order`: the
-/// whole list at once, which is what `fetch` pages through to its end. Each part of the list is
-/// one statement over the same range of the sort's index, with no limit. The source's first
-/// column must be the ID.
+/// whole list at once, which is what `fetch` pages through to its end. The source's first column
+/// must be the ID. Each part of a list read from the sort's index is one statement over the same
+/// range of it, with no limit. A list that a lead starts from is one statement that sorts the
+/// lead's rows once, unknowns last as the parts put them: it has no index to walk, and needs no
+/// columns but the ID joined back after the sort, as a page does.
 pub fn ids(
     conn: &Connection,
     source: &Source,
@@ -545,13 +547,34 @@ pub fn ids(
     order: Order,
 ) -> rusqlite::Result<Vec<u64>> {
     let mut ids = Vec::new();
-    for &part in parts(sort, None) {
-        let (sql, params) = part_query(source, sort, order, None, part, u32::MAX, None);
-        let mut statement = conn.prepare_cached(&sql)?;
+    let mut read = |sql: &str, params: Vec<Value>| -> rusqlite::Result<()> {
+        let mut statement = conn.prepare_cached(sql)?;
         let mut rows = statement.query(params_from_iter(params))?;
         while let Some(row) = rows.next()? {
             ids.push(row.get::<_, i64>(0)?.cast_unsigned());
         }
+        Ok(())
+    };
+    if source.back.is_some() {
+        let direction = if order == Order::Desc { " DESC" } else { "" };
+        // The unknown part's condition is false, and so first, for a known row.
+        let unknown_last = sort.condition(Part::Unknown);
+        let columns = sort.columns.iter().map(|column| format!("{column}{direction}"));
+        let order_by: Vec<String> = unknown_last.into_iter().chain(columns).collect();
+        let sql = format!(
+            "SELECT {} FROM {} {} WHERE ({}) ORDER BY {}",
+            source.select[0],
+            source.from,
+            source.joins,
+            source.filter,
+            order_by.join(", ")
+        );
+        read(&sql, source.params.clone())?;
+        return Ok(ids);
+    }
+    for &part in parts(sort, None) {
+        let (sql, params) = part_query(source, sort, order, None, part, u32::MAX, None);
+        read(&sql, params)?;
     }
     Ok(ids)
 }
