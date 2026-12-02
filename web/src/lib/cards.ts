@@ -1,7 +1,7 @@
 // Albums, artists, and playlists as the one shape collection views render.
 
 import { resolve } from '$app/paths';
-import type { AlbumSummary, ArtistSummary, ImageRef, Playlist } from './api/types';
+import type { AlbumSummary, ArtistSummary, ImageRef, Playlist, SearchResult } from './api/types';
 import type { IconName } from './components/Icon.svelte';
 import { albumTitle, artistName, plural, releaseYear } from './format';
 
@@ -77,4 +77,12 @@ export function playlistCard(p: Playlist): Card {
 		...playlistArt(p),
 		round: false
 	};
+}
+
+/** The card for a search's result, where it is an album, artist or playlist; a song has none. */
+export function resultCard(r: SearchResult): Card | null {
+	if (r.album) return albumCard(r.album);
+	if (r.artist) return artistCard(r.artist);
+	if (r.playlist) return playlistCard(r.playlist);
+	return null;
 }

@@ -11,11 +11,11 @@ import {
 	listPlaylistItems,
 	listTracks
 } from './api/client';
-import type { Playable, Playlist, QueueRecipe, TrackSummary } from './api/types';
+import type { PlayContext, Playable, Playlist, QueueRecipe, TrackSummary } from './api/types';
 import type { Card } from './cards';
 import { connectivity } from './connectivity.svelte';
 import { plural } from './format';
-import { albumRecipe, artistRecipe, playlistRecipe } from './queue';
+import { albumRecipe, artistRecipe, playlistRecipe, type PlayFrom } from './queue';
 import { catalog } from './catalog/client.svelte';
 import { mintId } from './sync/mutations/marks';
 import { sender } from './sync/sender';
@@ -85,32 +85,86 @@ export function view(label: string, count: number, recipe: QueueRecipe): Adding 
 }
 
 /**
+ * What a card's songs are, once for each type, so that queueing a card and playing it mean the
+ * same songs: a page of them after `cursor`, in the order the card's own page lists them and the
+ * server expands it; what they are played in; and how the server resolves them.
+ */
+type CardSongs = {
+	page: (
+		cursor?: string,
+		limit?: number
+	) => Promise<{
+		items: TrackSummary[];
+		nextCursor: string | null;
+		total: number;
+	}>;
+	context: PlayContext;
+	recipe: QueueRecipe;
+};
+
+function cardSongs(fetch: Fetch, libraryId: string, card: Card): CardSongs {
+	const { id } = card;
+	switch (card.type) {
+		case 'album':
+			return {
+				page: (cursor, limit) =>
+					listTracks(fetch, libraryId, { albumId: id, sort: 'album', cursor, limit }),
+				context: { type: 'album', id },
+				recipe: albumRecipe(id)
+			};
+		case 'artist':
+			return {
+				page: (cursor, limit) =>
+					listTracks(fetch, libraryId, { artistId: id, sort: 'album', cursor, limit }),
+				context: { type: 'artist', id, scope: 'all' },
+				recipe: artistRecipe(id)
+			};
+		case 'playlist':
+			return {
+				page: async (cursor, limit) => {
+					const page = await listPlaylistItems(fetch, libraryId, id, { cursor, limit });
+					const items = page.items.flatMap((item) => (item.track ? [item.track] : []));
+					return { ...page, items };
+				},
+				context: { type: 'playlist', id },
+				recipe: playlistRecipe(id)
+			};
+	}
+}
+
+/** The most songs one read of a card's asks for, so all of them take few. */
+const ALL_LIMIT = 1000;
+
+/**
  * The album, artist, or playlist a card stands for. It holds no songs: the server reads them
  * when it is queued, and they are fetched only when needed here.
  */
 export function cardAdding(fetch: Fetch, libraryId: string, card: Card): Adding {
 	const { type, id, title, count } = card;
-	if (type === 'artist') {
-		const recipe = artistRecipe(id);
-		return collection(type, id, title, count, artistTracks(fetch, libraryId, id), recipe);
-	}
-	if (type === 'album') {
-		const tracks = () =>
-			all((cursor) =>
-				listTracks(fetch, libraryId, { albumId: id, sort: 'album', limit: 1000, cursor })
-			);
-		return collection(type, id, title, count, tracks, albumRecipe(id));
-	}
-	const tracks = async () =>
-		(await all((cursor) => listPlaylistItems(fetch, libraryId, id, { cursor }))).flatMap((item) =>
-			item.track ? [item.track] : []
-		);
-	return collection(type, id, title, count, tracks, playlistRecipe(id));
+	const { page, recipe } = cardSongs(fetch, libraryId, card);
+	const tracks = () => all((cursor) => page(cursor, ALL_LIMIT));
+	return collection(type, id, title, count, tracks, recipe);
+}
+
+/**
+ * The first page of `card`'s songs, as its Play starts it, as its page's Play does: the songs,
+ * what they are played in, and how the server resolves the rest, as queueing it would.
+ */
+export async function cardFirst(
+	fetch: Fetch,
+	libraryId: string,
+	card: Card
+): Promise<{ tracks: TrackSummary[]; context: PlayContext; from: PlayFrom }> {
+	const { page, context, recipe } = cardSongs(fetch, libraryId, card);
+	const first = await page();
+	return { tracks: first.items, context, from: { recipe, total: first.total } };
 }
 
 /** Every song by an artist, in the order the server expands an artist: album, disc, track. */
 export const artistTracks = (fetch: Fetch, libraryId: string, artistId: string) => () =>
-	all((cursor) => listTracks(fetch, libraryId, { artistId, sort: 'album', limit: 1000, cursor }));
+	all((cursor) =>
+		listTracks(fetch, libraryId, { artistId, sort: 'album', limit: ALL_LIMIT, cursor })
+	);
 
 /**
  * The IDs of the songs in `what` the playlist already has, once each. Read from what is on screen
