@@ -13,7 +13,7 @@ import type { Kind } from './kinds';
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
  * across versions, so two builds never open the pool together.
  */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 /** What the owner's worker says of one library on the device. */
 export type LibraryState = {
@@ -27,6 +27,21 @@ export type LibraryState = {
 	 * Its snapshot was not downloaded because the device has less room than it needs, both in bytes.
 	 */
 	noRoom?: { need: number; free: number };
+	/** The library's downloads can be kept: its sidecar attached. */
+	downloads: 'ok' | 'unavailable';
+};
+
+/**
+ * How the downloads are going, as the engine last said: the files being fetched now, and the
+ * wanted ones done of the wanted in all and the bytes they hold. `paused` says why nothing is
+ * fetched, if that is so.
+ */
+export type Progress = {
+	active: number;
+	done: number;
+	total: number;
+	bytes: number;
+	paused?: string;
 };
 
 /** What the owner tells every tab of the catalog, and every tab holds. */
@@ -57,7 +72,9 @@ export type ToWorker =
 	/** Closes the files and releases the pool to the next owner; answered with `paused`. */
 	| { type: 'pause' }
 	/** A request for the owner to answer, such as a query; answered with `answer` of `id`. */
-	| ({ id: number } & Ask);
+	| ({ id: number } & Exclude<Ask, DownloadRequest>)
+	/** A download request, which carries an `id` of its own (a pin's entity), so it is wrapped. */
+	| { type: 'download'; id: number; request: DownloadRequest };
 
 /** From the worker. */
 export type FromWorker =
@@ -79,6 +96,11 @@ export type FromWorker =
 	 * changed) or a snapshot swapped in (everything).
 	 */
 	| { type: 'changed'; libraryId: string; kinds: readonly Kind[] }
+	/**
+	 * How the downloads are going, sent apart from `state`, whose every publish makes the readers of
+	 * what is on the device run again; the sender spaces them out.
+	 */
+	| ({ type: 'progress' } & Progress)
 	/** The worker is about to enter, or has left, a call that holds it for seconds. */
 	| { type: 'heavy'; on: boolean }
 	/** The pool is released. */
@@ -131,5 +153,44 @@ export type Request =
 	 * is as a query's.
 	 */
 	| { type: 'confirmed'; library: string; playlistId: string; version: number; user?: string }
+	| DownloadRequest
 	/** Deletes every file on the device. */
 	| { type: 'signOut' };
+
+/** What a tab of the app asks of the device's downloads of a library: `user` is as a query's. */
+export type DownloadRequest =
+	/**
+	 * Pins the entity `id` of `kind` (a library's own ID for `library`) or removes the pin; answered
+	 * empty once the pin row is written or removed, while the sweep it asks for runs on.
+	 */
+	| {
+			type: 'pin' | 'unpin';
+			library: string;
+			kind: 'track' | 'album' | 'artist' | 'playlist' | 'library';
+			id: string;
+			user?: string;
+	  }
+	/** The downloads in numbers; answered with the JSON of the sidecar's summary. */
+	| { type: 'downloadsSummary'; library: string; user?: string }
+	/**
+	 * Whether the device holds the whole file of `track`: answered with the JSON of `{ etag }`, or of
+	 * null.
+	 */
+	| { type: 'local'; library: string; track: string; user?: string }
+	/**
+	 * Has the file of `track` with `etag` fetched anew, and removed from the device, as one that would
+	 * not play: with `decode` it would not decode, and a second failure of the same file marks the
+	 * track unplayable. Answered with the JSON of `repaired`, `unplayable`, or `stale` (the track
+	 * is no longer held with that ETag, and nothing was done).
+	 */
+	| {
+			type: 'repair';
+			library: string;
+			track: string;
+			etag: string;
+			decode: boolean;
+			user?: string;
+	  };
+
+/** Each of a union's members without its `user`, which the client adds to what it asks. */
+export type WithoutUser<T> = T extends unknown ? Omit<T, 'user'> : never;

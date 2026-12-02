@@ -3,7 +3,7 @@
 //! download. The sidecar outlives the catalog file, so a connection attaches it after every open
 //! and every swap. None of these writes the catalog file, so none lets go of the counted totals.
 
-use jewelcase_catalog::downloads::{self, Kind, Migrated, Touched};
+use jewelcase_catalog::downloads::{self, Kind, Migrated, Touched, Undecodable};
 use jewelcase_catalog::query::number;
 use rusqlite::ErrorCode;
 use wasm_bindgen::prelude::*;
@@ -201,5 +201,34 @@ impl Catalog {
             .map(|(kind, id)| serde_json::json!({ "kind": kind.name(), "id": id.to_string() }))
             .collect();
         Ok(serde_json::to_string(&gone)?)
+    }
+
+    /// The downloads in numbers, as [`downloads::summary`] reads them, as JSON text.
+    pub fn summary(&self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&downloads::summary(&self.conn)?)?)
+    }
+
+    /// The ETag of the file the track's row holds whole, as [`downloads::held`] reads it, or
+    /// nothing if the row is not `done`.
+    pub fn held(&self, track: &str) -> Result<Option<String>, JsError> {
+        Ok(downloads::held(&self.conn, number(track, "track")?)?)
+    }
+
+    /// Queues the track's row again if it is still `done` with `etag`, as [`downloads::repair`]
+    /// does, and answers whether it did.
+    pub fn repair(&self, track: &str, etag: &str) -> Result<bool, JsError> {
+        Ok(downloads::repair(&self.conn, number(track, "track")?, etag)?)
+    }
+
+    /// Records that the file of `etag` held for the track would not decode, as
+    /// [`downloads::undecodable`] does, and answers `repaired` (queued again), `unplayable` or
+    /// `stale` (the row is no longer `done` with that ETag, and is untouched).
+    pub fn undecodable(&self, track: &str, etag: &str) -> Result<String, JsError> {
+        let answer = match downloads::undecodable(&self.conn, number(track, "track")?, etag)? {
+            Undecodable::Repair => "repaired",
+            Undecodable::Unplayable => "unplayable",
+            Undecodable::Stale => "stale",
+        };
+        Ok(answer.to_owned())
     }
 }

@@ -372,7 +372,7 @@ describe('catalog sync', () => {
 
 	it('tells the page what each library stands at whenever it changes: on the device, applying, indexed, gone', async () => {
 		await started('1');
-		const here = { onDevice: true, applying: false, indexed: false };
+		const here = { onDevice: true, applying: false, indexed: false, downloads: 'ok' };
 		expect((await h.states()).at(-1)).toEqual({ '1': here });
 
 		await h.query('1', 'search', { q: 'a', sectionLimit: 5 });
@@ -1248,7 +1248,13 @@ describe('catalog sync', () => {
 		expect(await h.api.asked('/libraries/1/catalog')).toEqual([]);
 		expect(await h.heads()).toEqual(['/libraries/1/catalog']);
 		expect((await h.states()).at(-1)).toEqual({
-			'1': { onDevice: false, applying: false, indexed: false, noRoom: { need, free: need - 1 } }
+			'1': {
+				onDevice: false,
+				applying: false,
+				indexed: false,
+				downloads: 'unavailable',
+				noRoom: { need, free: need - 1 }
+			}
 		});
 		// Said by the page, so not also as a failure to log or toast.
 		expect(await h.reported()).toEqual([]);
@@ -1264,7 +1270,7 @@ describe('catalog sync', () => {
 		await h.idle();
 		expect(await h.libraries()).toEqual(['1']);
 		expect((await h.states()).at(-1)).toEqual({
-			'1': { onDevice: true, applying: false, indexed: false }
+			'1': { onDevice: true, applying: false, indexed: false, downloads: 'ok' }
 		});
 	});
 
@@ -2497,6 +2503,7 @@ describe('the sidecar', () => {
 		await h.idle();
 
 		expect(await h.sidecars()).toEqual({ '1': 'failed' });
+		expect((await h.states()).at(-1)?.['1'].downloads).toBe('unavailable');
 		expect(await total('listTracks')).toBe(SHOWN);
 		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
 		expect(await files()).toContain(SIDECAR);
@@ -2512,6 +2519,7 @@ describe('the sidecar', () => {
 
 		await expect.poll(() => h.downloadsLost()).toEqual(['1']);
 		expect(await h.sidecars()).toEqual({ '1': 'ok' });
+		expect((await h.states()).at(-1)?.['1'].downloads).toBe('ok');
 		expect(await h.pinless('1')).toBe(true);
 		expect(await total('listTracks')).toBe(SHOWN);
 		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
@@ -3165,5 +3173,159 @@ describe('downloads through the account side', () => {
 		expect(await h.pins('1')).toEqual({ 'playlist:502': 0 });
 		expect(await h.gonePins()).toEqual([]);
 		expect((await h.downloadRows('1'))[TRACK]).toEqual({ wanted: 1, state: 'done', bytes: 10 });
+	});
+});
+
+describe('download asks', () => {
+	/** The golden album 101's tracks the device wants: the others are missing or hidden. */
+	const ALBUM_101 = ['1001', '1003'];
+
+	it('a pin is answered once its row is written, and its sweep runs on: it works out the tracks, and the page is told', async () => {
+		await started('1');
+		const written = await h.pinAsk('1', 'album', '101');
+		expect(written).toBe(0);
+		expect(await h.pins('1')).toEqual({ 'album:101': 0 });
+
+		await h.idle();
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(ALBUM_101);
+		expect(await h.summary('1')).toMatchObject({ queued: { items: 2 }, wanted: 2 });
+		// Once the row is written, once the sweep is over.
+		expect((await h.changedKinds()).slice(-2)).toEqual([['downloads'], ['downloads']]);
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('a pin asked during an apply is answered while it is part-way, not refused, and the apply’s later changes are wanted for it', async () => {
+		await started('1');
+		await grown();
+		const fillers = Array.from({ length: 80 }, (_, i) => tag(BASE + 1 + i, `${100 + i}`, `T${i}`));
+		const added = track(BASE + 81, '2001', '101', '1001');
+		await h.api.setFeed('1', [...fillers, added], BASE + 81);
+		await h.message(libraryChanged(BASE + 81));
+
+		expect(await h.pinMidApply('1', 'album', '101')).toBe(true);
+		expect(await h.pins('1')).toEqual({ 'album:101': 0 });
+		await h.idle();
+
+		expect(await h.cursor('1', 'library')).toBe(BASE + 81);
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual([...ALBUM_101, '2001']);
+		expect(await h.sweptMidApply()).toBe(0);
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('an unpin removes the pin row, and its sweep stamps what it un-wants 0', async () => {
+		await started('1');
+		await h.pinAsk('1', 'album', '101');
+		await h.idle();
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0");
+
+		await h.unpinAsk('1', 'album', '101');
+		expect(await h.pins('1')).toEqual({});
+		await h.idle();
+		expect(await h.downloadRows('1')).toEqual({
+			'1001': { wanted: 0, state: 'done', bytes: 10 },
+			'1003': { wanted: 0, state: 'done', bytes: 10 }
+		});
+		expect(await h.unwantedAt('1')).toEqual({ '1001': 0, '1003': 0 });
+	});
+
+	it('refuses an ask of a library that is not on the device, or whose downloads are unavailable', async () => {
+		await started('1');
+		await expect(h.pinAsk('2', 'album', '101')).rejects.toThrow(/no downloads/);
+		await expect(h.summary('2')).rejects.toThrow(/no downloads/);
+		await expect(h.local('2', '1001')).rejects.toThrow(/no downloads/);
+		await expect(h.repair('2', '1001', 'e', false)).rejects.toThrow(/no downloads/);
+
+		await h.stop();
+		await h.refuseNextAttach();
+		await h.start();
+		await h.idle();
+		expect((await h.states()).at(-1)?.['1'].downloads).toBe('unavailable');
+		await expect(h.pinAsk('1', 'album', '101')).rejects.toThrow(/no downloads/);
+	});
+
+	/** Gives tracks 1001 to 1004 a download row each, `done` with the ETag `e<track>`, and a file. */
+	const held = async () => {
+		await started('1');
+		for (const track of ['1001', '1002', '1003', '1004']) {
+			await h.sql(
+				'1',
+				`INSERT INTO dl.downloads (track_id, wanted, state, size, bytes, etag, audio_rev) VALUES (${track}, 1, 'done', 100, 100, 'e${track}', 0)`
+			);
+			await h.putAudio('1', track);
+		}
+	};
+
+	it('says the ETag of a done row and nothing for the rows without a whole copy', async () => {
+		await held();
+		await h.sql('1', "UPDATE dl.downloads SET state = 'queued' WHERE track_id = 1002");
+		await h.sql('1', "UPDATE dl.downloads SET state = 'downloading' WHERE track_id = 1003");
+		await h.sql('1', "UPDATE dl.downloads SET state = 'failed' WHERE track_id = 1004");
+		await h.sql(
+			'1',
+			"INSERT INTO dl.downloads (track_id, wanted, state, etag) VALUES (1005, 1, 'unplayable', 'e1005')"
+		);
+
+		expect(await h.local('1', '1001')).toEqual({ etag: 'e1001' });
+		for (const track of ['1002', '1003', '1004', '1005', '9999'])
+			expect(await h.local('1', track)).toBeNull();
+	});
+
+	it('repairs a done row of that ETag: queued again and its file removed, and a row moved on is stale and keeps its file', async () => {
+		await held();
+		expect(await h.repair('1', '1001', 'other', false)).toBe('stale');
+		expect(await h.hasAudio('1', '1001')).toBe(true);
+		expect((await h.downloadRows('1'))['1001']).toMatchObject({ state: 'done' });
+		await h.sql('1', "UPDATE dl.downloads SET state = 'failed' WHERE track_id = 1002");
+		expect(await h.repair('1', '1002', 'e1002', false)).toBe('stale');
+		expect(await h.hasAudio('1', '1002')).toBe(true);
+
+		expect(await h.repair('1', '1001', 'e1001', false)).toBe('repaired');
+		expect(await h.hasAudio('1', '1001')).toBe(false);
+		expect(await h.hasAudio('1', '1003')).toBe(true);
+		expect((await h.downloadRows('1'))['1001']).toEqual({ wanted: 1, state: 'queued', bytes: 0 });
+		expect((await h.downloadRows('1'))['1003']).toEqual({ wanted: 1, state: 'done', bytes: 100 });
+		expect(await h.local('1', '1001')).toBeNull();
+
+		// A plain repair is no failure to decode: the same file again is repaired again.
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 100 WHERE track_id = 1001");
+		expect(await h.repair('1', '1001', 'e1001', false)).toBe('repaired');
+	});
+
+	it('removes a file of this account and library only', async () => {
+		await held();
+		await h.putAudio('2', '1001');
+		expect(await h.repair('1', '1001', 'e1001', false)).toBe('repaired');
+		expect(await h.hasAudio('2', '1001')).toBe(true);
+	});
+
+	it('an undecodable file is repaired once, and when the same file comes again it is unplayable; each time its file is removed', async () => {
+		await held();
+		expect(await h.repair('1', '1001', 'e1001', true)).toBe('repaired');
+		expect(await h.hasAudio('1', '1001')).toBe(false);
+		expect((await h.downloadRows('1'))['1001']).toMatchObject({ state: 'queued' });
+
+		// It was fetched anew, with the same ETag.
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 100 WHERE track_id = 1001");
+		await h.putAudio('1', '1001');
+		expect(await h.repair('1', '1001', 'e1001', true)).toBe('unplayable');
+		expect(await h.hasAudio('1', '1001')).toBe(false);
+		expect((await h.downloadRows('1'))['1001']).toMatchObject({ state: 'unplayable', bytes: 0 });
+
+		await h.putAudio('1', '1001');
+		expect(await h.repair('1', '1001', 'e1001', true)).toBe('stale');
+		expect(await h.hasAudio('1', '1001')).toBe(true);
+	});
+
+	it('removes the file before it queues the row, so a stop between the two leaves a done row', async () => {
+		await held();
+		await h.failRemovals(true);
+		try {
+			await expect(h.repair('1', '1001', 'e1001', false)).rejects.toThrow('stopped');
+			await expect(h.repair('1', '1002', 'e1002', true)).rejects.toThrow('stopped');
+		} finally {
+			await h.failRemovals(false);
+		}
+		expect((await h.downloadRows('1'))['1001']).toMatchObject({ state: 'done', bytes: 100 });
+		expect((await h.downloadRows('1'))['1002']).toMatchObject({ state: 'done', bytes: 100 });
 	});
 });

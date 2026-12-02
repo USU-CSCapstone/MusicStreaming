@@ -1,0 +1,58 @@
+// The page's side of the downloads: asks the one tab that owns the catalog, whichever tab this is,
+// to pin, unpin and report what the device holds, and shows how the downloads are going. Nothing
+// is kept here: each call is one request and its answer.
+
+import { catalog } from '$lib/catalog/client.svelte';
+
+/** What a pin can be on; a library's pin has the library's own ID. */
+export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
+
+/** A count of downloads and the bytes they hold. */
+type Count = { items: number; bytes: number };
+
+/** A library's downloads in numbers. */
+export type Summary = {
+	queued: Count;
+	downloading: Count;
+	done: Count;
+	failed: Count;
+	unplayable: Count;
+	/** The tracks in any state that are wanted. */
+	wanted: number;
+	/** The art held. */
+	art: Count;
+};
+
+/** What happened to a track's file that would not play. */
+export type Repair = 'repaired' | 'unplayable' | 'stale';
+
+/** Pins the entity `id` of `kind` in `library`; resolves once the pin is recorded, before it is worked out. */
+export const pin = (kind: PinKind, library: string, id: string) =>
+	catalog.download({ type: 'pin', library, kind, id }).then(() => {});
+
+/** Removes the pin on the entity `id` of `kind` in `library`. */
+export const unpin = (kind: PinKind, library: string, id: string) =>
+	catalog.download({ type: 'unpin', library, kind, id }).then(() => {});
+
+/** `library`'s downloads in numbers. */
+export const summary = async (library: string) =>
+	JSON.parse(await catalog.download({ type: 'downloadsSummary', library })) as Summary;
+
+/** The ETag of the whole file the device holds for `track`, or null if it holds none. */
+export const local = async (library: string, track: string) =>
+	JSON.parse(await catalog.download({ type: 'local', library, track })) as { etag: string } | null;
+
+/**
+ * Has `track`'s file of `etag` deleted and fetched anew, as it would not play; `decode` says it would
+ * not decode, and the same file failing twice makes the track unplayable. `stale` where the device no
+ * longer holds that file.
+ */
+export const repair = async (library: string, track: string, etag: string, decode: boolean) =>
+	JSON.parse(await catalog.download({ type: 'repair', library, track, etag, decode })) as Repair;
+
+/** How the downloads are going, as the owner last said; `value` is null while it has not said. */
+export const progress = {
+	get value() {
+		return catalog.progress;
+	}
+};

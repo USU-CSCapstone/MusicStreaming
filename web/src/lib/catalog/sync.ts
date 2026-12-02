@@ -17,6 +17,7 @@ import {
 } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
+import { AudioFiles } from '$lib/downloads/files';
 import { ALL, collect, told, type Kind } from './kinds';
 import type { LibraryState } from './protocol';
 import { onlyOnServer } from './server-only';
@@ -351,6 +352,9 @@ export class CatalogSync {
 	/** Pool operations queued one behind another: a transfer holds the whole pool. */
 	#queue: Promise<unknown> = Promise.resolve();
 
+	/** The device's downloaded audio, opened on first use. */
+	#audio?: Promise<AudioFiles>;
+
 	/** Makes an inert sync; nothing is read or fetched until [`start`](#start). */
 	constructor({
 		api,
@@ -452,6 +456,66 @@ export class CatalogSync {
 	 */
 	async sweep(ids = [...this.catalogs.keys()], unpinned = false) {
 		await Promise.all(ids.map((id) => this.#sweep(id, unpinned)));
+	}
+
+	/**
+	 * Library `id`'s file with its sidecar, for a download ask to answer from: after any pool
+	 * operation, and at once whatever apply is under way, since the sidecar is not what an apply
+	 * writes and a slice is over before this runs. Throws where the library or its sidecar is not
+	 * here.
+	 */
+	async #sidecar(id: string) {
+		await this.#queue;
+		const catalog = this.catalogs.get(id);
+		if (this.#closed || !catalog || this.sidecars.get(id) !== 'ok')
+			throw new Error('the library has no downloads on this device');
+		return catalog;
+	}
+
+	/**
+	 * Pins the entity `id` of `kind` in library `library`, or removes the pin with `unpin`, and
+	 * resolves once the row is written. The sweep that follows (an unpin's stamping what it
+	 * un-wants 0) runs on after, once any apply under way is over, and the page is told when it ends.
+	 */
+	async pin(library: string, kind: string, id: string, unpin = false) {
+		const catalog = await this.#sidecar(library);
+		if (unpin) catalog.unpin(kind, id);
+		else catalog.pin(kind, id, Date.now());
+		this.#changed(library, ['downloads']);
+		void this.#sweep(library, unpin).then(() => {
+			if (!this.#closed) this.#changed(library, ['downloads']);
+		});
+	}
+
+	/** The downloads of `library` in numbers, as JSON. */
+	async downloadsSummary(library: string) {
+		return (await this.#sidecar(library)).summary();
+	}
+
+	/** The ETag of the whole file the device holds for `track` of `library`, or null. */
+	async local(library: string, track: string) {
+		const etag = (await this.#sidecar(library)).held(track);
+		return etag === undefined ? null : { etag };
+	}
+
+	/**
+	 * Has `track` of `library` fetched anew, its file of `etag` deleted: it would not play, and with
+	 * `decode` would not decode, the same file's second failure making it unplayable. `stale`, and
+	 * nothing done, where the track is no longer held with that ETag. The file goes before the row
+	 * is queued, so a stop in between never leaves a queued row beside a whole file.
+	 */
+	async repair(library: string, track: string, etag: string, decode: boolean) {
+		const catalog = await this.#sidecar(library);
+		if (catalog.held(track) !== etag) return 'stale';
+		this.#audio ??= navigator.storage.getDirectory().then((root) => new AudioFiles(root));
+		await (await this.#audio).remove({ user: this.#user, library, track });
+		const answer = decode
+			? (catalog.undecodable(track, etag) as 'repaired' | 'unplayable' | 'stale')
+			: catalog.repair(track, etag)
+				? 'repaired'
+				: 'stale';
+		if (answer !== 'stale') this.#changed(library, ['downloads']);
+		return answer;
 	}
 
 	/**
@@ -658,12 +722,18 @@ export class CatalogSync {
 			libraries[id] = {
 				onDevice: this.onDevice(id),
 				applying: this.#applying.has(catalog),
-				indexed: this.indexed(id)
+				indexed: this.indexed(id),
+				downloads: this.sidecars.get(id) === 'ok' ? 'ok' : 'unavailable'
 			};
 		}
 		for (const [id, short] of this.#noRoom) {
 			libraries[id] = {
-				...(libraries[id] ?? { onDevice: false, applying: false, indexed: false }),
+				...(libraries[id] ?? {
+					onDevice: false,
+					applying: false,
+					indexed: false,
+					downloads: 'unavailable'
+				}),
 				noRoom: short
 			};
 		}
@@ -1492,6 +1562,7 @@ export class CatalogSync {
 			await storeRemove(`${sidecar}-journal`);
 			// Not through `#attach`: a new file found damaged too is not replaced again and again.
 			this.sidecars.set(id, catalog.attachDownloads(sidecar));
+			this.#publish();
 			return true;
 		});
 		if (replaced) await this.#downloadsLost(id);

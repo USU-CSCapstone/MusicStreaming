@@ -13,7 +13,8 @@ export const KINDS = [
 	'playlists',
 	'liked',
 	'hidden',
-	'searches'
+	'searches',
+	'downloads'
 ] as const;
 
 /** One kind of rows a commit changes. */

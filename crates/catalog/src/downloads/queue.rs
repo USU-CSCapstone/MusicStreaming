@@ -1,10 +1,12 @@
 //! The work the download engine takes from the sidecar: the rows to fetch ([`next`]), what
-//! becomes of each fetch ([`begin`], [`complete`], [`fail`], [`undecodable`]), the rows to
+//! becomes of each fetch ([`begin`], [`complete`], [`fail`], [`undecodable`]), the copy a row
+//! holds ([`held`], [`repair`]), the rows to
 //! delete ([`unwanted`], [`forget`]), the extras to fetch ahead of audio ([`needs_extras`]), a
 //! re-key ([`requeue_all`]) and the totals a status shows ([`summary`]). Each statement reads the
 //! rows it touches through an index of `downloads/schema.sql`, never the table.
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 
 use crate::Json;
 
@@ -37,14 +39,14 @@ pub enum Undecodable {
 }
 
 /// A count of rows and the bytes they hold.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Count {
     pub items: i64,
     pub bytes: i64,
 }
 
 /// The downloads in numbers, as [`summary`] reads them from the counted totals.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Summary {
     pub queued: Count,
     pub downloading: Count,
@@ -131,6 +133,27 @@ pub fn undecodable(conn: &Connection, track: i64, etag: &str) -> rusqlite::Resul
         (_, 1) => Undecodable::Unplayable,
         _ => Undecodable::Stale,
     })
+}
+
+/// The ETag of the file the row holds whole, if the row is `done`.
+pub fn held(conn: &Connection, track: i64) -> rusqlite::Result<Option<String>> {
+    let etag = conn
+        .prepare_cached("SELECT etag FROM dl.downloads WHERE track_id = ?1 AND state = 'done'")?
+        .query_row([track], |row| row.get::<_, Option<String>>(0))
+        .optional()?;
+    Ok(etag.flatten())
+}
+
+/// Queues the row again, to fetch its file anew, if it is still `done` with the file of `etag`,
+/// and answers whether it did. Nothing else in the row changes.
+pub fn repair(conn: &Connection, track: i64, etag: &str) -> rusqlite::Result<bool> {
+    let queued = conn
+        .prepare_cached(
+            "UPDATE dl.downloads SET state = 'queued', bytes = 0 \
+             WHERE track_id = ?1 AND state = 'done' AND etag IS ?2",
+        )?
+        .execute(params![track, etag])?;
+    Ok(queued == 1)
 }
 
 /// Queues again the rows left `downloading`, keeping the bytes they hold.
