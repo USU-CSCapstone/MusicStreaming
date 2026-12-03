@@ -4843,7 +4843,8 @@ components:
           enum: [tracks, lyrics]
         within:
           type: string
-          pattern: '^(artist|album|playlist):.+$'
+          pattern: '^(artist|album|playlist|tag):.+$'
+          description: The container the search was kept to, as its `within` names it (`Within`).
         filter:
           allOf:
             - $ref: '#/components/schemas/TagFilter'

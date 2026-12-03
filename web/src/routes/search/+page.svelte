@@ -124,7 +124,17 @@
 		if (!paged || !server) return undefined;
 		return { recipe: searchRecipe(data.q, server, narrowedTo), total: ranked.total };
 	});
-	const context = $derived<PlayContext>({ type: 'search', query: data.q ?? '', section: 'tracks' });
+	// What plays records the search as it was: kept to a container, and sorted by the server.
+	const context = $derived.by((): PlayContext => {
+		const server = paged ? serverSort(sort) : null;
+		return {
+			type: 'search',
+			query: data.q ?? '',
+			section: 'tracks',
+			...(narrowedTo && { within: narrowedTo }),
+			...(server && { sort: { field: server.sort, order: server.order } })
+		};
+	});
 
 	// All the songs the search finds, in the order shown, which only queues. Sorted on All, there
 	// is no recipe for the order shown, and the rows queue one by one.

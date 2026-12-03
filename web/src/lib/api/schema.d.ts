@@ -3323,6 +3323,7 @@ export interface components {
             query: string;
             /** @enum {string} */
             section: "tracks" | "lyrics";
+            /** @description The container the search was kept to, as its `within` names it (`Within`). */
             within?: string;
             /**
              * @description The search's tag filter, as of `search`: tags are all a search is filtered by
