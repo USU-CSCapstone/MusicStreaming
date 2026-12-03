@@ -28,9 +28,21 @@ export type Summary = {
 /** What happened to a track's file that would not play. */
 export type Repair = 'repaired' | 'unplayable' | 'stale';
 
-/** Pins the entity `id` of `kind` in `library`; resolves once the pin is recorded, before it is worked out. */
-export const pin = (kind: PinKind, library: string, id: string) =>
-	catalog.download({ type: 'pin', library, kind, id }).then(() => {});
+/** Whether this page has asked the browser to keep the device's storage. */
+let persisting = false;
+
+/**
+ * Pins the entity `id` of `kind` in `library`; resolves once the pin is recorded, before it is
+ * worked out. The first pin of the page, inside the click that asks for it, also asks the browser
+ * not to evict the downloads when space runs low, without waiting for its answer.
+ */
+export const pin = (kind: PinKind, library: string, id: string) => {
+	if (!persisting) {
+		persisting = true;
+		void navigator.storage?.persist?.().catch(() => {});
+	}
+	return catalog.download({ type: 'pin', library, kind, id }).then(() => {});
+};
 
 /** Removes the pin on the entity `id` of `kind` in `library`. */
 export const unpin = (kind: PinKind, library: string, id: string) =>

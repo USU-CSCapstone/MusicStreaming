@@ -2,6 +2,7 @@ import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
+import { deviceBudget } from '$lib/downloads/device-budget.svelte';
 import {
 	deviceLibraries,
 	rememberDevice,
@@ -232,6 +233,23 @@ describe('CatalogClient', () => {
 		expect(types(workers[0]).slice(0, 3)).toEqual(['init', 'offline', 'start']);
 		client.setWorkingOffline(false);
 		expect(workers[0].sent.at(-1)).toEqual({ type: 'offline', value: false });
+		client.disconnect();
+	});
+
+	it('tells the owner’s worker the budget for the downloads, as it starts and when it changes', async () => {
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		deviceBudget.set(5_000_000);
+		onTestFinished(() => deviceBudget.set(null));
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		expect(workers[0].sent.slice(0, 3)).toMatchObject([
+			{ type: 'init' },
+			{ type: 'budget', value: 5_000_000 },
+			{ type: 'start' }
+		]);
+		client.setBudget(null);
+		expect(workers[0].sent.at(-1)).toEqual({ type: 'budget', value: null });
 		client.disconnect();
 	});
 
@@ -1711,10 +1729,11 @@ describe('the downloads asks', () => {
 		expect(first.client.progress).toEqual(progress);
 		first.workers[0].say({ type: 'progress', ...progress });
 		await vi.waitFor(() => expect(second.client.progress?.done).toBe(5));
-		first.workers[0].say({ type: 'progress', ...progress, done: 6, paused: 'offline' });
+		const paused = { reason: 'budget', need: 40, free: 10 } as const;
+		first.workers[0].say({ type: 'progress', ...progress, done: 6, paused });
 		await vi.waitFor(() => expect(second.client.progress?.done).toBe(6));
 		flushSync();
-		expect(seen.at(-1)).toMatchObject({ done: 6, paused: 'offline' });
+		expect(seen.at(-1)).toMatchObject({ done: 6, paused });
 		expect(device).toBe(1);
 
 		// What a device is reads again for its own change.

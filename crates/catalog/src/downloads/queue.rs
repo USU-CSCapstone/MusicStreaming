@@ -94,23 +94,30 @@ pub fn next_due(conn: &Connection) -> rusqlite::Result<Option<i64>> {
 }
 
 /// What a fetch of a row's file goes on from: the ETag and length [`began`] recorded for the file
-/// on disk, and the track's audio revision now.
+/// on disk, the track's audio revision now, and the length of the track's file the catalog gives,
+/// what the file is expected to take before its first answer says.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recorded {
     pub etag: Option<String>,
     pub total: Option<i64>,
     pub audio_rev: i64,
+    pub file_size: i64,
 }
 
 /// What a fetch of the track's file goes on from, or nothing where the row or the track is gone.
 pub fn recorded(conn: &Connection, track: i64) -> rusqlite::Result<Option<Recorded>> {
     conn.prepare_cached(
-        "SELECT d.etag, d.size, t.audio_rev FROM dl.downloads d \
+        "SELECT d.etag, d.size, t.audio_rev, t.file_size FROM dl.downloads d \
          JOIN main.tracks t ON t.id = d.track_id WHERE d.track_id = ?1",
     )?
     .query_row([track], |row| {
-        Ok(Recorded { etag: row.get(0)?, total: row.get(1)?, audio_rev: row.get(2)? })
+        Ok(Recorded {
+            etag: row.get(0)?,
+            total: row.get(1)?,
+            audio_rev: row.get(2)?,
+            file_size: row.get(3)?,
+        })
     })
     .optional()
 }
@@ -267,17 +274,19 @@ pub fn untracked(conn: &Connection, tracks: &[i64]) -> rusqlite::Result<Vec<i64>
     .collect()
 }
 
-/// Removes the track's row and its lyrics and waveform, unless the row is wanted again: then it
-/// stays as it is, for the start repair or the player to find its file gone.
-pub fn forget(conn: &Connection, track: i64) -> rusqlite::Result<()> {
+/// Removes the rows of `tracks` and their lyrics and waveforms, in one transaction, except a row
+/// wanted again: it stays as it is, for the start repair or the player to find its file gone.
+pub fn forget(conn: &Connection, tracks: &[i64]) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
-    let gone = tx
-        .prepare_cached("DELETE FROM dl.downloads WHERE track_id = ?1 AND wanted = 0")?
-        .execute([track])?;
-    if gone == 1 {
-        for table in ["lyrics", "waveforms"] {
-            tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
-                .execute([track])?;
+    for &track in tracks {
+        let gone = tx
+            .prepare_cached("DELETE FROM dl.downloads WHERE track_id = ?1 AND wanted = 0")?
+            .execute([track])?;
+        if gone == 1 {
+            for table in ["lyrics", "waveforms"] {
+                tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
+                    .execute([track])?;
+            }
         }
     }
     tx.commit()

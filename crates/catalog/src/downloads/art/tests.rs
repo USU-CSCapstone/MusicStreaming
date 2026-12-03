@@ -127,7 +127,7 @@ fn a_recompute_wants_the_artwork_of_every_row_and_un_wants_the_rest_keeping_what
     unpin(&conn, Kind::Playlist, 30);
     recompute(&conn, 2);
     assert_eq!(wanted_art(&conn), ["1", "10", "12", "20"]);
-    forget(&conn, 1).unwrap();
+    forget(&conn, &[1]).unwrap();
     recompute(&conn, 2);
     assert_eq!(wanted_art(&conn), ["12"]);
     assert_totals(&conn);

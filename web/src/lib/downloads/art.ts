@@ -44,9 +44,16 @@ export async function writeArt(
 	whole.set(header);
 	whole.set(await crypt(key.key, nonce, 0, bytes), HEADER_BYTES);
 	const names = artPath(file.user, file.library, file.key, file.size);
-	const dir = await directory(root, names.slice(0, -1), true);
-	const handle = (await dir.getFileHandle(names.at(-1)!, { create: true })) as WorkerFile;
-	const access = await handle.createSyncAccessHandle();
+	let access;
+	try {
+		const dir = await directory(root, names.slice(0, -1), true);
+		const handle = (await dir.getFileHandle(names.at(-1)!, { create: true })) as WorkerFile;
+		access = await handle.createSyncAccessHandle();
+	} catch (error) {
+		// Creating the directory, the file or its handle can meet a full device too.
+		if (named(error, 'QuotaExceededError')) return 'full';
+		throw error;
+	}
 	try {
 		access.truncate(0);
 		return access.write(whole, { at: 0 }) === whole.length ? whole.length : 'full';

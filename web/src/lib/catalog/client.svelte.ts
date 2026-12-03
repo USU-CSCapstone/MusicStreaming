@@ -16,6 +16,7 @@ import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Realtime, Revoked } from '$lib/realtime.svelte';
 import { toast } from '$lib/toast.svelte';
 import { downloadsLost, pinsGone, rekeyed } from '$lib/downloads/downloads.svelte';
+import { deviceBudget } from '$lib/downloads/device-budget.svelte';
 import type { Kind } from './kinds';
 import {
 	PROTOCOL,
@@ -228,6 +229,14 @@ export class CatalogClient {
 	 */
 	setWorkingOffline(value: boolean) {
 		this.#send({ type: 'offline', value });
+	}
+
+	/**
+	 * Tells the worker, if this tab owns one, the user's budget for the downloads on this device, in
+	 * bytes, or null for none; one raised resumes the downloads it paused.
+	 */
+	setBudget(value: number | null) {
+		this.#send({ type: 'budget', value });
 	}
 
 	/**
@@ -739,6 +748,7 @@ export class CatalogClient {
 		worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.#heard(data);
 		this.#send({ type: 'init', api: API, wasm: wasmUrl, user });
 		if (connectivity.workOffline) this.#send({ type: 'offline', value: true });
+		if (deviceBudget.value !== null) this.#send({ type: 'budget', value: deviceBudget.value });
 	}
 
 	/** Terminates the worker. Requests it had not answered are left for the next owner. */

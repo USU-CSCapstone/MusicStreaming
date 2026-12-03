@@ -104,14 +104,16 @@ export class AudioFiles {
 	async fetchInto(file: TrackFile, options: FetchOptions) {
 		const { url, etag, total, key, signal, get, onBegin, onProgress } = options;
 		const names = path(file.user, file.library, file.track);
-		const dir = await directory(this.root, names.slice(0, -1), true);
-		const handle = (await dir.getFileHandle(names.at(-1)!, { create: true })) as WorkerFile;
 		let access;
 		try {
+			const dir = await directory(this.root, names.slice(0, -1), true);
+			const handle = (await dir.getFileHandle(names.at(-1)!, { create: true })) as WorkerFile;
 			access = await handle.createSyncAccessHandle();
 		} catch (error) {
 			// A held handle is `NoModificationAllowedError`, or `InvalidStateError` in WebKit (spikes A4).
 			if (named(error, 'NoModificationAllowedError', 'InvalidStateError')) return 'busy';
+			// Creating the directory, the file or its handle can meet a full device too.
+			if (named(error, 'QuotaExceededError')) return 'full';
 			throw error;
 		}
 		let response: Response | undefined;

@@ -12,9 +12,10 @@ import type { Kind } from './kinds';
  * message of another version, which an older or newer build of the app left open sends: its
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
  * across versions, so two builds never open the pool together. Raised to 3 for the downloads'
- * asks, to 4 for the `extras` ask, and to 5 for `pinsGone`.
+ * asks, to 4 for the `extras` ask, to 5 for `pinsGone`, and to 6 for the budget and the shape
+ * of `paused`.
  */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 /** What a pin can be on; a library's pin has the library's own ID. */
 export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
@@ -40,9 +41,16 @@ export type LibraryState = {
 
 /**
  * Why the download queue is paused: the server refused or failed, the server cannot be reached,
- * or the device has no room to write.
+ * the device has no room to write, or the next file would pass the user's budget for this device.
  */
-export type PauseReason = 'server' | 'offline' | 'device';
+export type PauseReason = 'server' | 'offline' | 'device' | 'budget';
+
+/**
+ * Why the download queue is paused, and for a pause for room found before a write (`budget` or
+ * `device`), the bytes still to free for the next file or image, and those left under the limit
+ * that stops it.
+ */
+export type Pause = { reason: PauseReason; need?: number; free?: number };
 
 /**
  * How the downloads are going, as the engine last said: the files being fetched now, the wanted
@@ -54,7 +62,7 @@ export type Progress = {
 	done: number;
 	total: number;
 	bytes: number;
-	paused?: PauseReason;
+	paused?: Pause;
 };
 
 /** What the owner tells every tab of the catalog, and every tab holds. */
@@ -82,6 +90,8 @@ export type ToWorker =
 	| { type: 'message'; message: RealtimeServerMessage }
 	/** Whether the device is working offline, when the worker makes no request; off until said. */
 	| { type: 'offline'; value: boolean }
+	/** The user's budget for this device's downloads, in bytes, or null for none; none until said. */
+	| { type: 'budget'; value: number | null }
 	/** Closes the files and releases the pool to the next owner; answered with `paused`. */
 	| { type: 'pause' }
 	/** A request for the owner to answer, such as a query; answered with `answer` of `id`. */

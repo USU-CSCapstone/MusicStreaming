@@ -4,6 +4,15 @@ import { local, pin, repair, summary, unpin } from './downloads.svelte';
 
 afterEach(() => vi.restoreAllMocks());
 
+it('asks the browser to keep the device’s storage at the first pin only, not waiting for it', async () => {
+	vi.spyOn(catalog, 'download').mockResolvedValue('');
+	const persist = vi.spyOn(navigator.storage, 'persist').mockReturnValue(new Promise(() => {}));
+
+	await pin('album', '1', '101');
+	await pin('album', '1', '102');
+	expect(persist).toHaveBeenCalledTimes(1);
+});
+
 it('sends each call as the request it is and gives back what the owner answered', async () => {
 	const download = vi.spyOn(catalog, 'download').mockImplementation(async (request) => {
 		if (request.type === 'local') return '{"etag":"\\"e\\""}';

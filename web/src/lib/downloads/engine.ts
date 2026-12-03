@@ -7,10 +7,11 @@
 // proxy, the network or the device can cause pauses the whole queue and leaves the row as it was.
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
-import type { PauseReason, Progress } from '$lib/catalog/protocol';
+import type { Pause, PauseReason, Progress } from '$lib/catalog/protocol';
 import { slice } from '$lib/catalog/slice';
 import type { TrackExtrasList } from '$lib/api/types';
 import { ART_SIZES, removeArt, writeArt } from './art';
+import { room } from './budget';
 import { same } from './cipher';
 import { storeExtras } from './extras';
 import { AudioFiles, Unverifiable } from './files';
@@ -50,6 +51,8 @@ const ART_SETTLE = 2000;
  */
 const ART_BACKOFF_MS = 30_000;
 const ART_MISSING_MS = 60 * 60 * 1000;
+/** The bytes an image's two renditions are taken to need before they are fetched. */
+const ART_ROOM = 512 * 1024;
 /** The least time between two progress messages while a file arrives. */
 const PROGRESS_MS = 250;
 /** The rows a re-key, or the loss of a directory, queues again in one transaction. */
@@ -75,10 +78,34 @@ export function retryAfterMs(response: Response, fallback: number) {
 	return seconds >= 0 ? seconds * 1000 : fallback;
 }
 
-/** The queue stops: why, if the page is to be told, and in how many ms to go on unless asked first. */
-type Stop = { reason?: PauseReason; after?: number };
-/** The counts of a library's downloads the progress reads. */
-type Totals = { wanted: number; wantedDone: number };
+/**
+ * The queue stops: why, if the page is to be told, with the room a pause for room found missing,
+ * and in how many ms to go on unless asked first.
+ */
+type Stop = { reason?: PauseReason; need?: number; free?: number; after?: number };
+/** The bytes a count of rows holds. */
+type Count = { bytes: number };
+/** The counts of a library's downloads the progress and the room read. */
+type Totals = {
+	wanted: number;
+	wantedDone: number;
+	queued: Count;
+	downloading: Count;
+	done: Count;
+	failed: Count;
+	unplayable: Count;
+	art: Count;
+};
+
+/**
+ * The bytes the browser still lets the origin write, its quota less its usage, or null where it
+ * does not say.
+ */
+async function estimate() {
+	if (!navigator.storage.estimate) return null;
+	const { quota, usage } = await navigator.storage.estimate().catch(() => ({}) as StorageEstimate);
+	return quota === undefined || usage === undefined ? null : quota - usage;
+}
 
 /** What the engine is given by the sync it runs in. */
 export type Host = {
@@ -104,6 +131,8 @@ export type Host = {
 	signal: AbortSignal;
 	/** Whether the network may be there and the device is not working offline. */
 	online(): boolean;
+	/** The user's budget for the downloads on this device, in bytes, or null for none. */
+	budget(): number | null;
 	/** Waits `ms`, or less if closed. */
 	sleep(ms: number): Promise<void>;
 	/** Lets the worker answer what came meanwhile. */
@@ -134,7 +163,12 @@ export class Engine {
 	/** The libraries an unpin was asked of since a deletion pass last found none to delete (D52). */
 	#unpinned = new Set<string>();
 	/** Why the queue is paused, if it is. */
-	#paused?: PauseReason;
+	#paused?: Pause;
+	/**
+	 * Whether the last check of the room, or a write, found none: the extras then wait with the
+	 * queue, though they are not counted against the budget.
+	 */
+	#full = false;
 	/** The file being fetched, and the plaintext bytes it holds. */
 	#active = false;
 	#bytes = 0;
@@ -192,10 +226,11 @@ export class Engine {
 			throw error;
 		}
 		if (host.signal.aborted) return undefined;
-		this.#paused = stop?.reason;
+		const { after, ...pause } = stop ?? {};
+		this.#paused = pause.reason && (pause as Pause);
 		this.#active = false;
 		await this.#publish(true);
-		let wake = stop?.after;
+		let wake = after;
 		if (!stop) {
 			for (const id of host.libraries()) {
 				const at = (await host.catalog(id))?.nextDue();
@@ -252,13 +287,25 @@ export class Engine {
 	 * Fetches what it can, then deletes what is no longer wanted whatever stopped the queue, so an
 	 * unpin frees its space offline too: the audio first, then the art that audio alone wanted, once
 	 * the library's wanted art is worked out again ([`#delete`](#delete) says when). What that
-	 * recompute wants anew is fetched unless the queue stopped.
+	 * recompute wants anew is fetched unless the queue stopped. While the queue has no room, rows
+	 * still in their grace go too (D51), a slice at a time, and each slice freed lets the queue try
+	 * again.
 	 */
 	async #download() {
 		const host = this.#host;
 		let stop = await this.#fetch();
 		for (;;) {
-			while (!host.signal.aborted && (await this.#delete(stop?.reason))) await host.yield();
+			let freed = false;
+			while (!host.signal.aborted && (await this.#delete(this.#full))) {
+				freed ||= this.#full;
+				// A slice at a time, so no more rows in their grace go than the queue needs.
+				if (freed && stop) break;
+				await host.yield();
+			}
+			if (freed && stop && !host.signal.aborted) {
+				stop = await this.#fetch();
+				continue;
+			}
 			const stale = [...this.#artStale].find((id) => this.#recomputable(id));
 			if (host.signal.aborted || stale === undefined || !(await this.#recomputeArt(stale)))
 				return stop;
@@ -296,7 +343,8 @@ export class Engine {
 						continue;
 					this.#prepared.add(id);
 				}
-				fetched = (await this.#extras(id, key)) || fetched;
+				// The extras sit outside the budget but wait with the queue while it has no room.
+				if (!this.#full) fetched = (await this.#extras(id, key)) || fetched;
 				if (host.signal.aborted) return undefined;
 				const art = await this.#art(id, key);
 				if (typeof art === 'object') return art;
@@ -309,11 +357,24 @@ export class Engine {
 				}
 			}
 			if (!due) {
+				// Nothing waits for room, so the extras held back with the queue go on.
+				if (this.#full) {
+					this.#full = false;
+					continue;
+				}
 				// Extras stored may leave more to ask for; the backoff stops a pass that gains nothing.
 				if (fetched) continue;
 				return undefined;
 			}
-			const stop = await this.#file(due[0], due[1], key);
+			const [library, track] = due;
+			const recorded = this.#recorded(await host.catalog(library), track);
+			if (recorded) {
+				const full = await this.#room(recorded.total ?? recorded.fileSize);
+				if (full) return full;
+				// The check waited: the row goes on only if it is still the one due.
+				if ((await host.catalog(library))?.next(Date.now(), 1)[0] !== track) continue;
+			}
+			const stop = await this.#file(library, track, key);
 			if (stop) return stop;
 		}
 	}
@@ -407,6 +468,8 @@ export class Engine {
 		let stored = false;
 		for (const image of due) {
 			if (backedOff()) break;
+			const full = await this.#room(ART_ROOM);
+			if (full) return full;
 			pending.delete(image);
 			const result = await this.#image(id, image, key);
 			if (typeof result === 'object') {
@@ -483,6 +546,7 @@ export class Engine {
 			}
 			if (wrote === 'full') {
 				await removeArt(root, host.user, library, image);
+				this.#full = true;
 				return { reason: 'device' };
 			}
 			bytes += wrote;
@@ -656,45 +720,101 @@ export class Engine {
 	 * Deletes a slice of the files of rows no longer wanted, each before its row, of the first
 	 * library whose deletion gate is open and that has any, else a slice of its art no longer
 	 * wanted, and answers whether it found any. Each row is read just before its file goes, so one
-	 * wanted again meanwhile keeps its file. A row a library change un-wanted waits out `GRACE_MS`
-	 * first. A library an unpin was asked of is noted no longer once none is left to delete, and
-	 * one whose audio files went for an unpin, or while the queue waits for room (`stopped` this
-	 * run, else paused), has its wanted art worked out again then.
+	 * wanted again meanwhile keeps its file, and the rows whose files went are forgotten together,
+	 * one transaction a slice (D60). A row a library change un-wanted waits out `GRACE_MS` first,
+	 * unless `grace`, as while the queue has no room (D51). A library an unpin was asked of is noted
+	 * no longer once none is left to delete, and one whose audio files went for an unpin, or while
+	 * the queue waits for room (`grace`), has its wanted art worked out again then.
 	 */
-	async #delete(stopped?: PauseReason) {
+	async #delete(grace = false) {
 		const host = this.#host;
-		const room = (stopped ?? this.#paused) === 'device';
 		const audio = await host.audio();
 		for (const id of host.libraries()) {
 			let catalog = await host.catalog(id);
-			let removed = 0;
-			while (catalog && removed < DELETE_SLICE && host.deletable(id, this.#unpinned.has(id))) {
+			const removed: string[] = [];
+			const forgotten: string[] = [];
+			while (
+				catalog &&
+				removed.length < DELETE_SLICE &&
+				host.deletable(id, this.#unpinned.has(id))
+			) {
 				const now = Date.now();
-				const [track] = catalog.unwanted(1, now - GRACE_MS, now);
+				// The slice's rows stay until its end, so the first not yet removed is the next.
+				const track = catalog
+					.unwanted(DELETE_SLICE, grace ? now : now - GRACE_MS, now)
+					.find((track) => !removed.includes(track));
 				if (track === undefined) {
-					// A hide, an unlike, a playlist removal or a grace expiry leaves its few images to
-					// the recompute every start runs.
-					if (this.#audioGone.delete(id) && (room || this.#unpinned.has(id)))
-						this.#artStale.add(id);
-					if (removed === 0) this.#unpinned.delete(id);
+					if (removed.length === 0) {
+						// A hide, an unlike, a playlist removal or a grace expiry leaves its few images to
+						// the recompute every start runs.
+						if (this.#audioGone.delete(id) && (grace || this.#unpinned.has(id)))
+							this.#artStale.add(id);
+						this.#unpinned.delete(id);
+					}
 					break;
 				}
 				await audio.remove({ user: host.user, library: id, track });
-				removed++;
+				removed.push(track);
 				// The gate is read again: a change that may want the row back may have begun meanwhile.
 				catalog = await host.catalog(id);
 				if (!catalog || host.signal.aborted || !host.deletable(id, this.#unpinned.has(id))) break;
-				catalog.forget(track);
-				this.#audioGone.add(id);
+				forgotten.push(track);
 			}
-			if (removed === 0) {
+			if (removed.length === 0) {
 				if (await this.#deleteArt(id)) return true;
 				continue;
+			}
+			if (forgotten.length) {
+				(await host.catalog(id))?.forget(forgotten);
+				this.#audioGone.add(id);
 			}
 			host.changed(id);
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Whether `next` more bytes fit under the user's budget and the device's room, or the pause for
+	 * whichever they would pass. The pause lets the deletion pass take rows still in their grace
+	 * ([`#download`](#download)), and the queue goes on if that frees enough.
+	 */
+	async #room(next: number): Promise<Stop | undefined> {
+		const fits = room({
+			budget: this.#host.budget(),
+			held: await this.#held(),
+			next,
+			estimate: await estimate()
+		});
+		this.#full = fits !== 'ok';
+		if (fits === 'ok') return undefined;
+		return { reason: fits.over, need: fits.need, free: Math.max(0, next - fits.need) };
+	}
+
+	/** The bytes the downloads of every library hold, audio and art, from the counted totals. */
+	async #held() {
+		const host = this.#host;
+		let held = 0;
+		for (const id of host.libraries()) {
+			const summary = (await host.catalog(id))?.summary();
+			if (!summary) continue;
+			const totals = JSON.parse(summary) as Totals;
+			const { queued, downloading, done, failed, unplayable, art } = totals;
+			for (const count of [queued, downloading, done, failed, unplayable, art]) held += count.bytes;
+		}
+		return held;
+	}
+
+	/** What a fetch of `track`'s file goes on from, as `catalog` records it; null where gone. */
+	#recorded(catalog: Catalog | undefined, track: string) {
+		return catalog
+			? (JSON.parse(catalog.recorded(track)) as {
+					etag: string | null;
+					total: number | null;
+					audioRev: number;
+					fileSize: number;
+				} | null)
+			: null;
 	}
 
 	/**
@@ -739,11 +859,7 @@ export class Engine {
 		const host = this.#host;
 		const catalog = await host.catalog(library);
 		if (!catalog) return undefined;
-		const recorded = JSON.parse(catalog.recorded(track)) as {
-			etag: string | null;
-			total: number | null;
-			audioRev: number;
-		} | null;
+		const recorded = this.#recorded(catalog, track);
 		if (!recorded) {
 			catalog.fail(track, 'gone', Date.now());
 			host.changed(library);
@@ -799,7 +915,10 @@ export class Engine {
 				}
 				return this.#requeue(library, { after: BUSY_PAUSE_MS });
 			}
-			if (result === 'full') return this.#requeue(library, { reason: 'device' });
+			if (result === 'full') {
+				this.#full = true;
+				return this.#requeue(library, { reason: 'device' });
+			}
 			const done = await host.catalog(library);
 			done?.complete(track, result.size, result.etag, recorded.audioRev);
 			const pending = this.#pending(library);
