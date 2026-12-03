@@ -37,17 +37,18 @@ const PIXEL = Uint8Array.from(
 );
 const props = { image: { id: '9', placeholder: hash }, seed: '9', size: 40 };
 
-// The test says when the picture arrives: the browser never fetches it.
-const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+// The test says when the picture arrives: the browser never fetches it. Svelte sets a string
+// `src` with `setAttribute`, so only a fetched one is dropped there.
+const { setAttribute } = Element.prototype;
 beforeEach(() => {
-	Object.defineProperty(HTMLImageElement.prototype, 'src', {
-		configurable: true,
-		get: () => '',
-		set() {}
-	});
+	HTMLImageElement.prototype.setAttribute = function (name: string, value: string) {
+		if (name !== 'src' || /^(data|blob):/.test(value)) setAttribute.call(this, name, value);
+	};
 	decode.calls = 0;
 });
-afterEach(() => Object.defineProperty(HTMLImageElement.prototype, 'src', src));
+afterEach(() => {
+	HTMLImageElement.prototype.setAttribute = setAttribute;
+});
 
 /** The real picture's element, which is not the placeholder's. */
 const picture = (container: Element) => container.querySelector('img:not(.thumb)')!;
