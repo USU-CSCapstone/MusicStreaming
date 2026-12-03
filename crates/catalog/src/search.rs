@@ -70,6 +70,7 @@ pub struct SectionPage {
     items: Vec<SearchResult>,
     next_cursor: Option<String>,
     total: usize,
+    near_misses: Vec<String>,
 }
 
 /// What a `searchSection` names: one kind's matches, or a section that has none yet.
@@ -225,7 +226,8 @@ pub struct Search<'a> {
 
 /// A page of the section of `kind` of `search`, of `group` for a kind that has groups (a tags
 /// section is one type of tag), with `index`, read as `reading` says, as the browse lists show it
-/// to the searcher, with the cursor to the next.
+/// to the searcher, with the cursor to the next; and where the section finds nothing in a library
+/// with music, the names of what it nearly found, as [`response`] names them.
 pub fn section(
     conn: &Connection,
     search: Search,
@@ -236,7 +238,7 @@ pub fn section(
 ) -> rusqlite::Result<SectionPage> {
     let Search { user, library, q, keep } = search;
     let losses = &keep.hid.losses;
-    match reading {
+    let (items, next_cursor, total) = match reading {
         SectionReading::Ranked { after, limit } => {
             let found = index.page(&q, kind, group, after.as_ref(), limit as usize, |kind, id| {
                 keep.keeps(kind, id)
@@ -249,7 +251,7 @@ pub fn section(
             let items = sections(conn, user, library, found, losses)?
                 .pop()
                 .map_or_else(Vec::new, |section| section.items);
-            Ok(SectionPage { query: q, items, next_cursor, total })
+            (items, next_cursor, total)
         }
         SectionReading::Sorted(request) => {
             // Every match, unranked: the sort orders them.
@@ -261,9 +263,16 @@ pub fn section(
             let items = sections(conn, user, library, found, losses)?
                 .pop()
                 .map_or_else(Vec::new, |section| section.items);
-            Ok(SectionPage { query: q, items, next_cursor: page.next_cursor, total })
+            (items, page.next_cursor, total)
         }
-    }
+    };
+    // Found nothing, what was nearly found, of this section alone (`requirements/search.md` §8).
+    let near_misses = if total == 0 && library_number(conn, library, "track_count")? > 0 {
+        near_names(conn, library, &near(index, &q, &[kind], group, &keep))?
+    } else {
+        Vec::new()
+    };
+    Ok(SectionPage { query: q, items, next_cursor, total, near_misses })
 }
 
 /// The IDs of the page `request` asks for of the matches `ids` of `kind`, of `group` for a kind
@@ -736,6 +745,17 @@ pub fn misses(
     if !found.is_empty() {
         return Vec::new();
     }
+    near(both, q, kinds, tag_type, keep)
+}
+
+/// What a search for `q` of `kinds` in `both` nearly found, as [`misses`] reads it.
+fn near(
+    both: &Union,
+    q: &str,
+    kinds: &[Kind],
+    tag_type: Option<&str>,
+    keep: &Keep,
+) -> Vec<(Kind, i64)> {
     both.near_misses(q, kinds, tag_type, NEAR_MISSES_READ, |kind, id| keep.keeps(kind, id))
 }
 

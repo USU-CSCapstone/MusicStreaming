@@ -742,6 +742,11 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
         json!({ "section": "tracks", "q": "e", "within": "playlist:503" }),
         json!({ "section": "tags", "q": "rock", "tagType": "genre" }),
         json!({ "section": "tags", "q": "calm", "tagType": "genre" }),
+        // Sections that find nothing, which offer what they nearly found: ranked, sorted, and
+        // a type of tag.
+        json!({ "section": "albums", "q": "abbey boad" }),
+        json!({ "section": "tracks", "q": "bome together", "sort": "name" }),
+        json!({ "section": "tags", "q": "bock", "tagType": "genre" }),
         json!({ "section": "tags", "q": "rock" }),
         json!({ "section": "lyrics", "q": "a" }),
         json!({ "section": "songs", "q": "a" }),
