@@ -175,12 +175,11 @@ impl LyricIndex {
         self.line_numbers.len()
     }
 
-    /// The number of `word`, if any line has it.
+    /// The number of `word`, if any line has it, looked for one word at a time, as a test's small
+    /// index allows.
     #[cfg(test)]
     pub(super) fn word(&self, word: &str) -> Option<u32> {
-        // Where it is there, it starts the run of words it is a prefix of.
-        let w = super::query::prefixed(self, word).start;
-        (w < self.size() && self.word_at(w) == word).then_some(w as u32)
+        (0..self.size()).find(|&w| self.word_at(w) == word).map(|w| w as u32)
     }
 
     /// The lines word `w` is in, ascending.
@@ -205,12 +204,12 @@ impl LyricIndex {
     /// The track line `l` is of, by its ID, and the line's place among the track's lines.
     #[cfg(test)]
     pub(super) fn place(&self, l: u32) -> (i64, u16) {
-        self.tracks_from(0).place(l)
+        self.track_walk().place(l)
     }
 
     /// A walk through the tracks, from the first, for lines asked for in ascending order.
-    pub(super) fn tracks_from(&self, t: usize) -> Tracks<'_> {
-        Tracks { index: self, t }
+    pub(super) fn track_walk(&self) -> Tracks<'_> {
+        Tracks { index: self, t: 0 }
     }
 }
 

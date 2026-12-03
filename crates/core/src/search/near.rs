@@ -23,7 +23,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::distance::distance;
 use super::query::{
-    MAX_FUZZY_CHARS, MAX_QUERY_WORDS, Quality, leading_article, quality, typos_allowed,
+    MAX_FUZZY_CHARS, MAX_QUERY_WORDS, Quality, leading_article, matching_words, quality,
+    typos_allowed,
 };
 use super::{Index, Kind, Union, words};
 use crate::fold::ARTICLES;
@@ -233,7 +234,7 @@ impl Index {
     ) -> Vec<(u32, Quality)> {
         let chars: Vec<char> = word.chars().collect();
         if chars.len() < MIN_LOOSE_CHARS || chars.len() > MAX_FUZZY_CHARS {
-            return self.matching_words(word);
+            return matching_words(self, word, true);
         }
         let max_typos = typos_allowed(chars.len()) + 1;
         let mut found = Vec::new();

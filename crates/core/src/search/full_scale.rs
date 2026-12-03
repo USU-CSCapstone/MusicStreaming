@@ -206,7 +206,12 @@ fn benchmark_lyrics_full_scale() {
     // of four.
     let common = &vocabulary[0];
     let second = &vocabulary[1];
-    let rare = vocabulary.iter().rev().find(|w| w.len() >= 6).unwrap();
+    // The rare word is one the lyrics have, on a single line, as many of the 300,000 never occur.
+    let rare = (0..index.size())
+        .filter(|&w| index.word_at(w).len() >= 6)
+        .min_by_key(|&w| index.lines_of(w as u32).count())
+        .map(|w| index.word_at(w).to_owned())
+        .unwrap();
     let mut typo = rare.clone();
     typo.replace_range(3..4, "z");
     let queries = [
