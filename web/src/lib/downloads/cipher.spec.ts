@@ -152,7 +152,7 @@ describe('a file header', () => {
 	it('reads back what was written', () => {
 		const bytes = writeHeader(header);
 		expect(bytes).toHaveLength(HEADER_BYTES);
-		expect(readHeader(bytes)).toEqual({ version: 1, ...header });
+		expect(readHeader(bytes)).toEqual(header);
 	});
 
 	it('holds the longest type that fits, and refuses a longer one', () => {
