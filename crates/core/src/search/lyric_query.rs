@@ -255,6 +255,7 @@ fn phrase_score(
 
 #[cfg(test)]
 mod tests {
+    use super::super::query::Vocabulary;
     use super::*;
 
     /// Lyrics of a few tracks whose lines share words.
@@ -437,15 +438,13 @@ mod tests {
 
     #[test]
     fn a_word_read_back_matches_as_it_would_be_looked_up() {
-        let vocabulary: Vec<String> =
-            ["other", "others", "otter", "side", "sigh", "thousand"].map(str::to_owned).into();
+        let index = LyricIndex::build([(1, vec!["other others otter side sigh thousand"])]);
         for query in ["other", "othr", "oth", "o", "sid", "side", "thousnad", "thousan", "x"] {
             let chars: Vec<char> = query.chars().collect();
-            let read: Vec<(u32, Quality)> = (0..)
-                .zip(&vocabulary)
-                .filter_map(|(w, word)| Some((w, word_quality(query, &chars, word)?)))
+            let read: Vec<(u32, Quality)> = (0..index.size())
+                .filter_map(|w| Some((w as u32, word_quality(query, &chars, index.word_at(w))?)))
                 .collect();
-            assert_eq!(read, matching_words(vocabulary.as_slice(), query), "{query}");
+            assert_eq!(read, matching_words(&index, query), "{query}");
         }
     }
 }
