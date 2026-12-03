@@ -16,11 +16,13 @@
 //! - **a word's lines are ascending, kept as the gaps between them**, which are small for a
 //!   common word, in variable-length bytes (seven bits to a byte), most of them one;
 //! - **a line's track is found, not stored**: lines are in track order, and each track keeps
-//!   where its lines start.
+//!   where its lines end;
+//! - **the words are kept end to end**, as a name index keeps them, rather than each in an
+//!   allocation of its own.
 
 use std::collections::{HashMap, HashSet};
 
-use super::words;
+use super::{span, words};
 
 /// The lines of plain lyrics, as their line breaks divide them.
 pub fn plain_lines(plain: &str) -> impl Iterator<Item = &str> {
@@ -39,19 +41,22 @@ type TrackLines = (i64, Vec<(u16, Vec<String>)>);
 /// Every track's lyrics by their lines, ready to search.
 #[derive(Debug, Default)]
 pub struct LyricIndex {
-    /// Every distinct word, sorted: a word's number is its place here.
-    vocabulary: Vec<String>,
+    /// Every distinct word, sorted, end to end: word `w` is `text[span(&word_ends, w)]`, and a
+    /// word's number is its place.
+    text: String,
+    word_ends: Vec<u32>,
     /// Each word's lines, ascending, as gaps in variable-length bytes:
-    /// `postings[posting_starts[w]..posting_starts[w + 1]]`.
+    /// `postings[span(&posting_ends, w)]`.
     postings: Vec<u8>,
-    posting_starts: Vec<u32>,
+    posting_ends: Vec<u32>,
     /// Each line's place among its track's lines as given.
     line_numbers: Vec<u16>,
     /// Each line's words, counted, up to 255.
     line_lengths: Vec<u8>,
-    /// The tracks, by ID, and where each one's lines start: `track_starts[t]..track_starts[t + 1]`.
+    /// The tracks, by ID, and where each one's lines end: track `t`'s are
+    /// `span(&track_ends, t)`.
     track_ids: Vec<i64>,
-    track_starts: Vec<u32>,
+    track_ends: Vec<u32>,
 }
 
 impl LyricIndex {
@@ -95,7 +100,6 @@ impl LyricIndex {
         let mut lines_of: Vec<Vec<u32>> = vec![Vec::new(); vocabulary.len()];
         for (id, lines) in &folded {
             index.track_ids.push(*id);
-            index.track_starts.push(index.line_numbers.len() as u32);
             for (at, words) in lines {
                 let line = index.line_numbers.len() as u32;
                 index.line_numbers.push(*at);
@@ -108,31 +112,34 @@ impl LyricIndex {
                     }
                 }
             }
+            index.track_ends.push(index.line_numbers.len() as u32);
         }
-        index.track_starts.push(index.line_numbers.len() as u32);
         for lines in lines_of {
-            index.posting_starts.push(index.postings.len() as u32);
             let mut previous = 0;
             for line in lines {
                 put_varint(&mut index.postings, line - previous);
                 previous = line;
             }
+            index.posting_ends.push(index.postings.len() as u32);
         }
-        index.posting_starts.push(index.postings.len() as u32);
-        index.vocabulary = vocabulary.into_iter().map(str::to_owned).collect();
+        for word in vocabulary {
+            index.text.push_str(word);
+            index.word_ends.push(index.text.len() as u32);
+        }
         index.shrink();
         index
     }
 
     /// Lets go of what building left spare.
     fn shrink(&mut self) {
-        self.vocabulary.shrink_to_fit();
+        self.text.shrink_to_fit();
+        self.word_ends.shrink_to_fit();
         self.postings.shrink_to_fit();
-        self.posting_starts.shrink_to_fit();
+        self.posting_ends.shrink_to_fit();
         self.line_numbers.shrink_to_fit();
         self.line_lengths.shrink_to_fit();
         self.track_ids.shrink_to_fit();
-        self.track_starts.shrink_to_fit();
+        self.track_ends.shrink_to_fit();
     }
 
     /// How many bytes the index holds, all told, for the tests and the benchmark to measure.
@@ -144,11 +151,10 @@ impl LyricIndex {
     /// What each part of the index holds, in bytes, for the benchmark to say where they go.
     #[cfg(test)]
     pub(super) fn parts(&self) -> [(&'static str, usize); 5] {
-        let words: usize = self.vocabulary.iter().map(|word| word.capacity()).sum();
-        let vocabulary = words + self.vocabulary.capacity() * size_of::<String>();
-        let postings = self.postings.capacity() + self.posting_starts.capacity() * size_of::<u32>();
+        let vocabulary = self.text.capacity() + self.word_ends.capacity() * size_of::<u32>();
+        let postings = self.postings.capacity() + self.posting_ends.capacity() * size_of::<u32>();
         let tracks = self.track_ids.capacity() * size_of::<i64>()
-            + self.track_starts.capacity() * size_of::<u32>();
+            + self.track_ends.capacity() * size_of::<u32>();
         [
             ("postings", postings),
             ("line lengths", self.line_lengths.capacity()),
@@ -172,16 +178,37 @@ impl LyricIndex {
     /// The number of `word`, if any line has it.
     #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn word(&self, word: &str) -> Option<u32> {
-        self.vocabulary.binary_search_by(|w| w.as_str().cmp(word)).ok().map(|w| w as u32)
+        let w = self.partition(|v| v < word);
+        (w < self.word_ends.len() && self.text_of(w as u32) == word).then_some(w as u32)
+    }
+
+    /// Word `w`'s text.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
+    fn text_of(&self, w: u32) -> &str {
+        &self.text[span(&self.word_ends, w as usize)]
+    }
+
+    /// The first word `before` is false of, where it holds of every word up to some point and of
+    /// none after, as `slice::partition_point` finds it.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
+    fn partition(&self, before: impl Fn(&str) -> bool) -> usize {
+        let (mut low, mut high) = (0, self.word_ends.len());
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if before(self.text_of(mid as u32)) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        low
     }
 
     /// The lines word `w` is in, ascending.
     #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn lines_of(&self, w: u32) -> impl Iterator<Item = u32> + '_ {
-        let range =
-            self.posting_starts[w as usize] as usize..self.posting_starts[w as usize + 1] as usize;
         let mut previous = 0;
-        Varints(&self.postings[range]).map(move |gap| {
+        Varints(&self.postings[span(&self.posting_ends, w as usize)]).map(move |gap| {
             previous += gap;
             previous
         })
@@ -196,7 +223,7 @@ impl LyricIndex {
     /// The track line `l` is of, by its ID, and the line's place among the track's lines.
     #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn place(&self, l: u32) -> (i64, u16) {
-        let t = self.track_starts.partition_point(|&start| start <= l) - 1;
+        let t = self.track_ends.partition_point(|&end| end <= l);
         (self.track_ids[t], self.line_numbers[l as usize])
     }
 }
@@ -271,7 +298,9 @@ mod tests {
     fn a_word_twice_in_a_line_is_that_line_once_and_counts_twice() {
         let index = LyricIndex::build([(1, vec!["love love me do"]), (2, vec!["love is all"])]);
         assert_eq!(found(&index, "love"), [(1, 0, 4), (2, 0, 3)]);
-        assert_eq!(index.vocabulary, ["all", "do", "is", "love", "me"], "sorted");
+        let words: Vec<&str> = (0..5).map(|w| index.text_of(w)).collect();
+        assert_eq!(words, ["all", "do", "is", "love", "me"], "sorted");
+        assert_eq!(index.word("me"), Some(4));
     }
 
     #[test]
