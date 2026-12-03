@@ -29,6 +29,7 @@ use crate::playlists::{self, Playlist, PlaylistSort};
 use crate::tag_filter::{LEAD_SHARE, TagFilter, Tagged, Tags};
 use crate::tags::{self, Tag, TagSort};
 use crate::tracks::{self, TrackSort, TrackSummary};
+use crate::within::Within;
 
 /// The kinds a search finds: the library's, and the caller's own playlists ([`mine`]).
 pub const SEARCHED: [Kind; 5] = Kind::ALL;
@@ -592,12 +593,14 @@ pub struct Hid {
 }
 
 impl Hid {
-    /// Reads what `user` hid in `library`, for a search filtered by `filter`.
+    /// Reads what `user` hid in `library`, for a search filtered by `filter` and narrowed to
+    /// `within`.
     pub fn read(
         conn: &Connection,
         user: i64,
         library: i64,
         filter: &TagFilter,
+        within: Option<Within>,
     ) -> rusqlite::Result<Hid> {
         let losses = hidden::losses(conn, user, library)?;
         // By `Kind`, as the tagged sets are.
@@ -615,6 +618,25 @@ impl Hid {
             let tagged = &artists::TAGGED;
             let lost = Tags::read(conn, library, tagged, filter)?.lost(conn, tagged, artists)?;
             sets[Kind::Artist as usize].extend(lost);
+        }
+        // A container holds, for everyone, what reaches it only through tracks they hid: a tag the
+        // albums and artists only those tracks bring it to, and an artist the albums they do not
+        // own that only those tracks credit them on. Left out here, as the tag's and the artist's
+        // own lists leave them out.
+        match within {
+            Some(Within::Tag(tag)) => {
+                let only_hidden = |tags: &HashSet<i64>| tags.contains(&tag);
+                let albums = losses.albums.iter().filter(|(_, loss)| only_hidden(&loss.tags));
+                sets[Kind::Album as usize].extend(albums.map(|(&album, _)| album));
+                let artists = losses.artists.iter().filter(|(_, loss)| only_hidden(&loss.tags));
+                sets[Kind::Artist as usize].extend(artists.map(|(&artist, _)| artist));
+            }
+            Some(Within::Artist(artist)) => {
+                if let Some(loss) = losses.artists.get(&artist) {
+                    sets[Kind::Album as usize].extend(&loss.featured_albums);
+                }
+            }
+            Some(Within::Album(_) | Within::Playlist(_)) | None => {}
         }
         Ok(Hid { sets, losses })
     }

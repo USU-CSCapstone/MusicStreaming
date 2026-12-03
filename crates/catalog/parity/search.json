@@ -27,6 +27,7 @@
 {"answer":{"error":"within names nothing in reach"},"params":{"q":"a","sectionLimit":5,"within":"album:999"},"query":"search"},
 {"answer":{"error":"within must be album:, artist:, playlist: or tag: and an ID"},"params":{"q":"come","sectionLimit":5,"within":"song:1"},"query":"search"},
 {"answer":{"error":"within must be album:, artist:, playlist: or tag: and an ID"},"params":{"q":"a","sectionLimit":5,"within":"song:1"},"query":"search"},
+{"answer":{"libraryEmpty":false,"nearMisses":[],"query":"abbey","sections":[],"top":null},"params":{"q":"abbey","sectionLimit":5,"within":"artist:11"},"query":"search"},
 {"answer":{"libraryEmpty":false,"nearMisses":[],"query":"rock","sections":[{"items":[{"tag":{"albumCount":1,"artistCount":1,"id":"30","name":"Rock","trackCount":1,"type":"genre"},"type":"tag"},{"tag":{"albumCount":1,"artistCount":2,"id":"36","name":"Hard Rock","trackCount":2,"type":"genre"},"type":"tag"}],"tagType":"genre","total":2,"type":"tags"}],"top":{"tag":{"albumCount":1,"artistCount":1,"id":"30","name":"Rock","trackCount":1,"type":"genre"},"type":"tag"}},"params":{"q":"rock","sectionLimit":5,"tagType":"genre"},"query":"search"},
 {"answer":{"libraryEmpty":false,"nearMisses":[],"query":"rock","sections":[],"top":null},"params":{"q":"rock","sectionLimit":5,"tagType":"mood"},"query":"search"},
 {"answer":{"libraryEmpty":false,"nearMisses":[],"query":"rock","sections":[],"top":null},"params":{"q":"rock","sectionLimit":5,"tagType":"era"},"query":"search"},

@@ -227,20 +227,28 @@ fn json<T: Serialize>(value: T) -> Result<String, Error> {
     Ok(serde_json::to_string(&value)?)
 }
 
-/// What the container `within` names holds for `user`, if a search is narrowed to one: an error
-/// where it names nothing there could be, or one out of the user's reach, as the server's `404`.
+/// The error a search narrowed to a container gives where it names nothing there could be, or
+/// one out of the user's reach, as the server's `404`.
+fn not_found() -> Error {
+    Error("within names nothing in reach".to_owned())
+}
+
+/// The container `within` names, if a search is narrowed to one.
+fn container(within: Option<&str>) -> Result<Option<Within>, Error> {
+    within.map(|within| Within::parse(within)?.ok_or_else(not_found)).transpose()
+}
+
+/// What the container `within` holds for `user`, if a search is narrowed to one, as `hid` leaves
+/// it: an error where it is out of the user's reach.
 fn held(
     conn: &Connection,
     user: i64,
     library: i64,
-    within: Option<&str>,
+    within: Option<Within>,
     hid: &search::Hid,
 ) -> Result<Option<Held>, Error> {
-    let Some(within) = within else { return Ok(None) };
-    let not_found = || Error("within names nothing in reach".to_owned());
-    let within = Within::parse(within)?.ok_or_else(not_found)?;
-    let held = within::read(conn, user, library, within)?;
-    within::reached(Some(within), held, hid).map_err(|_| not_found())
+    let held = within.map(|within| within::read(conn, user, library, within)).transpose()?;
+    within::reached(within, held.flatten(), hid).map_err(|_| not_found())
 }
 
 /// The search index, or the error a search gives without one.
@@ -327,8 +335,9 @@ pub fn answer(
             } else {
                 Some(search::tagged(conn, library, &filter, &kinds)?)
             };
-            let hid = search::Hid::read(conn, user, library, &filter)?;
-            let held = held(conn, user, library, p.within.as_deref(), &hid)?;
+            let within = container(p.within.as_deref())?;
+            let hid = search::Hid::read(conn, user, library, &filter, within)?;
+            let held = held(conn, user, library, within, &hid)?;
             // And the caller's own playlists, which no one else's search finds.
             let mine = if kinds.contains(&Kind::Playlist) {
                 search::mine(conn, user, library)?
@@ -368,8 +377,9 @@ pub fn answer(
             } else {
                 Some(search::tagged(conn, library, &filter, &[kind])?)
             };
-            let hid = search::Hid::read(conn, user, library, &filter)?;
-            let held = held(conn, user, library, p.within.as_deref(), &hid)?;
+            let within = container(p.within.as_deref())?;
+            let hid = search::Hid::read(conn, user, library, &filter, within)?;
+            let held = held(conn, user, library, within, &hid)?;
             let keep = search::Keep::new(&hid, tagged.as_ref(), held.as_ref());
             let mine = if kind == Kind::Playlist {
                 search::mine(conn, user, library)?

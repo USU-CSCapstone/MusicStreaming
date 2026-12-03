@@ -66,7 +66,7 @@ pub async fn search(
     let (hid, mine) = db
         .read(move |conn| {
             let mine = if wants { search::mine(conn, user, library)? } else { Index::default() };
-            Ok::<_, rusqlite::Error>((Hid::read(conn, user, library, &tags)?, mine))
+            Ok::<_, rusqlite::Error>((Hid::read(conn, user, library, &tags, within)?, mine))
         })
         .await?;
     let held = container::reached(within, held, &hid).map_err(|_| Problem::not_found())?;
@@ -127,7 +127,7 @@ pub async fn section(
     let held = held(&db, &indexes, user, library, within).await?;
     let page = db
         .read(move |conn| {
-            let hid = Hid::read(conn, user, library, &filter)?;
+            let hid = Hid::read(conn, user, library, &filter, within)?;
             // Narrowed to a container, only what it holds; one out of reach is not found.
             let Ok(held) = container::reached(within, held, &hid) else { return Ok(None) };
             let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
