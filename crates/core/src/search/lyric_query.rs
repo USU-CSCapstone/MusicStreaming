@@ -341,11 +341,11 @@ mod tests {
 
     #[test]
     fn a_leading_article_may_go_unmatched_but_ranks_lower() {
+        // Track 1's line is shorter, and would rank first but for the article it lacks.
         let index =
-            LyricIndex::build([(1, vec!["other side of the world"]), (2, vec!["the other side"])]);
+            LyricIndex::build([(1, vec!["other side"]), (2, vec!["the other side of town"])]);
         assert_eq!(find(&index, "the other side"), [(2, 0), (1, 0)]);
-        let index = LyricIndex::build([(1, vec!["other side"])]);
-        assert_eq!(find(&index, "the other side"), [(1, 0)]);
+        assert_eq!(find(&index, "other side"), [(1, 0), (2, 0)]);
     }
 
     #[test]
