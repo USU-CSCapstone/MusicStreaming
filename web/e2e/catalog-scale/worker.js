@@ -671,6 +671,78 @@ async function repairPhase(rows, library) {
 	catalog.free();
 }
 
+/** The lyrics bodies the extras phase opens, a page of them at a time as `heldLyrics` does. */
+const EXTRAS_BODIES = 10_000;
+const EXTRAS_PAGE = 100;
+/** The bytes of a nonce, as `cipher.ts` lays a sealed body out: nonce, then ciphertext. */
+const NONCE_BYTES = 8;
+
+/** A body's counter block under `nonce` from block 0, as `cipher.ts` builds it. */
+const counter = (nonce) => {
+	const block = new Uint8Array(16);
+	block.set(nonce);
+	return block;
+};
+
+/**
+ * Measures opening the sealed lyrics of 10,000 downloaded tracks (A15, A17): each body is the JSON of
+ * synced lyrics of about 2 KB, sealed as `sealBody` does under an AES-CTR key and opened as
+ * `openBody` then `heldLyrics` do (decrypt, decode, parse), a page of 100 at a time, the page's
+ * bodies concurrently. `cipher.ts` is TypeScript, which this plain worker cannot import, so its two
+ * lines are repeated here.
+ */
+async function extrasPhase(rows) {
+	const section = 'opening held lyrics';
+	const key = await crypto.subtle.generateKey({ name: 'AES-CTR', length: 256 }, false, [
+		'encrypt',
+		'decrypt'
+	]);
+	const lines = Array.from({ length: 24 }, (_, i) => ({
+		startMs: i * 4000,
+		text: `Line ${i} of a song, sung at about the length of a real one`
+	}));
+	const json = new TextEncoder().encode(JSON.stringify({ kind: 'synced', lines, plain: null }));
+	const sealed = [];
+	for (let i = 0; i < EXTRAS_BODIES; i++) {
+		const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+		const body = new Uint8Array(
+			await crypto.subtle.encrypt(
+				{ name: 'AES-CTR', counter: counter(nonce), length: 64 },
+				key,
+				json
+			)
+		);
+		const whole = new Uint8Array(NONCE_BYTES + body.length);
+		whole.set(nonce);
+		whole.set(body, NONCE_BYTES);
+		sealed.push(whole);
+	}
+	/** Opens one body as `openBody` and the reader of it do. */
+	const open = async (body) => {
+		const plain = await crypto.subtle.decrypt(
+			{ name: 'AES-CTR', counter: counter(body.subarray(0, NONCE_BYTES)), length: 64 },
+			key,
+			body.subarray(NONCE_BYTES)
+		);
+		return JSON.parse(new TextDecoder().decode(plain));
+	};
+	const pages = [];
+	const begun = now();
+	for (let at = 0; at < sealed.length; at += EXTRAS_PAGE) {
+		const page = now();
+		const opened = await Promise.all(sealed.slice(at, at + EXTRAS_PAGE).map(open));
+		pages.push(now() - page);
+		if (opened[0].lines.length !== lines.length) throw new Error('a body opened wrongly');
+	}
+	const total = now() - begun;
+	rows.push(
+		[section, `${EXTRAS_BODIES} bodies of ${json.length} bytes: total`, ms(total)],
+		[section, `a page of ${EXTRAS_PAGE}: median`, ms(median(pages))],
+		[section, `a page of ${EXTRAS_PAGE}: slowest`, ms(Math.max(...pages))],
+		[section, 'CPU calibration (100M integer steps)', ms(spin().ms)]
+	);
+}
+
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */
 self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 	const rows = [];
@@ -690,6 +762,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await downloadsPhase(rows, library);
 		} else if (phase === 'repair') {
 			await repairPhase(rows, library);
+		} else if (phase === 'extras') {
+			await extrasPhase(rows);
 		} else {
 			await queryPhase(rows, db, spawned, library);
 		}

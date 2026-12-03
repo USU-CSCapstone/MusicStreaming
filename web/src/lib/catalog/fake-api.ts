@@ -77,6 +77,7 @@ export class FakeApi {
 	#held: { match: string; release: () => void; reached: boolean } | undefined;
 	#key: string | undefined;
 	#audioVersions = new Map<string, number>();
+	#extras = new Map<string, { rev: number; lyrics: object; waveform: object | null }>();
 	#audioRanges: { track: string; range: string }[] = [];
 	#audioHeld: { at: number; release: () => void; reached: boolean } | undefined;
 	#audioCut: number | undefined;
@@ -178,6 +179,14 @@ export class FakeApi {
 	/** Gives the account `key`, base64 of 32 bytes, as its download key. */
 	setKey(key: string) {
 		this.#key = key;
+	}
+
+	/**
+	 * Gives track `track` the lyrics and waveform `getTrackExtras` answers, at extras revision `rev`;
+	 * a track given none is left out of an answer, as an unknown one is.
+	 */
+	setExtras(track: string, rev: number, lyrics: object, waveform: object | null = null) {
+		this.#extras.set(track, { rev, lyrics, waveform });
 	}
 
 	/** Replaces track `track`'s audio with other bytes under another ETag. */
@@ -350,6 +359,17 @@ export class FakeApi {
 		if (path === '/me/download-key') return this.#key ? json({ key: this.#key }) : problem(404);
 		const audio = /^\/libraries\/(\d+)\/tracks\/(\d+)\/audio$/.exec(path);
 		if (audio && this.#libraries.includes(audio[1])) return this.#audio(audio[2], headers, signal);
+		const extras = /^\/libraries\/(\d+)\/track-extras$/.exec(path);
+		if (extras && this.#libraries.includes(extras[1])) {
+			const ids = (url.searchParams.get('ids') ?? '').split(',');
+			const items = ids.flatMap((trackId) => {
+				const held = this.#extras.get(trackId);
+				return held
+					? [{ trackId, extrasRev: held.rev, lyrics: held.lyrics, waveform: held.waveform }]
+					: [];
+			});
+			return json({ items });
+		}
 		const library = /^\/libraries\/(\d+)\/(catalog|changes)$/.exec(path);
 		if (!library || !this.#libraries.includes(library[1])) return problem(404);
 		if (library[2] === 'changes') {

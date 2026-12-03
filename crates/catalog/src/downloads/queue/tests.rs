@@ -1,5 +1,5 @@
 use super::*;
-use crate::downloads::tests::{assert_totals, device, ids, pinned, unpinned};
+use crate::downloads::tests::{assert_totals, device, ids, pinned, rows, unpinned};
 use crate::downloads::{Kind, Touched, pin, reconcile, scope_mark, scope_reconcile};
 
 /// The deletion pass's grace for a library change, as step 15 will hold it (D51).
@@ -286,6 +286,110 @@ fn needs_extras_names_only_wanted_playable_rows_without_extras() {
     add(&conn, 6, true, "failed");
     assert_eq!(needs_extras(&conn, 10).unwrap(), [1, 6]);
     assert_eq!(needs_extras(&conn, 1).unwrap(), [1]);
+}
+
+/// An item for `track` answered at `rev`, its bodies the bytes of `lyrics` and `waveform`.
+fn item(track: i64, rev: i64, lyrics: &[u8], waveform: &[u8]) -> ExtrasItem {
+    ExtrasItem { track, rev: Some(rev), lyrics: lyrics.to_vec(), waveform: waveform.to_vec() }
+}
+
+#[test]
+fn put_extras_stores_a_request_whole_and_the_bodies_read_back() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 2, true, "done");
+    conn.execute("UPDATE tracks SET extras_rev = 3 WHERE id = 2", []).unwrap();
+    put_extras(&conn, &[item(1, 0, b"ly1", b"wf1"), item(2, 3, b"", b"wf2")]).unwrap();
+    assert_eq!(column(&conn, 1, "extras_rev"), "0");
+    assert_eq!(column(&conn, 2, "extras_rev"), "3");
+    assert_eq!(needs_extras(&conn, 10).unwrap(), Vec::<i64>::new());
+    assert_eq!(extras(&conn, 1).unwrap(), Some((b"ly1".to_vec(), b"wf1".to_vec())));
+    assert_eq!(extras(&conn, 2).unwrap(), Some((vec![], b"wf2".to_vec())));
+    assert_eq!(extras(&conn, 3).unwrap(), None);
+    // A second answer replaces the bodies.
+    put_extras(&conn, &[item(1, 0, b"new", b"")]).unwrap();
+    assert_eq!(extras(&conn, 1).unwrap(), Some((b"new".to_vec(), vec![])));
+    assert_totals(&conn);
+}
+
+#[test]
+fn put_extras_gives_nothing_to_a_row_forgotten_or_unwanted_meanwhile() {
+    let conn = device();
+    add(&conn, 1, true, "done");
+    add(&conn, 2, true, "done");
+    conn.execute("UPDATE dl.downloads SET wanted = 0, unwanted_at = 0 WHERE track_id = 1", [])
+        .unwrap();
+    forget(&conn, 1).unwrap();
+    conn.execute("UPDATE dl.downloads SET wanted = 0, unwanted_at = 0 WHERE track_id = 2", [])
+        .unwrap();
+    put_extras(&conn, &[item(1, 0, b"a", b"b"), item(2, 0, b"c", b"d")]).unwrap();
+    assert_eq!(rows(&conn), [2]);
+    assert_eq!(column(&conn, 2, "extras_rev"), "NULL");
+    assert_eq!(extras(&conn, 1).unwrap(), None);
+    assert_eq!(extras(&conn, 2).unwrap(), None);
+}
+
+#[test]
+fn put_extras_keeps_the_row_asking_where_the_catalog_moved_ahead() {
+    let conn = device();
+    add(&conn, 1, true, "done");
+    conn.execute("UPDATE dl.downloads SET extras_rev = 1 WHERE track_id = 1", []).unwrap();
+    conn.execute("UPDATE tracks SET extras_rev = 2 WHERE id = 1", []).unwrap();
+    put_extras(&conn, &[item(1, 1, b"old", b"old")]).unwrap();
+    assert_eq!(column(&conn, 1, "extras_rev"), "NULL");
+    assert_eq!(needs_extras(&conn, 10).unwrap(), [1]);
+    assert_eq!(extras(&conn, 1).unwrap(), Some((b"old".to_vec(), b"old".to_vec())));
+    // An answer at the catalog's revision, or beyond, is kept.
+    put_extras(&conn, &[item(1, 5, b"new", b"new")]).unwrap();
+    assert_eq!(column(&conn, 1, "extras_rev"), "5");
+}
+
+#[test]
+fn put_extras_without_a_revision_takes_the_catalogs() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 2, true, "queued");
+    conn.execute("UPDATE tracks SET extras_rev = 4 WHERE id = 1", []).unwrap();
+    let empty = |track| ExtrasItem { track, rev: None, lyrics: vec![], waveform: vec![] };
+    put_extras(&conn, &[empty(1), empty(2)]).unwrap();
+    assert_eq!([column(&conn, 1, "extras_rev"), column(&conn, 2, "extras_rev")], ["4", "0"]);
+}
+
+#[test]
+fn lyrics_pages_by_track_and_skips_empty_bodies() {
+    let conn = device();
+    for track in 1..=4 {
+        add(&conn, track, true, "done");
+    }
+    put_extras(
+        &conn,
+        &[
+            item(1, 0, b"a", b""),
+            item(2, 0, b"", b""),
+            item(3, 0, b"c", b""),
+            item(4, 0, b"d", b""),
+        ],
+    )
+    .unwrap();
+    assert_eq!(lyrics(&conn, 0, 2).unwrap(), [(1, b"a".to_vec()), (3, b"c".to_vec())]);
+    assert_eq!(lyrics(&conn, 3, 2).unwrap(), [(4, b"d".to_vec())]);
+}
+
+#[test]
+fn forgetting_a_row_takes_its_extras_with_it_and_a_re_key_empties_them() {
+    let conn = device();
+    add(&conn, 1, false, "done");
+    add(&conn, 2, true, "done");
+    put_extras(&conn, &[item(2, 0, b"a", b"b")]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO dl.lyrics VALUES (1, x'01'); INSERT INTO dl.waveforms VALUES (1, x'01')",
+    )
+    .unwrap();
+    forget(&conn, 1).unwrap();
+    assert_eq!(extras(&conn, 1).unwrap(), None);
+    while requeue_all(&conn, 10).unwrap() > 0 {}
+    assert_eq!(extras(&conn, 2).unwrap(), None);
+    assert_eq!(needs_extras(&conn, 10).unwrap(), [2]);
 }
 
 #[test]

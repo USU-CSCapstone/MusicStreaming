@@ -124,6 +124,8 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 							return sync.downloadsSummary(request.library);
 						case 'local':
 							return JSON.stringify(await sync.local(request.library, request.track));
+						case 'extras':
+							return JSON.stringify(await sync.extras(request.library, request.track));
 						case 'repair':
 							return JSON.stringify(
 								await sync.repair(request.library, request.track, request.etag, request.decode)

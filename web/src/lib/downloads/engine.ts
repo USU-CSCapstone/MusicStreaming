@@ -1,12 +1,15 @@
 // The download engine (`design/web.md`, Downloads): the owner tab's catalog worker fetches the
-// audio of every wanted track, one file at a time across all libraries, sealed under the account's
-// key. `CatalogSync` runs it as one of its runs, so a close waits for it and a hand-over aborts it;
-// it looks each library's file up again at every call, so a snapshot swapped in mid-file finishes
-// the row on the new connection. Only a row's own failure backs that row off: anything a proxy, the
-// network or the device can cause pauses the whole queue and leaves the row as it was.
+// lyrics and waveforms of every wanted track, a hundred to a request, and their audio, one file at
+// a time across all libraries, sealed under the account's key. `CatalogSync` runs it as one of its
+// runs, so a close waits for it and a hand-over aborts it; it looks each library's file up again at
+// every call, so a snapshot swapped in mid-file finishes the row on the new connection. Only a
+// row's own failure backs that row off: anything a proxy, the network or the device can cause
+// pauses the whole queue and leaves the row as it was.
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { PauseReason, Progress } from '$lib/catalog/protocol';
+import type { TrackExtrasPage } from '$lib/api/types';
+import { storeExtras } from './extras';
 import { AudioFiles, Unverifiable } from './files';
 import { loadKey, type KeyRecord } from './key';
 
@@ -22,6 +25,10 @@ const SERVER_PAUSE_MS = 30_000;
  * leaves rows due far ahead.
  */
 const WAKE_CAP_MS = 300_000;
+/** The tracks one request for lyrics and waveforms names, as many as the API allows. */
+const EXTRAS_SLICE = 100;
+/** The pause before a library's extras are asked for again after a request failed. */
+const EXTRAS_BACKOFF_MS = 30_000;
 /** The least time between two progress messages while a file arrives. */
 const PROGRESS_MS = 250;
 /** The rows a re-key, or the loss of a directory, queues again in one transaction. */
@@ -114,6 +121,8 @@ export class Engine {
 	/** The file being fetched, and the plaintext bytes it holds. */
 	#active = false;
 	#bytes = 0;
+	/** When each library whose extras request failed may be asked again, in ms of `Date.now()`. */
+	#extrasAt = new Map<string, number>();
 	/** When progress was last told, in ms of `performance.now()`. */
 	#told = -Infinity;
 
@@ -160,6 +169,14 @@ export class Engine {
 			for (const id of host.libraries()) {
 				const at = (await host.catalog(id))?.nextDue();
 				if (at !== undefined) wake = Math.min(wake ?? Infinity, at - Date.now());
+			}
+			// A library's extras still to fetch are asked for again when its backoff ends.
+			for (const [id, at] of this.#extrasAt) {
+				if ((await host.catalog(id))?.needsExtras(1).length) {
+					wake = Math.min(wake ?? Infinity, at - Date.now());
+				} else {
+					this.#extrasAt.delete(id);
+				}
 			}
 		}
 		return wake === undefined ? undefined : Math.min(WAKE_CAP_MS, Math.max(0, wake));
@@ -219,6 +236,7 @@ export class Engine {
 			if (!host.online()) return { reason: 'offline' };
 			const now = Date.now();
 			let due: [string, string] | undefined;
+			let fetched = false;
 			for (const id of host.libraries()) {
 				// A sidecar marked meanwhile has its directory deleted at the head of the next run.
 				if ((await host.catalog(id))?.justCreated()) continue;
@@ -227,16 +245,71 @@ export class Engine {
 						continue;
 					this.#prepared.add(id);
 				}
+				fetched = (await this.#extras(id, key)) || fetched;
+				if (host.signal.aborted) return undefined;
 				const track = (await host.catalog(id))?.next(now, 1)[0];
 				if (track !== undefined) {
 					due = [id, track];
 					break;
 				}
 			}
-			if (!due) return undefined;
+			if (!due) {
+				// Extras stored may leave more to ask for; the backoff stops a pass that gains nothing.
+				if (fetched) continue;
+				return undefined;
+			}
 			const stop = await this.#file(due[0], due[1], key);
 			if (stop) return stop;
 		}
+	}
+
+	/**
+	 * Fetches the lyrics and waveform of up to `EXTRAS_SLICE` tracks library `id` has none of, seals
+	 * each body under `key` and stores them with the answer's revisions, one transaction for the
+	 * request. A track the answer leaves out is stored empty at the catalog's revision, so it is
+	 * asked for again only when that moves. A request that fails leaves every row as it was and is
+	 * not made again for `EXTRAS_BACKOFF_MS`, or the `Retry-After` of a `5xx`; the audio goes on, and
+	 * meets what stops the whole queue by itself. Answers whether it stored a request.
+	 */
+	async #extras(id: string, key: KeyRecord) {
+		const host = this.#host;
+		if ((this.#extrasAt.get(id) ?? 0) > Date.now()) return false;
+		const catalog = await host.catalog(id);
+		const tracks = catalog?.needsExtras(EXTRAS_SLICE);
+		if (!catalog || !tracks?.length) return false;
+		// Before the first sealed body, so a later start can tell which key the bodies are under.
+		if (!catalog.keyCheck()) catalog.setKeyCheck(key.check);
+		let wait = EXTRAS_BACKOFF_MS;
+		let items: TrackExtrasPage['items'];
+		try {
+			const response = await host.get(`/libraries/${id}/track-extras?ids=${tracks.join(',')}`);
+			if (response.status !== 200) {
+				void response.body?.cancel();
+				if (response.status >= 500) wait = retryAfterMs(response, wait) || wait;
+				throw new Error(`the server answered ${response.status}`);
+			}
+			({ items } = (await response.json()) as TrackExtrasPage);
+			if (!Array.isArray(items)) throw new Error('the answer is not a page of extras');
+		} catch {
+			if (!host.signal.aborted) this.#extrasAt.set(id, Date.now() + wait);
+			return false;
+		}
+		const answered = new Map(items.map((item) => [item.trackId, item]));
+		await storeExtras(
+			() => host.catalog(id),
+			key.key,
+			tracks.map((track) => {
+				const item = answered.get(track);
+				return item
+					? { track, rev: item.extrasRev, lyrics: item.lyrics, waveform: item.waveform }
+					: { track, rev: null, lyrics: null, waveform: null };
+			})
+		);
+		this.#extrasAt.delete(id);
+		// Rows the catalog moved ahead of meanwhile are asked for again, once their backoff is over.
+		const left = new Set((await host.catalog(id))?.needsExtras(EXTRAS_SLICE));
+		if (tracks.some((track) => left.has(track))) this.#extrasAt.set(id, Date.now() + wait);
+		return true;
 	}
 
 	/** The account's key from the server, base64; throws `KeyRefused` for any answer but `200`. */
