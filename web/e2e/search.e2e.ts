@@ -220,7 +220,7 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 	await expect(page).toHaveURL(new RegExp(`q=signal\\+part&from=${ambient}&within=${ambient}$`));
 
 	// Played, it is the search within the tag, as the server resolves it.
-	const starts: { source: { recipe: unknown } }[] = [];
+	const starts: { context: unknown; source: { recipe: unknown } }[] = [];
 	page.on('request', (request) => {
 		const path = new URL(request.url()).pathname;
 		if (request.method() === 'POST' && path.endsWith('/me/queue'))
@@ -234,6 +234,12 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 		q: 'signal part',
 		within: `tag:${tags.Ambient}`
 	});
+	expect(starts[0].context).toEqual({
+		type: 'search',
+		query: 'signal part',
+		section: 'tracks',
+		within: `tag:${tags.Ambient}`
+	});
 	await expect
 		.poll(() => lastList(server))
 		.toEqual([tracks['Signal Part 1'], tracks['Signal Part 2']]);
@@ -241,6 +247,21 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 	await scope.getByRole('link', { name: 'Everywhere' }).click();
 	await expect(page).toHaveURL(new RegExp(`q=signal\\+part&from=${ambient}$`));
 	await expect(tabs(page).getByRole('link', { name: 'Playlists' })).toBeVisible();
+
+	// Sorted on the Songs tab, what plays records the server's sort as well, as the API names it.
+	await page.goto(
+		`/search?q=signal+part&type=tracks&sort=title&order=desc&from=${ambient}&within=${ambient}`
+	);
+	await expect(songTitles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
+	await main(page).getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await expect.poll(() => starts.length).toBe(2);
+	expect(starts[1].context).toEqual({
+		type: 'search',
+		query: 'signal part',
+		section: 'tracks',
+		within: `tag:${tags.Ambient}`,
+		sort: { field: 'name', order: 'desc' }
+	});
 });
 
 test('a search started from a playlist keeps to its songs', async ({ page, server }) => {
