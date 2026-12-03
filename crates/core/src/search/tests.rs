@@ -608,6 +608,8 @@ fn a_short_word_is_never_matched_more_loosely() {
     // One letter, or two, would otherwise nearly find every name.
     assert_eq!(near(&index, "zz"), []);
     assert_eq!(near(&index, "x"), []);
+    // Matched loosely, whatever its first letter, `qe` would nearly find Hello and Weezer.
+    assert_eq!(near(&index, "qe"), []);
 }
 
 #[test]
