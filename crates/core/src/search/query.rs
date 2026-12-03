@@ -333,7 +333,7 @@ impl Index {
         for word in &query_words {
             let mut qualities = vec![0; self.ids.len()];
             let mut docs = Vec::new();
-            for (w, q) in self.matching_words(word) {
+            for (w, q) in matching_words(self, word, true) {
                 for &d in self.posting(w as usize) {
                     let slot = &mut qualities[d as usize];
                     if *slot == 0 {
@@ -403,11 +403,6 @@ impl Index {
             prefixes,
             extra_words: (doc_words.len() as u32).saturating_sub(matched),
         })
-    }
-
-    /// The vocabulary words that `word` matches, and how well.
-    pub(super) fn matching_words(&self, word: &str) -> Vec<(u32, Quality)> {
-        matching_words(self, word, true)
     }
 
     /// The vocabulary index of `word`, if it is there.
@@ -511,7 +506,7 @@ pub(super) fn word_quality(
 }
 
 /// The places in the sorted `vocabulary` of the words that start with `prefix`.
-pub(super) fn prefixed(vocabulary: &(impl Vocabulary + ?Sized), prefix: &str) -> Range<usize> {
+fn prefixed(vocabulary: &(impl Vocabulary + ?Sized), prefix: &str) -> Range<usize> {
     let start = partition(vocabulary, 0..vocabulary.size(), |w| w < prefix);
     let end = partition(vocabulary, start..vocabulary.size(), |w| w.starts_with(prefix));
     start..end

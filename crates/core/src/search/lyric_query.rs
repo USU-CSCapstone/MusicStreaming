@@ -83,7 +83,7 @@ impl LyricIndex {
         // cursor of its own rather than searched from its start for every candidate.
         let mut cursors = vec![0; matched.len()];
         let (article_cursors, required_cursors) = cursors.split_at_mut(optional);
-        let mut tracks = self.tracks_from(0);
+        let mut tracks = self.track_walk();
         let mut hits: Vec<LyricHit> = Vec::new();
         let mut qualities: Vec<Quality> = Vec::with_capacity(matched.len());
         'lines: for &(line, quality) in &required[fewest] {
