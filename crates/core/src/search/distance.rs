@@ -1,8 +1,9 @@
 //! Edit distance with transpositions, for typo tolerance.
 
 /// The typos between `query` and `word`, counting a transposed pair as one, and whether that
-/// is to a prefix of `word` rather than all of it. `None` if more than `max`.
-pub fn distance(query: &[char], word: &[char], max: u8) -> Option<(u8, bool)> {
+/// is to a prefix of `word` rather than all of it, if `prefix` allows one; if not, to all of it.
+/// `None` if more than `max`.
+pub fn distance(query: &[char], word: &[char], max: u8, prefix: bool) -> Option<(u8, bool)> {
     let m = query.len();
     let max = usize::from(max);
     // One column per character of `word`: column j holds the distance from each prefix of
@@ -35,9 +36,9 @@ pub fn distance(query: &[char], word: &[char], max: u8) -> Option<(u8, bool)> {
         std::mem::swap(&mut before, &mut previous);
         std::mem::swap(&mut previous, &mut current);
     }
-    if to_whole <= max && to_whole <= to_prefix {
+    if to_whole <= max && (to_whole <= to_prefix || !prefix) {
         Some((to_whole as u8, false))
-    } else if to_prefix <= max {
+    } else if prefix && to_prefix <= max {
         Some((to_prefix as u8, true))
     } else {
         None
@@ -51,7 +52,7 @@ mod tests {
     #[test]
     fn distance_counts_typos_to_the_word_or_a_prefix() {
         let chars = |s: &str| s.chars().collect::<Vec<_>>();
-        let d = |a: &str, b: &str, max| distance(&chars(a), &chars(b), max);
+        let d = |a: &str, b: &str, max| distance(&chars(a), &chars(b), max, true);
         assert_eq!(d("swift", "swift", 1), Some((0, false)));
         assert_eq!(d("swi", "swift", 1), Some((0, true)));
         assert_eq!(d("sweft", "swift", 1), Some((1, false)));
@@ -59,5 +60,15 @@ mod tests {
         assert_eq!(d("swfi", "swiftly", 1), Some((1, true)));
         assert_eq!(d("swift", "sw", 1), None);
         assert_eq!(d("abcdef", "uvwxyz", 2), None);
+    }
+
+    #[test]
+    fn distance_to_the_whole_word_alone_counts_what_a_prefix_would_leave_off() {
+        let chars = |s: &str| s.chars().collect::<Vec<_>>();
+        let d = |a: &str, b: &str, max| distance(&chars(a), &chars(b), max, false);
+        assert_eq!(d("dream", "dreams", 1), Some((1, false)), "not 0 typos to a prefix");
+        assert_eq!(d("swi", "swift", 1), None);
+        assert_eq!(d("swift", "swift", 1), Some((0, false)));
+        assert_eq!(d("swfi", "swiftly", 1), None);
     }
 }

@@ -126,12 +126,9 @@ impl LyricIndex {
     }
 
     /// The lines `word` matches, ascending, each with how well: by a word it matches exactly or
-    /// with typos, or as a prefix if it is the word being typed, `typing`.
+    /// with typos, whole, or as a prefix if it is the word being typed, `typing`.
     fn matching_lines(&self, word: &str, typing: bool) -> Vec<(u32, Quality)> {
-        let words: Vec<(u32, Quality)> = matching_words(self, word)
-            .into_iter()
-            .filter(|&(_, quality)| typing || (quality - 1) % 2 == 0)
-            .collect();
+        let words = matching_words(self, word, typing);
         let mut lines: Vec<(u32, Quality)> = Vec::new();
         for &(w, quality) in &words {
             lines.extend(self.lines_of(w).map(|line| (line, quality)));
@@ -238,7 +235,7 @@ fn phrase_score(
 ) -> Option<LyricScore> {
     let (article, required) = phrase.split_at(optional);
     let matches = |(query, chars, typing): &(&str, Vec<char>, bool), word: &str| {
-        word_quality(query, chars, word).filter(|&quality| *typing || (quality - 1) % 2 == 0)
+        word_quality(query, chars, word, *typing)
     };
     let mut qualities: Vec<Quality> = line
         .windows(required.len())
@@ -306,6 +303,15 @@ mod tests {
         let index = songs();
         assert_eq!(find(&index, "other si"), [(2, 0)]);
         assert_eq!(find(&index, "oth side"), [], "an earlier word is whole");
+    }
+
+    #[test]
+    fn an_earlier_word_matches_a_longer_word_with_a_typo_for_what_it_leaves_off() {
+        let index = LyricIndex::build([(1, vec!["dreams on my mind"]), (2, vec!["I loved you"])]);
+        assert_eq!(find(&index, "dream on"), [(1, 0)]);
+        assert_eq!(find(&index, "love you"), [(2, 0)]);
+        // A word too short for a typo is still whole.
+        assert_eq!(find(&index, "dre on"), []);
     }
 
     #[test]
@@ -403,6 +409,12 @@ mod tests {
     }
 
     #[test]
+    fn a_phrase_matches_a_longer_word_with_a_typo_for_what_it_leaves_off() {
+        let tracks = [(1, vec!["on my mind dreams"]), (2, vec!["dreams on my mind tonight"])];
+        assert_eq!(lifted(&tracks, "dream on"), [(2, 0), (1, 0)]);
+    }
+
+    #[test]
     fn a_leading_article_is_not_part_of_the_phrase() {
         let tracks = [(1, vec!["side the other"]), (2, vec!["other side now"])];
         // Track 1 has the article, which step one ranks first; only track 2 has the phrase.
@@ -439,12 +451,16 @@ mod tests {
     #[test]
     fn a_word_read_back_matches_as_it_would_be_looked_up() {
         let index = LyricIndex::build([(1, vec!["other others otter side sigh thousand"])]);
-        for query in ["other", "othr", "oth", "o", "sid", "side", "thousnad", "thousan", "x"] {
+        let queries = ["other", "othr", "oth", "o", "sid", "side", "thousnad", "thousan", "x"];
+        for (query, prefix) in queries.into_iter().flat_map(|query| [(query, true), (query, false)])
+        {
             let chars: Vec<char> = query.chars().collect();
             let read: Vec<(u32, Quality)> = (0..index.size())
-                .filter_map(|w| Some((w as u32, word_quality(query, &chars, index.word_at(w))?)))
+                .filter_map(|w| {
+                    Some((w as u32, word_quality(query, &chars, index.word_at(w), prefix)?))
+                })
                 .collect();
-            assert_eq!(read, matching_words(&index, query), "{query}");
+            assert_eq!(read, matching_words(&index, query, prefix), "{query} {prefix}");
         }
     }
 }

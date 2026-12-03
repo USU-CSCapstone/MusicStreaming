@@ -246,7 +246,7 @@ impl Index {
             if candidate.len() + usize::from(max_typos) < chars.len() {
                 continue;
             }
-            if let Some((typos, prefix)) = distance(&chars, &candidate, max_typos) {
+            if let Some((typos, prefix)) = distance(&chars, &candidate, max_typos, true) {
                 found.push((w, quality(typos, prefix)));
             }
         }
