@@ -95,13 +95,12 @@ export function writeHeader({ nonce, type, check }: Header) {
 }
 
 /** What the header `bytes` says, or null for anything that is not a header this build writes. */
-export function readHeader(bytes: Uint8Array): (Header & { version: number }) | null {
+export function readHeader(bytes: Uint8Array): Header | null {
 	if (bytes.length !== HEADER_BYTES || bytes[0] !== VERSION) return null;
 	const length = bytes[TYPE_LENGTH_AT];
 	const codes = bytes.subarray(TYPE_AT, TYPE_AT + length);
 	if (length > TYPE_MAX || !codes.every(printable)) return null;
 	return {
-		version: VERSION,
 		nonce: bytes.slice(NONCE_AT, CHECK_AT),
 		type: String.fromCharCode(...codes),
 		check: bytes.slice(CHECK_AT, TYPE_LENGTH_AT)
