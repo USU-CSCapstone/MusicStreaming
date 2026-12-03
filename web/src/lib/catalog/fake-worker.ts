@@ -107,6 +107,9 @@ export class Harness {
 	afterRemoval?: () => unknown;
 	/** Whether the next `repair` of a row throws, as a tab closed just before it does. */
 	stopBeforeRepair = false;
+	/** What each listing of a shard directory waits for before its first name, if anything. */
+	listingHeld?: Promise<void>;
+	#releaseListings?: () => void;
 	/** How far the worker's `Date.now` is set ahead of the real time, in ms. */
 	skew = 0;
 	#sync: CatalogSync | undefined;
@@ -163,6 +166,7 @@ export class Harness {
 		this.deleteReads = 0;
 		this.afterRemoval = undefined;
 		this.stopBeforeRepair = false;
+		this.listingHeld = undefined;
 		this.skew = 0;
 		await forgetKeys();
 	}
@@ -284,6 +288,17 @@ export class Harness {
 	/** Has the next `repair` of a row throw, as a tab closed after its file went does. */
 	stopBeforeNextRepair() {
 		this.stopBeforeRepair = true;
+	}
+
+	/** Holds every listing of a shard directory from now until [`releaseListings`](#releaseListings). */
+	holdListings() {
+		this.listingHeld = new Promise((resolve) => (this.#releaseListings = resolve));
+	}
+
+	/** Lets the held listings of shard directories go on. */
+	releaseListings() {
+		this.#releaseListings?.();
+		this.listingHeld = undefined;
 	}
 
 	/** Called once an audio file or directory is removed: does what a test asked. */
@@ -1316,7 +1331,15 @@ const directory = FileSystemDirectoryHandle.prototype;
 const { keys, values, removeEntry } = directory;
 directory.keys = function () {
 	if (/^[\da-f]+$/.test(this.name)) harness.listings.push(`listed ${this.name}`);
-	return keys.call(this);
+	const names = keys.call(this);
+	const held = harness.listingHeld;
+	if (!held || !/^[\da-f]{2}$/.test(this.name)) return names;
+	const next = names.next.bind(names);
+	names.next = async () => {
+		await held;
+		return next();
+	};
+	return names;
 };
 directory.values = function () {
 	if (/^[\da-f]+$/.test(this.name)) harness.listings.push(`listed ${this.name}`);
