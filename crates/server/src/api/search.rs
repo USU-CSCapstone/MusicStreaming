@@ -83,31 +83,47 @@ pub async fn search(
         })
         .await?;
     let held = container::reached(within, held, &hid).map_err(|_| Problem::not_found())?;
-    let lyrics = if with_lyrics {
+    // Names and lyrics are searched at once, each matched off the async threads, so a keystroke
+    // waits for the slower of the two rather than both; only what was nearly found waits for both.
+    let (hid, mine) = (Arc::new(hid), Arc::new(mine));
+    let lyrics = async {
+        if !with_lyrics {
+            return Ok::<_, Problem>(None);
+        }
         let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
         let keep = |id| keep.keeps(Kind::Track, id);
-        Some(lyrics::ranked(&db, &indexes, library, &query.q, keep).await?)
-    } else {
-        None
+        Ok(Some(lyrics::ranked(&db, &indexes, library, &query.q, keep).await?))
     };
+    let names = {
+        let (index, mine, hid) = (index.clone(), mine.clone(), hid.clone());
+        let (tagged, held, kinds) = (tagged.clone(), held.clone(), kinds.clone());
+        let (q, tag_type) = (query.q.clone(), query.tag_type.clone());
+        tokio::task::spawn_blocking(move || {
+            let both = Union(&[&index, &mine]);
+            let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
+            let found = both.search_within(&q, &kinds, limit, |kind, id| keep.keeps(kind, id));
+            search::of_tag_type(found, tag_type.as_deref())
+        })
+    };
+    let (lyrics, found) = tokio::join!(lyrics, names);
+    let (lyrics, found) = (lyrics?, found.map_err(|_| Problem::new(Code::Internal))?);
     let found_lyrics = lyrics.as_ref().is_some_and(|ranked| !ranked.hits.is_empty());
     // Found nothing, what was nearly found, of what the search could have found, and so as
     // narrowed and without what the caller hid (`requirements/search.md` §8). Matching the whole
-    // vocabulary again takes a while, so it runs off the async threads, with the search.
-    let (q, tag_type) = (query.q.clone(), query.tag_type);
-    let (found, misses, (hid, tagged, held)) = tokio::task::spawn_blocking(move || {
-        let both = Union(&[&index, &mine]);
-        let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
-        let found = both.search_within(&q, &kinds, limit, |kind, id| keep.keeps(kind, id));
-        let found = search::of_tag_type(found, tag_type.as_deref());
-        let misses = match found_lyrics {
-            true => Vec::new(),
-            false => search::misses(&both, &q, &kinds, tag_type.as_deref(), &found, &keep),
-        };
-        (found, misses, (hid, tagged, held))
-    })
-    .await
-    .map_err(|_| Problem::new(Code::Internal))?;
+    // vocabulary again takes a while, so it too runs off the async threads.
+    let misses = if found_lyrics || !found.is_empty() {
+        Vec::new()
+    } else {
+        let (hid, tagged, held) = (hid.clone(), tagged.clone(), held.clone());
+        let (q, tag_type) = (query.q.clone(), query.tag_type.clone());
+        tokio::task::spawn_blocking(move || {
+            let both = Union(&[&index, &mine]);
+            let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
+            search::misses(&both, &q, &kinds, tag_type.as_deref(), &[], &keep)
+        })
+        .await
+        .map_err(|_| Problem::new(Code::Internal))?
+    };
     let response = db
         .read(move |conn| {
             let lyrics = match lyrics {
