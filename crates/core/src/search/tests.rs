@@ -632,6 +632,32 @@ fn near_misses_keep_to_what_a_search_keeps_and_to_how_many() {
 }
 
 #[test]
+fn leaving_out_what_is_out_of_reach_nearly_finds_what_matching_everything_would() {
+    let index = Index::build(corpus());
+    // Words a name holds, nearly holds, holds with a wrong first letter, and nothing near, in
+    // every order of two to four, after an article and not.
+    let pool = ["rock", "rokc", "lov", "nigth", "sogn", "blue", "zzzz", "xong"];
+    let mut queries = Vec::new();
+    for a in pool {
+        for b in pool {
+            queries.push(format!("{a} {b}"));
+            for c in pool {
+                queries.push(format!("{a} {b} {c}"));
+                queries.push(format!("the {a} {b} {c}"));
+                queries.push(format!("{a} {b} {c} {}", pool[(a.len() + c.len()) % pool.len()]));
+            }
+        }
+    }
+    let mut found = 0;
+    for query in &queries {
+        let pruned = index.ranked_misses(query, &Kind::ALL, 10, |_, _| true);
+        assert_eq!(pruned, index.exhaustive_misses(query, &Kind::ALL, 10), "{query}");
+        found += pruned.len();
+    }
+    assert!(found > queries.len(), "the queries nearly find something");
+}
+
+#[test]
 fn indexes_searched_as_one_nearly_find_what_one_index_of_them_all_would() {
     let documents = corpus();
     let whole = Index::build(documents.clone());

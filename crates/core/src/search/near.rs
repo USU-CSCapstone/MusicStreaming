@@ -17,7 +17,7 @@
 //! names what the search could not have found.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::distance::distance;
 use super::query::{
@@ -67,6 +67,26 @@ impl Index {
         n: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> Vec<Miss> {
+        self.misses(query, kinds, n, keep, true)
+    }
+
+    /// As [`Index::ranked_misses`], matching every query word against every document, as it would
+    /// without leaving out those already too far: what the pruned matching must equal.
+    #[cfg(test)]
+    pub(super) fn exhaustive_misses(&self, query: &str, kinds: &[Kind], n: usize) -> Vec<Miss> {
+        self.misses(query, kinds, n, |_, _| true, false)
+    }
+
+    /// The near misses of [`Index::ranked_misses`]; `prune` leaves out a document once it is too
+    /// far to be one.
+    fn misses(
+        &self,
+        query: &str,
+        kinds: &[Kind],
+        n: usize,
+        keep: impl Fn(Kind, i64) -> bool,
+        prune: bool,
+    ) -> Vec<Miss> {
         let mut query_words = words(query);
         query_words.truncate(MAX_QUERY_WORDS);
         if query_words.is_empty() || n == 0 {
@@ -80,23 +100,70 @@ impl Index {
         let mut best: Vec<Vec<Quality>> = Vec::with_capacity(query_words.len());
         let mut matched = vec![0u32; self.ids.len()];
         let mut candidates = Vec::new();
-        for (i, word) in query_words.iter().enumerate() {
+        // A near miss leaves at most one required word unmatched, so once two are matched, a
+        // document that matched neither is out, and one left out by each word after it: then only
+        // those still in reach are matched, against their own words rather than the whole
+        // vocabulary, which a pasted line of many words would otherwise scan for each. The
+        // article goes last, as it decides nothing but how near.
+        let mut in_reach: Option<Vec<u32>> = None;
+        let mut seen = Vec::new();
+        let order = (optional..query_words.len()).chain(0..optional);
+        for (done, i) in order.enumerate() {
+            let required_word = i >= optional;
             let mut qualities = vec![0; self.ids.len()];
-            for (w, q) in self.loosely_matching_words(word) {
-                for &d in self.posting(w as usize) {
-                    let slot = &mut qualities[d as usize];
-                    if *slot == 0 && i >= optional {
-                        if matched[d as usize] == 0 {
-                            candidates.push(d);
-                        }
-                        matched[d as usize] += 1;
+            let mut mark = |d: u32, q: Quality| {
+                let slot = &mut qualities[d as usize];
+                if *slot == 0 && required_word {
+                    if matched[d as usize] == 0 {
+                        candidates.push(d);
                     }
-                    if *slot == 0 || q < *slot {
-                        *slot = q;
+                    matched[d as usize] += 1;
+                }
+                if *slot == 0 || q < *slot {
+                    *slot = q;
+                }
+            };
+            match &in_reach {
+                None => {
+                    let all = 0..self.vocabulary_len() as u32;
+                    for (w, q) in self.loosely_matching_words(&query_words[i], all) {
+                        self.posting(w as usize).iter().for_each(|&d| mark(d, q));
+                    }
+                }
+                Some(docs) => {
+                    // The words of the documents in reach, each once.
+                    seen.resize(self.vocabulary_len(), false);
+                    let mut theirs = Vec::new();
+                    for &d in docs {
+                        for &w in self.document_words(d as usize) {
+                            if !std::mem::replace(&mut seen[w as usize], true) {
+                                theirs.push(w);
+                            }
+                        }
+                    }
+                    theirs.iter().for_each(|&w| seen[w as usize] = false);
+                    let found = self.loosely_matching_words(&query_words[i], theirs.into_iter());
+                    let found: HashMap<u32, Quality> = found.into_iter().collect();
+                    for &d in docs {
+                        for w in self.document_words(d as usize) {
+                            if let Some(&q) = found.get(w) {
+                                mark(d, q);
+                            }
+                        }
                     }
                 }
             }
             best.push(qualities);
+            // After `done + 1` required words, one still in reach has matched all but one at most.
+            if prune && required_word && done >= 1 {
+                let least = done as u32;
+                let docs: Vec<u32> =
+                    candidates.iter().copied().filter(|&d| matched[d as usize] >= least).collect();
+                if docs.is_empty() {
+                    return Vec::new();
+                }
+                in_reach = Some(docs);
+            }
         }
 
         let mut scored: Vec<((u32, u32, u32, u32), u32)> = Vec::new();
@@ -142,10 +209,14 @@ impl Index {
         misses
     }
 
-    /// The vocabulary words `word` loosely matches, and how well: whatever its first letter, with
-    /// one typo more than a search allows a word as long, or as a search matches it if it is
-    /// shorter than [`MIN_LOOSE_CHARS`].
-    fn loosely_matching_words(&self, word: &str) -> Vec<(u32, Quality)> {
+    /// The vocabulary words `word` loosely matches, of those `among`, and how well: whatever its
+    /// first letter, with one typo more than a search allows a word as long, or as a search
+    /// matches it, of the whole vocabulary, if it is shorter than [`MIN_LOOSE_CHARS`].
+    fn loosely_matching_words(
+        &self,
+        word: &str,
+        among: impl Iterator<Item = u32>,
+    ) -> Vec<(u32, Quality)> {
         let chars: Vec<char> = word.chars().collect();
         if chars.len() < MIN_LOOSE_CHARS || chars.len() > MAX_FUZZY_CHARS {
             return self.matching_words(word);
@@ -153,15 +224,16 @@ impl Index {
         let max_typos = typos_allowed(chars.len()) + 1;
         let mut found = Vec::new();
         let mut candidate: Vec<char> = Vec::with_capacity(MAX_FUZZY_CHARS + max_typos as usize);
-        for w in 0..self.vocabulary_len() {
+        for w in among {
             candidate.clear();
-            candidate.extend(self.word(w).chars().take(MAX_FUZZY_CHARS + max_typos as usize));
+            let chars_of = self.word(w as usize).chars();
+            candidate.extend(chars_of.take(MAX_FUZZY_CHARS + max_typos as usize));
             // Shorter by more than the typos allowed, it cannot be within them.
             if candidate.len() + usize::from(max_typos) < chars.len() {
                 continue;
             }
             if let Some((typos, prefix)) = distance(&chars, &candidate, max_typos) {
-                found.push((w as u32, quality(typos, prefix)));
+                found.push((w, quality(typos, prefix)));
             }
         }
         found
