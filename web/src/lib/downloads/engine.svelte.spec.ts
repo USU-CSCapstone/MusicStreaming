@@ -448,6 +448,19 @@ describe('the download engine', () => {
 		});
 	});
 
+	describe('repairing', () => {
+		for (const decode of [false, true])
+			it(`fetches again a file the player had repaired${decode ? ' as undecodable' : ''}, asked by no one else`, async () => {
+				await started();
+				await pinned();
+				await until(all('done'));
+				expect(await h.repair('1', '1001', '"a1001-0"', decode)).toBe('repaired');
+				expect(await h.hasAudio('1', '1001')).toBe(false);
+				await until(all('done'));
+				expect(await h.hasAudio('1', '1001')).toBe(true);
+			});
+	});
+
 	describe('a key that is not the files’ own', () => {
 		/** Album 101 downloaded, then the device stopped with its sidecar's check value `check`. */
 		async function downloaded(check?: string) {
