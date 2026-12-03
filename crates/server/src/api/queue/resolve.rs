@@ -23,7 +23,8 @@ use crate::db::{Database, reaches};
 /// library, whether or not it exists, so no one learns what a library they cannot reach holds
 /// (`requirements/users.md` §10). A recipe's filters can only be tags, at most `MAX_TAGS`, or the
 /// call is refused, `422`. A playlist recipe resolves only the caller's own playlist in the
-/// library: another account's, or one that does not exist, is `404`. A start or add must treat an
+/// library: another account's, or one that does not exist, is `404`, and so is a search recipe
+/// narrowed to one. A start or add must treat an
 /// empty list as it does one sent. Gives the recipe as stored beside the IDs, which for a
 /// playlist records the version read.
 pub async fn resolve(

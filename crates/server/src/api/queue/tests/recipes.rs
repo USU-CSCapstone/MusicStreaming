@@ -358,13 +358,16 @@ async fn a_search_within_what_is_not_there_resolves_to_nothing() {
         let recipe = json!({ "type": "search", "q": "song", "within": within });
         assert!(resolved(&state, &recipe).await.is_empty(), "{within}");
     }
-    // A playlist that is not the caller's own is not found, as a playlist recipe's is.
-    let recipe: Recipe =
-        serde_json::from_value(json!({ "type": "search", "q": "song", "within": "playlist:999" }))
-            .unwrap();
-    let caller = Caller { user: 1, device: 1, admin: true, owner: true };
-    let problem = resolve(&state.db, &state.indexes, &caller, Id(1), &recipe).await.unwrap_err();
-    assert_eq!(serde_json::to_value(problem).unwrap()["code"], "not_found");
+    // A playlist that is not the caller's own is not found, as a playlist recipe's is, and nor is
+    // one that names no ID.
+    for within in ["playlist:999", "playlist:abc"] {
+        let recipe = json!({ "type": "search", "q": "song", "within": within });
+        let recipe: Recipe = serde_json::from_value(recipe).unwrap();
+        let caller = Caller { user: 1, device: 1, admin: true, owner: true };
+        let problem =
+            resolve(&state.db, &state.indexes, &caller, Id(1), &recipe).await.unwrap_err();
+        assert_eq!(serde_json::to_value(problem).unwrap()["code"], "not_found", "{within}");
+    }
 }
 
 #[tokio::test]

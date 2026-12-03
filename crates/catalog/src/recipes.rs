@@ -20,7 +20,7 @@ use crate::playlists::{self, ItemsError};
 use crate::tag_filter::{TagFilter, Tags};
 use crate::time::rfc3339;
 use crate::tracks::{self, TrackOrder, TrackSort};
-use crate::within::{Held, Within};
+use crate::within::{Held, Within, names_playlist};
 use crate::{AnyId, Invalid, hidden, search};
 
 /// How a source's list is made, as a request sends it: the spec's `QueueRecipe` without
@@ -180,7 +180,8 @@ fn names(sort: TrackSort, order: Order) -> (String, String) {
 /// missing track stays in place, as in a view. A playlist recipe resolves only `user`'s own
 /// playlist in the library, as the playlist endpoints find it: `None` if it is not theirs or does
 /// not exist, and [`ItemsError::Incomplete`] if it is filtered or sorted and an item's track row is
-/// absent. `ranked` is called only for a search recipe, with its `q`, and gives the IDs of the
+/// absent. A search recipe narrowed to a playlist is `None` alike, where the playlist is not
+/// theirs, is not there, or names no ID. `ranked` is called only for a search recipe, with its `q`, and gives the IDs of the
 /// library's tracks that match it, best first and only those that carry the tags, from the search
 /// index, which the catalog does not hold; a sorted search recipe, which sorts them as its Songs
 /// tab does, needs them in no order. `held` is called only for a search recipe narrowed to a
@@ -218,7 +219,9 @@ pub fn resolve<H: Borrow<Held>>(
             // is not theirs to read, as a playlist recipe's is not.
             let held = match within.as_deref().map(Within::parse).transpose()? {
                 None => None,
-                // An ID that is no ID names nothing there is.
+                // An ID that is no ID names nothing there is, and a playlist it names is not
+                // theirs.
+                Some(None) if within.as_deref().is_some_and(names_playlist) => return Ok(None),
                 Some(None) => Some(None),
                 Some(Some(within)) => match held(within)? {
                     Some(held) => Some(Some(held)),
