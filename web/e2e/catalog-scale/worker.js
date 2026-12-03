@@ -385,12 +385,15 @@ const SWEEP_MIN = 500;
 const SWEEP_MAX = 50_000;
 const RECONCILE_CHUNK = 100;
 const RECONCILE_MAX = 500;
+/** The rows the start repair reads, and the files it looks up, at a time (`engine.ts`). */
+const REPAIR_SLICE = 2000;
 
 /**
  * Measures how long the downloads' work holds the worker on `import.db`, with a sidecar attached as
- * the sync does: a start with nothing pinned, sweeps with mixed pins, a library pin's sweep, and
- * the reconcile after a slice of 500 tracks, with mixed pins and with the library pinned and every
- * touched track's row to insert again (the worst case).
+ * the sync does: a start with nothing pinned, sweeps with mixed pins, a library pin's sweep, the
+ * reconcile after a slice of 500 tracks, with mixed pins and with the library pinned and every
+ * touched track's row to insert again (the worst case), the start repair's reads, `followPins` with
+ * 2,000 album pins, and a like with a pinned 10,000-track Liked Songs.
  */
 async function downloadsPhase(rows, library) {
 	const section = 'downloads on import.db';
@@ -494,6 +497,77 @@ async function downloadsPhase(rows, library) {
 		[section, 'sweep, library pinned, steady', holdsRow(await sweep())]
 	);
 	await reconciles('500 touched tracks, library pinned, every row inserted', [3, 4, 5], true);
+
+	// The start repair's reads, every row held whole: the rows a page at a time, as the engine
+	// reads them against the files listed, and the rows of a shard's worth of files.
+	catalog.sql("UPDATE dl.downloads SET state = 'done', size = 1000, bytes = 1000, etag = 'e'");
+	const pages = [];
+	let held = 0;
+	for (let after = '0'; ;) {
+		const before = now();
+		const page = JSON.parse(catalog.doneAfter(after, REPAIR_SLICE));
+		pages.push(now() - before);
+		if (page.length === 0) break;
+		held += page.length;
+		after = page.at(-1).track;
+		await new Promise((resolve) => setTimeout(resolve));
+	}
+	const files = ids('listTracks', REPAIR_SLICE);
+	rows.push(
+		[section, `start repair: ${held} rows held whole, ${REPAIR_SLICE} a read`, holdsRow(pages)],
+		[section, 'start repair: total of the reads', ms(pages.reduce((sum, took) => sum + took, 0))],
+		[
+			section,
+			`start repair: the rows of ${files.length} files`,
+			timed(() => catalog.untracked(files), 20)
+		]
+	);
+
+	// `followPins` with 2,000 album pins, as each library slice and each settle runs it.
+	for (const id of ids('listAlbums', 2000)) catalog.pin('album', id, Date.now());
+	rows.push(
+		[
+			section,
+			'follow 2,000 album pins (and the rest), in a slice',
+			timed(() => catalog.followPins(false, Date.now()), 10)
+		],
+		[
+			section,
+			'follow 2,000 album pins (and the rest), settled',
+			timed(() => catalog.followPins(true, Date.now()), 10)
+		]
+	);
+
+	// A like with a pinned 10,000-track Liked Songs: every write but a search's marks the scope
+	// before it and reconciles the difference after it, as `sync.ts`'s `mutate` does.
+	const liked = 900_001;
+	catalog.sql(
+		`INSERT INTO playlists (id, library_id, user_id, kind, title, folded, sort_key, pinned,
+			created_at, modified_at, track_count)
+		 VALUES (${liked}, ${library}, 1, 'liked', 'Liked Songs', 'liked songs', x'6c', 1, 0, 0, 10000);
+		 INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at)
+		 SELECT ${liked}, row_number() OVER (ORDER BY id), library_id, id, 0 FROM tracks
+		 WHERE library_id = ${library} AND id NOT IN (${files.join(',')}) ORDER BY id LIMIT 10000`
+	);
+	catalog.pin('playlist', String(liked), Date.now());
+	const likes = { mark: [], apply: [], reconcile: [] };
+	for (const [i, track] of files.slice(-10).entries()) {
+		let before = now();
+		catalog.scopeMark();
+		likes.mark.push(now() - before);
+		before = now();
+		const call = { id: `like/${i}`, name: 'like', args: { trackId: track }, at: Date.now() };
+		catalog.applyCalls('1', library, JSON.stringify([call]), false);
+		likes.apply.push(now() - before);
+		before = now();
+		while (catalog.scopeReconcile(RECONCILE_MAX) > 0);
+		likes.reconcile.push(now() - before);
+	}
+	rows.push(
+		[section, 'a like, Liked Songs (10,000) pinned: mark', holdsRow(likes.mark)],
+		[section, 'a like, Liked Songs (10,000) pinned: the write', holdsRow(likes.apply)],
+		[section, 'a like, Liked Songs (10,000) pinned: reconcile', holdsRow(likes.reconcile)]
+	);
 	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
 	catalog.free();
 }
