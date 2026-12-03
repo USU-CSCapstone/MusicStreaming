@@ -2,9 +2,13 @@
 // `loggedIn` is off.
 
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { type BrowserContext, type Page, test as base } from '@playwright/test';
-import { PROTOCOL } from '../src/lib/catalog/protocol';
-import { type Launched, type Server, launch, populate, startServer } from './server';
+import { PROTOCOL, type Progress } from '../src/lib/catalog/protocol';
+import { RUN_ENV, type Launched, type Server, launch, populate, startServer } from './server';
 
 export { expect } from '@playwright/test';
 
@@ -84,6 +88,95 @@ export const onDevice = (page: Page, library: string) =>
 			}),
 		{ library, protocol: PROTOCOL }
 	);
+
+/** How the catalog's owner says the downloads are going, or null if it has not said. */
+export const downloadProgress = (page: Page) =>
+	page.evaluate(
+		(protocol) =>
+			new Promise<Progress | null>((resolve) => {
+				const channel = new BroadcastChannel('jewelcase-catalog');
+				const timer = setTimeout(() => (channel.close(), resolve(null)), 1000);
+				channel.onmessage = ({ data }) => {
+					if (data.type !== 'progress') return;
+					clearTimeout(timer);
+					channel.close();
+					resolve(data.progress);
+				};
+				channel.postMessage({ protocol, type: 'who' });
+			}),
+		PROTOCOL
+	);
+
+/** Turns the downloads flag on in every page of `context`, before the app reads it. */
+export const downloadsOn = (context: BrowserContext) =>
+	context.addInitScript(() => localStorage.setItem('jewelcase.downloads', '1'));
+
+/** The bytes of the OPFS file at `names` (directories, then the file), or null if there is none. */
+export const opfsFile = async (page: Page, names: string[]) => {
+	const bytes = await page.evaluate(async (names) => {
+		let dir = await navigator.storage.getDirectory();
+		try {
+			for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+			const file = await (await dir.getFileHandle(names.at(-1)!)).getFile();
+			return [...new Uint8Array(await file.arrayBuffer())];
+		} catch (error) {
+			if ((error as DOMException).name === 'NotFoundError') return null;
+			throw error;
+		}
+	}, names);
+	return bytes && Buffer.from(bytes);
+};
+
+/** An audio request the server answered, with the `Range` it asked for and the body bytes it got. */
+export type AudioRequest = { range: string | null; served: number };
+
+/**
+ * Sends the audio requests of `context`, signed in to `server`, there through a proxy, which
+ * records each one; the first answer stops after `hold` bytes of its body, sent once the engine's
+ * progress can tell of them, and never ends, as a network that stalls. Closed with the context.
+ */
+export async function proxyAudio(context: BrowserContext, server: string, hold = Infinity) {
+	const requests: AudioRequest[] = [];
+	// Firefox sends a request routed to another origin as a cross-origin one: without the session's
+	// cookie, and reading only the headers the answer allows it to.
+	const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
+	const proxy = createServer((incoming, outgoing) => {
+		const seen: AudioRequest = { range: incoming.headers.range ?? null, served: 0 };
+		const held = requests.push(seen) === 1 ? hold : Infinity;
+		const headers = { ...incoming.headers, cookie: incoming.headers.cookie ?? cookie };
+		request(`${server}${incoming.url}`, { headers }, (answer) => {
+			outgoing.writeHead(answer.statusCode!, {
+				...answer.headers,
+				'access-control-allow-origin': incoming.headers.origin ?? '*',
+				'access-control-allow-credentials': 'true',
+				'access-control-expose-headers': Object.keys(answer.headers).join(', ')
+			});
+			if (held === Infinity) {
+				answer.on('data', (chunk: Buffer) => (seen.served += chunk.length));
+				answer.pipe(outgoing);
+				return;
+			}
+			const chunks: Buffer[] = [];
+			answer.on('data', (chunk: Buffer) => chunks.push(chunk));
+			// The engine tells its progress at most every 250 ms after the file begins.
+			answer.on('end', () =>
+				setTimeout(() => {
+					const body = Buffer.concat(chunks).subarray(0, held);
+					seen.served = body.length;
+					outgoing.write(body);
+				}, 500)
+			);
+		}).end();
+	});
+	await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+	const { port } = proxy.address() as AddressInfo;
+	context.on('close', () => (proxy.closeAllConnections(), proxy.close()));
+	await context.route('**/tracks/*/audio?*', (route) => {
+		const { pathname, search } = new URL(route.request().url());
+		return route.continue({ url: `http://127.0.0.1:${port}${pathname}${search}` });
+	});
+	return requests;
+}
 
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
 export const go = (page: Page, path: string) =>
@@ -217,15 +310,22 @@ export const test = base.extend<
 			await Promise.all(settled.map((r) => r.status === 'fulfilled' && r.value.stop()));
 		}
 	},
-	device: async ({ browser, freshServer }, use) => {
+	device: async ({ browser, browserName, playwright, freshServer }, use) => {
 		const server = await populate(await freshServer());
-		const context = await browser.newContext({ baseURL: server.url, serviceWorkers: 'allow' });
+		const options = { baseURL: server.url, serviceWorkers: 'allow' } as const;
+		// WebKit's ordinary contexts keep nothing on disk, so they have no OPFS: it gets a profile.
+		const profile =
+			browserName === 'webkit' && mkdtempSync(join(process.env[RUN_ENV]!, 'profile-'));
+		const context = profile
+			? await playwright.webkit.launchPersistentContext(profile, options)
+			: await browser.newContext(options);
 		try {
-			const page = await context.newPage();
+			const page = context.pages()[0] ?? (await context.newPage());
 			await login(page, server.url, server.username, server.password);
 			await use({ server, context, page });
 		} finally {
 			await context.close();
+			if (profile) rmSync(profile, { recursive: true, force: true });
 		}
 	},
 	baseURL: async ({ server }, use) => use(server.url),
