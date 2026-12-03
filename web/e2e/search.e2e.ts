@@ -251,6 +251,12 @@ test('a search started from a playlist keeps to its songs', async ({ page, serve
 	await scope.getByRole('link', { name: 'In Road Trip' }).click();
 	await expect(songTitles(page)).toHaveText(['Signal Remix']);
 	await expect(tabs(page).getByRole('link')).toHaveText(['All', 'Songs']);
+	// Gone, it is no longer offered, and the search is everywhere.
+	const { library } = server.ids;
+	await server.api(`/libraries/${library}/playlists/${playlist}`, { method: 'DELETE' });
+	await page.reload();
+	await expect(songTitles(page)).toHaveCount(3);
+	await expect(scope).toHaveCount(0);
 	// A search started anywhere else offers nothing to keep to.
 	await page.goto('/albums');
 	await searchBox(page).pressSequentially('signal');
