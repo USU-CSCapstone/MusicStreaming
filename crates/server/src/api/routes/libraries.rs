@@ -5,8 +5,8 @@ use axum::routing::{delete, get, post, put};
 use tower_http::compression::CompressionLayer;
 
 use crate::api::{
-    AppState, albums, artists, audio, catalog_snapshot, changes, hidden, images, libraries, lyrics,
-    playlists, recent_searches, search, tags, tracks, waveform,
+    AppState, albums, artists, audio, catalog_snapshot, changes, extras, hidden, images, libraries,
+    lyrics, playlists, recent_searches, search, tags, tracks, waveform,
 };
 
 /// Every route under `/libraries`.
@@ -57,6 +57,7 @@ pub fn router() -> Router<AppState> {
         .route("/libraries/{library_id}/images/{image_id}", get(images::get))
         .route("/libraries/{library_id}/tracks/{track_id}/lyrics", get(lyrics::get))
         .route("/libraries/{library_id}/tracks/{track_id}/waveform", get(waveform::get))
+        .route("/libraries/{library_id}/track-extras", get(extras::get))
         .route("/libraries/{library_id}/tracks/{track_id}/playback", get(audio::playback))
         .route("/libraries/{library_id}/tracks/{track_id}/audio", get(audio::audio))
         .route("/libraries/{library_id}/artists/{artist_id}", get(artists::get))

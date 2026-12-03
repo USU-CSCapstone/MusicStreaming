@@ -20,9 +20,18 @@ use crate::db::{Database, waveform};
 /// The spec's `Waveform`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Waveform {
+pub struct Waveform {
     point_count: usize,
     data: String,
+}
+
+impl Waveform {
+    /// The shaped waveform a stored blob holds, or `None` for no blob or one in a format this
+    /// server does not read.
+    pub(super) fn from_blob(blob: Option<&[u8]>) -> Option<Waveform> {
+        let points = shape_waveform(waveform::decode(blob?)?);
+        Some(Waveform { point_count: points.len(), data: BASE64.encode(&points) })
+    }
 }
 
 /// `getWaveform`: the track's shaped RMS levels, no content while it has no waveform this server
@@ -44,12 +53,8 @@ pub async fn get(
         })
         .await?;
     let blob = blob.ok_or_else(Problem::not_found)?;
-    Ok(match blob.as_deref().and_then(waveform::decode) {
-        Some(rms) => {
-            let points = shape_waveform(rms);
-            Json(Waveform { point_count: points.len(), data: BASE64.encode(&points) })
-                .into_response()
-        }
+    Ok(match Waveform::from_blob(blob.as_deref()) {
+        Some(waveform) => Json(waveform).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
     })
 }
