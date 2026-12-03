@@ -1,6 +1,7 @@
 //! Search: `search` and `searchSection` (`api/openapi.yaml`), over the core's index
 //! (`jewelcase_core::Index`), which each library keeps in memory (`indexes`).
 
+mod cache;
 mod indexes;
 mod tagged;
 mod within;

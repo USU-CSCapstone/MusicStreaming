@@ -7,13 +7,14 @@ use std::sync::Arc;
 use jewelcase_catalog::within::{Within, read};
 use rusqlite::Connection;
 
-use super::tagged::{Kept, Sets};
+use super::cache::FeedCache;
+use super::tagged::Sets;
 use crate::db::{Database, DbError};
 
 /// What containers hold, by library and container.
 #[derive(Default)]
 pub struct Containers {
-    kept: Kept<(i64, Within), Option<Sets>>,
+    kept: FeedCache<(i64, Within), Option<Sets>>,
 }
 
 impl Containers {
