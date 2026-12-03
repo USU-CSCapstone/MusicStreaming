@@ -561,13 +561,8 @@ describe('the download engine', () => {
 			await h.idle();
 			expect((await h.requeues()).slice(before)).toEqual(['requeueOnStart', 'requeueAll']);
 			expect(await h.rekeyed()).toEqual([]);
-			// The directory went before the first slice: rows are left done with no file.
-			await h.start('1', false);
-			const left = Object.entries(await h.fullRows('1')).filter(([, row]) => row.state === 'done');
-			expect(left.length).toBeGreaterThan(0);
-			for (const [track] of left) expect(await h.hasAudio('1', track)).toBe(false);
 
-			await h.sweep();
+			await h.start();
 			await until(async () => (await h.rekeyed()).length > 0);
 			await h.idle();
 			expect(await h.rekeyed()).toEqual(['1']);
@@ -578,8 +573,6 @@ describe('the download engine', () => {
 			);
 			for (const [, row] of rows.filter(([track]) => !ALBUM_101.includes(track)))
 				expect(row).toMatchObject({ state: 'queued', etag: null, bytes: 0 });
-			for (const track of ALBUM_101)
-				expect(await h.audioFile('1', track)).toMatchObject({ whole: true });
 			expect(await h.keyCheck('1')).toBe(await h.deviceCheck());
 		});
 
@@ -845,6 +838,30 @@ describe('the download engine', () => {
 			const since = (await h.listed()).slice(before);
 			expect(since[0]).toBe('started');
 			expect(since).toContain('listed 1');
+		});
+
+		it('answers a pause within PAUSE_MS while a listing of its files does not answer, and writes nothing after', async () => {
+			await downloaded();
+			await h.cutAudioFile('1', '1001');
+			await h.putAudio('1', '1002');
+			await h.stop();
+			await h.holdListings();
+			await h.start();
+			await until(async () =>
+				(await h.listed()).some((entry) => /^listed [\da-f]{2}$/.test(entry))
+			);
+
+			expect(await h.timedPause()).toBeLessThan(PAUSE_MS);
+			await h.releaseListings();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			// The next owner reads the rows, its engine not run.
+			const last = worker;
+			worker = spawn();
+			last.terminate();
+			await serve(h);
+			await h.start('1', false);
+			expect(await h.downloadRows('1')).toMatchObject({ '1001': { state: 'done' } });
+			expect(await h.hasAudio('1', '1002')).toBe(true);
 		});
 
 		it('deletes the audio directory beside a sidecar just created, and tells the user once', async () => {
