@@ -14,7 +14,7 @@ use jewelcase_catalog::search::{
     self, Hid, Keep, MUSIC, SEARCHED, Search, SearchResponse, SectionPage, SectionReading,
     SectionType, kinds, response, section_limit,
 };
-use jewelcase_catalog::within::Within;
+use jewelcase_catalog::within::{self as container, Within};
 use jewelcase_core::{Index, Kind, Union};
 use serde::Deserialize;
 
@@ -69,7 +69,7 @@ pub async fn search(
             Ok::<_, rusqlite::Error>((Hid::read(conn, user, library, &tags)?, mine))
         })
         .await?;
-    let held = reached(within, held, &hid)?;
+    let held = container::reached(within, held, &hid).map_err(|_| Problem::not_found())?;
     let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
     let found = Union(&[&index, &mine])
         .search_within(&query.q, &kinds, limit, |kind, id| keep.keeps(kind, id));
@@ -129,7 +129,7 @@ pub async fn section(
         .read(move |conn| {
             let hid = Hid::read(conn, user, library, &filter)?;
             // Narrowed to a container, only what it holds; one out of reach is not found.
-            let Ok(held) = reached(within, held, &hid) else { return Ok(None) };
+            let Ok(held) = container::reached(within, held, &hid) else { return Ok(None) };
             let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
             let mine = if kind == Kind::Playlist {
                 search::mine(conn, user, library)?
@@ -151,35 +151,18 @@ fn container(within: Option<&str>) -> Result<Option<Within>, Problem> {
     within.map(|within| Within::parse(within)?.ok_or_else(Problem::not_found)).transpose()
 }
 
-/// What the container `within` holds in `library` as `user` reaches it, if a search is narrowed
-/// to one, kept while the library stays as it is ([`Containers`](within::Containers)).
+/// What the container `within` holds in `library`, if a search is narrowed to one and it is
+/// there, kept while the library stays as it is ([`Containers`](within::Containers)): for anyone,
+/// until [`reached`](container::reached) makes it the caller's.
 async fn held(
     db: &Database,
     indexes: &Indexes,
     user: i64,
     library: i64,
     within: Option<Within>,
-) -> Result<Option<Option<Sets>>, Problem> {
-    match within {
-        Some(within) => Ok(Some(indexes.containers.get(db, user, library, within).await?)),
-        None => Ok(None),
-    }
-}
-
-/// What a container holds, if the search is narrowed to one: `404` where it is out of reach, as
-/// one not there is, or one the caller hid whole, as `hid` says (`requirements/users.md` §10).
-fn reached(
-    within: Option<Within>,
-    held: Option<Option<Sets>>,
-    hid: &Hid,
 ) -> Result<Option<Sets>, Problem> {
-    match (within, held) {
-        (Some(within), Some(Some(held))) if !hid.contains(within.kind(), within.id()) => {
-            Ok(Some(held))
-        }
-        (Some(_), _) => Err(Problem::not_found()),
-        (None, _) => Ok(None),
-    }
+    let Some(within) = within else { return Ok(None) };
+    Ok(indexes.containers.get(db, user, library, within).await?)
 }
 
 /// How many of `library`'s tracks, albums, and artists match `q`, as a search counts them, in

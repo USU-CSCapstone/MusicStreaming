@@ -43,7 +43,7 @@ impl Within {
     }
 
     /// The kind of result the container is, which the caller may have hidden whole.
-    pub fn kind(self) -> Kind {
+    fn kind(self) -> Kind {
         match self {
             Within::Album(_) => Kind::Album,
             Within::Artist(_) => Kind::Artist,
@@ -53,27 +53,33 @@ impl Within {
     }
 
     /// Its ID.
-    pub fn id(self) -> i64 {
+    fn id(self) -> i64 {
         match self {
             Within::Album(id) | Within::Artist(id) | Within::Playlist(id) | Within::Tag(id) => id,
         }
     }
 }
 
-/// What `within` holds for `user`'s search, whose hidden rows `hid` says, or `None` if it is out
-/// of their reach, as one that is not there is: not in the library, not their own playlist, or an
-/// album, artist or tag every track of which they hid (`requirements/users.md` §10).
-pub fn reached(
-    conn: &Connection,
-    user: i64,
-    library: i64,
-    within: Within,
+/// A container out of the caller's reach, which a search treats as one that is not there: the
+/// server's `404` (`requirements/users.md` §10).
+#[derive(Debug, PartialEq, Eq)]
+pub struct OutOfReach;
+
+/// What a search narrowed to `within`, if it is, keeps to, for the caller whose hidden rows `hid`
+/// says: `held`, what the container holds as [`read`] reads it for anyone, or [`OutOfReach`] where
+/// it is not there (`held` is `None`: not in the library, or not their own playlist) or they hid it
+/// whole, an album, artist or tag every track of which they hid. `held` may be kept for every
+/// user, so this is the step that makes it the caller's. Not narrowed, there is nothing to keep to.
+pub fn reached<H>(
+    within: Option<Within>,
+    held: Option<H>,
     hid: &Hid,
-) -> rusqlite::Result<Option<Held>> {
-    if hid.contains(within.kind(), within.id()) {
-        return Ok(None);
+) -> Result<Option<H>, OutOfReach> {
+    let Some(within) = within else { return Ok(None) };
+    match held {
+        Some(held) if !hid.contains(within.kind(), within.id()) => Ok(Some(held)),
+        _ => Err(OutOfReach),
     }
-    read(conn, user, library, within)
 }
 
 /// The rows of each kind, in `Kind::ALL` order, that `within` holds in `library` as `user` reaches
