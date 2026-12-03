@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HEADER_BYTES, checkValue, crypt, readHeader } from './cipher';
 import type { Harness } from './fake-files-worker';
 import { path } from './files';
+import { artPath } from './art';
 import type { KeyRecord } from './key';
 
 /** What a test asks of a worker, each call answered when the worker is done. */
@@ -60,7 +61,10 @@ let key: KeyRecord;
 /** The plaintext of `raw`, a stored file, by its header and the key. */
 async function decrypt(raw: Uint8Array<ArrayBuffer>) {
 	const header = readHeader(raw.slice(0, HEADER_BYTES))!;
-	return { header, plain: await crypt(key.key, header.nonce, 0, raw.slice(HEADER_BYTES)) };
+	return {
+		header,
+		plain: await crypt(key.key, header.nonce, 0, raw.slice(HEADER_BYTES))
+	};
 }
 
 /** The ciphertext `bytes` make from byte 0 under `nonce`, as an uninterrupted download writes. */
@@ -114,7 +118,13 @@ describe('fetchInto', () => {
 		await h.fetch('7');
 		const begins = await h.begun();
 		expect(begins).toEqual([
-			{ etag: '"a"', total: LENGTH, type: 'audio/mpeg', writesBefore: 1, writesAfter: 1 }
+			{
+				etag: '"a"',
+				total: LENGTH,
+				type: 'audio/mpeg',
+				writesBefore: 1,
+				writesAfter: 1
+			}
 		]);
 	});
 
@@ -128,7 +138,10 @@ describe('fetchInto', () => {
 		const before = await h.raw('7');
 		const [{ etag, total }] = await h.begun();
 
-		expect(await h.fetch('7', { etag, total })).toEqual({ size: LENGTH, etag: '"a"' });
+		expect(await h.fetch('7', { etag, total })).toEqual({
+			size: LENGTH,
+			etag: '"a"'
+		});
 		expect(await h.asked()).toEqual([null, `bytes=${cut}-`]);
 		const raw = await h.raw('7');
 		expect(raw.slice(0, HEADER_BYTES)).toEqual(before.slice(0, HEADER_BYTES));
@@ -149,7 +162,10 @@ describe('fetchInto', () => {
 
 		expect(await h.fetch('7', { etag, total })).toBe('restarted');
 		expect(await h.size('7')).toBe(0);
-		expect(await h.fetch('7', { etag, total })).toEqual({ size: LENGTH, etag: '"b"' });
+		expect(await h.fetch('7', { etag, total })).toEqual({
+			size: LENGTH,
+			etag: '"b"'
+		});
 		expect(await h.asked()).toEqual([null, 'bytes=40000-', null]);
 		const { header, plain } = await decrypt(await h.raw('7'));
 		expect(header.nonce).not.toEqual(old);
@@ -186,7 +202,10 @@ describe('fetchInto', () => {
 		const changed = source(30_000);
 		await h.serve(changed, '"b"');
 		await h.ignoreNextRange();
-		expect(await h.fetch('7', { etag, total })).toEqual({ size: 30_000, etag: '"b"' });
+		expect(await h.fetch('7', { etag, total })).toEqual({
+			size: 30_000,
+			etag: '"b"'
+		});
 		expect(await h.size('7')).toBe(30_000);
 		const { header, plain } = await decrypt(await h.raw('7'));
 		expect(header.nonce).not.toEqual(old);
@@ -205,10 +224,16 @@ describe('fetchInto', () => {
 		await h.serve(source(), '"a"');
 		await h.cutAt(40_000);
 		await h.fetch('7');
-		expect(await h.fetch('7', { total: LENGTH })).toEqual({ size: LENGTH, etag: '"a"' });
+		expect(await h.fetch('7', { total: LENGTH })).toEqual({
+			size: LENGTH,
+			etag: '"a"'
+		});
 		await h.cutAt(40_000);
 		await h.fetch('8');
-		expect(await h.fetch('8', { etag: '"a"' })).toEqual({ size: LENGTH, etag: '"a"' });
+		expect(await h.fetch('8', { etag: '"a"' })).toEqual({
+			size: LENGTH,
+			etag: '"a"'
+		});
 		expect(await h.asked()).toEqual([null, null, null, null]);
 	});
 
@@ -227,7 +252,10 @@ describe('fetchInto', () => {
 		const [{ etag, total }] = await h.begun();
 		const other = await newKey();
 		await h.open(other);
-		expect(await h.fetch('7', { etag, total })).toEqual({ size: LENGTH, etag: '"a"' });
+		expect(await h.fetch('7', { etag, total })).toEqual({
+			size: LENGTH,
+			etag: '"a"'
+		});
 		expect(await h.asked()).toEqual([null, null]);
 		const raw = await h.raw('7');
 		const header = readHeader(raw.slice(0, HEADER_BYTES))!;
@@ -247,7 +275,10 @@ describe('fetchInto', () => {
 		it('is whole with the same ETag and total and every byte held', async () => {
 			const recorded = await whole();
 			const writes = (await h.written()).length;
-			expect(await h.fetch('7', recorded)).toEqual({ size: LENGTH, etag: '"a"' });
+			expect(await h.fetch('7', recorded)).toEqual({
+				size: LENGTH,
+				etag: '"a"'
+			});
 			expect((await h.asked()).at(-1)).toBe(`bytes=${LENGTH}-`);
 			expect((await h.written()).length).toBe(writes);
 			expect(await h.size('7')).toBe(LENGTH);
@@ -293,7 +324,9 @@ describe('fetchInto', () => {
 		const [{ etag, total }] = await h.begun();
 		const writes = (await h.written()).length;
 		await h.serve(bytes, null);
-		expect(await h.fetch('7', { etag, total })).toEqual({ error: 'Unverifiable' });
+		expect(await h.fetch('7', { etag, total })).toEqual({
+			error: 'Unverifiable'
+		});
 		expect((await h.written()).length).toBe(writes);
 		expect(await h.size('7')).toBe(40_000);
 	});
@@ -329,13 +362,18 @@ describe('fetchInto', () => {
 		expect(await h.size('7')).toBe(30_000);
 		const [{ etag, total }] = await h.begun();
 		await h.fullAt(Infinity);
-		expect(await h.fetch('7', { etag, total })).toEqual({ size: LENGTH, etag: '"a"' });
+		expect(await h.fetch('7', { etag, total })).toEqual({
+			size: LENGTH,
+			etag: '"a"'
+		});
 		expect((await decrypt(await h.raw('7'))).plain).toEqual(bytes);
 	});
 
 	it('leaves no open handle and keeps the bytes held when aborted', async () => {
 		await h.serve(source(), '"a"');
-		expect(await h.fetch('7', {}, { abortAt: 20_000 })).toEqual({ error: 'AbortError' });
+		expect(await h.fetch('7', {}, { abortAt: 20_000 })).toEqual({
+			error: 'AbortError'
+		});
 		expect(await h.reopen('7')).toBe(true);
 		expect(await h.size('7')).toBeGreaterThanOrEqual(20_000);
 	});
@@ -346,7 +384,9 @@ describe('fetchInto', () => {
 		await h.fetch('7');
 		const [{ etag, total }] = await h.begun();
 		await h.ignoreNextRange();
-		expect(await h.fetch('7', { etag, total }, { abortAt: 0 })).toEqual({ error: 'AbortError' });
+		expect(await h.fetch('7', { etag, total }, { abortAt: 0 })).toEqual({
+			error: 'AbortError'
+		});
 		expect(await h.size('7')).toBe(40_000);
 	});
 
@@ -405,6 +445,7 @@ describe('removing', () => {
 		]) {
 			await h.fetch(track, {}, { library });
 		}
+		for (const library of ['1', '2']) await h.writeArt(library, '40', 256, source(300));
 	});
 
 	it('deletes one file', async () => {
@@ -413,20 +454,77 @@ describe('removing', () => {
 		expect(await h.size('8')).toBe(1000);
 	});
 
-	it("deletes a library in one recursive call and leaves another library's files", async () => {
+	it("deletes a library's audio and art in one recursive call each and leaves another library's", async () => {
 		const before = await h.removed();
 		await h.removeLibrary('1');
-		expect((await h.removed()) - before).toBe(1);
+		expect((await h.removed()) - before).toBe(2);
 		expect(await h.size('7')).toBeNull();
 		expect(await h.size('8')).toBeNull();
+		expect(await h.artRaw('1', '40', 256)).toBeNull();
 		expect(await h.size('7', '2')).toBe(1000);
+		expect(await h.artRaw('2', '40', 256)).not.toBeNull();
 		expect(await h.listed()).toEqual({ users: ['1'], libraries: ['2'] });
 	});
 
-	it("deletes a user's files in one recursive call", async () => {
+	it("deletes a user's audio and art in one recursive call each", async () => {
 		const before = await h.removed();
 		await h.removeUser();
-		expect((await h.removed()) - before).toBe(1);
+		expect((await h.removed()) - before).toBe(2);
 		expect(await h.listed()).toEqual({ users: [], libraries: [] });
+		expect(await h.artRaw('2', '40', 256)).toBeNull();
+	});
+});
+
+describe('art', () => {
+	it('puts both renditions of a key in its shard, named by key and size', () => {
+		const [art, user, library, shard, name] = artPath('1', '2', 'm1-2-3-4', 1024);
+		expect([art, user, library, name]).toEqual(['art', '1', '2', 'm1-2-3-4-1024']);
+		expect(shard).toBe(path('1', '2', 'm1-2-3-4')[3]);
+		expect(artPath('1', '2', 'm1-2-3-4', 256)[3]).toBe(shard);
+	});
+
+	it('stores an image whole as ciphertext that decrypts to it, with its media type and check value', async () => {
+		const bytes = source(5000);
+		expect(await h.writeArt('1', '40', 256, bytes, 'image/webp')).toBe(HEADER_BYTES + 5000);
+		const raw = (await h.artRaw('1', '40', 256))!;
+		expect(raw.slice(HEADER_BYTES)).not.toEqual(bytes);
+		const { header, plain } = await decrypt(raw);
+		expect(plain).toEqual(bytes);
+		expect(header).toMatchObject({ type: 'image/webp', check: key.check });
+		// Written again, it takes a fresh nonce and holds the new image alone.
+		const smaller = source(100);
+		await h.writeArt('1', '40', 256, smaller);
+		const again = await decrypt((await h.artRaw('1', '40', 256))!);
+		expect(again.plain).toEqual(smaller);
+		expect(again.header.nonce).not.toEqual(header.nonce);
+	});
+
+	it('answers the smallest rendition held at least the size asked, else the largest', async () => {
+		const [small, large] = [source(300), source(900)];
+		await h.writeArt('1', '40', 256, small);
+		await h.writeArt('1', '40', 1024, large);
+		for (const [size, bytes] of [
+			[1, small],
+			[256, small],
+			[257, large],
+			[1024, large],
+			[3000, large]
+		] as const) {
+			expect(await h.heldArt('1', '40', size)).toEqual({
+				bytes,
+				type: 'image/jpeg'
+			});
+		}
+		expect(await h.heldArt('1', '41', 256)).toBeNull();
+		expect(await h.heldArt('1', '../40', 256)).toBeNull();
+	});
+
+	it('reports a quota error as full, and throws for a media type the header cannot hold', async () => {
+		await h.fullAt(10);
+		expect(await h.writeArt('1', '40', 256, source(300))).toBe('full');
+		await h.fullAt(1_000_000, true);
+		expect(await h.writeArt('1', '40', 256, source(300), 'x'.repeat(100))).toEqual({
+			error: 'RangeError'
+		});
 	});
 });

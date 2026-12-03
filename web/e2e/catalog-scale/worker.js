@@ -743,6 +743,54 @@ async function extrasPhase(rows) {
 	);
 }
 
+/** The rows a slice of the art recompute gathers, and the keys a slice of its settle reads. */
+const ART_GATHER = 1000;
+const ART_SETTLE = 2000;
+
+/**
+ * Measures the art recompute as the engine runs it on `import.db` with the library pinned and swept
+ * (500,000 rows): the rows' artwork gathered `ART_GATHER` rows a slice, then the wanted set settled
+ * `ART_SETTLE` keys a slice, with a yield after each. First with every key to insert, then steady.
+ */
+async function artPhase(rows, library) {
+	const section = 'art recompute on import.db, library pinned';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	catalog.attachDownloads('dl-art.db');
+	catalog.pin('library', library, Date.now());
+	for (let from = 0n; from !== undefined;) from = catalog.sweep(library, from, 50_000, Date.now());
+	/** Calls `step` with what it last answered until that is undefined, timing each and yielding. */
+	const slices = async (step) => {
+		const holds = [];
+		let at;
+		do {
+			const before = now();
+			at = step(at);
+			holds.push(now() - before);
+			await new Promise((resolve) => setTimeout(resolve));
+		} while (at !== undefined);
+		return holds;
+	};
+	for (const run of ['first, every key inserted', 'steady']) {
+		const begun = now();
+		const gathered = await slices((from) => catalog.gatherArt(from ?? 0n, ART_GATHER));
+		const settled = await slices((after) => catalog.settleArt(after ?? '', ART_SETTLE));
+		rows.push(
+			[section, `${run}: gather, ${ART_GATHER} rows a slice`, holdsRow(gathered)],
+			[section, `${run}: settle, ${ART_SETTLE} keys a slice`, holdsRow(settled)],
+			[section, `${run}: whole, yields included`, ms(now() - begun)]
+		);
+	}
+	rows.push([
+		section,
+		'art keys wanted',
+		catalog.value('SELECT count(*) FROM dl.art WHERE wanted = 1')
+	]);
+	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
+	catalog.free();
+}
+
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */
 self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 	const rows = [];
@@ -764,6 +812,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await repairPhase(rows, library);
 		} else if (phase === 'extras') {
 			await extrasPhase(rows);
+		} else if (phase === 'art') {
+			await artPhase(rows, library);
 		} else {
 			await queryPhase(rows, db, spawned, library);
 		}
