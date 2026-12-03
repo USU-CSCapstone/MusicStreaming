@@ -631,22 +631,6 @@ export class Harness {
 		}
 	}
 
-	/** Whether `track`'s file of `library` can be opened for writing, as only one worker can. */
-	async audioFree(library: string, track: string) {
-		const names = path('1', library, track);
-		let dir = await navigator.storage.getDirectory();
-		for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
-		const handle = (await dir.getFileHandle(names.at(-1)!)) as unknown as {
-			createSyncAccessHandle(): Promise<{ close(): void }>;
-		};
-		try {
-			(await createAccess.call(handle)).close();
-			return true;
-		} catch {
-			return false;
-		}
-	}
-
 	/** Refuses every audio file's handle as held for `ms` from the first try at one. */
 	holdAudioHandles(ms: number) {
 		this.audioHandles.busyMs = ms;

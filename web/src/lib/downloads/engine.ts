@@ -6,7 +6,7 @@
 // network or the device can cause pauses the whole queue and leaves the row as it was.
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
-import type { Progress } from '$lib/catalog/protocol';
+import type { PauseReason, Progress } from '$lib/catalog/protocol';
 import { AudioFiles, Unverifiable } from './files';
 import { loadKey, type KeyRecord } from './key';
 
@@ -41,10 +41,8 @@ export function retryAfterMs(response: Response, fallback: number) {
 	return seconds >= 0 ? seconds * 1000 : fallback;
 }
 
-/** Why the queue is paused, as the page says it. */
-type Reason = 'server' | 'offline' | 'device';
 /** The queue stops: why, if the page is to be told, and in how many ms to go on unless asked first. */
-type Stop = { reason?: Reason; after?: number };
+type Stop = { reason?: PauseReason; after?: number };
 /** The counts of a library's downloads the progress reads. */
 type Totals = { wanted: number; wantedDone: number };
 
@@ -94,7 +92,7 @@ export class Engine {
 	/** The libraries whose rows left downloading were queued again and whose key was checked. */
 	#prepared = new Set<string>();
 	/** Why the queue is paused, if it is. */
-	#paused?: Reason;
+	#paused?: PauseReason;
 	/** The file being fetched, and the plaintext bytes it holds. */
 	#active = false;
 	#bytes = 0;

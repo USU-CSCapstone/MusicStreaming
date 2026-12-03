@@ -558,3 +558,19 @@ fn a_repair_keeps_a_decode_error_for_the_next_failure_to_find() {
     assert!(repair(&conn, 1, "e1").unwrap());
     assert_eq!(column(&conn, 1, "error"), "decode");
 }
+
+#[test]
+fn an_unwanted_row_whose_file_began_stays_for_the_deletion_pass() {
+    let stops: [fn(&Connection); 2] =
+        [|conn| requeue_on_start(conn).unwrap(), |conn| fail(conn, 3, "http 404", 0).unwrap()];
+    for stop in stops {
+        let conn = device();
+        pinned(&conn, Kind::Track, 3);
+        begin(&conn, 3).unwrap();
+        began(&conn, 3, "\"e\"", 1000).unwrap();
+        stop(&conn);
+        unpinned(&conn, Kind::Track, 3);
+        assert_eq!(unwanted(&conn, 10, i64::MAX, i64::MAX).unwrap(), [3]);
+        assert_totals(&conn);
+    }
+}
