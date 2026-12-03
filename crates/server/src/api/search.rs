@@ -58,7 +58,7 @@ pub async fn search(
     let limit = section_limit(&query.q, query.section_limit)?;
     let (kinds, with_lyrics) = match query.types.as_deref() {
         None => (SEARCHED.to_vec(), true),
-        Some(types) => names_and_lyrics(types)?,
+        Some(types) => kinds(types)?,
     };
     let within = parse_within(query.within.as_deref())?;
 
@@ -242,18 +242,6 @@ async fn lyric_section(
     let page = ranked.hits[start..end].to_vec();
     let matches = db.read(move |conn| lyrics::matches(conn, user, library, &page)).await?;
     Ok(SectionPage::lyrics(query.q, matches, next_cursor, ranked.hits.len()))
-}
-
-/// The spec's name for the lyrics section.
-const LYRICS: &str = "lyrics";
-
-/// The kinds of names to search for the comma-separated section `types`, and whether to search
-/// lyrics, which the catalog's [`kinds`] does not, since only the server searches them.
-fn names_and_lyrics(types: &str) -> Result<(Vec<Kind>, bool), Problem> {
-    let names: Vec<&str> = types.split(',').filter(|section| *section != LYRICS).collect();
-    let with_lyrics = names.len() < types.split(',').count();
-    let kinds = if names.is_empty() { Vec::new() } else { kinds(&names.join(","))? };
-    Ok((kinds, with_lyrics))
 }
 
 /// The container `within` names, if any: one that names nothing there could be is `404`, as one

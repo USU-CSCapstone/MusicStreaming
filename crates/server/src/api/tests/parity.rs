@@ -270,6 +270,10 @@ fn searches() -> Vec<Value> {
             searches.push(json!({ "q": q, "types": types, "sectionLimit": 1 }));
         }
     }
+    // Lyrics, which only the server searches, so a device has no section for them.
+    for types in ["lyrics,tracks", "lyrics"] {
+        searches.push(json!({ "q": "come", "types": types, "sectionLimit": 5 }));
+    }
     searches
 }
 
@@ -748,7 +752,10 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
         json!({ "section": "tracks", "q": "bome together", "sort": "name" }),
         json!({ "section": "tags", "q": "bock", "tagType": "genre" }),
         json!({ "section": "tags", "q": "rock" }),
-        json!({ "section": "lyrics", "q": "a" }),
+        // Lyrics, which only the server searches: none found, but what the server refuses.
+        json!({ "section": "lyrics", "q": "come" }),
+        json!({ "section": "lyrics", "q": "come", "sort": "name" }),
+        json!({ "section": "lyrics", "q": "come", "cursor": cursor }),
         json!({ "section": "songs", "q": "a" }),
         json!({ "section": "tracks", "q": "a", "cursor": cursor }),
         json!({ "section": "albums", "q": "" }),

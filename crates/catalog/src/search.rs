@@ -73,10 +73,10 @@ pub struct SectionPage {
     near_misses: Vec<String>,
 }
 
-/// What a `searchSection` names: one kind's matches, or a section that has none yet.
+/// What a `searchSection` names: one kind's matches, or lyrics.
 pub enum SectionType {
     Kind(Kind),
-    /// Lyrics, which are not indexed yet: [`Invalid`].
+    /// Lyrics, which only the server searches (`design/search.md` §2.6): a device finds none.
     Lyrics,
 }
 
@@ -676,26 +676,24 @@ pub fn section_limit(q: &str, section_limit: Option<usize>) -> Result<usize, Inv
     Ok(limit)
 }
 
-/// The kinds to search for the comma-separated section `types`. Lyrics are [`Invalid`] until they
-/// are indexed, as a list is for a filter it does not support yet.
-pub fn kinds(types: &str) -> Result<Vec<Kind>, Invalid> {
+/// The kinds of names to search for the comma-separated section `types`, and whether they ask
+/// for lyrics, which only the server searches (`design/search.md` §2.6): a device's search has no
+/// lyrics section either way.
+pub fn kinds(types: &str) -> Result<(Vec<Kind>, bool), Invalid> {
     let mut kinds = Vec::new();
+    let mut lyrics = false;
     for section in types.split(',') {
-        match section {
-            "lyrics" => return Err(Invalid("lyrics cannot be searched yet".to_owned())),
-            _ => {
-                let Some(kind) = SEARCHED.into_iter().find(|&kind| section_type(kind) == section)
-                else {
-                    return Err(Invalid(
-                        "types must be tracks, albums, artists, playlists, tags, or lyrics"
-                            .to_owned(),
-                    ));
-                };
-                kinds.push(kind);
+        match SectionType::named(section) {
+            Some(SectionType::Kind(kind)) => kinds.push(kind),
+            Some(SectionType::Lyrics) => lyrics = true,
+            None => {
+                return Err(Invalid(
+                    "types must be tracks, albums, artists, playlists, tags, or lyrics".to_owned(),
+                ));
             }
         }
     }
-    Ok(kinds)
+    Ok((kinds, lyrics))
 }
 
 /// For each kind in `Kind::ALL` order, the IDs of the rows of `library` of it that carry the
