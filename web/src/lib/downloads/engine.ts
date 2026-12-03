@@ -273,9 +273,17 @@ export class Engine {
 		const host = this.#host;
 		const audio = await host.audio();
 		const held = new Set<string>();
-		for await (const tracks of audio.held(host.user, id)) {
-			for (const track of tracks) held.add(track);
+		// One shard's listing can take seconds at scale: a pause does not wait for it.
+		const closed = new Promise<undefined>((resolve) =>
+			host.signal.addEventListener('abort', () => resolve(undefined), { once: true })
+		);
+		const listing = audio.held(host.user, id);
+		for (;;) {
 			if (host.signal.aborted) return false;
+			const next = await Promise.race([listing.next(), closed]);
+			if (!next) return false;
+			if (next.done) break;
+			for (const track of next.value) held.add(track);
 		}
 		const gone: { track: string; etag: string }[] = [];
 		for (let after = '0'; ;) {
