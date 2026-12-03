@@ -1634,6 +1634,21 @@ describe('the downloads asks', () => {
 		client.disconnect();
 	});
 
+	it('tells the user when the owner’s worker says a library’s downloads were lost with their sidecar', async () => {
+		toaster.dismiss();
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		workers[0].say({ type: 'lost', libraryId: '1' });
+		await vi.waitFor(() => expect(toaster.current).not.toBeNull());
+		expect(toaster.current?.message).toBe(
+			'Downloads of a music library were lost on this device: download them again to keep them.'
+		);
+		toaster.dismiss();
+		client.disconnect();
+	});
+
 	it('every tab holds the progress the owner’s worker says, and it re-runs no reader of what is on the device', async () => {
 		const b = browser();
 		const first = b.tab('first');

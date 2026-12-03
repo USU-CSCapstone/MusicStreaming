@@ -200,10 +200,10 @@ export type Options = {
 	 */
 	lost?: (libraryId: string) => Promise<void> | void;
 	/**
-	 * Told of each library whose sidecar was found damaged and replaced with an empty one: the
-	 * user's pins went with it, and what was downloaded for them is the caller's to delete.
+	 * Told of each library whose audio directory was deleted because its sidecar was just created
+	 * beside it, missing or replaced as damaged: the user's pins went with the old one (D22).
 	 */
-	downloadsLost?: (libraryId: string) => Promise<void> | void;
+	downloadsLost?: (libraryId: string) => void;
 	/**
 	 * Told of a library's pins found gone, each once: its entity was deleted with nothing to follow.
 	 * The page tells the user of them.
@@ -308,7 +308,7 @@ export class CatalogSync {
 	#online: () => boolean;
 	#changed: (libraryId: string, kinds: readonly Kind[]) => void;
 	#lost: (libraryId: string) => Promise<void> | void;
-	#downloadsLost: (libraryId: string) => Promise<void> | void;
+	#downloadsLost: (libraryId: string) => void;
 	#pinsGone: (libraryId: string, pins: { kind: string; id: string }[]) => void;
 	/** The libraries whose next sweep an unpin asked for, which stamps what it un-wants 0. */
 	#unpinned = new Set<string>();
@@ -408,6 +408,7 @@ export class CatalogSync {
 				if (this.#closed || this.sidecars.get(id) !== 'ok') return undefined;
 				return this.catalogs.get(id);
 			},
+			deletable: (id, unpinned) => this.deletable(id, unpinned),
 			get: (path, headers) => this.#get(path, headers),
 			unreachable: (error) => error instanceof Offline,
 			signal: this.#abort.signal,
@@ -420,6 +421,7 @@ export class CatalogSync {
 			audio: () => this.#files(),
 			progress,
 			rekeyed,
+			lost: (library) => this.#downloadsLost(library),
 			changed: (library) => this.#changed(library, ['downloads'])
 		});
 	}
@@ -461,7 +463,7 @@ export class CatalogSync {
 						// The attach opens a pool file, so not while a pool operation is under way.
 						await this.#queue;
 						this.catalogs.set(id, catalog);
-						this.#attach(id, catalog);
+						this.#attach(id, catalog, names);
 						this.#publish();
 					}
 					if (catalog || this.#outdated.has(id)) kept = file;
@@ -554,8 +556,10 @@ export class CatalogSync {
 	 */
 	async pin(library: string, kind: string, id: string, unpin = false) {
 		const catalog = await this.#sidecar(library);
-		if (unpin) catalog.unpin(kind, id);
-		else catalog.pin(kind, id, Date.now());
+		if (unpin) {
+			catalog.unpin(kind, id);
+			this.#engine.unpinned(library);
+		} else catalog.pin(kind, id, Date.now());
 		this.#changed(library, ['downloads']);
 		void this.#sweep(library, unpin).then(() => {
 			if (!this.#closed) this.#changed(library, ['downloads']);
@@ -1331,9 +1335,10 @@ export class CatalogSync {
 	 * which a closed worker leaves, or an apply or a rebase under way), while a sweep of it is asked
 	 * for or under way, and while the file holds a write of the device's own the server has not
 	 * answered. That is read from the file, not the log, which empties before the rebase that may
-	 * take the write back.
+	 * take the write back. With `unpinned`, as after an unpin, that last condition is left out: an
+	 * unpin is the user's own instruction, so it frees its space offline too (D52).
 	 */
-	deletable(id: string) {
+	deletable(id: string, unpinned = false) {
 		const catalog = this.catalogs.get(id);
 		return (
 			catalog !== undefined &&
@@ -1341,7 +1346,7 @@ export class CatalogSync {
 			catalog.applying(ACCOUNT) === undefined &&
 			!this.#applying.has(catalog) &&
 			!this.#runs.has(SWEEP(id)) &&
-			!catalog.unanswered()
+			(unpinned || !catalog.unanswered())
 		);
 	}
 
@@ -1630,10 +1635,10 @@ export class CatalogSync {
 
 	/**
 	 * Whether the damage library `id`'s file `catalog` reported is its sidecar's: if so, the
-	 * sidecar is deleted and an empty one attached in its place, and `downloadsLost` is told, since
-	 * the user's pins went with it. False where the damage is the file's own, which the caller
-	 * deletes; its sidecar stays for the new file. `known` says the sidecar's attach already found
-	 * it damaged.
+	 * sidecar is deleted and an empty one attached in its place, marked just created for the
+	 * download engine, since the user's pins went with it. False where the damage is the file's own,
+	 * which the caller deletes; its sidecar stays for the new file. `known` says the sidecar's
+	 * attach already found it damaged.
 	 */
 	async #sidecarDamaged(id: string, catalog: Catalog, known = false) {
 		const replaced = await this.#pool(async () => {
@@ -1643,23 +1648,29 @@ export class CatalogSync {
 			await storeRemove(sidecar);
 			await storeRemove(`${sidecar}-journal`);
 			// Not through `#attach`: a new file found damaged too is not replaced again and again.
-			this.sidecars.set(id, catalog.attachDownloads(sidecar));
+			const attached = catalog.attachDownloads(sidecar);
+			this.sidecars.set(id, attached);
+			if (attached === 'ok') catalog.setJustCreated(true);
 			this.#publish();
 			return true;
 		});
-		if (replaced) await this.#downloadsLost(id);
+		if (replaced) this.#download();
 		return replaced;
 	}
 
 	/**
 	 * Attaches library `id`'s sidecar to `catalog`, its file just opened or swapped in, and keeps
 	 * what that answered. Any other connection to the sidecar was freed first, in the same turn:
-	 * within one worker the pool's lock would not stop two writing it. A sidecar too damaged to
-	 * attach is replaced as one found damaged later is.
+	 * within one worker the pool's lock would not stop two writing it. A sidecar missing from
+	 * `names`, the pool's files read before, is created by the attach and marked so for the
+	 * download engine (D53). A sidecar too damaged to attach is replaced as one found damaged later
+	 * is.
 	 */
-	#attach(id: string, catalog: Catalog) {
-		const attached = catalog.attachDownloads(SIDECAR(this.#user, id));
+	#attach(id: string, catalog: Catalog, names: string[]) {
+		const sidecar = SIDECAR(this.#user, id);
+		const attached = catalog.attachDownloads(sidecar);
 		this.sidecars.set(id, attached);
+		if (attached === 'ok' && !names.includes(sidecar)) catalog.setJustCreated(true);
 		if (attached === 'damaged') {
 			this.#sidecarDamaged(id, catalog, true).catch((error) => this.#fail(error));
 		}
@@ -1744,7 +1755,8 @@ export class CatalogSync {
 	 */
 	async #install(id: string, forced: boolean) {
 		const existing = this.catalogs.get(id);
-		const generation = (await this.#names()).reduce((latest, name) => {
+		const names = await this.#names();
+		const generation = names.reduce((latest, name) => {
 			const match = FILE.exec(name);
 			return match?.[1] === id ? Math.max(latest, Number(match[2])) : latest;
 		}, 0);
@@ -1807,7 +1819,7 @@ export class CatalogSync {
 		// The old file lets go of the sidecar before the new one attaches it, in one turn.
 		this.catalogs.get(id)?.free();
 		this.catalogs.set(id, catalog);
-		this.#attach(id, catalog);
+		this.#attach(id, catalog, names);
 		// A new copy may bring a newer revision or lose a track, as a feed slice may.
 		void this.#sweep(id);
 		this.#noRoom.delete(id);
