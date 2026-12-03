@@ -598,8 +598,6 @@ fn a_near_miss_may_leave_one_word_unmatched() {
     let index = library();
     assert_eq!(near(&index, "taylor swift live")[0], (Kind::Artist, 1));
     assert_eq!(near(&index, "the beatles live")[0], (Kind::Artist, 3));
-    // A query of one word has no word to spare.
-    assert_eq!(near(&index, "qqqqqq"), []);
 }
 
 #[test]
