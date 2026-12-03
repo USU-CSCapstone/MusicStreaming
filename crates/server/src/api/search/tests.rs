@@ -395,7 +395,8 @@ async fn section_problems() {
 
     let (status, page) = json(&app, &format!("{base}/playlists?q=lullaby")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(page, json!({ "query": "lullaby", "items": [], "nextCursor": null, "total": 0 }));
+    let empty = json!({ "query": "lullaby", "items": [], "nextCursor": null, "total": 0, "nearMisses": [] });
+    assert_eq!(page, empty);
 }
 
 #[tokio::test]
@@ -982,6 +983,27 @@ async fn a_search_that_finds_nothing_offers_what_it_nearly_found() {
     // Nothing near anything, and a library with no music, offer nothing.
     assert_eq!(near_misses(&app, TOKEN, 1, "qqqqqqqq").await, Vec::<String>::new());
     assert_eq!(near_misses(&app, TOKEN, 3, "bome together").await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_section_that_finds_nothing_offers_what_it_nearly_found_of_its_own() {
+    let (_temp, _db, app) = app_with_catalog().await;
+    let near = async |uri: &str| {
+        let (status, body) = json(&app, &format!("/api/v1/libraries/1/search/{uri}")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["nearMisses"].clone()
+    };
+    assert_eq!(near("albums?q=abbey%20boad").await, json!(["Abbey Road"]));
+    // Of the section alone: Come Together is a song, and the sorted songs offer it too.
+    assert_eq!(near("albums?q=bome%20together").await, json!([]));
+    assert_eq!(near("tracks?q=bome%20together").await, json!(["Come Together"]));
+    assert_eq!(near("tracks?q=bome%20together&sort=name").await, json!(["Come Together"]));
+    // A tags section, of its type of tag alone: Rock is a genre.
+    assert_eq!(near("tags?q=bock&tagType=genre").await, json!(["Rock"]));
+    let moods = near("tags?q=bock&tagType=mood").await;
+    assert!(!moods.as_array().unwrap().contains(&json!("Rock")), "{moods}");
+    // Found, there is nothing to offer.
+    assert_eq!(near("albums?q=abbey").await, json!([]));
 }
 
 #[tokio::test]

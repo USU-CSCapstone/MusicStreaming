@@ -3146,6 +3146,13 @@ export interface components {
             /** @description Echo of `q`, as `SearchResponse` echoes it. */
             query: string;
             items: components["schemas"]["SearchResult"][];
+            /**
+             * @description When the section found nothing in a library with music, up to three names of what
+             *     it nearly found, as `SearchResponse`'s `nearMisses` are, of this section alone: a
+             *     tags section only of its `tagType` (`requirements/search.md` §8). Empty when
+             *     anything matched.
+             */
+            nearMisses: string[];
         };
         RecentSearch: {
             id: components["schemas"]["Id"];
