@@ -421,7 +421,7 @@ export class CatalogSync {
 			audio: () => this.#files(),
 			progress,
 			rekeyed,
-			lost: (library) => this.#downloadsLost(library),
+			downloadsLost: (library) => this.#downloadsLost(library),
 			changed: (library) => this.#changed(library, ['downloads'])
 		});
 	}

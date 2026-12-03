@@ -572,6 +572,105 @@ async function downloadsPhase(rows, library) {
 	catalog.free();
 }
 
+/** The files the repair phase lists, in two rounds: the first, then all. */
+const REPAIR_FILES = [50_000, 500_000];
+
+/** The shard directory of a track's file, as `files.ts`'s `path` names it. */
+function shardOf(track) {
+	let hash = 0;
+	for (let i = 0; i < track.length; i++) hash = (hash * 31 + track.charCodeAt(i)) & 0xff;
+	return hash.toString(16).padStart(2, '0');
+}
+
+/**
+ * Measures the start repair as the engine runs it (D58), at each of `REPAIR_FILES` files with a row
+ * held whole for each: the files' names listed a shard directory at a time, the rows read
+ * `REPAIR_SLICE` at a time with a yield after each, the two compared, and the files left asked
+ * for their rows. The whole is how long the library's downloads wait behind it at a start.
+ */
+async function repairPhase(rows, library) {
+	const section = 'start repair, names only';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	catalog.attachDownloads('dl-repair.db');
+	catalog.pin('library', library, Date.now());
+	for (let from = 0n; from !== undefined;) from = catalog.sweep(library, from, 50_000, Date.now());
+	const tracks = JSON.parse(
+		catalog.value(
+			'SELECT json_group_array(CAST(track_id AS TEXT)) FROM (SELECT track_id FROM dl.downloads ORDER BY track_id)'
+		)
+	);
+	const opfs = await navigator.storage.getDirectory();
+	let dir = opfs;
+	for (const name of ['audio', '1', library])
+		dir = await dir.getDirectoryHandle(name, { create: true });
+	const shards = new Map();
+	let made = 0;
+	for (const count of REPAIR_FILES) {
+		const createStart = now();
+		for (; made < count; made += 1000) {
+			await Promise.all(
+				tracks.slice(made, Math.min(count, made + 1000)).map(async (track) => {
+					const shard = shardOf(track);
+					if (!shards.has(shard))
+						shards.set(shard, dir.getDirectoryHandle(shard, { create: true }));
+					await (await shards.get(shard)).getFileHandle(track, { create: true });
+				})
+			);
+		}
+		catalog.sql(
+			`UPDATE dl.downloads SET state = 'done', size = 1000, bytes = 1000, etag = 'e'
+			 WHERE track_id <= ${tracks[count - 1]}`
+		);
+		const created = now() - createStart;
+
+		const start = now();
+		const held = new Set();
+		const listings = [];
+		let longestName = 0;
+		for await (const shard of dir.keys()) {
+			const before = now();
+			let last = before;
+			for await (const name of (await dir.getDirectoryHandle(shard)).keys()) {
+				held.add(name);
+				longestName = Math.max(longestName, now() - last);
+				last = now();
+			}
+			listings.push(now() - before);
+		}
+		const listed = now() - start;
+		const pages = [];
+		let gone = 0;
+		for (let after = '0'; ;) {
+			const before = now();
+			const page = JSON.parse(catalog.doneAfter(after, REPAIR_SLICE));
+			for (const row of page) if (!held.delete(row.track)) gone++;
+			pages.push(now() - before);
+			if (page.length === 0) break;
+			after = page.at(-1).track;
+			await new Promise((resolve) => setTimeout(resolve));
+		}
+		const files = [...held];
+		let untracked = 0;
+		for (let i = 0; i < files.length; i += REPAIR_SLICE)
+			untracked += catalog.untracked(files.slice(i, i + REPAIR_SLICE)).length;
+		const total = now() - start;
+		if (gone !== 0 || untracked !== 0)
+			throw new Error(`repair found ${gone} gone, ${untracked} untracked`);
+		rows.push(
+			[section, `${count} files: create them (setup, not the repair)`, ms(created)],
+			[section, `${count} files: list the names, ${listings.length} shards`, ms(listed)],
+			[section, `${count} files: a shard's listing`, holdsRow(listings)],
+			[section, `${count} files: the longest wait for one name`, ms(longestName)],
+			[section, `${count} files: read the done rows, ${REPAIR_SLICE} a read`, holdsRow(pages)],
+			[section, `${count} files: the downloads wait behind the repair`, ms(total)]
+		);
+	}
+	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
+	catalog.free();
+}
+
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */
 self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 	const rows = [];
@@ -589,6 +688,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await catchUpPhase(rows, library);
 		} else if (phase === 'downloads') {
 			await downloadsPhase(rows, library);
+		} else if (phase === 'repair') {
+			await repairPhase(rows, library);
 		} else {
 			await queryPhase(rows, db, spawned, library);
 		}

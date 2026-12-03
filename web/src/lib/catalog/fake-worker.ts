@@ -100,12 +100,13 @@ export class Harness {
 	eventLog: string[] = [];
 	/** When the sync said it started, and the audio directories listed, in order. */
 	listings: string[] = [];
-	/** How many rows the engine forgot, and how many reads of unwanted rows it made and found any. */
+	/** How many rows the engine forgot, and how many reads of unwanted rows it made. */
 	forgets = 0;
-	deleteSlices = 0;
 	deleteReads = 0;
-	/** What the next removal of an audio file does once it is done. */
-	afterRemoval?: () => void;
+	/** What the next removal of an audio file does once it is done, awaited before it resolves. */
+	afterRemoval?: () => unknown;
+	/** Whether the next `repair` of a row throws, as a tab closed just before it does. */
+	stopBeforeRepair = false;
 	/** How far the worker's `Date.now` is set ahead of the real time, in ms. */
 	skew = 0;
 	#sync: CatalogSync | undefined;
@@ -159,9 +160,9 @@ export class Harness {
 		this.eventLog = [];
 		this.listings = [];
 		this.forgets = 0;
-		this.deleteSlices = 0;
 		this.deleteReads = 0;
 		this.afterRemoval = undefined;
+		this.stopBeforeRepair = false;
 		this.skew = 0;
 		await forgetKeys();
 	}
@@ -264,19 +265,37 @@ export class Harness {
 		this.afterRemoval = () => void this.#sync!.mutate(library, calls);
 	}
 
-	/** Called once an audio file or directory is removed: does what a test asked. */
-	removed() {
-		const after = this.afterRemoval;
-		this.afterRemoval = undefined;
-		after?.();
+	/**
+	 * Pins the entity `id` of `kind` once the next file removal is done, and holds the removal until
+	 * the sweep that pin asks for is over, the library's deletion gate open again.
+	 */
+	pinAfterNextRemoval(library: string, kind: string, id: string) {
+		this.afterRemoval = async () => {
+			await this.#sync!.pin(library, kind, id);
+			const swept = () =>
+				this.#sync!.deletable(library) &&
+				this.#sync!.catalogs
+					.get(library)!
+					.value('SELECT count(*) FROM dl.downloads WHERE wanted = 0') === '0';
+			while (!swept()) await new Promise((resolve) => setTimeout(resolve, 10));
+		};
 	}
 
-	/**
-	 * How many rows the engine forgot, how many reads of unwanted rows it made, and how many found
-	 * any (a slice).
-	 */
+	/** Has the next `repair` of a row throw, as a tab closed after its file went does. */
+	stopBeforeNextRepair() {
+		this.stopBeforeRepair = true;
+	}
+
+	/** Called once an audio file or directory is removed: does what a test asked. */
+	async removed() {
+		const after = this.afterRemoval;
+		this.afterRemoval = undefined;
+		await after?.();
+	}
+
+	/** How many rows the engine forgot, and how many reads of unwanted rows it made. */
 	deletions() {
-		return { forgets: this.forgets, slices: this.deleteSlices, reads: this.deleteReads };
+		return { forgets: this.forgets, reads: this.deleteReads };
 	}
 
 	/** When the sync said it started, and the audio directories listed, in order. */
@@ -1270,18 +1289,23 @@ Catalog.prototype.requeueOnStart = function () {
 	return requeueOnStart.call(this);
 };
 
-// The harness counts the deletion pass's slices and notes the rows it forgets.
-const { unwanted, forget } = Catalog.prototype;
+// The harness counts the deletion pass's reads, notes the rows it forgets, and can stop a repair.
+const { unwanted, forget, repair } = Catalog.prototype;
 Catalog.prototype.unwanted = function (n, before, now) {
-	const tracks = unwanted.call(this, n, before, now);
 	harness.deleteReads++;
-	if (tracks.length > 0) harness.deleteSlices++;
-	return tracks;
+	return unwanted.call(this, n, before, now);
 };
 Catalog.prototype.forget = function (track) {
 	harness.forgets++;
 	harness.eventLog.push(`forgot ${track}`);
 	return forget.call(this, track);
+};
+Catalog.prototype.repair = function (track, etag) {
+	if (harness.stopBeforeRepair) {
+		harness.stopBeforeRepair = false;
+		throw new Error('stopped');
+	}
+	return repair.call(this, track, etag);
 };
 
 // The harness can set the worker's clock, and notes each listing of an audio directory (named by an
@@ -1300,5 +1324,5 @@ directory.values = function () {
 };
 directory.removeEntry = async function (name, options) {
 	await removeEntry.call(this, name, options);
-	if (/^\d+$/.test(name)) harness.removed();
+	if (/^\d+$/.test(name)) await harness.removed();
 };

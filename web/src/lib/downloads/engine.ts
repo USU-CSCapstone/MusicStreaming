@@ -87,7 +87,7 @@ export type Host = {
 	/** Told of a library whose files were written under another key and are fetched again. */
 	rekeyed(library: string): void;
 	/** Told of a library whose downloads were deleted with the pins they were for (D22). */
-	lost(library: string): void;
+	downloadsLost(library: string): void;
 	/** Told of a library whose download rows changed. */
 	changed(library: string): void;
 };
@@ -184,7 +184,7 @@ export class Engine {
 		const catalog = await host.catalog(id);
 		if (!catalog) return;
 		catalog.setJustCreated(false);
-		if (had) host.lost(id);
+		if (had) host.downloadsLost(id);
 	}
 
 	/**
@@ -264,38 +264,34 @@ export class Engine {
 	}
 
 	/**
-	 * Repairs what a closed worker left of library `id`, whose sidecar opened intact: a row held
-	 * whole whose file is missing or short is queued again, and a file with no row is deleted. The
-	 * files are listed a shard directory at a time and the rows read in slices, the worker answering
-	 * between them. False where it was cut short, which the next run begins again.
+	 * Repairs what a closed worker left of library `id`, whose sidecar opened intact, from the files'
+	 * names alone (D58): a row held whole whose file is gone is queued again, and a file with no row
+	 * is deleted. The files are listed a shard directory at a time and the rows read in slices, the
+	 * worker answering between them. False where it was cut short, which the next run begins again.
 	 */
 	async #repair(id: string) {
 		const host = this.#host;
 		const audio = await host.audio();
-		const held = new Map<string, number>();
-		for await (const files of audio.held(host.user, id)) {
-			for (const [track, size] of files) held.set(track, size);
+		const held = new Set<string>();
+		for await (const tracks of audio.held(host.user, id)) {
+			for (const track of tracks) held.add(track);
 			if (host.signal.aborted) return false;
 		}
-		const short: { track: string; etag: string }[] = [];
+		const gone: { track: string; etag: string }[] = [];
 		for (let after = '0'; ;) {
 			const catalog = await host.catalog(id);
 			if (!catalog || host.signal.aborted) return false;
 			const rows = JSON.parse(catalog.doneAfter(after, REPAIR_SLICE)) as {
 				track: string;
-				size: number;
 				etag: string;
 			}[];
 			if (rows.length === 0) break;
-			for (const { track, size, etag } of rows) {
-				if ((held.get(track) ?? -1) < size) short.push({ track, etag });
-				held.delete(track);
-			}
+			for (const row of rows) if (!held.delete(row.track)) gone.push(row);
 			after = rows.at(-1)!.track;
 			await host.yield();
 		}
 		// Each is a transaction of its own.
-		for (const { track, etag } of short) {
+		for (const { track, etag } of gone) {
 			const catalog = await host.catalog(id);
 			if (!catalog || host.signal.aborted) return false;
 			catalog.repair(track, etag);
@@ -303,7 +299,7 @@ export class Engine {
 			await host.yield();
 		}
 		// What is left are the files of rows not held whole, and of none.
-		const files = [...held.keys()];
+		const files = [...held];
 		for (let i = 0; i < files.length; i += REPAIR_SLICE) {
 			const catalog = await host.catalog(id);
 			if (!catalog) return false;
@@ -345,29 +341,32 @@ export class Engine {
 
 	/**
 	 * Deletes a slice of the files of rows no longer wanted, each before its row, of the first
-	 * library whose deletion gate is open and that has any, and answers whether it found one. A row
-	 * a library change un-wanted waits out `GRACE_MS` first. A library an unpin was asked of is
-	 * noted no longer once none is left to delete.
+	 * library whose deletion gate is open and that has any, and answers whether it found one. Each
+	 * row is read just before its file goes, so one wanted again meanwhile keeps its file. A row a
+	 * library change un-wanted waits out `GRACE_MS` first. A library an unpin was asked of is noted
+	 * no longer once none is left to delete.
 	 */
 	async #delete() {
 		const host = this.#host;
+		const audio = await host.audio();
 		for (const id of host.libraries()) {
-			const catalog = await host.catalog(id);
-			if (!catalog || !host.deletable(id, this.#unpinned.has(id))) continue;
-			const now = Date.now();
-			const tracks = catalog.unwanted(DELETE_SLICE, now - GRACE_MS, now);
-			if (tracks.length === 0) {
-				this.#unpinned.delete(id);
-				continue;
-			}
-			const audio = await host.audio();
-			for (const track of tracks) {
+			let catalog = await host.catalog(id);
+			let removed = 0;
+			while (catalog && removed < DELETE_SLICE && host.deletable(id, this.#unpinned.has(id))) {
+				const now = Date.now();
+				const [track] = catalog.unwanted(1, now - GRACE_MS, now);
+				if (track === undefined) {
+					if (removed === 0) this.#unpinned.delete(id);
+					break;
+				}
 				await audio.remove({ user: host.user, library: id, track });
+				removed++;
 				// The gate is read again: a change that may want the row back may have begun meanwhile.
-				const current = await host.catalog(id);
-				if (!current || host.signal.aborted || !host.deletable(id, this.#unpinned.has(id))) break;
-				current.forget(track);
+				catalog = await host.catalog(id);
+				if (!catalog || host.signal.aborted || !host.deletable(id, this.#unpinned.has(id))) break;
+				catalog.forget(track);
 			}
+			if (removed === 0) continue;
 			host.changed(id);
 			return true;
 		}

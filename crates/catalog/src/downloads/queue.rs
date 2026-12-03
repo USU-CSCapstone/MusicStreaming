@@ -235,11 +235,10 @@ pub fn unwanted(conn: &Connection, n: u32, before: i64, now: i64) -> rusqlite::R
     .collect()
 }
 
-/// A row [`held`] answers for: its track, the length of its whole file and its ETag.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+/// A row [`held`] answers for: its track and the ETag of its whole file.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Done {
     pub track: i64,
-    pub size: i64,
     pub etag: String,
 }
 
@@ -248,14 +247,12 @@ pub struct Done {
 pub fn done_after(conn: &Connection, after: i64, n: u32) -> rusqlite::Result<Vec<Done>> {
     // The index's predicate restated, so the planner may read the rows through it.
     conn.prepare_cached(
-        "SELECT track_id, ifnull(size, 0), etag FROM dl.downloads INDEXED BY downloads_held \
+        "SELECT track_id, etag FROM dl.downloads INDEXED BY downloads_held \
          WHERE (state IN ('done', 'failed') OR audio_rev IS NOT NULL OR extras_rev IS NOT NULL \
              OR bytes <> 0) \
          AND state = 'done' AND etag IS NOT NULL AND track_id > ?1 ORDER BY track_id LIMIT ?2",
     )?
-    .query_map(params![after, n], |row| {
-        Ok(Done { track: row.get(0)?, size: row.get(1)?, etag: row.get(2)? })
-    })?
+    .query_map(params![after, n], |row| Ok(Done { track: row.get(0)?, etag: row.get(1)? }))?
     .collect()
 }
 
@@ -269,12 +266,18 @@ pub fn untracked(conn: &Connection, tracks: &[i64]) -> rusqlite::Result<Vec<i64>
     .collect()
 }
 
-/// Removes the track's row and its lyrics and waveform.
+/// Removes the track's row and its lyrics and waveform, unless the row is wanted again: then it
+/// stays as it is, for the start repair or the player to find its file gone.
 pub fn forget(conn: &Connection, track: i64) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
-    for table in ["lyrics", "waveforms", "downloads"] {
-        tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
-            .execute([track])?;
+    let gone = tx
+        .prepare_cached("DELETE FROM dl.downloads WHERE track_id = ?1 AND wanted = 0")?
+        .execute([track])?;
+    if gone == 1 {
+        for table in ["lyrics", "waveforms"] {
+            tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
+                .execute([track])?;
+        }
     }
     tx.commit()
 }
