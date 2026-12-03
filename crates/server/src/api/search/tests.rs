@@ -865,6 +865,41 @@ async fn a_search_narrows_to_what_a_container_holds() {
 }
 
 #[tokio::test]
+async fn a_container_holds_nothing_the_caller_reaches_it_by_only_through_hidden_songs() {
+    let (_temp, _db, app, _) = app_with_containers().await;
+    let hide = async |track: i64| {
+        let uri = format!("/api/v1/libraries/1/tracks/{track}/hidden");
+        assert_eq!(send(app.clone(), "PUT", &uri).await.0, StatusCode::NO_CONTENT);
+    };
+    let tagged = async |q: &str| {
+        let uri = format!("/api/v1/libraries/1/search?q={q}&tagAny=30&sectionLimit=50");
+        sections(&json(&app, &uri).await.1)
+    };
+    // Lullaby F alone brings Rock to the album Lullabies and to Radiohead, as the filter by Rock
+    // also says.
+    hide(1106).await;
+    assert_eq!(
+        within(&app, "lullaby", "tag:30").await,
+        [("tracks".to_owned(), strings(&["1101"]))]
+    );
+    assert_eq!(within(&app, "radiohead", "tag:30").await, []);
+    for q in ["lullaby", "radiohead"] {
+        assert_eq!(within(&app, q, "tag:30").await, tagged(q).await, "{q}");
+    }
+
+    // Bonus alone credits Radiohead on Abbey Road, as their list of appearances also says.
+    assert_eq!(
+        within(&app, "abbey", "artist:11").await,
+        [("albums".to_owned(), strings(&["101"]))]
+    );
+    hide(1004).await;
+    assert_eq!(within(&app, "abbey", "artist:11").await, []);
+    let (_, featured) =
+        json(&app, "/api/v1/libraries/1/albums?artistId=11&artistCredit=featured").await;
+    assert_eq!(featured["items"], json!([]));
+}
+
+#[tokio::test]
 async fn a_section_narrows_to_a_container_a_page_at_a_time() {
     let (_temp, _db, app, _) = app_with_containers().await;
     let base = "/api/v1/libraries/1/search/tracks?q=lullaby&within=album:101";

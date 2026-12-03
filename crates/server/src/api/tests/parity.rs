@@ -255,6 +255,8 @@ fn searches() -> Vec<Value> {
             searches.push(json!({ "q": q, "within": within, "sectionLimit": 5 }));
         }
     }
+    // Radiohead is on Abbey Road only through Bonus, which the account hid.
+    searches.push(json!({ "q": "abbey", "within": "artist:11", "sectionLimit": 5 }));
     // A type of tag alone, of the tags sections, and the music sections left be.
     for tag_type in ["genre", "mood", "era"] {
         searches.push(json!({ "q": "rock", "tagType": tag_type, "sectionLimit": 5 }));
