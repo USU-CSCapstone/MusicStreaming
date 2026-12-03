@@ -190,13 +190,6 @@ test('the caller’s playlists are found by their titles, and play from where th
 	await expect(page.getByRole('heading', { level: 1, name: 'Road Trip' })).toBeVisible();
 });
 
-/** The tracks of the active queue's last list, as the server resolved it. */
-async function lastList(server: Server): Promise<string[]> {
-	const { state } = await server.api('/me/queue');
-	const { list } = state.sources.at(-1);
-	return (await server.api(`/me/queue/lists/${list}`)).tracks;
-}
-
 test('a search started from a tag’s page keeps to it when asked, and plays within it', async ({
 	page,
 	server
