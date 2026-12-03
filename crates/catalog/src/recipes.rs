@@ -6,7 +6,7 @@
 //! text ([`jewelcase_core::Recipe`]); here they are typed as the API needs them. A device
 //! resolves with the same code, so the core's list hash of the IDs matches the server's.
 
-use std::collections::HashSet;
+use std::borrow::Borrow;
 
 use jewelcase_core::{Kind, Recipe as Stored, SortField, SortRow, sort_rows};
 use rusqlite::Connection;
@@ -20,7 +20,7 @@ use crate::playlists::{self, ItemsError};
 use crate::tag_filter::{TagFilter, Tags};
 use crate::time::rfc3339;
 use crate::tracks::{self, TrackOrder, TrackSort};
-use crate::within::{self, Within};
+use crate::within::{Held, Within};
 use crate::{AnyId, Invalid, hidden, search};
 
 /// How a source's list is made, as a request sends it: the spec's `QueueRecipe` without
@@ -183,15 +183,18 @@ fn names(sort: TrackSort, order: Order) -> (String, String) {
 /// absent. `ranked` is called only for a search recipe, with its `q`, and gives the IDs of the
 /// library's tracks that match it, best first and only those that carry the tags, from the search
 /// index, which the catalog does not hold; a sorted search recipe, which sorts them as its Songs
-/// tab does, needs them in no order. Like every query here, this does not check that the
-/// caller reaches the library.
-pub fn resolve(
+/// tab does, needs them in no order. `held` is called only for a search recipe narrowed to a
+/// container, with the container, and gives what it holds as [`within::read`](crate::within::read)
+/// reads it, which a server may have kept from an earlier read. Like every query here, this does
+/// not check that the caller reaches the library.
+pub fn resolve<H: Borrow<Held>>(
     conn: &Connection,
     user: i64,
     library: i64,
     recipe: &Recipe,
     tags: &TagFilter,
     ranked: impl FnOnce(&str) -> Vec<i64>,
+    held: impl FnOnce(Within) -> rusqlite::Result<Option<H>>,
 ) -> Result<Option<(Vec<u64>, Stored)>, ItemsError> {
     let mut stored = recipe.stored();
     let ids = match recipe {
@@ -216,18 +219,24 @@ pub fn resolve(
             let held = match within.as_deref().map(Within::parse).transpose()? {
                 None => None,
                 // An ID that is no ID names nothing there is.
-                Some(None) => Some(HashSet::new()),
-                Some(Some(within)) => match within::read(conn, user, library, within)? {
-                    Some(held) => Some(held[Kind::Track as usize].clone()),
+                Some(None) => Some(None),
+                Some(Some(within)) => match held(within)? {
+                    Some(held) => Some(Some(held)),
                     None if matches!(within, Within::Playlist(_)) => return Ok(None),
-                    None => Some(HashSet::new()),
+                    None => Some(None),
                 },
+            };
+            // Only the tracks it holds, read where they are, as the container may be large.
+            let holds = |id: &i64| match &held {
+                None => true,
+                Some(held) => held.as_ref().is_some_and(|held| {
+                    let held: &Held = held.borrow();
+                    held[Kind::Track as usize].contains(id)
+                }),
             };
             let hid = hidden::ids(conn, user, library)?;
             let mut ranked = ranked(q);
-            ranked.retain(|id| {
-                !hid.contains(id) && held.as_ref().is_none_or(|held| held.contains(id))
-            });
+            ranked.retain(|id| !hid.contains(id) && holds(id));
             match sort.zip(*order) {
                 // The matches lead, as a sorted section's few do, and sort as the list does.
                 Some((sort, order)) => {
@@ -319,13 +328,14 @@ mod tests {
 
     use super::*;
     use crate::playlists::tests::behind_the_library_feed;
+    use crate::within::read;
 
     /// What `recipe` resolves to on [`behind_the_library_feed`]'s device, for user 7 in library 1.
     fn resolved(recipe: Value) -> Result<Option<(Vec<u64>, Stored)>, ItemsError> {
         let conn = behind_the_library_feed();
         let recipe: Recipe = serde_json::from_value(recipe).unwrap();
         let tags = recipe.check().unwrap();
-        resolve(&conn, 7, 1, &recipe, &tags, |_| Vec::new())
+        resolve(&conn, 7, 1, &recipe, &tags, |_| Vec::new(), |within| read(&conn, 7, 1, within))
     }
 
     #[test]

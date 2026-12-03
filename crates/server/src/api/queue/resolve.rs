@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 pub use jewelcase_catalog::recipes::Recipe;
 use jewelcase_catalog::recipes::resolve as run;
+use jewelcase_catalog::within::Within;
 use jewelcase_core::{Kind, Recipe as Stored};
 use rusqlite::params;
 
@@ -49,16 +50,23 @@ pub async fn resolve(
     }
 
     let library = library.0;
-    // The index is the server's, read before the database is, since it may wait for a build.
-    let ranked = match recipe {
-        Recipe::Search { q, sort, .. } => {
-            search(db, indexes, library, q.clone(), &tags, sort.is_some()).await?
+    // The index is the server's, read before the database is, since it may wait for a build; and
+    // so is what a search's container holds, kept while the library stays as it is.
+    let (ranked, held) = match recipe {
+        Recipe::Search { q, sort, within, .. } => {
+            let ranked = search(db, indexes, library, q.clone(), &tags, sort.is_some()).await?;
+            let within = within.as_deref().map(Within::parse).transpose()?.flatten();
+            let held = match within {
+                Some(within) => indexes.containers.get(db, caller.user, library, within).await?,
+                None => None,
+            };
+            (ranked, held)
         }
-        _ => Vec::new(),
+        _ => (Vec::new(), None),
     };
     let (user, recipe) = (caller.user, recipe.clone());
     db.try_read(move |conn| {
-        run(conn, user, library, &recipe, &tags, |_| ranked).map_err(Problem::from)
+        run(conn, user, library, &recipe, &tags, |_| ranked, |_| Ok(held)).map_err(Problem::from)
     })
     .await?
     .ok_or_else(Problem::not_found)

@@ -443,7 +443,8 @@ fn resolve(
             }
         }
     };
-    let resolved = recipes::resolve(conn, user, library, recipe, &tags, ranked)?;
+    let held = |within| within::read(conn, user, library, within);
+    let resolved = recipes::resolve(conn, user, library, recipe, &tags, ranked, held)?;
     if let Some(error) = failed {
         return Err(error);
     }
