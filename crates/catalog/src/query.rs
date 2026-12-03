@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::albums::{self, AlbumSort};
 use crate::artists::{self, ArtistSort};
 use crate::credit::ArtistCredit;
-use crate::page::{Order, Request, Totals};
+use crate::page::{self, Order, Request, Totals};
 use crate::playlists::{self, PlaylistSort};
 use crate::recipes::{self, Recipe};
 use crate::tag_filter::{TagFilter, Tags};
@@ -327,8 +327,11 @@ pub fn answer(
         "search" => {
             let p: SearchParams = serde_json::from_str(params)?;
             let limit = search::section_limit(&p.q, p.section_limit)?;
-            let kinds =
-                p.types.as_deref().map_or_else(|| Ok(search::SEARCHED.to_vec()), search::kinds)?;
+            // Only the server searches lyrics, so a device's search has no lyrics section.
+            let kinds = match p.types.as_deref() {
+                None => search::SEARCHED.to_vec(),
+                Some(types) => search::kinds(types)?.0,
+            };
             let filter = TagFilter::new(p.tag_all.as_deref(), p.tag_any.as_deref())?;
             let tagged = if filter.is_empty() {
                 None
@@ -361,8 +364,15 @@ pub fn answer(
             }
             let kind = match search::SectionType::named(&p.section) {
                 Some(search::SectionType::Kind(kind)) => kind,
+                // Only the server searches lyrics, so a device finds none, but refuses what the
+                // server would.
                 Some(search::SectionType::Lyrics) => {
-                    return Err(Error("lyrics cannot be searched yet".to_owned()));
+                    if p.sort.is_some() || p.order.is_some() {
+                        return Err(Error("this section has no sorts".to_owned()));
+                    }
+                    page::limit(p.limit)?;
+                    search::lyric_after(p.cursor.as_deref())?;
+                    return json(search::SectionPage::lyrics(p.q, Vec::new(), None, 0));
                 }
                 None => return Err(Error(format!("no section {}", p.section))),
             };

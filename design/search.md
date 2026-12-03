@@ -74,7 +74,7 @@ Built, and described where it is built: matching and ranking in `crates/core/src
 ### 2.6 On a device
 
 - **A device indexes the lyrics of the tracks it has downloaded** ([`requirements/offline.md` §1](../requirements/offline.md#1-the-catalog-is-always-there)), with the same core, so with everything downloaded it holds every lyric and finds exactly what the server finds. Its index counts against the downloads, not the catalog ([`requirements/performance.md` §6](../requirements/performance.md#6-client-footprint)).
-- **It says what it did not search**: "lyrics for tracks you have not downloaded were not searched", only when some were not ([`requirements/search.md` §2.2](../requirements/search.md#22-saying-what-was-searched)). That is Stage 10's, with the rest of offline search.
+- **It says what it did not search**: "lyrics for tracks you have not downloaded were not searched", only when some were not ([`requirements/search.md` §2.2](../requirements/search.md#22-saying-what-was-searched)). That is Stage 10's, with the rest of offline search; until then a device searches no lyrics, and answers the lyrics section with none.
 
 ---
 
