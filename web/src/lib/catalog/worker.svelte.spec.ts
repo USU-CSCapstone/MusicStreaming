@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { FromWorker, ToWorker } from './protocol';
+import { SIGNED_IN_CACHE, keepListed, listedLibraries } from '$lib/image-cache';
 
 /** Holds `start` until the test lets it go, as a long apply or index build does. */
 const work = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const work = vi.hoisted(() => ({
 	signedOut: false,
 	swept: [] as unknown[],
 	state: undefined as unknown as (libraries: Record<string, unknown>) => void,
+	lost: undefined as unknown as (libraryId: string) => Promise<void>,
 	heavy: undefined as unknown as (on: boolean) => void,
 	rekeyed: undefined as unknown as (libraryId: string) => void,
 	downloadsLost: undefined as unknown as (libraryId: string) => void
@@ -18,11 +20,13 @@ vi.mock('./sync', () => ({
 	CatalogSync: class {
 		constructor(options: {
 			state: (libraries: Record<string, unknown>) => void;
+			lost: (libraryId: string) => Promise<void>;
 			heavy: (on: boolean) => void;
 			rekeyed: (libraryId: string) => void;
 			downloadsLost: (libraryId: string) => void;
 		}) {
 			work.state = options.state;
+			work.lost = options.lost;
 			work.heavy = options.heavy;
 			work.rekeyed = options.rekeyed;
 			work.downloadsLost = options.downloadsLost;
@@ -99,4 +103,18 @@ it('says it started before the sync sweeps the downloads', async () => {
 	work.swept = [];
 	work.finish();
 	await vi.waitFor(() => expect(work.swept).toEqual(['started', 'sweep']));
+});
+
+it('takes a library it loses out of those the service worker plays', async () => {
+	vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+	work.lost = undefined as never;
+	await import('./worker');
+	(window.onmessage as unknown as (e: { data: ToWorker }) => void)({
+		data: { type: 'init', api: '/api', wasm: '', user: '1' }
+	});
+	await keepListed('1', ['11', '12']);
+	await vi.waitFor(() => expect(work.lost).toBeDefined());
+	await work.lost('11');
+	expect(await listedLibraries('1')).toEqual(['12']);
+	await caches.delete(SIGNED_IN_CACHE);
 });

@@ -4,14 +4,21 @@
 // The offline shell (`design/general.md` §7.1): the build and the app's page, kept per version, so
 // the app starts without the network. It answers nothing from the API but images: other requests
 // are never touched, and what a signed-in account may see is the server's to decide on every
-// request. Images are kept as they are seen (`$lib/image-cache`), oldest out first.
+// request. Images are kept as they are seen (`$lib/image-cache`), oldest out first. Downloaded
+// tracks are answered from the device (`$lib/downloads/local`), and never kept in a cache.
 
 import { base, build, files, version } from '$service-worker';
+import { path } from '$lib/downloads/files';
+import { loadKey } from '$lib/downloads/key';
+import { answerLocal, refuse } from '$lib/downloads/local';
 import {
 	IMAGE_PREFIX,
+	LISTED,
 	SIGNED_IN_CACHE,
 	imageCache,
 	isImageUrl,
+	keepListed,
+	listedLibraries,
 	oldShells,
 	trimImages
 } from '$lib/image-cache';
@@ -91,23 +98,59 @@ function who(): Promise<string | null> {
 }
 
 /**
- * A page says who is signed in, or `null` for no one: the worker keeps that across its own
- * restarts, and deletes every other account's images.
+ * A page says who is signed in, or `null` for no one, and the libraries the account is listed: the
+ * worker keeps both across its own restarts, and deletes every other account's images.
  */
 worker.addEventListener('message', (event) => {
 	if (event.data?.type !== 'user') return;
 	const user: string | null = typeof event.data.user === 'string' ? event.data.user : null;
+	const libraries: unknown = event.data.libraries;
 	signedIn = Promise.resolve(user);
 	event.waitUntil(
 		(async () => {
 			const cache = await caches.open(SIGNED_IN_CACHE);
 			await cache.put('user', new Response(user ?? ''));
+			if (user === null) await cache.delete(LISTED);
+			else if (Array.isArray(libraries)) await keepListed(user, libraries.map(String));
 			const own = user === null ? null : imageCache(user);
 			for (const key of await caches.keys())
 				if (key.startsWith(IMAGE_PREFIX) && key !== own) await caches.delete(key);
 		})()
 	);
 });
+
+/** The prefix of a local track's path, followed by its library's ID and its own. */
+const LOCAL = `${base}/local/`;
+/** An ID as the API spells it: a decimal number with no sign or leading zero. */
+const ID = /^(?:0|[1-9]\d{0,18})$/;
+
+/** The file at `names` under the OPFS root, or null where it or a directory above it is missing. */
+async function find(names: string[]): Promise<File | null> {
+	try {
+		let dir = await navigator.storage.getDirectory();
+		for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+		return await (await dir.getFileHandle(names[names.length - 1])).getFile();
+	} catch (error) {
+		if ((error as DOMException).name === 'NotFoundError') return null;
+		throw error;
+	}
+}
+
+/**
+ * A downloaded track, `ids` being its library's ID and its own, played from the device for the
+ * signed-in account, if the library is among those it was last listed. The key is read afresh for
+ * every request and kept no longer, so the request after a sign-out cleared it decrypts nothing.
+ */
+async function local(request: Request, ids: string[]): Promise<Response> {
+	// The IDs become names in OPFS.
+	if (ids.length !== 2 || !ids.every((id) => ID.test(id))) return refuse('no-file');
+	const [library, track] = ids;
+	const user = await who();
+	if (user === null) return refuse('no-account');
+	if (!(await listedLibraries(user)).includes(library)) return refuse('no-library');
+	const file = await find(path(user, library, track));
+	return answerLocal(request, { file, key: file && (await loadKey(user).catch(() => null)) });
+}
 
 /**
  * An image from the account's cache if it was seen before, else from the network, keeping what
@@ -134,15 +177,18 @@ async function image(event: FetchEvent): Promise<Response> {
 }
 
 /**
- * Answers images from the cache or the network, page loads with this version's page, and the
- * app's own files from any version's cache (hashed names never clash), so an old page still
- * loads its chunks; everything else goes to the network untouched.
+ * Answers local tracks from the device, images from the cache or the network, page loads with
+ * this version's page, and the app's own files from any version's cache (hashed names never
+ * clash), so an old page still loads its chunks; everything else goes to the network untouched.
  */
 worker.addEventListener('fetch', (event) => {
 	const { request } = event;
 	const target = new URL(request.url);
 	const { origin, pathname } = target;
 	if (request.method !== 'GET' || origin !== location.origin) return;
+	// Ahead of the routes that answer from a cache: a local track is never kept in one.
+	if (pathname.startsWith(LOCAL))
+		return event.respondWith(local(request, pathname.slice(LOCAL.length).split('/')));
 	if (isImageUrl(target, `${base}/api/v1`) && !request.headers.has('range'))
 		return event.respondWith(image(event));
 	if (pathname.startsWith(`${base}/api/`)) return;
