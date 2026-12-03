@@ -29,6 +29,13 @@ const recentSearches = (server: Server) => async () =>
 		(s: { query: string; selected: unknown }) => [s.query, s.selected]
 	);
 
+/** The tracks of the active queue's last list, as the server resolved it. */
+async function lastList(server: Server): Promise<string[]> {
+	const { state } = await server.api('/me/queue');
+	const { list } = state.sources.at(-1);
+	return (await server.api(`/me/queue/lists/${list}`)).tracks;
+}
+
 test('the top result plays a song or an album from where it stands, and keeps the search', async ({
 	page,
 	server
@@ -115,6 +122,7 @@ test('a genre or a mood is found by its name, in a section and a tab of its type
 	server
 }) => {
 	const searches = recentSearches(server);
+	const { tracks } = server.ids;
 	await page.goto('/search?q=ambient');
 	const top = page.getByRole('region', { name: 'Top result' });
 	await expect(top.getByText('Genre', { exact: true })).toBeVisible();
@@ -133,6 +141,9 @@ test('a genre or a mood is found by its name, in a section and a tab of its type
 	// Played, the genre plays its songs album by album, and the search is kept, naming nothing.
 	await top.getByRole('button', { name: 'Play Ambient' }).click();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
+	await expect
+		.poll(() => lastList(server))
+		.toEqual([tracks['Signal Part 1'], tracks['Signal Part 2']]);
 	await expect.poll(searches).toEqual([['ambient', null]]);
 
 	await main(page).getByRole('heading', { name: 'Genres' }).getByRole('link').click();
@@ -161,12 +172,15 @@ test('the caller’s playlists are found by their titles, and play from where th
 	page,
 	server
 }) => {
-	await createPlaylist(server, 'Road Trip', ['Kindling', 'Signal Remix']);
+	// Not first Kindling, which the queue each test starts with already plays.
+	await createPlaylist(server, 'Road Trip', ['Signal Remix', 'Kindling']);
+	const { tracks } = server.ids;
 	await page.goto('/search?q=road%20trip');
 	const top = page.getByRole('region', { name: 'Top result' });
 	await expect(top.getByText('Playlist', { exact: true })).toBeVisible();
 	await top.getByRole('button', { name: 'Play Road Trip' }).click();
-	await expect(player(page).getByText('Kindling')).toBeVisible();
+	await expect(player(page).getByText('Signal Remix')).toBeVisible();
+	await expect.poll(() => lastList(server)).toEqual([tracks['Signal Remix'], tracks.Kindling]);
 
 	await tabs(page).getByRole('link', { name: 'Playlists' }).click();
 	await expect(page).toHaveURL(/type=playlists$/);
