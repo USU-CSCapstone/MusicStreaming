@@ -264,6 +264,25 @@ test('a search started from a playlist keeps to its songs', async ({ page, serve
 	await expect(scope).toHaveCount(0);
 });
 
+test('on a phone, Search from an album’s page offers to keep to it', async ({ page, server }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const hearth = `album%3A${server.ids.albums.Hearth}`;
+	await page.goto(`/albums/${server.ids.albums.Hearth}`);
+	// No sidebar and so no box of its own: the tab bar's Search carries the album.
+	const tabBar = page.getByRole('navigation', { name: 'Library' });
+	await tabBar.getByRole('link', { name: 'Search' }).click();
+	await expect(page).toHaveURL(new RegExp(`/search\\?from=${hearth}$`));
+	await searchBox(page).pressSequentially('signal');
+	await expect(page).toHaveURL(new RegExp(`/search\\?q=signal&from=${hearth}$`));
+	await expect(songTitles(page)).toHaveCount(3);
+
+	const scope = page.getByRole('navigation', { name: 'Where to search' });
+	await scope.getByRole('link', { name: 'In Hearth' }).click();
+	await expect(page).toHaveURL(new RegExp(`from=${hearth}&within=${hearth}$`));
+	await expect(page.getByRole('heading', { name: 'No music matches “signal”' })).toBeVisible();
+	await expect(tabs(page).getByRole('link')).toHaveText(['All', 'Songs']);
+});
+
 test.describe('on a server of its own, with many songs', () => {
 	test.use({ loggedIn: false });
 

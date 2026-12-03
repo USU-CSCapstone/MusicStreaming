@@ -1,13 +1,21 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { containerOf, scopeParams } from '$lib/search-scope';
 	import { inSection, sections } from '$lib/sections';
 	import Icon from './Icon.svelte';
 
-	const tabs = [
+	// Search from a container's page offers to keep to it, as the sidebar's box does on wider
+	// screens (`requirements/search.md` §5).
+	const searchHref = $derived.by(() => {
+		const scope = scopeParams(containerOf(page.route.id, page.params), false);
+		const query = new URLSearchParams(scope).toString();
+		return query ? `${resolve('/search')}?${query}` : resolve('/search');
+	});
+	const tabs = $derived([
 		...sections,
-		{ href: resolve('/search'), route: '/search', label: 'Search', icon: 'search' as const }
-	];
+		{ href: searchHref, route: '/search', label: 'Search', icon: 'search' as const }
+	]);
 </script>
 
 <nav class="tabs" aria-label="Library">
