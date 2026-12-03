@@ -63,9 +63,18 @@ const COLD_MS = 5000;
  */
 const available = () => !!navigator.locks;
 
-/** Whether `request` is one of the downloads', which the worker is sent wrapped. */
+/** The asks that are the downloads', which the worker is sent wrapped; the type keeps it whole. */
+const DOWNLOADS = {
+	pin: 1,
+	unpin: 1,
+	downloadsSummary: 1,
+	local: 1,
+	repair: 1
+} satisfies Record<DownloadRequest['type'], 1>;
+
+/** Whether `request` is one of the downloads'. */
 const isDownload = (request: Ask): request is DownloadRequest =>
-	['pin', 'unpin', 'downloadsSummary', 'local', 'repair'].includes(request.type);
+	Object.hasOwn(DOWNLOADS, request.type);
 
 /** Starts the catalog worker. */
 const spawn = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
+import { PROTOCOL } from '../src/lib/catalog/protocol';
 import { addAdmin, endBrowserSessions } from './server';
 import { type Device, createPlaylist, expect, login, test } from './test';
 
@@ -15,14 +16,13 @@ import { type Device, createPlaylist, expect, login, test } from './test';
  */
 function ask(page: Page, request: object) {
 	return page.evaluate(
-		(request) =>
+		({ request, protocol }) =>
 			new Promise<string>((resolve, reject) => {
 				const channel = new BroadcastChannel('jewelcase-catalog');
 				const id = crypto.randomUUID();
 				const reply = `jewelcase-catalog-reply-${id}`;
 				const answers = new BroadcastChannel(reply);
-				const send = () =>
-					channel.postMessage({ protocol: 3, type: 'request', id, reply, request });
+				const send = () => channel.postMessage({ protocol, type: 'request', id, reply, request });
 				answers.onmessage = ({ data }) => {
 					if (data.id !== id) return;
 					clearInterval(timer);
@@ -41,7 +41,7 @@ function ask(page: Page, request: object) {
 				}, 20_000);
 				send();
 			}),
-		request
+		{ request, protocol: PROTOCOL }
 	);
 }
 
@@ -55,7 +55,7 @@ const query = async <T>(page: Page, library: string, name: string, params: objec
  */
 function ownerState(page: Page) {
 	return page.evaluate(
-		() =>
+		(protocol) =>
 			new Promise<{ serving: boolean; libraries: Record<string, { onDevice: boolean }> } | null>(
 				(resolve) => {
 					const channel = new BroadcastChannel('jewelcase-catalog');
@@ -66,9 +66,10 @@ function ownerState(page: Page) {
 					};
 					const timer = setTimeout(() => done(null as never), 1000);
 					channel.onmessage = ({ data }) => data.type === 'state' && done(data.state);
-					channel.postMessage({ protocol: 3, type: 'who' });
+					channel.postMessage({ protocol, type: 'who' });
 				}
-			)
+			),
+		PROTOCOL
 	);
 }
 

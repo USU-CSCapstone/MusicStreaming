@@ -3,6 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { type BrowserContext, type Page, test as base } from '@playwright/test';
+import { PROTOCOL } from '../src/lib/catalog/protocol';
 import { type Launched, type Server, launch, populate, startServer } from './server';
 
 export { expect } from '@playwright/test';
@@ -69,7 +70,7 @@ export async function createUser(
 /** Whether the catalog's owner says `library` is on the device. */
 export const onDevice = (page: Page, library: string) =>
 	page.evaluate(
-		(library) =>
+		({ library, protocol }) =>
 			new Promise<boolean>((resolve) => {
 				const channel = new BroadcastChannel('jewelcase-catalog');
 				const timer = setTimeout(() => (channel.close(), resolve(false)), 1000);
@@ -79,9 +80,9 @@ export const onDevice = (page: Page, library: string) =>
 					channel.close();
 					resolve(!!data.state?.libraries?.[library]?.onDevice);
 				};
-				channel.postMessage({ protocol: 3, type: 'who' });
+				channel.postMessage({ protocol, type: 'who' });
 			}),
-		library
+		{ library, protocol: PROTOCOL }
 	);
 
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */

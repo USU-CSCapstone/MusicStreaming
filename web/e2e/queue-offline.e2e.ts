@@ -1,39 +1,10 @@
-import type { Page } from '@playwright/test';
 import type { StartQueue } from '../src/lib/api/types';
-import { expect, test } from './test';
+import { expect, go, onDevice, test } from './test';
 
 // Queues started and changed with the server stopped behave as they do online
 // (`requirements/offline.md` §6, `requirements/queue.md` §6): nothing is refused, and once the
 // server is back it has every queue a start replaced after it was adjusted, with its changes, kept,
 // and the last one active. The server is stopped, which is what an outage looks like to the page.
-
-/** Whether the catalog's owner says `library` is on the device. */
-const onDevice = (page: Page, library: string) =>
-	page.evaluate(
-		(library) =>
-			new Promise<boolean>((resolve) => {
-				const channel = new BroadcastChannel('jewelcase-catalog');
-				const timer = setTimeout(() => (channel.close(), resolve(false)), 1000);
-				channel.onmessage = ({ data }) => {
-					if (data.type !== 'state') return;
-					clearTimeout(timer);
-					channel.close();
-					resolve(!!data.state?.libraries?.[library]?.onDevice);
-				};
-				channel.postMessage({ protocol: 3, type: 'who' });
-			}),
-		library
-	);
-
-/** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
-const go = (page: Page, path: string) =>
-	page.evaluate((path) => {
-		const link = document.createElement('a');
-		link.href = path;
-		document.body.append(link);
-		link.click();
-		link.remove();
-	}, path);
 
 test('queues started and adjusted with the server stopped are kept on it, with their changes, once it is back', async ({
 	device
