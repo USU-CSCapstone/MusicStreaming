@@ -32,16 +32,22 @@ export type LibraryState = {
 };
 
 /**
- * How the downloads are going, as the engine last said: the files being fetched now, and the
- * wanted ones done of the wanted in all and the bytes they hold. `paused` says why nothing is
- * fetched, if that is so.
+ * Why the download queue is paused: the server refused or failed, the server cannot be reached,
+ * or the device has no room to write.
+ */
+export type PauseReason = 'server' | 'offline' | 'device';
+
+/**
+ * How the downloads are going, as the engine last said: the files being fetched now, the wanted
+ * ones done of the wanted in all, and `bytes`, the plaintext held so far of the file being
+ * fetched (not the bytes the downloads hold). `paused` says why nothing is fetched, if that is so.
  */
 export type Progress = {
 	active: number;
 	done: number;
 	total: number;
 	bytes: number;
-	paused?: string;
+	paused?: PauseReason;
 };
 
 /** What the owner tells every tab of the catalog, and every tab holds. */

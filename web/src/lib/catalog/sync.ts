@@ -588,7 +588,10 @@ export class CatalogSync {
 			: catalog.repair(track, etag)
 				? 'repaired'
 				: 'stale';
-		if (answer !== 'stale') this.#changed(library, ['downloads']);
+		if (answer !== 'stale') {
+			this.#changed(library, ['downloads']);
+			this.#download();
+		}
 		return answer;
 	}
 

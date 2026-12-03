@@ -244,8 +244,8 @@ fn sweep_statements() -> [String; 5] {
 ///    with their error cleared (D6), before the next statement so that a missing track's file
 ///    being replaced leaves it unwanted;
 /// 3. the rows wanted and no longer so, set unwanted and stamped, keeping their state;
-/// 4. the unwanted rows that hold nothing (no bytes, not being fetched, not done, no lyrics or
-///    waveform), deleted, since there is no file for the deletion pass to wait on;
+/// 4. the unwanted rows that hold nothing (no bytes, not being fetched, not done, no file begun,
+///    no lyrics or waveform), deleted, since there is no file for the deletion pass to wait on;
 /// 5. the rows, wanted or not, whose extras revision is behind their track's, set to none so the
 ///    extras are fetched again (D46). One ahead of the track's is left alone.
 ///
@@ -272,7 +272,7 @@ fn statements(with: &str, tracks: &str, rows: &str, unwanted_at: &str) -> [Strin
         ),
         format!(
             "{with} DELETE FROM dl.downloads AS r WHERE {rows} AND r.wanted = 0 AND r.bytes = 0 \
-             AND r.state IN ('queued', 'failed') \
+             AND r.state IN ('queued', 'failed') AND r.etag IS NULL \
              AND NOT EXISTS (SELECT 1 FROM dl.lyrics l WHERE l.track_id = r.track_id) \
              AND NOT EXISTS (SELECT 1 FROM dl.waveforms w WHERE w.track_id = r.track_id)"
         ),
