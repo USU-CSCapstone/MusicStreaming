@@ -113,7 +113,7 @@ fn benchmark_full_scale() {
         let rounds = 10;
         let mut misses = Vec::new();
         for _ in 0..rounds {
-            misses = index.near_misses(query, &Kind::ALL, 3, |_, _| true);
+            misses = index.near_misses(query, &Kind::ALL, None, 3, |_, _| true);
         }
         println!(
             "{query:>22}: {:>8.2?} per near miss, {} found",

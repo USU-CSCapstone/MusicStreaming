@@ -985,6 +985,19 @@ async fn a_search_that_finds_nothing_offers_what_it_nearly_found() {
 }
 
 #[tokio::test]
+async fn a_type_of_tag_is_kept_to_before_the_nearest_are_chosen() {
+    let (_temp, _db, app) = app_with_tags().await;
+    // Punk Rock, a genre, matches both words; Punk, a mood, leaves `rock` unmatched, and is still
+    // the nearest mood.
+    let near = async |tag_type: &str| {
+        let uri = format!("/api/v1/libraries/1/search?q=qunk%20rock&types=tags&tagType={tag_type}");
+        json(&app, &uri).await.1["nearMisses"].clone()
+    };
+    assert_eq!(near("mood").await, json!(["Punk"]));
+    assert_eq!(near("genre").await, json!(["Punk Rock"]));
+}
+
+#[tokio::test]
 async fn a_near_miss_is_only_what_the_search_could_have_found() {
     let (temp, _db, app) = app_with_catalog().await;
     {

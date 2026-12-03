@@ -694,14 +694,13 @@ pub fn response(
     search: Search,
     found: Vec<Found>,
     misses: &[(Kind, i64)],
-    tag_type: Option<&str>,
 ) -> rusqlite::Result<SearchResponse> {
     let Search { user, library, q, keep } = search;
     let sections = sections(conn, user, library, found, &keep.hid.losses)?;
     let library_empty = library_number(conn, library, "track_count")? == 0;
     // Nothing found in a library with music: what was nearly found (`requirements/search.md` §8).
     let near_misses = if sections.is_empty() && !library_empty {
-        near_names(conn, library, misses, tag_type)?
+        near_names(conn, library, misses)?
     } else {
         Vec::new()
     };
@@ -722,50 +721,45 @@ const NEAR_MISSES: usize = 3;
 pub const NEAR_MISSES_READ: usize = 10;
 
 /// What a search for `q` of `kinds` in `both` that found `found` nearly found, of what `keep`
-/// keeps, so as narrowed and without what the caller hid: [`NEAR_MISSES_READ`] of them, nearest
-/// first, for [`response`] to name. None where it found anything, since they are offered only
+/// keeps, so as narrowed and without what the caller hid, and of tags only those of `tag_type`
+/// if it names one: [`NEAR_MISSES_READ`] of them, nearest first, for [`response`] to name. None where it found anything, since they are offered only
 /// when nothing was. Matching the whole vocabulary again takes a while, so a caller that can runs
 /// it off its async threads.
 pub fn misses(
     both: &Union,
     q: &str,
     kinds: &[Kind],
+    tag_type: Option<&str>,
     found: &[Found],
     keep: &Keep,
 ) -> Vec<(Kind, i64)> {
     if !found.is_empty() {
         return Vec::new();
     }
-    both.near_misses(q, kinds, NEAR_MISSES_READ, |kind, id| keep.keeps(kind, id))
+    both.near_misses(q, kinds, tag_type, NEAR_MISSES_READ, |kind, id| keep.keeps(kind, id))
 }
 
 /// The names of `misses` in `library`, as their own pages name them, at most [`NEAR_MISSES`] of
-/// them, nearest first: each once whatever its case, and of tags only those of `tag_type` if it
-/// names one. One gone since the index was built is left out.
+/// them, nearest first: each once whatever its case. One gone since the index was built is left
+/// out.
 fn near_names(
     conn: &Connection,
     library: i64,
     misses: &[(Kind, i64)],
-    tag_type: Option<&str>,
 ) -> rusqlite::Result<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
     for &(kind, id) in misses {
         let sql = match kind {
-            Kind::Track => "SELECT title, NULL FROM tracks WHERE library_id = ?1 AND id = ?2",
-            Kind::Album => "SELECT title, NULL FROM albums WHERE library_id = ?1 AND id = ?2",
-            Kind::Artist => "SELECT name, NULL FROM artists WHERE library_id = ?1 AND id = ?2",
+            Kind::Track => "SELECT title FROM tracks WHERE library_id = ?1 AND id = ?2",
+            Kind::Album => "SELECT title FROM albums WHERE library_id = ?1 AND id = ?2",
+            Kind::Artist => "SELECT name FROM artists WHERE library_id = ?1 AND id = ?2",
             // Only the caller's own are in the index searched ([`mine`]).
-            Kind::Playlist => "SELECT title, NULL FROM playlists WHERE library_id = ?1 AND id = ?2",
-            Kind::Tag => "SELECT name, type FROM tags WHERE library_id = ?1 AND id = ?2",
+            Kind::Playlist => "SELECT title FROM playlists WHERE library_id = ?1 AND id = ?2",
+            Kind::Tag => "SELECT name FROM tags WHERE library_id = ?1 AND id = ?2",
         };
-        let row: Option<(Option<String>, Option<String>)> = conn
-            .prepare_cached(sql)?
-            .query_row([library, id], |row| Ok((row.get(0)?, row.get(1)?)))
-            .optional()?;
-        let Some((Some(name), of_type)) = row else { continue };
-        if tag_type.is_some_and(|wanted| of_type.as_deref().is_some_and(|of| of != wanted)) {
-            continue;
-        }
+        let row: Option<Option<String>> =
+            conn.prepare_cached(sql)?.query_row([library, id], |row| row.get(0)).optional()?;
+        let Some(Some(name)) = row else { continue };
         if !names.iter().any(|named| named.to_lowercase() == name.to_lowercase()) {
             names.push(name);
         }
