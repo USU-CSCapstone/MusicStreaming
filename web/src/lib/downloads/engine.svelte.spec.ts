@@ -463,8 +463,10 @@ describe('the download engine', () => {
 				await started();
 				await pinned();
 				await until(all('done'));
+				const asked = async () => (await h.api.asked('/tracks/1001/audio')).length;
+				const before = await asked();
 				expect(await h.repair('1', '1001', '"a1001-0"', decode)).toBe('repaired');
-				expect(await h.hasAudio('1', '1001')).toBe(false);
+				await until(async () => (await asked()) > before);
 				await until(all('done'));
 				expect(await h.hasAudio('1', '1001')).toBe(true);
 			});
@@ -1265,5 +1267,353 @@ describe('the lyrics and waveforms the engine fetches', () => {
 		await until(async () => (await h.extras('1', '1001')) !== null);
 		await h.forgetKey();
 		expect(await h.extras('1', '1001')).toBeNull();
+	});
+});
+
+describe('the artwork the engine fetches', () => {
+	/** A like of the device's own, which the server has not answered until it is told. */
+	const like = { id: 'm1/0', name: 'like', args: { trackId: '1001', likedId: '9001' }, at: 1 };
+	/** Album 101's art: its artist 10's image 40, and the image 41 the tests give the album. */
+	const ART = ['40', '41'];
+
+	/** The image requests made, each as `key?size=n`, in order. */
+	const images = async () =>
+		(await h.api.asked('/images/')).map((path) => path.split('/images/')[1]);
+	/** Whether library 1 has art rows and holds every one. */
+	const artHeld = async () => {
+		const rows = Object.values(await h.artRows('1'));
+		return rows.length > 0 && rows.every((row) => row.done === 1);
+	};
+
+	/** Starts the sync with album 101 given the image 41, and has the server hold its requests. */
+	async function startedWithArt() {
+		await started();
+		await h.sql('1', 'UPDATE albums SET image_id = 41 WHERE id = 101');
+	}
+
+	/** Album 101 downloaded with its art. */
+	async function downloaded() {
+		await startedWithArt();
+		await pinned();
+		await until(all('done'));
+		await until(artHeld);
+		await h.idle();
+	}
+
+	it('fetches the art of a downloaded album once at each size, sealed, its bytes in the summary', async () => {
+		await downloaded();
+
+		expect((await images()).sort()).toEqual([
+			'40?size=1024',
+			'40?size=256',
+			'41?size=1024',
+			'41?size=256'
+		]);
+		const check = await h.deviceCheck();
+		const rows = await h.artRows('1');
+		let bytes = 0;
+		for (const key of ART) {
+			let held = 0;
+			for (const size of [256, 1024]) {
+				const file = (await h.artFile('1', key, size))!;
+				expect(file).toMatchObject({ check, type: 'image/jpeg', holdsPlain: false, whole: true });
+				held += file.length;
+			}
+			expect(rows[key]).toEqual({ wanted: 1, done: 1, bytes: held });
+			bytes += held;
+		}
+		expect((await h.summary('1')).art).toEqual({ items: 2, bytes });
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('answers a held image from the rendition meant for the size, and never without the key or under another', async () => {
+		await downloaded();
+
+		for (const [size, rendition] of [
+			[48, 256],
+			[256, 256],
+			[600, 1024],
+			[1536, 1024]
+		]) {
+			expect(await h.heldArt('1', '41', size)).toEqual({
+				answer: { rendition, type: 'image/jpeg' },
+				reads: 1
+			});
+		}
+		// Nothing held: no key is read.
+		expect(await h.heldArt('1', '99', 256)).toEqual({ answer: null, reads: 0 });
+		expect(await h.heldArt('2', '41', 256)).toEqual({ answer: null, reads: 0 });
+
+		await h.keepKey(btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => 99 - i))));
+		expect(await h.heldArt('1', '41', 256)).toEqual({ answer: null, reads: 1 });
+		await h.forgetKey();
+		expect(await h.heldArt('1', '41', 256)).toEqual({ answer: null, reads: 1 });
+	});
+
+	it('fetches a pinned playlist’s mosaic', async () => {
+		await started();
+		await h.sql('1', "UPDATE playlists SET image_key = 'm40-41-42-43' WHERE id = 502");
+		await h.pinAsk('1', 'playlist', '502');
+		await h.idle();
+		await until(async () => (await h.artRows('1'))['m40-41-42-43']?.done === 1);
+
+		expect(await images()).toContain('m40-41-42-43?size=256');
+		expect((await h.heldArt('1', 'm40-41-42-43', 200)).answer).toEqual({
+			rendition: 256,
+			type: 'image/jpeg'
+		});
+	});
+
+	it('deletes both files of the art an unpin leaves unwanted, waiting for the gate as the audio does not', async () => {
+		await downloaded();
+		await h.mutate('1', [like]);
+		await h.unpinAsk('1', 'album', '101');
+		await h.idle();
+
+		// An unpin frees the audio at once; the art waits for the write to be answered.
+		for (const track of ALBUM_101) expect(await h.audioFile('1', track)).toBeNull();
+		expect(Object.keys(await h.artRows('1')).sort()).toEqual(ART);
+		expect(await h.artFile('1', '41', 256)).not.toBeNull();
+
+		await h.answered('1', [like]);
+		await h.idle();
+		for (const key of ART)
+			for (const size of [256, 1024]) expect(await h.artFile('1', key, size)).toBeNull();
+		expect(await h.artRows('1')).toEqual({});
+		expect((await h.summary('1')).art).toEqual({ items: 0, bytes: 0 });
+	});
+
+	it('keeps the art another pin still wants', async () => {
+		await downloaded();
+		await h.pinAsk('1', 'artist', '10');
+		await h.idle();
+		await h.unpinAsk('1', 'album', '101');
+		await h.idle();
+
+		// Artist 10 credits album 101's tracks, so its pin wants them, and their art, still.
+		expect(Object.keys(await h.artRows('1')).sort()).toEqual(ART);
+		for (const key of ART) expect(await h.artFile('1', key, 1024)).not.toBeNull();
+	});
+
+	it('keeps no file and no bytes of an image un-wanted while its fetch is out', async () => {
+		await startedWithArt();
+		await h.api.hold('/images/41');
+		await h.pinAsk('1', 'album', '101');
+		await until(() => h.api.holding());
+		// The album loses its image, and a recompute its art, while the request is out.
+		await h.sql(
+			'1',
+			"UPDATE albums SET image_id = NULL WHERE id = 101; UPDATE dl.art SET wanted = 0 WHERE image_key = '41'"
+		);
+		// An unanswered write holds the deletion pass, which would otherwise remove the row.
+		await h.mutate('1', [like]);
+		await h.api.release();
+		await until(all('done'));
+		await h.idle();
+
+		expect(await images()).toContain('41?size=1024');
+		expect((await h.artRows('1'))['41']).toEqual({ wanted: 0, done: 0, bytes: 0 });
+		for (const size of [256, 1024]) expect(await h.artFile('1', '41', size)).toBeNull();
+		expect((await h.artRows('1'))['40']).toMatchObject({ done: 1 });
+	});
+
+	it('asks for an image the server does not have once, not before every file', async () => {
+		await startedWithArt();
+		await h.api.failAfter('/images/41', 0, 404);
+		await pinned();
+		await until(all('done'));
+		await h.idle();
+
+		expect(await h.api.asked('/images/41')).toHaveLength(1);
+		expect((await h.artRows('1'))['41']).toEqual({ wanted: 1, done: 0, bytes: 0 });
+		expect(await h.artFile('1', '41', 256)).toBeNull();
+		expect(await artHeld()).toBe(false);
+		expect((await h.artRows('1'))['40']).toMatchObject({ done: 1 });
+	});
+
+	it('asks again for an image the server does not have only after an hour', async () => {
+		await startedWithArt();
+		await h.api.failAfter('/images/41', 0, 404);
+		await pinned();
+		await until(all('done'));
+		await h.idle();
+
+		await h.setClock(31_000);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.idle();
+		expect(await h.api.asked('/images/41')).toHaveLength(1);
+
+		await h.setClock(61 * 60 * 1000);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.idle();
+		expect(await h.api.asked('/images/41')).toHaveLength(2);
+	});
+
+	it('does not ask again for an image the server does not have when a recompute’s scan reaches it', async () => {
+		await startedWithArt();
+		await h.api.failAfter('/images/41', 0, 404);
+		await pinned();
+		await until(all('done'));
+		await h.idle();
+
+		// A file deleted makes the art stale; its recompute scans every wanted key again.
+		await h.unwantedFiles('1', 1);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.idle();
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(ALBUM_101);
+		expect(await h.api.asked('/images/41')).toHaveLength(1);
+		expect((await h.artRows('1'))['41']).toEqual({ wanted: 1, done: 0, bytes: 0 });
+	});
+
+	it('backs off all of a library’s art after a failed image, for the Retry-After of a 5xx', async () => {
+		await startedWithArt();
+		await h.api.failAfter('/images/', 0, 503, true, { 'retry-after': '120' });
+		await pinned();
+		await until(all('done'));
+		await h.idle();
+		expect(await images()).toHaveLength(1);
+
+		await h.setClock(60_000);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.idle();
+		expect(await images()).toHaveLength(1);
+
+		await h.api.healed();
+		await h.setClock(121_000);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await until(artHeld);
+	});
+
+	it('does not run back to back when an image’s hour ends while the library’s art is backed off', async () => {
+		await startedWithArt();
+		await h.sql('1', 'UPDATE tracks SET image_id = 43 WHERE id = 1003');
+		await h.api.failAfter('/images/41', 0, 404);
+		await h.pinAsk('1', 'track', '1001');
+		await until(all('done'));
+		await h.idle();
+		expect(await h.api.asked('/images/41')).toHaveLength(1);
+		// A second image fails as a busy server's does, and backs the library's art off for two hours.
+		await h.api.failAfter('/images/43', 0, 503, true, { 'retry-after': '7200' });
+		await h.pinAsk('1', 'track', '1003');
+		await until(all('done'));
+		await h.idle();
+		expect(await h.api.asked('/images/43')).toHaveLength(1);
+
+		// The first image's hour is over, but no pass asks for it before the backoff ends.
+		await h.setClock(61 * 60 * 1000);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.idle();
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		const told = (await h.progress()).length;
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+		expect((await h.progress()).length).toBe(told);
+		expect(await h.api.asked('/images/41')).toHaveLength(1);
+	});
+
+	it('fetches the art of a file downloaded after the start’s recompute', async () => {
+		await startedWithArt();
+		await h.sql('1', 'UPDATE tracks SET image_id = 43 WHERE id = 1003');
+		await h.pinAsk('1', 'track', '1001');
+		await h.idle();
+		await until(async () => (await h.artRows('1'))['41']?.done === 1);
+		await h.pinAsk('1', 'track', '1003');
+		await until(all('done'));
+		await until(async () => (await h.artRows('1'))['43']?.done === 1);
+		expect(await h.artFile('1', '43', 256)).toMatchObject({ whole: true });
+	});
+
+	it('fetches the mosaic of a playlist pinned when its tracks are already held', async () => {
+		await downloaded();
+		await h.sql('1', "UPDATE playlists SET image_key = 'm40-41-42-43' WHERE id = 502");
+		await h.pinAsk('1', 'playlist', '502');
+		await h.idle();
+		await until(async () => (await h.artRows('1'))['m40-41-42-43']?.done === 1);
+		expect(await images()).toContain('m40-41-42-43?size=1024');
+	});
+
+	it('fetches an image whose fetch the network cut once the queue goes on', async () => {
+		await startedWithArt();
+		await h.sql('1', 'UPDATE tracks SET image_id = 43 WHERE id = 1003');
+		await h.pinAsk('1', 'track', '1001');
+		await h.idle();
+		await until(async () => (await h.artRows('1'))['41']?.done === 1);
+		await h.api.unreachable('/images/43');
+		await h.pinAsk('1', 'track', '1003');
+		await until(all('done'));
+		await h.idle();
+		expect((await h.artRows('1'))['43']).toMatchObject({ done: 0 });
+
+		await h.api.healed();
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await until(async () => (await h.artRows('1'))['43']?.done === 1);
+	});
+
+	it('stops waking for the art of a library no longer on the device', async () => {
+		await started();
+		await h.api.setLibraries(['1', '2']);
+		await h.api.setPosition('2', 10);
+		await h.api.setFeed('2', [], 10);
+		await h.message({ type: 'accessChanged' });
+		await h.idle();
+		// The fixture's rows are library 1's; library 2's copy is made its own.
+		await h.sql(
+			'2',
+			'UPDATE tracks SET library_id = 2; UPDATE albums SET library_id = 2, image_id = 41 WHERE id = 101'
+		);
+		await h.api.failAfter('/libraries/2/images/', 0, 503, true, { 'retry-after': '1' });
+		await h.pinAsk('1', 'album', '101');
+		await h.pinAsk('2', 'album', '101');
+		await h.idle();
+		await until(async () =>
+			Object.values(await h.downloadRows('2')).every((row) => row.state === 'done')
+		);
+		await h.idle();
+		expect(await h.api.asked('/libraries/2/images/')).toHaveLength(1);
+
+		await h.api.setLibraries(['1']);
+		await h.message({ type: 'accessChanged' });
+		await h.idle();
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		const told = (await h.progress()).length;
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+		expect((await h.progress()).length).toBe(told);
+	});
+
+	it('works the wanted art out again at a start: the art a row needs is fetched, and art none needs goes', async () => {
+		await downloaded();
+		await h.sql(
+			'1',
+			"DELETE FROM dl.art WHERE image_key = '41'; INSERT INTO dl.art (image_key, wanted, done, bytes) VALUES ('77', 1, 1, 10)"
+		);
+		await h.stop();
+		const asked = (await images()).length;
+		await h.start();
+		await h.idle();
+		await until(async () => (await h.artRows('1'))['41']?.done === 1);
+		await until(async () => (await h.artRows('1'))['77'] === undefined);
+
+		expect((await images()).slice(asked).sort()).toEqual(['41?size=1024', '41?size=256']);
+		expect(Object.keys(await h.artRows('1')).sort()).toEqual(ART);
+	});
+
+	it('a re-key deletes the art with the audio and fetches it again under the account’s key', async () => {
+		await downloaded();
+		await h.sql('1', "UPDATE dl.state SET value = x'00000000'");
+		await h.stop();
+		await h.api.hold('/images/');
+		await h.start();
+		await until(() => h.api.holding());
+
+		for (const key of ART) {
+			expect(await h.artFile('1', key, 256)).toBeNull();
+			expect((await h.artRows('1'))[key]).toEqual({ wanted: 1, done: 0, bytes: 0 });
+		}
+		await h.api.release();
+		await until(artHeld);
+		await h.idle();
+		const check = await h.deviceCheck();
+		for (const key of ART)
+			expect(await h.artFile('1', key, 1024)).toMatchObject({ check, whole: true });
+		expect(await h.rekeyed()).toEqual(['1']);
 	});
 });

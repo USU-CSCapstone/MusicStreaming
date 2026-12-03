@@ -12,9 +12,10 @@ import type { Call } from '$lib/sync/mutation';
 import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
 import type { LibraryState, Progress } from './protocol';
-import { FakeApi } from './fake-api';
+import { FakeApi, imageOf } from './fake-api';
 import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
+import { artPath, heldArt } from '$lib/downloads/art';
 import { forgetKeys, loadKey } from '$lib/downloads/key';
 import { heldLyrics } from '$lib/downloads/extras';
 
@@ -126,6 +127,7 @@ export class Harness {
 		const root = await navigator.storage.getDirectory();
 		for (const name of await this.downloads()) await root.removeEntry(name);
 		await root.removeEntry('audio', { recursive: true }).catch(() => {});
+		await root.removeEntry('art', { recursive: true }).catch(() => {});
 		this.api = new FakeApi();
 		delete (navigator.storage as { estimate?: unknown }).estimate;
 		await this.api.setSnapshot(snapshot);
@@ -666,7 +668,7 @@ export class Harness {
 		this.pinInSweep = { library, kind, id };
 	}
 
-	/** Whether the library's sidecar holds no pin and no download. */
+	/** Whether the library's sidecar holds no pin, no download and no art. */
 	pinless(library: string) {
 		return this.#sync!.catalogs.get(library)!.idle();
 	}
@@ -774,6 +776,12 @@ export class Harness {
 		await forgetKeys();
 	}
 
+	/** Replaces the account's key on the device with `key`, base64 of 32 bytes. */
+	async keepKey(key: string) {
+		await forgetKeys();
+		await loadKey('1', async () => key);
+	}
+
 	/** The library's sidecar's key check value as hex, or null with none. */
 	keyCheck(library: string) {
 		return this.#sync!.catalogs
@@ -820,6 +828,69 @@ export class Harness {
 			if ((error as Error).name === 'NotFoundError') return null;
 			throw error;
 		}
+	}
+
+	/** Each art row of the library's sidecar, by key: whether wanted and held, and its bytes. */
+	artRows(library: string) {
+		const rows = this.#sync!.catalogs
+			.get(library)!
+			.value(
+				"SELECT json_group_object(image_key, json_object('wanted', wanted, 'done', done, 'bytes', bytes)) FROM dl.art"
+			);
+		return JSON.parse(rows) as Record<string, { wanted: number; done: number; bytes: number }>;
+	}
+
+	/**
+	 * What the file of the rendition of `key` at `size` of `library` holds: its length, its check
+	 * value and media type, whether its ciphertext holds the served image's first 64 bytes, and
+	 * whether it decrypts under the device's key to the served image; null with no file.
+	 */
+	async artFile(library: string, key: string, size: number) {
+		const names = artPath('1', library, key, size);
+		let dir = await navigator.storage.getDirectory();
+		try {
+			for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+			const file = await (await dir.getFileHandle(names.at(-1)!)).getFile();
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			const header = readHeader(bytes.subarray(0, HEADER_BYTES))!;
+			const sealed = bytes.slice(HEADER_BYTES);
+			const served = imageOf(key, size);
+			const plain = await crypt((await loadKey('1'))!.key, header.nonce, 0, sealed);
+			const run = hex(served.subarray(0, 64));
+			return {
+				length: bytes.length,
+				check: hex(header.check).toUpperCase(),
+				type: header.type,
+				holdsPlain: hex(sealed).includes(run),
+				whole: plain.length === served.length && plain.every((byte, i) => byte === served[i])
+			};
+		} catch (error) {
+			if ((error as Error).name === 'NotFoundError') return null;
+			throw error;
+		}
+	}
+
+	/**
+	 * What `heldArt` answers for `key` of `library` at `size`: the served rendition it decrypts to,
+	 * and its media type, or null; with how many times it read the key.
+	 */
+	async heldArt(library: string, key: string, size: number) {
+		let reads = 0;
+		const answer = await heldArt(
+			await navigator.storage.getDirectory(),
+			'1',
+			library,
+			key,
+			size,
+			(user) => {
+				reads++;
+				return loadKey(user);
+			}
+		);
+		if (!answer) return { answer: null, reads };
+		const bytes = hex(new Uint8Array(await answer.arrayBuffer()));
+		const rendition = [256, 1024].find((held) => hex(imageOf(key, held)) === bytes);
+		return { answer: { rendition, type: answer.headers.get('content-type') }, reads };
 	}
 
 	/** Refuses every audio file's handle as held for `ms` from the first try at one. */
