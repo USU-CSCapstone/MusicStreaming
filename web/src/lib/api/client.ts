@@ -57,6 +57,7 @@ import type {
 	TagPage,
 	TagType,
 	Track,
+	TrackExtrasPage,
 	TrackPage,
 	User,
 	Waveform
@@ -566,6 +567,13 @@ export async function getWaveform(
 
 export const getLyrics = (f: Fetch, libraryId: string, trackId: string) =>
 	get<Lyrics>(f, `${lib(libraryId)}/tracks/${encodeURIComponent(trackId)}/lyrics`);
+
+/**
+ * The lyrics, waveform and extras revision of up to 100 tracks, in the order named; a track the
+ * library does not hold is left out.
+ */
+export const getTrackExtras = (f: Fetch, libraryId: string, trackIds: string[]) =>
+	get<TrackExtrasPage>(f, `${lib(libraryId)}/track-extras`, { ids: trackIds.join(',') });
 
 export const audioUrl = (libraryId: string, trackId: string, variant: string) =>
 	url(`${lib(libraryId)}/tracks/${encodeURIComponent(trackId)}/audio`, { variant });

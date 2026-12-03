@@ -1001,6 +1001,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/libraries/{libraryId}/track-extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                libraryId: components["parameters"]["LibraryId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get lyrics and waveforms for many tracks
+         * @description For a device keeping tracks it has downloaded: the lyrics, the waveform and the extras
+         *     revision of up to 100 tracks in one request, instead of two requests a track. Each item's
+         *     `lyrics` is what `getLyrics` answers for the track, `kind` `none` included, and its
+         *     `waveform` is what `getWaveform` answers, or `null` where that answers `204`.
+         *     `extrasRev` rises whenever either would answer differently, and is read with them, so a
+         *     device keeps a track's extras until it sees a higher one.
+         *
+         *     The answer is in the order the IDs were given. An ID that is unknown, in another
+         *     library, or not an ID is left out, so the answer never says which; one named twice comes
+         *     back once, where it first appeared. `ids` is required: an empty one answers no items, and
+         *     naming more than 100 IDs is `422`.
+         */
+        get: operations["getTrackExtras"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/libraries/{libraryId}/tracks/{trackId}/playback": {
         parameters: {
             query?: never;
@@ -2925,6 +2957,15 @@ export interface components {
             }[] | null;
             /** @description With `plain`. */
             plain: string | null;
+        };
+        TrackExtrasPage: {
+            items: {
+                trackId: string;
+                /** @description The track's extras revision, which describes the bodies beside it. */
+                extrasRev: number;
+                lyrics: components["schemas"]["Lyrics"];
+                waveform: components["schemas"]["Waveform"] | null;
+            }[];
         };
         /** @description Derived from the original file (`requirements/playback.md` §3). */
         Waveform: {
@@ -5918,6 +5959,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTrackExtras: {
+        parameters: {
+            query: {
+                /** @description Track IDs, at most 100. */
+                ids: string[];
+            };
+            header?: never;
+            path: {
+                libraryId: components["parameters"]["LibraryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackExtrasPage"];
+                };
             };
             default: components["responses"]["Problem"];
         };

@@ -21,6 +21,22 @@ pub struct Lyrics {
     plain: Option<String>,
 }
 
+impl Lyrics {
+    /// The lyrics a track's `track_lyrics` columns hold, in the one form stored: synced where
+    /// there are lines, else plain, else none.
+    pub(super) fn from_columns(
+        plain: Option<String>,
+        synced: Option<db::Json<Vec<SyncedLine>>>,
+    ) -> Lyrics {
+        match synced {
+            Some(db::Json(lines)) => Lyrics { kind: "synced", lines: Some(lines), plain: None },
+            None => {
+                Lyrics { kind: if plain.is_some() { "plain" } else { "none" }, lines: None, plain }
+            }
+        }
+    }
+}
+
 /// `getLyrics`: the track's lyrics in the one form stored, kind `none` when it has none, and not
 /// found when the library has no such track.
 pub async fn get(
@@ -33,17 +49,7 @@ pub async fn get(
             "SELECT l.plain, l.synced FROM tracks t LEFT JOIN track_lyrics l ON l.track_id = t.id \
              WHERE t.library_id = ?1 AND t.id = ?2",
         )?
-        .query_row([library, track], |row| {
-            let plain: Option<String> = row.get(0)?;
-            Ok(match row.get::<_, Option<db::Json<Vec<SyncedLine>>>>(1)? {
-                Some(db::Json(lines)) => Lyrics { kind: "synced", lines: Some(lines), plain: None },
-                None => Lyrics {
-                    kind: if plain.is_some() { "plain" } else { "none" },
-                    lines: None,
-                    plain,
-                },
-            })
-        })
+        .query_row([library, track], |row| Ok(Lyrics::from_columns(row.get(0)?, row.get(1)?)))
         .optional()
     })
     .await?
