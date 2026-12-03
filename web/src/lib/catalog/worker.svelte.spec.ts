@@ -11,6 +11,8 @@ const work = vi.hoisted(() => ({
 	state: undefined as unknown as (libraries: Record<string, unknown>) => void,
 	lost: undefined as unknown as (libraryId: string) => Promise<void>,
 	heavy: undefined as unknown as (on: boolean) => void,
+	budget: undefined as unknown as () => number | null,
+	budgetChanged: 0,
 	rekeyed: undefined as unknown as (libraryId: string) => void,
 	downloadsLost: undefined as unknown as (libraryId: string) => void,
 	pinsGone: undefined as unknown as (
@@ -26,6 +28,7 @@ vi.mock('./sync', () => ({
 			state: (libraries: Record<string, unknown>) => void;
 			lost: (libraryId: string) => Promise<void>;
 			heavy: (on: boolean) => void;
+			budget: () => number | null;
 			rekeyed: (libraryId: string) => void;
 			downloadsLost: (libraryId: string) => void;
 			pinsGone: (libraryId: string, pins: { kind: string; id: string }[]) => void;
@@ -33,6 +36,7 @@ vi.mock('./sync', () => ({
 			work.state = options.state;
 			work.lost = options.lost;
 			work.heavy = options.heavy;
+			work.budget = options.budget;
 			work.rekeyed = options.rekeyed;
 			work.downloadsLost = options.downloadsLost;
 			work.pinsGone = options.pinsGone;
@@ -43,6 +47,7 @@ vi.mock('./sync', () => ({
 				work.finish = resolve;
 			});
 		busy = () => true;
+		budgetChanged = () => work.budgetChanged++;
 		sweep = () => work.swept.push('sweep');
 		signOut = async () => {
 			work.signedOut = true;
@@ -129,4 +134,21 @@ it('takes a library it loses out of those the service worker plays', async () =>
 	await work.lost('11');
 	expect(await listedLibraries('1')).toEqual(['12']);
 	await caches.delete(SIGNED_IN_CACHE);
+});
+
+it('gives the sync the budget the page sends, and tells it when it changes', async () => {
+	vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+	await import('./worker');
+	const send = (message: ToWorker) =>
+		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
+
+	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'start' });
+	await vi.waitFor(() => expect(work.running).toBe(true));
+	work.budgetChanged = 0;
+	send({ type: 'budget', value: 5 });
+
+	expect(work.budget()).toBe(5);
+	expect(work.budgetChanged).toBe(1);
+	work.finish();
 });
