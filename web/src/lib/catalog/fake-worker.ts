@@ -60,8 +60,13 @@ export class Harness {
 	private log = new Map<string, Call[]>();
 	/** How many calls each `applyCalls` since the last reset was given. */
 	applyBatches: number[] = [];
-	/** The calls to a sidecar's `sweep`, `reconcile`, `followPins` and `scope*` since the last reset. */
+	/**
+	 * The calls to a sidecar's `sweep`, `reconcile`, `reconcileTracks`, `followPins` and `scope*`
+	 * since the last reset.
+	 */
 	sidecarCalls: string[] = [];
+	/** What the next `reconcileTracks` does once it is in, as a change between two of a write's. */
+	betweenWants?: () => void;
 	/** How many sweep slices since the last reset ran on a file part-way through a library apply. */
 	sweptApplying = 0;
 	/** The pins the sync found gone since the last reset, in order. */
@@ -155,6 +160,7 @@ export class Harness {
 		this.log = new Map();
 		this.applyBatches = [];
 		this.sidecarCalls = [];
+		this.betweenWants = undefined;
 		this.sweptApplying = 0;
 		this.pinsFoundGone = [];
 		this.pinInSweep = undefined;
@@ -698,6 +704,17 @@ export class Harness {
 				track
 			})) !== null
 		);
+	}
+
+	/**
+	 * Has the next `reconcileTracks` of a write's tracks, once it is in, ask the sync to remove the
+	 * pin on the entity `id` of `kind`, or, with no pin named, to pull library `library`'s feed up to
+	 * `position`.
+	 */
+	betweenWrittenWants(library: string, pin?: { kind: string; id: string }, position = 0) {
+		this.betweenWants = pin
+			? () => void this.#sync!.pin(library, pin.kind, pin.id, true)
+			: () => this.message({ type: 'libraryChanged', libraryId: library, position });
 	}
 
 	/** Has the next sweep slice pin the entity `id` of `kind` once it is in ([`pin`](#pin)). */
@@ -1385,7 +1402,8 @@ Catalog.prototype.attachDownloads = function (name) {
 
 // The harness notes the calls that recompute a sidecar's downloads or mark their scope, and the gate
 // at each sweep.
-const { sweep, reconcile, followPins, scopeMark, scopeReconcile } = Catalog.prototype;
+const { sweep, reconcile, reconcileTracks, followPins, scopeMark, scopeReconcile } =
+	Catalog.prototype;
 Catalog.prototype.sweep = function (library, from, limit, unwantedAt) {
 	harness.sidecarCalls.push('sweep');
 	harness.noteGate();
@@ -1399,6 +1417,13 @@ Catalog.prototype.sweep = function (library, from, limit, unwantedAt) {
 Catalog.prototype.reconcile = function (limit, now) {
 	harness.sidecarCalls.push('reconcile');
 	return reconcile.call(this, limit, now);
+};
+Catalog.prototype.reconcileTracks = function (tracks) {
+	harness.sidecarCalls.push('reconcileTracks');
+	reconcileTracks.call(this, tracks);
+	const between = harness.betweenWants;
+	harness.betweenWants = undefined;
+	between?.();
 };
 Catalog.prototype.followPins = function (settled, now) {
 	harness.sidecarCalls.push('followPins');

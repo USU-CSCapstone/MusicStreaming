@@ -57,6 +57,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('$lib/realtime.svelte', () => ({ realtime: fake.realtime }));
 vi.mock('$lib/downloads/downloads.svelte', () => ({
 	downloadsLost: () => {},
+	pinsGone: () => {},
 	rekeyed: () => {},
 	local: (library: string, track: string) => fake.local(library, track),
 	repair: (library: string, track: string, etag: string, decode: boolean) =>

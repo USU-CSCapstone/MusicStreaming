@@ -12,7 +12,11 @@ const work = vi.hoisted(() => ({
 	lost: undefined as unknown as (libraryId: string) => Promise<void>,
 	heavy: undefined as unknown as (on: boolean) => void,
 	rekeyed: undefined as unknown as (libraryId: string) => void,
-	downloadsLost: undefined as unknown as (libraryId: string) => void
+	downloadsLost: undefined as unknown as (libraryId: string) => void,
+	pinsGone: undefined as unknown as (
+		libraryId: string,
+		pins: { kind: string; id: string }[]
+	) => void
 }));
 vi.mock('$lib/catalog-wasm/jewelcase_catalog_wasm.js', () => ({ default: async () => {} }));
 vi.mock('./sync', () => ({
@@ -24,12 +28,14 @@ vi.mock('./sync', () => ({
 			heavy: (on: boolean) => void;
 			rekeyed: (libraryId: string) => void;
 			downloadsLost: (libraryId: string) => void;
+			pinsGone: (libraryId: string, pins: { kind: string; id: string }[]) => void;
 		}) {
 			work.state = options.state;
 			work.lost = options.lost;
 			work.heavy = options.heavy;
 			work.rekeyed = options.rekeyed;
 			work.downloadsLost = options.downloadsLost;
+			work.pinsGone = options.pinsGone;
 		}
 		start = () =>
 			new Promise<void>((resolve) => {
@@ -70,6 +76,12 @@ it('answers whether a download is under way while a start is still running, and 
 	expect(said.at(-1)).toEqual({ type: 'rekeyed', libraryId: '1' });
 	work.downloadsLost('2');
 	expect(said.at(-1)).toEqual({ type: 'downloadsLost', libraryId: '2' });
+	work.pinsGone('1', [{ kind: 'playlist', id: '502' }]);
+	expect(said.at(-1)).toEqual({
+		type: 'pinsGone',
+		libraryId: '1',
+		pins: [{ kind: 'playlist', id: '502' }]
+	});
 	work.finish();
 });
 

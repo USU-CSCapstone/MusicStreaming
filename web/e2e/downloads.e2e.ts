@@ -7,9 +7,11 @@ import { path } from '../src/lib/downloads/files';
 import type { Server } from './server';
 import {
 	ask,
+	createPlaylist,
 	downloadProgress,
 	downloadsOn,
 	expect,
+	go,
 	onDevice,
 	opfsFile,
 	proxyAudio,
@@ -21,7 +23,8 @@ import {
 // Firefox and WebKit: its tracks arrive sealed in OPFS, a reload part-way through goes on from the
 // bytes held, they play from the device once the server stops, and a page no service worker
 // controls streams instead and keeps them. The art of what is downloaded shows once the server
-// stops, though the pages never showed it before.
+// stops, though the pages never showed it before. A download is a standing instruction: a
+// playlist's, Liked Songs' and an album's follow what they hold, online or offline.
 
 /** Notes, in every page of `context`, the audio element that last played and where it played from. */
 const watchAudio = (context: BrowserContext) =>
@@ -369,4 +372,152 @@ test('a pinned playlist’s mosaic shows offline', async ({ device }) => {
 		user
 	);
 	expect(kept.filter((url) => url.includes(`/images/${mosaic}`))).toEqual([]);
+});
+
+/** The names of the audio files the device holds, each as its path in OPFS. */
+const audioFiles = (page: Page) =>
+	page.evaluate(async () => {
+		const found: string[] = [];
+		/** Adds the files under `dir`, at `path`, to `found`. */
+		const walk = async (dir: FileSystemDirectoryHandle, path: string) => {
+			for await (const [name, handle] of (
+				dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }
+			).entries()) {
+				if (handle.kind === 'directory')
+					await walk(handle as FileSystemDirectoryHandle, `${path}/${name}`);
+				else found.push(`${path}/${name}`);
+			}
+		};
+		const root = await navigator.storage.getDirectory();
+		await walk(await root.getDirectoryHandle('audio'), 'audio').catch(() => {});
+		return found.sort();
+	});
+
+/** Counts the audio requests of `context` from now on. */
+async function countAudio(context: BrowserContext) {
+	const asked = { count: 0 };
+	await context.route('**/tracks/*/audio?*', (route) => {
+		asked.count++;
+		return route.continue();
+	});
+	return asked;
+}
+
+test('a song added to a downloaded playlist is downloaded, and one removed is freed once the server has the removal', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	const { page, context, server } = device;
+	const mix = await createPlaylist(server, 'Kept Mix', ['Kindling']);
+	await pin(device, 'playlist', mix);
+	await downloaded(page, 1);
+
+	await go(page, `/albums/${server.ids.albums.Signal}`);
+	await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
+	await page.getByRole('menuitem', { name: /Kept Mix/ }).click();
+	await downloaded(page, 2);
+	const { names } = await track(device, 'Signal Part 2', 'Aurora Lane/Signal/Signal Part 2.flac');
+	expect(await opfsFile(page, names)).not.toBeNull();
+
+	// The removal's request waits, so the device has made it and the server has not answered.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await context.route(`**/playlists/${mix}`, async (route) => {
+		if (route.request().method() === 'PATCH') await held;
+		return route.continue();
+	});
+	await go(page, `/playlists/${mix}`);
+	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+	await page
+		.getByRole('toolbar', { name: 'Selected songs' })
+		.getByRole('button', { name: 'Remove' })
+		.click();
+	await expect.poll(() => downloadProgress(page)).toMatchObject({ done: 1, total: 1 });
+	// Time for a deletion pass, which must not take the file yet.
+	await page.waitForTimeout(1000);
+	expect(await opfsFile(page, names)).not.toBeNull();
+
+	release();
+	await expect.poll(() => opfsFile(page, names), { timeout: 30_000 }).toBeNull();
+	const items = await server.api(`/libraries/${server.ids.library}/playlists/${mix}/items`);
+	expect(items.items.map((item: { track: { title: string } }) => item.track.title)).toEqual([
+		'Kindling'
+	]);
+});
+
+test('with Liked Songs downloaded, a song liked offline is wanted before the server hears of it', async ({
+	device,
+	browserName
+}) => {
+	test.setTimeout(120_000);
+	const { page, server } = device;
+	const { library, albums, tracks } = server.ids;
+	const liked = (await server.api(`/libraries/${library}/playlists?limit=100`)).items.find(
+		(playlist: { kind: string }) => playlist.kind === 'liked'
+	).id as string;
+	await pin(device, 'playlist', liked);
+
+	// WebKit is kept online with the server stopped: a page it reloads offline never loads (A7).
+	if (browserName === 'webkit') await halt(device);
+	else await page.getByRole('switch', { name: 'Work offline' }).check();
+	await go(page, `/albums/${albums.Hearth}`);
+	await page.getByRole('button', { name: 'Like “Kindling”' }).click();
+	await expect.poll(() => downloadProgress(page)).toMatchObject({ done: 0, total: 1 });
+
+	if (browserName === 'webkit') await server.restart();
+	else {
+		await go(page, '/account');
+		await page.getByRole('switch', { name: 'Work offline' }).uncheck();
+	}
+	await downloaded(page, 1);
+	await expect
+		.poll(async () => (await server.api(`/libraries/${library}/tracks/${tracks.Kindling}`)).liked)
+		.toBe(true);
+});
+
+test('a downloaded playlist deleted and undone keeps its pin and every file, and nothing is downloaded again', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	const { page, context, server } = device;
+	const mix = await createPlaylist(server, 'Kept Mix', ['Kindling', 'Signal Part 1']);
+	const asked = await countAudio(context);
+	await pin(device, 'playlist', mix);
+	await downloaded(page, 2);
+	const files = await audioFiles(page);
+	expect(files).toHaveLength(2);
+	expect(asked.count).toBe(2);
+
+	await go(page, `/playlists/${mix}`);
+	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await expect(page.getByRole('status')).toHaveText(/Deleted “Kept Mix”/);
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('link', { name: /Kept Mix/ })).toBeVisible();
+	// Time for the rebase that brings it back, and for a deletion pass after it.
+	await page.waitForTimeout(2000);
+
+	await downloaded(page, 2);
+	const summary = JSON.parse(
+		await ask(page, { type: 'downloadsSummary', library: server.ids.library })
+	);
+	expect(summary).toMatchObject({ wanted: 2, wantedDone: 2 });
+	expect(await audioFiles(page)).toEqual(files);
+	expect(asked.count).toBe(2);
+	expect((await server.api(`/libraries/${server.ids.library}/playlists/${mix}`)).id).toBe(mix);
+});
+
+test('a song a scan adds to a downloaded album is downloaded', async ({ device }) => {
+	test.setTimeout(120_000);
+	const { page, server } = device;
+	await pin(device, 'album', server.ids.albums.Hearth);
+	await downloaded(page, 1);
+
+	addToLibrary(server, {
+		'Birch Hollow/Hearth/Embers.flac': song('Embers', 'Hearth', 'Birch Hollow')
+	});
+	await downloaded(page, 2);
+	const user = (await server.api('/me')).id as string;
+	const { items } = await server.api(`/libraries/${server.ids.library}/tracks?limit=100`);
+	const embers = items.find((t: { title: string }) => t.title === 'Embers').id as string;
+	expect(await opfsFile(page, path(user, server.ids.library, embers))).not.toBeNull();
 });

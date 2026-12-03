@@ -63,6 +63,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 					progress: (progress) => post({ type: 'progress', ...progress }),
 					rekeyed: (libraryId) => post({ type: 'rekeyed', libraryId }),
 					downloadsLost: (libraryId) => post({ type: 'downloadsLost', libraryId }),
+					pinsGone: (libraryId, pins) => post({ type: 'pinsGone', libraryId, pins }),
 					lost: async (libraryId) => {
 						// Written where the service worker reads it for every local track, since a
 						// dedicated worker has no `navigator.serviceWorker` in every engine.
