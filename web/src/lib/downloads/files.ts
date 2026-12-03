@@ -195,13 +195,12 @@ export class AudioFiles {
 		}
 	}
 
-	/** The plaintext bytes held of `file`, or null with no file. */
-	async size(file: TrackFile) {
+	/** The stored bytes of `file`, header included, or null with no file. */
+	async file(file: TrackFile): Promise<File | null> {
 		const names = path(file.user, file.library, file.track);
 		try {
 			const dir = await this.#dir(names.slice(0, -1));
-			const { size } = await (await dir.getFileHandle(names.at(-1)!)).getFile();
-			return Math.max(0, size - HEADER_BYTES);
+			return await (await dir.getFileHandle(names.at(-1)!)).getFile();
 		} catch (error) {
 			if (named(error, 'NotFoundError')) return null;
 			throw error;

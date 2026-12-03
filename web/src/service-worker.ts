@@ -8,7 +8,7 @@
 // tracks are answered from the device (`$lib/downloads/local`), and never kept in a cache.
 
 import { base, build, files, version } from '$service-worker';
-import { path } from '$lib/downloads/files';
+import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { answerLocal, refuse } from '$lib/downloads/local';
 import {
@@ -124,18 +124,6 @@ const LOCAL = `${base}/local/`;
 /** An ID as the API spells it: a decimal number with no sign or leading zero. */
 const ID = /^(?:0|[1-9]\d{0,18})$/;
 
-/** The file at `names` under the OPFS root, or null where it or a directory above it is missing. */
-async function find(names: string[]): Promise<File | null> {
-	try {
-		let dir = await navigator.storage.getDirectory();
-		for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
-		return await (await dir.getFileHandle(names[names.length - 1])).getFile();
-	} catch (error) {
-		if ((error as DOMException).name === 'NotFoundError') return null;
-		throw error;
-	}
-}
-
 /**
  * A downloaded track, `ids` being its library's ID and its own, played from the device for the
  * signed-in account, if the library is among those it was last listed. The key is read afresh for
@@ -148,7 +136,8 @@ async function local(request: Request, ids: string[]): Promise<Response> {
 	const user = await who();
 	if (user === null) return refuse('no-account');
 	if (!(await listedLibraries(user)).includes(library)) return refuse('no-library');
-	const file = await find(path(user, library, track));
+	const files = new AudioFiles(await navigator.storage.getDirectory());
+	const file = await files.file({ user, library, track });
 	return answerLocal(request, { file, key: file && (await loadKey(user).catch(() => null)) });
 }
 
