@@ -107,12 +107,15 @@ export async function imageCacheSize(user: string): Promise<{ count: number; byt
 }
 
 /**
- * A URL for the image at `url` kept for `user`, or null if it is not kept: the way to show art
- * without a request while the device works offline. The caller revokes the URL when done with it.
+ * A URL for the image at `url` kept for `user` or downloaded with a listed library, or null if it is
+ * neither: the way to show art without a request while the device works offline. The caller
+ * revokes the URL when done with it.
  */
 export async function keptImageUrl(user: string, url: string): Promise<string | null> {
 	try {
-		const hit = await (await caches.open(imageCache(user))).match(url);
+		const hit =
+			(await (await caches.open(imageCache(user))).match(url)) ??
+			(await (await import('./downloads/art')).heldImage(user, new URL(url, location.href)));
 		return hit ? URL.createObjectURL(await hit.blob()) : null;
 	} catch {
 		return null;

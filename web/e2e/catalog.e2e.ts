@@ -4,46 +4,11 @@ import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { PROTOCOL } from '../src/lib/catalog/protocol';
 import { addAdmin, endBrowserSessions } from './server';
-import { type Device, createPlaylist, expect, login, test } from './test';
+import { type Device, ask, createPlaylist, expect, login, test } from './test';
 
 // The device catalog against real servers. Offline is the server stopped, which is what an outage
 // looks like to every request of the page and its workers; `context.setOffline` is used with it
 // only for `navigator.onLine`.
-
-/**
- * Asks the catalog's owner for `request` as the app's other code will: over the channel, answered
- * on a channel of the asker's own.
- */
-function ask(page: Page, request: object) {
-	return page.evaluate(
-		({ request, protocol }) =>
-			new Promise<string>((resolve, reject) => {
-				const channel = new BroadcastChannel('jewelcase-catalog');
-				const id = crypto.randomUUID();
-				const reply = `jewelcase-catalog-reply-${id}`;
-				const answers = new BroadcastChannel(reply);
-				const send = () => channel.postMessage({ protocol, type: 'request', id, reply, request });
-				answers.onmessage = ({ data }) => {
-					if (data.id !== id) return;
-					clearInterval(timer);
-					channel.close();
-					answers.close();
-					if (data.error) reject(new Error(data.error));
-					else resolve(data.result);
-				};
-				// Until the owner has opened the files nobody answers; an owner says so when it does.
-				const timer = setInterval(send, 250);
-				setTimeout(() => {
-					clearInterval(timer);
-					channel.close();
-					answers.close();
-					reject(new Error('no catalog owner answered'));
-				}, 20_000);
-				send();
-			}),
-		{ request, protocol: PROTOCOL }
-	);
-}
 
 /** `library`'s answer to the query `name`, from the catalog's owner. */
 const query = async <T>(page: Page, library: string, name: string, params: object = {}) =>

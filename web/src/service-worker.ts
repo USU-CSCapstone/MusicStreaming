@@ -5,9 +5,11 @@
 // the app starts without the network. It answers nothing from the API but images: other requests
 // are never touched, and what a signed-in account may see is the server's to decide on every
 // request. Images are kept as they are seen (`$lib/image-cache`), oldest out first. Downloaded
-// tracks are answered from the device (`$lib/downloads/local`), and never kept in a cache.
+// tracks and art are answered from the device (`$lib/downloads/local`, `$lib/downloads/art`), and
+// never kept in a cache.
 
 import { base, build, files, version } from '$service-worker';
+import { heldImage } from '$lib/downloads/art';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { answerLocal, refuse } from '$lib/downloads/local';
@@ -142,21 +144,24 @@ async function local(request: Request, ids: string[]): Promise<Response> {
 }
 
 /**
- * An image from the account's cache if it was seen before, else from the network, keeping what
- * the network answers in full. Offline and unseen, the request fails and the page shows its
- * placeholder. With no account known, the network answers and nothing is kept.
+ * An image from the account's cache if it was seen before, else from the art downloaded with a
+ * listed library, else from the network, keeping what the network answers in full; downloaded art
+ * is never kept, so the cache's bound drops none of it. Offline and neither seen nor downloaded,
+ * the request fails and the page shows its placeholder. With no account known, the network
+ * answers and nothing is kept.
  */
-async function image(event: FetchEvent): Promise<Response> {
+async function image(event: FetchEvent, url: URL): Promise<Response> {
 	const user = await who();
 	if (user === null) return fetch(event.request);
 	const cache = await caches.open(imageCache(user));
-	const { url } = event.request;
-	const hit = await cache.match(url);
+	const hit = await cache.match(url.href);
 	if (hit) return hit;
+	const held = await heldImage(user, url);
+	if (held) return held;
 	const response = await fetch(event.request);
 	if (response.status === 200)
 		event.waitUntil(
-			cache.put(url, response.clone()).then(() => {
+			cache.put(url.href, response.clone()).then(() => {
 				// A burst of covers shares one listing of the cache; the bound is soft for a moment.
 				trimming ??= trimImages(cache).finally(() => (trimming = undefined));
 				return trimming;
@@ -166,9 +171,10 @@ async function image(event: FetchEvent): Promise<Response> {
 }
 
 /**
- * Answers local tracks from the device, images from the cache or the network, page loads with
- * this version's page, and the app's own files from any version's cache (hashed names never
- * clash), so an old page still loads its chunks; everything else goes to the network untouched.
+ * Answers local tracks from the device, pictures from the cache, the device or the network, page
+ * loads with this version's page, and the app's own files from any version's cache (hashed names
+ * never clash), so an old page still loads its chunks; everything else goes to the network
+ * untouched.
  */
 worker.addEventListener('fetch', (event) => {
 	const { request } = event;
@@ -178,8 +184,11 @@ worker.addEventListener('fetch', (event) => {
 	// Ahead of the routes that answer from a cache: a local track is never kept in one.
 	if (pathname.startsWith(LOCAL))
 		return event.respondWith(local(request, pathname.slice(LOCAL.length).split('/')));
-	if (isImageUrl(target, `${base}/api/v1`) && !request.headers.has('range'))
-		return event.respondWith(image(event));
+	// A picture's only: the catalog worker's download of art is neither kept nor answered from art
+	// already downloaded, such as the other rendition.
+	const picture = request.destination === 'image' && !request.headers.has('range');
+	if (picture && isImageUrl(target, `${base}/api/v1`))
+		return event.respondWith(image(event, target));
 	if (pathname.startsWith(`${base}/api/`)) return;
 	// This version first: a file without a hash in its name, such as the manifest, may differ.
 	const current = (path: string) => caches.open(CACHE).then((cache) => cache.match(path));
