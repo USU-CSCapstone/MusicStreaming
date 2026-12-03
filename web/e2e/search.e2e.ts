@@ -316,6 +316,18 @@ test('a search that finds nothing offers what it nearly found, and keeps where i
 	await expect(page).toHaveURL(/\/search\?q=Kindling$/);
 	await expect(songTitles(page)).toHaveText(['Kindling']);
 
+	// On a tab, only what the tab holds is near, and the suggestion stays on the tab.
+	await page.goto('/search?q=pearth&type=albums');
+	await expect(main(page).getByRole('heading', { name: 'No albums match “pearth”' })).toBeVisible();
+	await main(page).getByRole('link', { name: 'Hearth' }).click();
+	await expect(page).toHaveURL(/\/search\?q=Hearth&type=albums$/);
+	await expect(main(page).getByText(/Did you mean/)).toHaveCount(0);
+	await expect(
+		main(page)
+			.getByRole('link', { name: /Hearth/ })
+			.first()
+	).toBeVisible();
+
 	// Kept to the Ambient tag, only its songs are near, and the suggestion keeps to it too.
 	const ambient = `tag%3A${server.ids.tags.Ambient}`;
 	await page.goto(`/search?q=pignal%20part&from=${ambient}&within=${ambient}`);

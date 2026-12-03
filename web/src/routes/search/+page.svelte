@@ -85,7 +85,8 @@
 	const libraryEmpty = $derived(
 		data.results ? data.results.libraryEmpty : !sections.length && data.library?.trackCount === 0
 	);
-	const nearMisses = $derived(data.results?.nearMisses ?? []);
+	// What the search nearly found, where it found nothing: on a tab, of the tab's type alone.
+	const nearMisses = $derived(data.results?.nearMisses ?? data.section?.first.nearMisses ?? []);
 	// What nothing found on a tab is called, as the tab is.
 	const tagTypes = $derived(data.tagTypes ?? []);
 	const looking = $derived(tabLabel(data.tab, tagTypes)?.toLowerCase() ?? 'music');
