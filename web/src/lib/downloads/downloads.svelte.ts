@@ -81,3 +81,24 @@ export const rekeyed = () =>
  */
 export const downloadsLost = () =>
 	toast('Downloads of a music library were lost on this device: download them again to keep them.');
+
+/** What a pin of each kind is on, as the user names it. */
+const NOUNS: Record<string, string> = {
+	track: 'song',
+	album: 'album',
+	artist: 'artist',
+	playlist: 'playlist',
+	library: 'music library'
+};
+
+/**
+ * Tells the user of `pins` whose entity is gone, as a deleted playlist, in one toast, as a toast
+ * shows one at a time: it keeps nothing on the device now. The owner says each once.
+ */
+export const pinsGone = (pins: { kind: string }[]) => {
+	toast(
+		pins.length === 1
+			? `A downloaded ${NOUNS[pins[0].kind] ?? 'item'} is gone, so nothing of it is kept on this device.`
+			: `${pins.length} downloads are gone, so nothing of them is kept on this device.`
+	);
+};

@@ -140,6 +140,19 @@ impl Catalog {
         Ok(serde_json::json!({ "made": made, "kinds": changed, "failed": failed }).to_string())
     }
 
+    /// The tracks (decimal IDs) the `editPlaylist` with JSON `args` would put into or take out of
+    /// its playlist in `library`, read before it is made, as
+    /// [`jewelcase_catalog::mutate::edited_tracks`] reads them: none for an edit the device would
+    /// refuse.
+    #[wasm_bindgen(js_name = editedTracks)]
+    pub fn edited_tracks(&self, library: &str, args: &str) -> Result<Vec<String>, JsError> {
+        match mutate::edited_tracks(&self.conn, number(library, "library")?, args) {
+            Ok(tracks) => Ok(tracks.iter().map(i64::to_string).collect()),
+            Err(error) if error.refusal().is_some() => Ok(Vec::new()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Takes back the newest `limit` writes `applyCalls` applied that are applied still, newest
     /// first, putting their rows back exactly as they were, in one transaction. Each is forgotten,
     /// unless the server answered it and `drop` is false: that one is kept unapplied, for
