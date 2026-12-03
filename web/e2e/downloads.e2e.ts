@@ -1,8 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { BrowserContext, Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
+import { artPath } from '../src/lib/downloads/art';
 import { path } from '../src/lib/downloads/files';
+import type { Server } from './server';
 import {
+	ask,
 	downloadProgress,
 	downloadsOn,
 	expect,
@@ -16,7 +20,8 @@ import {
 // An album kept on the device with the Download button, against a real server, in Chromium,
 // Firefox and WebKit: its tracks arrive sealed in OPFS, a reload part-way through goes on from the
 // bytes held, they play from the device once the server stops, and a page no service worker
-// controls streams instead and keeps them.
+// controls streams instead and keeps them. The art of what is downloaded shows once the server
+// stops, though the pages never showed it before.
 
 /** Notes, in every page of `context`, the audio element that last played and where it played from. */
 const watchAudio = (context: BrowserContext) =>
@@ -187,4 +192,181 @@ test('without the flag the album has no Download button', async ({ page, server 
 		page.locator('main').getByRole('button', { name: 'Play', exact: true })
 	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0);
+});
+
+/**
+ * Adds `files` to the library, each a path in it made by ffmpeg from its arguments: written out of
+ * the scanner's sight, then moved in whole.
+ */
+function addToLibrary(server: Server, files: Record<string, string[]>) {
+	for (const [file, args] of Object.entries(files)) {
+		const made = join(server.home, 'staging', file);
+		mkdirSync(dirname(made), { recursive: true });
+		execFileSync('ffmpeg', ['-v', 'error', ...args, made]);
+		mkdirSync(dirname(join(server.home, 'music', file)), { recursive: true });
+		renameSync(made, join(server.home, 'music', file));
+	}
+}
+
+/** ffmpeg's arguments for a square picture of `color`, `side` pixels wide. */
+const picture = (color: string, side: number) => [
+	'-f',
+	'lavfi',
+	'-i',
+	`color=c=${color}:s=${side}x${side}`,
+	'-frames:v',
+	'1'
+];
+
+/** ffmpeg's arguments for a second of silence tagged as `title` on `album` by `artist`. */
+const song = (title: string, album: string, artist: string) => [
+	...['-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '1'],
+	...['-metadata', `title=${title}`, '-metadata', `album=${album}`],
+	...['-metadata', `artist=${artist}`, '-metadata', `album_artist=${artist}`]
+];
+
+/** Waits until the server gives the entity at `path` in the library an image, and answers its key. */
+async function imageOf({ server }: Device, path: string, mosaic = false) {
+	let key = '';
+	await expect
+		.poll(
+			async () => {
+				key = (await server.api(`/libraries/${server.ids.library}${path}`)).image?.id ?? '';
+				return mosaic ? key.startsWith('m') : key !== '';
+			},
+			{ timeout: 30_000 }
+		)
+		.toBe(true);
+	return key;
+}
+
+/**
+ * Opens a page that shows no art, with the flag on, once the library is on the device and a
+ * service worker controls the page, and pins `id` of `kind` through the catalog's owner.
+ */
+async function pin({ page, context, server }: Device, kind: string, id: string) {
+	await downloadsOn(context);
+	await page.goto('/account');
+	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+	await ask(page, { type: 'pin', library: server.ids.library, kind, id });
+}
+
+/** Waits until both renditions of each of `keys` are held on the device. */
+async function artHeld(device: Device, keys: string[]) {
+	const user = (await device.server.api('/me')).id as string;
+	for (const key of keys)
+		for (const size of [256, 1024])
+			await expect
+				.poll(() => opfsFile(device.page, artPath(user, device.server.ids.library, key, size)), {
+					timeout: 30_000
+				})
+				.not.toBeNull();
+}
+
+/** Stops the server and waits until the app says it is offline. */
+async function halt({ page, server }: Device) {
+	await server.halt();
+	await expect(page.getByRole('region', { name: 'Player' }).getByText('Offline')).toBeVisible({
+		timeout: 15_000
+	});
+}
+
+/** The width of the picture `art` shows, once it has loaded. */
+const shownWidth = (art: Locator) =>
+	art.locator('img.loaded').evaluate((img: HTMLImageElement) => img.naturalWidth);
+
+test.describe('at a device pixel ratio of 2', () => {
+	test.use({ deviceScaleFactor: 2 });
+
+	test('a downloaded album’s cover and its artist’s image show offline from the rendition each size needs', async ({
+		device
+	}) => {
+		test.setTimeout(120_000);
+		const { page, server } = device;
+		const { albums, artists } = server.ids;
+		// Larger than both renditions, which the server never enlarges, so each shows at its own width.
+		addToLibrary(server, {
+			'Aurora Lane/artist.jpg': picture('blue', 2048),
+			'Aurora Lane/Signal/cover.jpg': picture('red', 2048)
+		});
+		const cover = await imageOf(device, `/albums/${albums.Signal}`);
+		const portrait = await imageOf(device, `/artists/${artists['Aurora Lane']}`);
+		await pin(device, 'album', albums.Signal);
+		await downloaded(page, 3);
+		await artHeld(device, [cover, portrait]);
+		await halt(device);
+		await page.evaluate(() => localStorage.setItem('jewelcase.view', 'list'));
+
+		// A header of 200 CSS pixels asks 400 and gets the 1024 rendition; a row of 44 asks 88 and
+		// gets the 256 one.
+		const header = page.locator('main header');
+		await page.goto(`/albums/${albums.Signal}`);
+		expect(await shownWidth(header)).toBe(1024);
+		await page.goto(`/artists/${artists['Aurora Lane']}`);
+		expect(await shownWidth(header)).toBe(1024);
+		await page.goto('/albums');
+		expect(await shownWidth(page.locator('main a.row', { hasText: 'Signal' }))).toBe(256);
+		await page.goto('/artists');
+		expect(await shownWidth(page.locator('main a.row', { hasText: 'Aurora Lane' }))).toBe(256);
+	});
+});
+
+test('a pinned playlist’s mosaic shows offline', async ({ device }) => {
+	test.setTimeout(120_000);
+	const { page, server } = device;
+	const { library } = server.ids;
+	// Four albums with pictures of their own, which a playlist of one song from each makes a mosaic of.
+	const albums = [
+		['North', 'red'],
+		['South', 'green'],
+		['East', 'blue'],
+		['West', 'white']
+	];
+	addToLibrary(
+		server,
+		Object.fromEntries(
+			albums.flatMap(([album, color]) => [
+				[`Cold Coast/${album}/${album} Song.flac`, song(`${album} Song`, album, 'Cold Coast')],
+				[`Cold Coast/${album}/cover.jpg`, picture(color, 300)]
+			])
+		)
+	);
+	let tracks: Record<string, string> = {};
+	await expect
+		.poll(
+			async () => {
+				const { items } = await server.api(`/libraries/${library}/tracks?limit=100`);
+				tracks = Object.fromEntries(
+					items.map((t: { title: string; id: string }) => [t.title, t.id])
+				);
+				return albums.every(([album]) => tracks[`${album} Song`]);
+			},
+			{ timeout: 30_000 }
+		)
+		.toBe(true);
+	const { id } = await server.api(`/libraries/${library}/playlists`, {
+		method: 'POST',
+		body: {
+			title: 'Four Covers',
+			items: albums.map(([album]) => ({ type: 'track', id: tracks[`${album} Song`] }))
+		}
+	});
+	const mosaic = await imageOf(device, `/playlists/${id}`, true);
+	await pin(device, 'playlist', id);
+	await downloaded(page, 4);
+	await artHeld(device, [mosaic]);
+	await halt(device);
+
+	await page.goto(`/playlists/${id}`);
+	await expect(page.locator('main header img.loaded')).toBeVisible();
+	// Shown from the device's download: the page never asked for it while the server answered.
+	const user = (await page.evaluate(() => caches.keys())).find((name) =>
+		name.startsWith('images-')
+	);
+	const kept = await page.evaluate(
+		async (name) => (name ? (await (await caches.open(name)).keys()).map((r) => r.url) : []),
+		user
+	);
+	expect(kept.filter((url) => url.includes(`/images/${mosaic}`))).toEqual([]);
 });
