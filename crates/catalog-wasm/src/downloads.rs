@@ -325,14 +325,14 @@ impl Catalog {
     }
 
     /// Up to `n` of the rows held whole whose track is after `after` (a decimal ID), by track, as
-    /// [`downloads::done_after`] reads them, as JSON text: `[{"track", "size", "etag"}]`.
+    /// [`downloads::done_after`] reads them, as JSON text: `[{"track", "etag"}]`.
     #[wasm_bindgen(js_name = doneAfter)]
     pub fn done_after(&self, after: &str, n: u32) -> Result<String, JsError> {
         let rows: Vec<_> = downloads::done_after(&self.conn, number(after, "after")?, n)?
             .into_iter()
             .map(|row| {
                 let track = row.track.to_string();
-                serde_json::json!({ "track": track, "size": row.size, "etag": row.etag })
+                serde_json::json!({ "track": track, "etag": row.etag })
             })
             .collect();
         Ok(serde_json::to_string(&rows)?)

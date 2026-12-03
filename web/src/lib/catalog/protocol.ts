@@ -116,7 +116,7 @@ export type FromWorker =
 	 * The library's downloads were deleted: its sidecar, and the pins they were for with it, was
 	 * missing or damaged (D22).
 	 */
-	| { type: 'lost'; libraryId: string }
+	| { type: 'downloadsLost'; libraryId: string }
 	/** The worker is about to enter, or has left, a call that holds it for seconds. */
 	| { type: 'heavy'; on: boolean }
 	/** The pool is released. */

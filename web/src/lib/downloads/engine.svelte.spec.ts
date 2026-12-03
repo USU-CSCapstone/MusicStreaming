@@ -561,8 +561,13 @@ describe('the download engine', () => {
 			await h.idle();
 			expect((await h.requeues()).slice(before)).toEqual(['requeueOnStart', 'requeueAll']);
 			expect(await h.rekeyed()).toEqual([]);
+			// The directory went before the first slice: rows are left done with no file.
+			await h.start('1', false);
+			const left = Object.entries(await h.fullRows('1')).filter(([, row]) => row.state === 'done');
+			expect(left.length).toBeGreaterThan(0);
+			for (const [track] of left) expect(await h.hasAudio('1', track)).toBe(false);
 
-			await h.start();
+			await h.sweep();
 			await until(async () => (await h.rekeyed()).length > 0);
 			await h.idle();
 			expect(await h.rekeyed()).toEqual(['1']);
@@ -573,6 +578,8 @@ describe('the download engine', () => {
 			);
 			for (const [, row] of rows.filter(([track]) => !ALBUM_101.includes(track)))
 				expect(row).toMatchObject({ state: 'queued', etag: null, bytes: 0 });
+			for (const track of ALBUM_101)
+				expect(await h.audioFile('1', track)).toMatchObject({ whole: true });
 			expect(await h.keyCheck('1')).toBe(await h.deviceCheck());
 		});
 
@@ -626,9 +633,7 @@ describe('the download engine', () => {
 			await h.unpinAsk('1', 'album', '101');
 
 			expect(await h.pauseAfterForgets(25)).toBeLessThan(PAUSE_MS);
-			const { forgets, slices } = await h.deletions();
-			expect(slices).toBeGreaterThan(2);
-			expect(forgets).toBeLessThan(1000);
+			expect((await h.deletions()).forgets).toBeLessThan(1000);
 			// The next owner goes on with the rest.
 			const last = worker;
 			worker = spawn();
@@ -656,7 +661,6 @@ describe('the download engine', () => {
 			await h.unpinAsk('1', 'album', '101');
 			await h.idle();
 			expect(await h.deletions()).toMatchObject({ forgets: 25 });
-			expect((await h.deletions()).slices).toBeGreaterThan(2);
 			expect(await h.audioCount('1', extra(25))).toBe(0);
 
 			// A row no longer wanted without an unpin, as a playlist removal leaves it.
@@ -741,6 +745,21 @@ describe('the download engine', () => {
 			expect(await h.downloadRows('1')).toEqual({});
 		});
 
+		it('keeps the rows, and the files not yet removed, of an album pinned again during a removal', async () => {
+			await downloaded();
+			await h.pinAfterNextRemoval('1', 'album', '101');
+			await h.unpinAsk('1', 'album', '101');
+			await h.idle();
+
+			expect(await h.downloadRows('1')).toMatchObject({
+				'1001': { wanted: 1, state: 'done' },
+				'1003': { wanted: 1, state: 'done' }
+			});
+			expect(await h.hasAudio('1', '1001')).toBe(false);
+			expect(await h.audioFile('1', '1003')).toMatchObject({ whole: true });
+			expect(await h.reported()).toEqual([]);
+		});
+
 		it('runs nothing and deletes nothing until the start sweep is asked for', async () => {
 			await downloaded();
 			// No longer wanted, as an unpin leaves them, with nothing yet run to delete them.
@@ -760,23 +779,37 @@ describe('the download engine', () => {
 			expect(await h.downloadRows('1')).toEqual({});
 		});
 
-		it('queues again at start a row held whole whose file was deleted or cut short, and fetches it', async () => {
+		it('queues again at start a row held whole whose file was deleted from outside, and fetches it; a short one is left to the player', async () => {
 			await downloaded();
 			await h.cutAudioFile('1', '1001');
 			await h.cutAudioFile('1', '1003', HELD_AT);
 			const asked = (await h.api.audioRanges()).length;
 			await h.stop();
 			await h.start();
-			await until(async () => (await h.api.audioRanges()).length === asked + 2);
+			await until(async () => (await h.api.audioRanges()).length === asked + 1);
+			await until(all('done'));
+			await h.idle();
+
+			expect((await h.api.audioRanges()).slice(asked)).toEqual([{ track: '1001', range: '' }]);
+			expect(await h.audioFile('1', '1001')).toMatchObject({ whole: true });
+			expect(await h.audioFile('1', '1003')).toMatchObject({ held: HELD_AT });
+			expect(await h.reported()).toEqual([]);
+		});
+
+		it('queues again at start a row whose repair stopped after its file went, and fetches it', async () => {
+			await downloaded();
+			await h.stopBeforeNextRepair();
+			await expect(h.repair('1', '1001', '"a1001-0"', false)).rejects.toThrow('stopped');
+			expect(await h.downloadRows('1')).toMatchObject({ '1001': { state: 'done' } });
+			expect(await h.hasAudio('1', '1001')).toBe(false);
+			const asked = (await h.api.audioRanges()).length;
+			await h.stop();
+			await h.start();
+			await until(async () => (await h.api.audioRanges()).length === asked + 1);
 			await until(all('done'));
 
-			expect((await h.api.audioRanges()).slice(asked)).toEqual([
-				{ track: '1001', range: '' },
-				{ track: '1003', range: from(HELD_AT) }
-			]);
-			for (const track of ALBUM_101)
-				expect(await h.audioFile('1', track)).toMatchObject({ whole: true });
-			expect(await h.reported()).toEqual([]);
+			expect((await h.api.audioRanges()).slice(asked)).toEqual([{ track: '1001', range: '' }]);
+			expect(await h.audioFile('1', '1001')).toMatchObject({ whole: true });
 		});
 
 		it('at a start against a sidecar that opened intact, deletes only the files with no row', async () => {

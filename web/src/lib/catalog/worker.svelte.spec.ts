@@ -8,7 +8,9 @@ const work = vi.hoisted(() => ({
 	signedOut: false,
 	swept: [] as unknown[],
 	state: undefined as unknown as (libraries: Record<string, unknown>) => void,
-	heavy: undefined as unknown as (on: boolean) => void
+	heavy: undefined as unknown as (on: boolean) => void,
+	rekeyed: undefined as unknown as (libraryId: string) => void,
+	downloadsLost: undefined as unknown as (libraryId: string) => void
 }));
 vi.mock('$lib/catalog-wasm/jewelcase_catalog_wasm.js', () => ({ default: async () => {} }));
 vi.mock('./sync', () => ({
@@ -17,9 +19,13 @@ vi.mock('./sync', () => ({
 		constructor(options: {
 			state: (libraries: Record<string, unknown>) => void;
 			heavy: (on: boolean) => void;
+			rekeyed: (libraryId: string) => void;
+			downloadsLost: (libraryId: string) => void;
 		}) {
 			work.state = options.state;
 			work.heavy = options.heavy;
+			work.rekeyed = options.rekeyed;
+			work.downloadsLost = options.downloadsLost;
 		}
 		start = () =>
 			new Promise<void>((resolve) => {
@@ -36,7 +42,7 @@ vi.mock('./sync', () => ({
 
 afterEach(() => vi.restoreAllMocks());
 
-it('answers whether a download is under way while a start is still running, and passes on what the sync says of its libraries', async () => {
+it('answers whether a download is under way while a start is still running, and passes on what the sync says of its libraries and their downloads', async () => {
 	const said: FromWorker[] = [];
 	vi.spyOn(window, 'postMessage').mockImplementation(((message: FromWorker) =>
 		said.push(message)) as never);
@@ -56,6 +62,10 @@ it('answers whether a download is under way while a start is still running, and 
 	expect(said.at(-1)).toEqual({ type: 'heavy', on: true });
 	work.heavy(false);
 	expect(said.at(-1)).toEqual({ type: 'heavy', on: false });
+	work.rekeyed('1');
+	expect(said.at(-1)).toEqual({ type: 'rekeyed', libraryId: '1' });
+	work.downloadsLost('2');
+	expect(said.at(-1)).toEqual({ type: 'downloadsLost', libraryId: '2' });
 	work.finish();
 });
 

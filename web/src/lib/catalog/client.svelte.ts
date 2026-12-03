@@ -15,7 +15,7 @@ import wasmUrl from '$lib/catalog-wasm/jewelcase_catalog_wasm_bg.wasm?url';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Realtime, Revoked } from '$lib/realtime.svelte';
 import { toast } from '$lib/toast.svelte';
-import { lost, rekeyed } from '$lib/downloads/downloads.svelte';
+import { downloadsLost, rekeyed } from '$lib/downloads/downloads.svelte';
 import type { Kind } from './kinds';
 import {
 	PROTOCOL,
@@ -785,8 +785,8 @@ export class CatalogClient {
 			this.#route().publishProgress({ active, done, total, bytes, paused });
 		} else if (message.type === 'rekeyed') {
 			rekeyed();
-		} else if (message.type === 'lost') {
-			lost();
+		} else if (message.type === 'downloadsLost') {
+			downloadsLost();
 		} else if (message.type === 'heavy') {
 			this.#heavy = message.on;
 			if (this.#serving) this.#publish();

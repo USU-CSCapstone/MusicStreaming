@@ -1,8 +1,9 @@
 //! What the downloads statements cost at 500,000 tracks, on the device file
 //! `write_device_scale_files` writes, with the library pinned and swept: a 500-track
 //! [`reconcile`], [`next`], a [`sweep`] slice of 2,500 IDs, the start repair's reads with every
-//! row done ([`done_after`] a page at a time and whole, [`untracked`] for a shard's files), and
-//! [`needs_extras`] with every wanted row holding its extras and with 100 rows needing them.
+//! row done ([`done_after`] a page at a time, for 50,000 rows and whole, [`untracked`] for a
+//! shard's files), and [`needs_extras`] with every wanted row holding its extras and with 100
+//! rows needing them.
 //! Run it with `cargo test --release -p jewelcase-catalog --lib downloads::bench -- --ignored
 //! --nocapture`. It copies the file under `target/`, prints each case's median and slowest time
 //! over `RUNS` reads, and fails only on a wrong answer.
@@ -85,6 +86,14 @@ fn benchmark_downloads_statements() {
     .unwrap();
     time("start repair: a page of 2,000 done rows", 20.0, || {
         done_after(&conn, middle, 2_000).unwrap().len()
+    });
+    time("start repair: 50,000 done rows, 2,000 at a time", 200.0, || {
+        let (mut after, mut rows) = (0, 0);
+        while rows < 50_000 {
+            let page = done_after(&conn, after, 2_000).unwrap();
+            (after, rows) = (page.last().unwrap().track, rows + page.len());
+        }
+        rows
     });
     time("start repair: every done row, 2,000 at a time", 2_000.0, || {
         let (mut after, mut rows) = (0, 0);
