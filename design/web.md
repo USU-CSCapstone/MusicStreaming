@@ -339,6 +339,23 @@ the queue only by editing it (`requirements/queue.md`, `design/queue.md` §3).
   asked for again. If the server's queue makes the track just started
   another item, the same track goes on under the new item. A start the server refuses leaves the
   player paused on the chosen track with the refusal shown, while the old queue comes back.
+- **Where a track plays from** (behind the downloads flag only; without it nothing here is
+  asked). Before a load the player asks the catalog's owner whether the device holds a complete
+  copy (`downloads.local`, the next row's asked ahead with its track), and `choose` decides: the
+  copy (`/local/<library>/<track>`, no playback request) when a service worker controls the
+  page, else the stream while requests may be made, else nothing: the track is skipped in place
+  as an `unavailable` row is, not asked for again every 3 seconds. Duration comes from the track's
+  summary, as for the stream. A copy that fails while a controller is in place makes the player
+  read two bytes of it to learn why. `no-file` or `short`: repaired, then the stream from the
+  same position, or a skip offline. `no-key`: the key is fetched while the server is reachable
+  and the copy tried once more; offline the track is skipped. `no-account`, `no-library`,
+  `wrong-key`, or no answer: nothing is repaired. A healthy answer is repaired with `decode`
+  while the server is reachable (the owner marks the row `unplayable` when the same ETag fails
+  again, and repairs nothing if the row was queued again since), and skipped, deleting nothing,
+  offline. A repair names the ETag the copy was chosen with. Otherwise the stream plays if
+  reachable, else the track is skipped. A failure seen with no controller (a hard reload) repairs
+  nothing, since the request reached the web server. An answer that comes after another load
+  started changes nothing.
 - **Controls.** Next and a track's end send `next`; Previous restarts a track played more than 3
   seconds, or with an empty History, and otherwise sends `previous` with a fresh key; Repeat One
   plays the item again here, and Repeat All is the queue's own. `jump(item)`, shuffle (with a
