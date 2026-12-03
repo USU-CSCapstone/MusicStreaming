@@ -855,6 +855,8 @@ async fn a_search_narrows_to_what_a_container_holds() {
         within(&app, "lullaby", "tag:30").await,
         [tracks(&["1101", "1106"]), albums(&["105"])]
     );
+    let artists = |ids: &[&str]| ("artists".to_owned(), strings(ids));
+    assert_eq!(within(&app, "radiohead", "tag:30").await, [artists(&["11"])]);
     // Narrowing composes with the type and the tags.
     let (_, body) =
         json(&app, "/api/v1/libraries/1/search?q=lullaby&within=artist:11&types=albums").await;
@@ -938,12 +940,20 @@ async fn a_container_out_of_reach_is_not_found() {
         let status = search(TOKEN, malformed.to_owned()).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{malformed}");
     }
-    // An album every track of which the caller hid is out of their reach.
-    for track in [1106, 1107] {
+    // An album, artist or tag every track of which the caller hid is out of their reach: the
+    // album Lullabies, the unknown artist of untitled, and Rock, on Come Together and Lullaby A
+    // and F.
+    let reached = ["album:105", "artist:13", "tag:30"];
+    for within in reached {
+        assert_eq!(search(TOKEN, within.to_owned()).await, StatusCode::OK, "{within}");
+    }
+    for track in [1106, 1107, 1006, 1001, 1101] {
         let uri = format!("/api/v1/libraries/1/tracks/{track}/hidden");
         assert_eq!(send(app.clone(), "PUT", &uri).await.0, StatusCode::NO_CONTENT);
     }
-    assert_eq!(search(TOKEN, "album:105".to_owned()).await, StatusCode::NOT_FOUND);
-    let section = "/api/v1/libraries/1/search/tracks?q=lullaby&within=album:105";
-    assert_eq!(send(app.clone(), "GET", section).await.0, StatusCode::NOT_FOUND);
+    for within in reached {
+        assert_eq!(search(TOKEN, within.to_owned()).await, StatusCode::NOT_FOUND, "{within}");
+        let section = format!("/api/v1/libraries/1/search/tracks?q=lullaby&within={within}");
+        assert_eq!(send(app.clone(), "GET", &section).await.0, StatusCode::NOT_FOUND, "{within}");
+    }
 }
