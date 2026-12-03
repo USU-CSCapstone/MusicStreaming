@@ -239,7 +239,8 @@ fn held(
     let Some(within) = within else { return Ok(None) };
     let not_found = || Error("within names nothing in reach".to_owned());
     let within = Within::parse(within)?.ok_or_else(not_found)?;
-    Ok(Some(within::reached(conn, user, library, within, hid)?.ok_or_else(not_found)?))
+    let held = within::read(conn, user, library, within)?;
+    within::reached(Some(within), held, hid).map_err(|_| not_found())
 }
 
 /// The search index, or the error a search gives without one.
