@@ -48,22 +48,25 @@ pub struct Indexes {
 }
 
 impl Indexes {
-    /// Builds every library's indexes in the background, one library at a time, its names first,
-    /// so that no search after a restart waits for one.
+    /// Builds every library's indexes in the background, one at a time: every library's names
+    /// first, since they are quick to build, and then every library's lyrics, so that no search
+    /// after a restart waits for a names index behind another library's lyrics.
     pub fn build_all(self: &Arc<Self>, db: &Arc<Database>) {
         let (indexes, db) = (self.clone(), db.clone());
         tokio::spawn(async move {
-            let libraries = match db.read(|conn| versions(conn, Index::VERSION)).await {
-                Ok(versions) => versions.into_keys(),
+            let libraries: Vec<i64> = match db.read(|conn| versions(conn, Index::VERSION)).await {
+                Ok(versions) => versions.into_keys().collect(),
                 Err(error) => {
                     tracing::warn!(%error, "cannot list the libraries to build search indexes for");
                     return;
                 }
             };
-            for library in libraries {
+            for &library in &libraries {
                 if let Err(error) = indexes.index(&db, library).await {
                     tracing::warn!(%error, library, "cannot build a search index");
                 }
+            }
+            for &library in &libraries {
                 if let Err(error) = indexes.lyrics(&db, library).await {
                     tracing::warn!(%error, library, "cannot build a lyric index");
                 }
