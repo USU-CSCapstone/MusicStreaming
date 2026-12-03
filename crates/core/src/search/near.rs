@@ -12,9 +12,10 @@
 //! A word of fewer than three letters is matched as a search matches it, or one letter would
 //! nearly find every name there is. Only the near misses that leave the fewest words unmatched
 //! are offered: where a name matches every word, one that matches only some of them would only
-//! be noise beside it. They rank by fewer typos, then fewer words matched only as a prefix, then fewer words in the name beyond those
-//! matched, then as a search breaks ties. Names that fold to the same words are one near miss.
-//! What a search would leave out, the caller's `keep` leaves out here too, so a near miss never
+//! be noise beside it. They rank by fewer typos, then fewer words matched only as a prefix,
+//! then fewer words in the name beyond those matched, then as a search breaks ties. Names that
+//! fold to the same words are one near miss. What a search would leave out, the caller's `keep`
+//! leaves out here too, and so does a type of tag the caller asks for, so a near miss never
 //! names what the search could not have found.
 
 use std::cmp::Reverse;
@@ -46,17 +47,20 @@ pub(super) struct Miss {
 }
 
 impl Index {
-    /// Up to `n` near misses for `query`, of `kinds` and kept by `keep`, nearest first, as each
-    /// one's kind and ID: what a search that found nothing nearly found. No two have the same
-    /// name, as folded.
+    /// Up to `n` near misses for `query`, of `kinds`, of tags only those of `tag_type` if it names
+    /// one, and kept by `keep`, nearest first, as each one's kind and ID: what a search that found
+    /// nothing nearly found. No two have the same name, as folded. A type of tag is left out
+    /// before the nearest are chosen, so another type's never stands in for a nearer one.
     pub fn near_misses(
         &self,
         query: &str,
         kinds: &[Kind],
+        tag_type: Option<&str>,
         n: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> Vec<(Kind, i64)> {
-        self.ranked_misses(query, kinds, n, keep).into_iter().map(|m| (m.kind, m.id)).collect()
+        let misses = self.ranked_misses(query, kinds, tag_type, n, keep);
+        misses.into_iter().map(|m| (m.kind, m.id)).collect()
     }
 
     /// As [`Index::near_misses`], with what places each among others, to merge with another
@@ -65,17 +69,18 @@ impl Index {
         &self,
         query: &str,
         kinds: &[Kind],
+        tag_type: Option<&str>,
         n: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> Vec<Miss> {
-        self.misses(query, kinds, n, keep, true)
+        self.misses(query, kinds, tag_type, n, keep, true)
     }
 
     /// As [`Index::ranked_misses`], matching every query word against every document, as it would
     /// without leaving out those already too far: what the pruned matching must equal.
     #[cfg(test)]
     pub(super) fn exhaustive_misses(&self, query: &str, kinds: &[Kind], n: usize) -> Vec<Miss> {
-        self.misses(query, kinds, n, |_, _| true, false)
+        self.misses(query, kinds, None, n, |_, _| true, false)
     }
 
     /// The near misses of [`Index::ranked_misses`]; `prune` leaves out a document once it is too
@@ -84,6 +89,7 @@ impl Index {
         &self,
         query: &str,
         kinds: &[Kind],
+        tag_type: Option<&str>,
         n: usize,
         keep: impl Fn(Kind, i64) -> bool,
         prune: bool,
@@ -95,6 +101,11 @@ impl Index {
         }
         let optional = leading_article(&query_words, |word| ARTICLES.contains(&word.as_str()));
         let required = query_words.len() - optional;
+        // Of tags, only those of `tag_type`, if it names one, which none here may be.
+        let tag_group = tag_type.map(|tag_type| self.group_number(tag_type));
+        let of_type = |kind: Kind, d: u32| {
+            kind != Kind::Tag || tag_group.is_none_or(|group| group == Some(self.group_of(d)))
+        };
 
         // For each query word, how well every document loosely matched it; and for each
         // document, how many of the required words it matched.
@@ -173,7 +184,7 @@ impl Index {
             let (kind, id) = (self.kinds[d as usize], self.ids[d as usize]);
             // One word may go unmatched. A query of one has none to spare, and needs no rule for
             // it: a document is a candidate only once it matches a required word.
-            if missed > 1 || !kinds.contains(&kind) || !keep(kind, id) {
+            if missed > 1 || !kinds.contains(&kind) || !of_type(kind, d) || !keep(kind, id) {
                 continue;
             }
             let (mut typos, mut prefixes, mut matched_all) = (0, 0, 0);
@@ -249,13 +260,17 @@ impl Union<'_> {
         &self,
         query: &str,
         kinds: &[Kind],
+        tag_type: Option<&str>,
         n: usize,
         keep: impl Fn(Kind, i64) -> bool,
     ) -> Vec<(Kind, i64)> {
         // Each index's nearest `n` distinct names hold the union's: a name among the union's
         // nearest `n` has fewer than `n` names nearer than it anywhere, so in its own index too.
-        let mut misses: Vec<Miss> =
-            self.0.iter().flat_map(|index| index.ranked_misses(query, kinds, n, &keep)).collect();
+        let mut misses: Vec<Miss> = self
+            .0
+            .iter()
+            .flat_map(|index| index.ranked_misses(query, kinds, tag_type, n, &keep))
+            .collect();
         misses.sort_unstable();
         // Each index offers its own fewest missed; together, the fewest of all.
         let fewest_missed = misses.first().map(|miss| miss.nearness.0);

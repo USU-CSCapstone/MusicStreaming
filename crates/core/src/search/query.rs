@@ -256,12 +256,17 @@ impl Index {
     fn slot_of(&self, kind: Kind, group: Option<&str>) -> Option<usize> {
         let group = match group {
             None => 0,
-            Some(group) => match self.groups.binary_search_by(|g| g.as_str().cmp(group)) {
-                Ok(found) if found > 0 => found as u32,
-                _ => return None,
-            },
+            Some(group) => self.group_number(group)?,
         };
         Some(slot(kind, group))
+    }
+
+    /// The index of the group `group`, if the index has it.
+    pub(super) fn group_number(&self, group: &str) -> Option<u32> {
+        match self.groups.binary_search_by(|g| g.as_str().cmp(group)) {
+            Ok(found) if found > 0 => Some(found as u32),
+            _ => None,
+        }
     }
 
     /// The IDs of every match for `query` of `kind` that `keep` keeps, in no order, for a caller

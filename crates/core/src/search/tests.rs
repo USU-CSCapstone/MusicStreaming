@@ -576,7 +576,7 @@ fn a_union_of_no_indexes_finds_nothing() {
 /// What a search for `query` nearly finds, of every kind, as kind and ID.
 fn near(index: &Index, query: &str) -> Vec<(Kind, i64)> {
     assert!(index.search(query, &Kind::ALL, 10).is_empty(), "{query} found something");
-    index.near_misses(query, &Kind::ALL, 3, |_, _| true)
+    index.near_misses(query, &Kind::ALL, None, 3, |_, _| true)
 }
 
 #[test]
@@ -623,13 +623,30 @@ fn near_misses_keep_to_what_a_search_keeps_and_to_how_many() {
     let index = library();
     let keep = |kind: Kind, id: i64| !(kind == Kind::Artist && id == 1);
     // Without Taylor Swift, Swiftly is the nearest left, though it leaves a word unmatched.
-    assert_eq!(index.near_misses("baylor swift", &Kind::ALL, 3, keep), [(Kind::Track, 26)]);
+    assert_eq!(index.near_misses("baylor swift", &Kind::ALL, None, 3, keep), [(Kind::Track, 26)]);
     assert_eq!(
-        index.near_misses("baylor swift", &[Kind::Track], 3, |_, _| true),
+        index.near_misses("baylor swift", &[Kind::Track], None, 3, |_, _| true),
         [(Kind::Track, 26)]
     );
-    assert_eq!(index.near_misses("baylor swift", &Kind::ALL, 1, |_, _| true), [(Kind::Artist, 1)]);
-    assert!(index.near_misses("", &Kind::ALL, 3, |_, _| true).is_empty());
+    assert_eq!(
+        index.near_misses("baylor swift", &Kind::ALL, None, 1, |_, _| true),
+        [(Kind::Artist, 1)]
+    );
+    assert!(index.near_misses("", &Kind::ALL, None, 3, |_, _| true).is_empty());
+}
+
+#[test]
+fn near_misses_keep_to_a_type_of_tag_before_the_nearest_are_chosen() {
+    let index = Index::build(vec![
+        Document::from_tag(1, "genre".into(), "Punk Rock".into(), 0),
+        Document::from_tag(2, "mood".into(), "Punk".into(), 0),
+    ]);
+    let near = |tag_type| index.near_misses("qunk rock", &Kind::ALL, tag_type, 1, |_, _| true);
+    // Punk Rock matches both words, and Punk only one, yet is the nearest mood.
+    assert_eq!(near(None), [(Kind::Tag, 1)]);
+    assert_eq!(near(Some("mood")), [(Kind::Tag, 2)]);
+    assert_eq!(near(Some("genre")), [(Kind::Tag, 1)]);
+    assert_eq!(near(Some("era")), []);
 }
 
 #[test]
@@ -651,7 +668,7 @@ fn leaving_out_what_is_out_of_reach_nearly_finds_what_matching_everything_would(
     }
     let mut found = 0;
     for query in &queries {
-        let pruned = index.ranked_misses(query, &Kind::ALL, 10, |_, _| true);
+        let pruned = index.ranked_misses(query, &Kind::ALL, None, 10, |_, _| true);
         assert_eq!(pruned, index.exhaustive_misses(query, &Kind::ALL, 10), "{query}");
         found += pruned.len();
     }
@@ -668,8 +685,8 @@ fn indexes_searched_as_one_nearly_find_what_one_index_of_them_all_would() {
     for query in ["rokc lov", "nigth", "sogn blue zzz", "blux", "tje rockett"] {
         for n in [1, 3, 10] {
             assert_eq!(
-                union.near_misses(query, &Kind::ALL, n, |_, _| true),
-                whole.near_misses(query, &Kind::ALL, n, |_, _| true),
+                union.near_misses(query, &Kind::ALL, None, n, |_, _| true),
+                whole.near_misses(query, &Kind::ALL, None, n, |_, _| true),
                 "{query} {n}"
             );
         }
