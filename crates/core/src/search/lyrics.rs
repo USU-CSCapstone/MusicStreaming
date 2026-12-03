@@ -30,7 +30,7 @@ pub fn plain_lines(plain: &str) -> impl Iterator<Item = &str> {
 /// Whether `line` is a section label alone on its line, such as `[Chorus]` or `[Verse 2]`.
 fn is_label(line: &str) -> bool {
     let line = line.trim();
-    line.len() >= 2 && line.starts_with('[') && line.ends_with(']')
+    line.starts_with('[') && line.ends_with(']')
 }
 
 /// A track's ID and its distinct lines, each with its place among them, folded into words.
@@ -135,17 +135,10 @@ impl LyricIndex {
         self.track_starts.shrink_to_fit();
     }
 
-    /// How many bytes the index holds, all told, for keeping it within its budget.
-    pub fn bytes(&self) -> usize {
-        let words: usize = self.vocabulary.iter().map(|word| word.capacity()).sum();
-        words
-            + self.vocabulary.capacity() * size_of::<String>()
-            + self.postings.capacity()
-            + self.posting_starts.capacity() * size_of::<u32>()
-            + self.line_numbers.capacity() * size_of::<u16>()
-            + self.line_lengths.capacity()
-            + self.track_ids.capacity() * size_of::<i64>()
-            + self.track_starts.capacity() * size_of::<u32>()
+    /// How many bytes the index holds, all told, for the tests and the benchmark to measure.
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize {
+        self.parts().iter().map(|(_, bytes)| bytes).sum()
     }
 
     /// What each part of the index holds, in bytes, for the benchmark to say where they go.
@@ -153,11 +146,14 @@ impl LyricIndex {
     pub(super) fn parts(&self) -> [(&'static str, usize); 5] {
         let words: usize = self.vocabulary.iter().map(|word| word.capacity()).sum();
         let vocabulary = words + self.vocabulary.capacity() * size_of::<String>();
+        let postings = self.postings.capacity() + self.posting_starts.capacity() * size_of::<u32>();
+        let tracks = self.track_ids.capacity() * size_of::<i64>()
+            + self.track_starts.capacity() * size_of::<u32>();
         [
-            ("postings", self.postings.capacity() + self.posting_starts.capacity() * 4),
+            ("postings", postings),
             ("line lengths", self.line_lengths.capacity()),
-            ("line places", self.line_numbers.capacity() * 2),
-            ("tracks", self.track_ids.capacity() * 8 + self.track_starts.capacity() * 4),
+            ("line places", self.line_numbers.capacity() * size_of::<u16>()),
+            ("tracks", tracks),
             ("vocabulary", vocabulary),
         ]
     }
@@ -168,7 +164,8 @@ impl LyricIndex {
     }
 
     /// How many lines are indexed.
-    pub fn lines(&self) -> usize {
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
+    pub(super) fn lines(&self) -> usize {
         self.line_numbers.len()
     }
 
