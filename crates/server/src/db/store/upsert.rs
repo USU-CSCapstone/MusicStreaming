@@ -210,7 +210,8 @@ fn replace_tags(
 }
 
 /// Replaces track `id`'s lyrics with `lyrics`, or removes them when it is `None`. Lyrics rewritten
-/// as they were are left alone, so rescanning a file does not make the lyric index rebuild.
+/// as they were leave the library's lyrics version alone, as the `lyrics_changed` trigger checks,
+/// so rescanning a file does not make the lyric index rebuild.
 fn replace_lyrics(tx: &Transaction<'_>, lib: i64, id: i64, lyrics: Option<&Lyrics>) -> Result<()> {
     let Some(lyrics) = lyrics else {
         tx.prepare_cached("DELETE FROM track_lyrics WHERE track_id = ?1")?.execute([id])?;
@@ -222,8 +223,7 @@ fn replace_lyrics(tx: &Transaction<'_>, lib: i64, id: i64, lyrics: Option<&Lyric
     };
     tx.prepare_cached(
         "INSERT INTO track_lyrics (library_id, track_id, plain, synced) VALUES (?1, ?2, ?3, ?4) \
-         ON CONFLICT (track_id) DO UPDATE SET plain = excluded.plain, synced = excluded.synced \
-         WHERE plain IS NOT excluded.plain OR synced IS NOT excluded.synced",
+         ON CONFLICT (track_id) DO UPDATE SET plain = excluded.plain, synced = excluded.synced",
     )?
     .execute(params![lib, id, plain, synced])?;
     Ok(())
