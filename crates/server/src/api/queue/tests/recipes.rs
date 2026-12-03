@@ -319,7 +319,23 @@ async fn a_sorted_search_resolve_equals_the_sorted_section_read_to_its_end() {
 #[tokio::test]
 async fn a_search_resolve_within_a_container_equals_its_narrowed_section() {
     let (_temp, state, app) = fixture().await;
-    let containers = ["album:101", "album:102", "artist:10", "artist:11", "tag:30", "tag:32"];
+    // The owner's playlist of a Song, an Aria and two Hymns, of every album.
+    state
+        .db
+        .write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO playlists
+                     (id, library_id, user_id, title, folded, sort_key, created_at, modified_at)
+                     VALUES (61, 1, 1, 'Mixed', 'mixed', CAST('mixed' AS BLOB), 0, 0);
+                 INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at)
+                     VALUES (61, 1, 1, 2, 0), (61, 2, 1, 5, 0), (61, 3, 1, 7, 0),
+                            (61, 4, 1, 14, 0);",
+            )
+        })
+        .await
+        .unwrap();
+    let containers =
+        ["album:101", "album:102", "artist:10", "artist:11", "tag:30", "tag:32", "playlist:61"];
     for within in containers {
         for q in ["song", "hymn", "o", "aria tune"] {
             for sort in [None, Some(("name", "desc")), Some(("album", "asc"))] {
