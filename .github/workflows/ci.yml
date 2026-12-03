@@ -93,8 +93,8 @@ jobs:
           - { check: Format, run: pnpm format:check }
           - { check: Types, run: pnpm check, wasm: true }
           - { check: Generated API Types, run: pnpm gen:api && git diff --exit-code src/lib/api/schema.d.ts }
-          - { check: Unit Tests, run: pnpm test:unit --run, browser: true, wasm: true }
-          - { check: E2E Tests, run: pnpm exec playwright test, browser: true, wasm: true, server: true }
+          - { check: Unit Tests, run: pnpm test:unit --run, browsers: chromium, wasm: true }
+          - { check: E2E Tests, run: pnpm exec playwright test, browsers: chromium firefox webkit, wasm: true, server: true }
     defaults:
       run:
         working-directory: web
@@ -121,8 +121,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: matrix.wasm
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
-      - if: matrix.browser
-        run: pnpm exec playwright install --with-deps chromium
+      # The downloads' end-to-end tests also run in Firefox and WebKit (`web/playwright.config.ts`).
+      - if: matrix.browsers
+        run: pnpm exec playwright install --with-deps ${{ matrix.browsers }}
       # The end-to-end tests run the real server, which needs ffmpeg, as does making their music.
       - if: matrix.server
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
