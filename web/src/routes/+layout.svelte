@@ -37,14 +37,22 @@
 	/**
 	 * Runs the root load again if the account's role or its library is no longer what the page
 	 * shows: a connection that was down missed any `accessChanged`. Only then, as running it again
-	 * rebuilds every list a page made from its load, from the first page. A failed read changes
-	 * nothing.
+	 * rebuilds every list a page made from its load, from the first page. The service worker is
+	 * told of any change to the libraries listed at once. A failed read changes nothing.
 	 */
 	async function followAccess() {
 		const [me, { items }] = await Promise.all([getMe(fetch), listLibraries(fetch)]);
+		const libraries = items.map(({ id }) => id);
+		if (libraries.join() !== data.libraries.join()) void tellServiceWorker(me.id, libraries);
 		if (me.role !== data.me?.role || (items[0]?.id ?? null) !== (data.library?.id ?? null))
 			await invalidateAll();
 	}
+
+	// The service worker plays downloaded tracks only of the libraries the account is listed: told
+	// at load, and at every load run again, as hearing `accessChanged` does.
+	$effect(() => {
+		if (!bare && userId) void tellServiceWorker(userId, data.libraries);
+	});
 
 	// Live updates, the account's devices and playback as last heard, its queue and the device's
 	// copy of its libraries, for someone signed in; the public pages have nothing to update. They
@@ -62,7 +70,6 @@
 			return;
 		}
 		const unsubscribe = untrack(() => {
-			void tellServiceWorker(user);
 			const unsubscribe = realtime.on((message) => {
 				// The account's role or libraries changed: the root load reads them again, while the
 				// catalog's worker drops or downloads libraries (`design/web.md`).

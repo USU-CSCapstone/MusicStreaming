@@ -11,9 +11,54 @@ export const IMAGE_PREFIX = 'images-';
 export const imageCache = (user: string) => `${IMAGE_PREFIX}${user}`;
 
 /**
- * The cache, in the service worker's own Cache Storage, that remembers which account is signed in.
+ * The cache, in the service worker's own Cache Storage, that remembers which account is signed in
+ * and the libraries it was last listed.
  */
 export const SIGNED_IN_CACHE = 'jewelcase-signed-in';
+
+/**
+ * The entry of `SIGNED_IN_CACHE` holding the listed libraries, with whose they are. A path from
+ * the origin's root, since Cache Storage resolves a key against the URL of the script that asks,
+ * and the catalog worker that writes it is served from another directory than the service worker.
+ */
+export const LISTED = '/jewelcase-libraries';
+
+/**
+ * The libraries `user` was last listed, as kept: none where the list kept is another account's or
+ * cannot be read. Read for every local track, so a change is seen by the very next request.
+ */
+export async function listedLibraries(user: string): Promise<string[]> {
+	try {
+		const found = await (await caches.open(SIGNED_IN_CACHE)).match(LISTED);
+		const kept: { user?: unknown; libraries?: unknown } = found ? await found.json() : {};
+		return kept.user === user && Array.isArray(kept.libraries) ? kept.libraries : [];
+	} catch {
+		return [];
+	}
+}
+
+/** Keeps `libraries` as those `user` was last listed. */
+export async function keepListed(user: string, libraries: string[]) {
+	const cache = await caches.open(SIGNED_IN_CACHE);
+	await cache.put(LISTED, new Response(JSON.stringify({ user, libraries })));
+}
+
+/**
+ * Takes `library` out of those `user` was last listed, as the catalog worker finds it lost: the
+ * service worker refuses its tracks from the next request, with no message to reach it.
+ */
+export async function unlist(user: string, library: string) {
+	try {
+		const listed = await listedLibraries(user);
+		if (listed.includes(library))
+			await keepListed(
+				user,
+				listed.filter((id) => id !== library)
+			);
+	} catch (error) {
+		console.error(error);
+	}
+}
 
 /**
  * The most images kept. A cover at the sizes the app asks for is about 5 to 60 KB, so this is
@@ -102,26 +147,24 @@ export async function dropLibraryImages(user: string, library: string, api: stri
 }
 
 /**
- * Who the service worker was last told is signed in, which one that takes over the page later is
- * told too.
+ * Who the service worker was last told is signed in, and the libraries it was last listed, which
+ * one that takes over the page later is told too.
  */
-let told: string | null = null;
+let told: { user: string | null; libraries?: string[] } = { user: null };
 /** Whether `controllerchange` is already listened for, so it is added once. */
 let listening = false;
 
 /** Posts `told` to the active service worker, if there is one. */
 const sendUser = async () =>
-	(await navigator.serviceWorker.getRegistration())?.active?.postMessage({
-		type: 'user',
-		user: told
-	});
+	(await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'user', ...told });
 
 /**
- * Tells the service worker which account is signed in, or `null` for none: it keeps images only
- * for one it knows.
+ * Tells the service worker which account is signed in, or `null` for none, and the libraries it is
+ * listed: it keeps images only for an account it knows, and plays local tracks only of a library
+ * listed.
  */
-export async function tellServiceWorker(user: string | null) {
-	told = user;
+export async function tellServiceWorker(user: string | null, libraries?: string[]) {
+	told = { user, libraries };
 	if (!('serviceWorker' in navigator)) return;
 	if (!listening) {
 		listening = true;
