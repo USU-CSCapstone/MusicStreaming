@@ -278,6 +278,17 @@ mod tests {
     }
 
     #[test]
+    fn a_words_lines_read_back_from_the_gaps_between_them() {
+        // `rain` is first on the third line indexed, then on three more, so no gap between them is
+        // the line it ends at: each is read back only by adding up the gaps before it.
+        let index = LyricIndex::build([
+            (1, vec!["sun", "sky", "rain on me", "sun", "more rain", "dry", "dry", "rain again"]),
+            (2, vec!["no rain here"]),
+        ]);
+        assert_eq!(found(&index, "rain"), [(1, 2, 3), (1, 4, 2), (1, 7, 2), (2, 0, 3)]);
+    }
+
+    #[test]
     fn a_track_with_nothing_to_index_is_left_out() {
         let index = LyricIndex::build([(1, vec!["", "[Instrumental]"]), (2, vec!["la"])]);
         assert_eq!((index.tracks(), index.lines()), (1, 1));
