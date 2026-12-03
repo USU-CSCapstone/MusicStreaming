@@ -3,6 +3,7 @@
 // `{ id, path, args }` messages answered with `{ id, result }` or `{ id, error }`.
 
 import { AudioFiles, Unverifiable, path, type Begun } from './files';
+import { artPath, heldArt, writeArt } from './art';
 import { HEADER_BYTES } from './cipher';
 import type { KeyRecord } from './key';
 
@@ -276,6 +277,57 @@ export class Harness {
 	/** How many `removeEntry` calls were made. */
 	removed() {
 		return this.removes;
+	}
+
+	/**
+	 * Writes `bytes` of `type` as the rendition of `key` at `size` of `library` with `writeArt`, and
+	 * answers what it did, or the error's class or name.
+	 */
+	async writeArt(
+		library: string,
+		key: string,
+		size: number,
+		bytes: Uint8Array<ArrayBuffer>,
+		type = 'image/jpeg'
+	) {
+		try {
+			return await writeArt(
+				this.files.root,
+				{ user: USER, library, key, size },
+				bytes,
+				type,
+				this.key
+			);
+		} catch (error) {
+			return {
+				error: error instanceof RangeError ? 'RangeError' : (error as Error).name
+			};
+		}
+	}
+
+	/** The bytes of the rendition of `key` at `size` of `library` as stored, or null. */
+	async artRaw(library: string, key: string, size: number) {
+		const names = artPath(USER, library, key, size);
+		try {
+			let dir = this.files.root;
+			for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+			const file = await (await dir.getFileHandle(names.at(-1)!)).getFile();
+			return new Uint8Array(await file.arrayBuffer());
+		} catch (error) {
+			if ((error as Error).name === 'NotFoundError') return null;
+			throw error;
+		}
+	}
+
+	/** What `heldArt` answers for `key` of `library` at `size` under the store's key: its bytes and type. */
+	async heldArt(library: string, key: string, size: number) {
+		const answer = await heldArt(this.files.root, USER, library, key, size, async () => this.key);
+		return (
+			answer && {
+				bytes: new Uint8Array(await answer.arrayBuffer()),
+				type: answer.headers.get('content-type')
+			}
+		);
 	}
 
 	/** The users with files, and the user's libraries. */

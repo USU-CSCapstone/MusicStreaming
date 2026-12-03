@@ -17,7 +17,7 @@ import {
 } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
-import { Engine, retryAfterMs } from '$lib/downloads/engine';
+import { Engine, retryAfterMs, slice } from '$lib/downloads/engine';
 import { readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
@@ -50,12 +50,6 @@ const DOWNLOAD_TRIES = 3;
 const BUILD_TRIES = 10;
 /** Seconds between asks for a snapshot newer than the copy, unless the server says otherwise. */
 const REBUILD_WAIT = 5;
-/**
- * How long one slice of an apply or of an index build should hold the worker, in milliseconds. A
- * read of another library waits for at most the slice under way, and a slice that overshoots is
- * followed by a smaller one.
- */
-const SLICE_MS = 50;
 /**
  * Staged changes applied in one transaction: the first slice's size and the fewest in any, since
  * a commit costs a flush however few it holds. Each next slice adapts to the time the last took
@@ -232,13 +226,6 @@ const usesIndex = (name: string, params: object) =>
 	name === 'search' ||
 	(name === 'resolveRecipe' &&
 		(params as { recipe?: { type?: string } }).recipe?.type === 'search');
-
-/**
- * The size of the slice after one of `limit` that took `took` ms: the size that would take
- * `SLICE_MS`, at most twice `limit` and at most `max`, and at least 1.
- */
-const slice = (limit: number, took: number, max: number) =>
-	Math.max(1, Math.min(max, limit * 2, took > 0 ? Math.floor((limit * SLICE_MS) / took) : max));
 
 /** The server could not be reached, which is the normal state offline and not worth reporting. */
 class Offline extends Error {}

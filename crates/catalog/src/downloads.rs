@@ -11,6 +11,7 @@
 
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
+mod art;
 #[cfg(test)]
 mod bench;
 mod queue;
@@ -18,6 +19,9 @@ mod reconcile;
 #[cfg(test)]
 mod tests;
 
+pub use art::{
+    ArtPage, art_done, art_due, art_unwanted, forget_art, gather_art, settle_art, want_art,
+};
 pub use queue::{
     Count, Done, ExtrasItem, Recorded, Summary, Undecodable, began, begin, complete, done_after,
     extras, fail, forget, held, just_created, key_check, lyrics, needs_extras, next, next_due,
@@ -201,10 +205,11 @@ pub fn sweep(
     Ok(last.and_then(|id| id.checked_add(1)))
 }
 
-/// Whether the sidecar holds no pin and no download, read without writing.
+/// Whether the sidecar holds no pin, no download and no art, read without writing.
 pub fn idle(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT NOT EXISTS (SELECT 1 FROM dl.pins) AND NOT EXISTS (SELECT 1 FROM dl.downloads)",
+        "SELECT NOT EXISTS (SELECT 1 FROM dl.pins) AND NOT EXISTS (SELECT 1 FROM dl.downloads) \
+         AND NOT EXISTS (SELECT 1 FROM dl.art)",
         [],
         |row| row.get(0),
     )
