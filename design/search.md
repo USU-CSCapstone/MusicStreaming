@@ -52,17 +52,19 @@ Built, and described where it is built: matching and ranking in `crates/core/src
 
 ### 2.5 Memory, on the server
 
-**An index in memory, as names are, with compact postings, under 100 MB for the heavy case: 76 MB, measured.** The heavy case is 150,000 tracks with lyrics, each 30 lines of its own and a chorus of five sung three times, so 45 lines and 35 distinct, of 4 to 10 words from a 60,000-word vocabulary that occurs as a language's does (`benchmark_lyrics_full_scale`). Its 5.25 million distinct lines build in 10 s on an M5.
+**An index in memory, as names are, with compact postings, under 100 MB for the heavy case: 87 MB, measured, which is close.** The heavy case is 150,000 tracks with lyrics, each 30 lines of its own and a chorus of five sung three times, so 45 lines and 35 distinct, of 4 to 10 words drawn from a 300,000-word list as a language's words occur (`benchmark_lyrics_full_scale`). Its words are 3 to 12 letters, so they seldom collide, and the lines use 175,000 distinct words of them: real lyrics over so many tracks, in several languages and full of names, slang and spellings, have a few hundred thousand. Its 5.25 million distinct lines build in 10 s on an M5.
 
 | What | Measured |
 |---|---|
-| Postings: each word's lines, as variable-length gaps | 57.2 MB |
+| Postings: each word's lines, as variable-length gaps | 67.5 MB |
 | Each line's place among its track's lines | 10.5 MB |
 | Each line's count of words | 5.2 MB |
-| Each track's ID and first line | 1.8 MB |
-| Vocabulary | 1.4 MB |
+| Vocabulary, its words end to end | 2.1 MB |
+| Each track's ID and where its lines end | 1.8 MB |
 
-- **Each line's words, in order, are not kept**: with where each line starts, they measured 79 MB, and would have put the index at 150 MB. Order is needed only to lift the lines that hold the query as a phrase, which reading the best 200 lines back does (§2.3).
+- **The postings grow with the vocabulary**, since a rarer word's lines lie further apart and their gaps take more bytes: a list twice as long, used to 218,000 distinct words, measured 90 MB, the postings 70 MB of it. A larger library than the heavy case, or one with far more distinct words, may pass 100 MB, and then its postings would have to move to the database (below).
+- **The vocabulary is kept end to end**, one string and where each word ends, as the names index keeps its own. Each word in a `String` of its own measured 5.6 MB, before the allocator's rounding of each, which this saves too.
+- **Each line's words, in order, are not kept**: with where each line starts, they measured 79 MB with a smaller vocabulary, and would have put the index near twice its size. Order is needed only to lift the lines that hold the query as a phrase, which reading the best 200 lines back does (§2.3).
 - A typical library has lyrics for far fewer tracks, and the index costs nothing for a track with none.
 - **Over 100 MB**, the same core matching would read its postings from the database instead of memory, keeping only the vocabulary resident. Searching lyrics with SQLite's own full-text search is ruled out either way: its words and ranking are not the core's, so the device, which has no such engine, could never find what the server finds.
 

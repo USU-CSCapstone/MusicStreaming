@@ -141,8 +141,10 @@ fn benchmark_full_scale() {
 
 /// The lyric index's size and build time at the heavy case its budget is set for: 150,000 tracks
 /// with lyrics (`design/search.md` §2.5), each 30 lines of its own and a chorus of five sung three
-/// times, so 45 lines and 35 distinct, of 4 to 10 words from a 60,000-word vocabulary whose
-/// words occur as a language's do (Zipf-like, the commonest far the most). Run with
+/// times, so 45 lines and 35 distinct, of 4 to 10 words from a 300,000-word vocabulary whose
+/// words occur as a language's do (Zipf-like, the commonest far the most). Its words are 3 to 12
+/// letters, so they seldom collide, as real lyrics have hundreds of thousands of distinct words
+/// over so many tracks, in several languages and full of names and spellings. Run with
 /// `cargo test --release -p jewelcase-core benchmark_lyrics_full_scale -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
@@ -155,9 +157,9 @@ fn benchmark_lyrics_full_scale() {
         seed
     };
     let letters: Vec<char> = "abcdefghijklmnoprstuvwy".chars().collect();
-    let vocabulary: Vec<String> = (0..60_000)
+    let vocabulary: Vec<String> = (0..300_000)
         .map(|_| {
-            let len = 1 + (next() % 9) as usize;
+            let len = 3 + (next() % 10) as usize;
             (0..len).map(|_| letters[(next() % letters.len() as u64) as usize]).collect()
         })
         .collect();
@@ -187,9 +189,10 @@ fn benchmark_lyrics_full_scale() {
     let index = LyricIndex::build(tracks);
     let took = started.elapsed();
     println!(
-        "{} tracks, {given} lines given, {} indexed, built in {took:?}: {:.1} MB",
+        "{} tracks, {given} lines given, {} indexed, {} distinct words, built in {took:?}: {:.1} MB",
         index.tracks(),
         index.lines(),
+        index.vocabulary_len(),
         index.bytes() as f64 / 1_000_000.0
     );
     for (part, bytes) in index.parts() {

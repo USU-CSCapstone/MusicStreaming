@@ -169,6 +169,12 @@ impl LyricIndex {
         self.track_ids.len()
     }
 
+    /// How many distinct words the lines have, for the benchmark to say.
+    #[cfg(test)]
+    pub(super) fn vocabulary_len(&self) -> usize {
+        self.word_ends.len()
+    }
+
     /// How many lines are indexed.
     #[cfg_attr(not(test), expect(dead_code, reason = "read by lyric matching, built next"))]
     pub(super) fn lines(&self) -> usize {
