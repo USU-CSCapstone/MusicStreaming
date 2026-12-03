@@ -83,13 +83,30 @@ fn benchmark_full_scale() {
     for at in [1, 3, 5] {
         three_typos.replace_range(at..at + 1, "z");
     }
-    let near = [
+    let mut near = vec![
         wrong_first,
         three_typos,
         format!("{common} zzzzzz"),
         format!("{long} {common} zzzzzz"),
         "zzzzzzzz".to_owned(),
     ];
+    // Real names cluster more than these random words, so the costliest near misses are of the
+    // words most names hold: a frequent short word with a wrong first letter, alone and after an
+    // article, which is matched loosely too; and a pasted line of twelve frequent words, or of
+    // twelve such near words, which no name has, so the whole vocabulary is matched for each.
+    let mut by_postings: Vec<usize> = (0..index.vocabulary_len()).collect();
+    by_postings.sort_by_key(|&w| std::cmp::Reverse(index.posting(w).len()));
+    let frequent: Vec<&str> = by_postings
+        .iter()
+        .map(|&w| index.word(w))
+        .filter(|word| (3..=5).contains(&word.len()))
+        .take(24)
+        .collect();
+    let misspelt = |word: &str| format!("z{}", &word[1..]);
+    let short = misspelt(frequent[0]);
+    let line = frequent[..12].join(" ");
+    let near_line = frequent[12..].iter().map(|word| misspelt(word)).collect::<Vec<_>>().join(" ");
+    near.extend([format!("the {short}"), short, line, near_line]);
     for query in &near {
         assert!(index.search(query, &Kind::ALL, 5).is_empty(), "{query} found something");
         let started = std::time::Instant::now();
