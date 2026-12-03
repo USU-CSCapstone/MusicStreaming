@@ -984,3 +984,286 @@ describe('the download engine', () => {
 		});
 	});
 });
+
+describe('the lyrics and waveforms the engine fetches', () => {
+	const LINE = 'Never gonna give you up';
+	const LYRICS = { kind: 'synced', lines: [{ startMs: 0, text: LINE }], plain: null };
+	const NEW_LYRICS = { kind: 'plain', lines: null, plain: 'Another song entirely' };
+	const WAVEFORM = { pointCount: 4, data: 'AAECAw==' };
+	const NONE = { kind: 'none', lines: null, plain: null };
+	const hello = { type: 'hello', deviceId: '1', serverTime: '' };
+
+	/** The IDs each extras request named, in order. */
+	const asked = async () =>
+		(await h.api.asked('/track-extras')).map((path) => path.split('ids=')[1].split(','));
+
+	/** Gives the server extras for album 101's tracks at revision `rev`. */
+	async function served(rev = 0, lyrics: object = LYRICS, waveform: object | null = WAVEFORM) {
+		for (const track of ALBUM_101) await h.api.setExtras(track, rev, lyrics, waveform);
+	}
+
+	/** The golden track `id` as the library feed upserts it at `position`, with `patch` over its row. */
+	function trackChange(position: number, id: string, patch: Record<string, unknown>) {
+		const golden = library.find((rows) => rows.kind === 'track' && rows.id === id)!;
+		const rows = structuredClone(golden.tables) as unknown as Record<
+			string,
+			Record<string, unknown>[]
+		>;
+		rows.tracks[0] = { ...rows.tracks[0], ...patch };
+		return { position, op: 'upsert', kind: 'track', id, rows };
+	}
+
+	/** Has the device catch up to the feed's `changes`, ending at `position`. */
+	async function caughtUp(
+		position: number,
+		changes: { position: number; [key: string]: unknown }[]
+	) {
+		await h.api.setFeed('1', changes as never, position);
+		await h.api.setPosition('1', position);
+		await h.message({ type: 'libraryChanged', libraryId: '1', position });
+		await h.idle();
+	}
+
+	it('are fetched for a pinned album in one request and kept sealed, to be read opened', async () => {
+		await started();
+		await served();
+		await pinned();
+		await until(all('done'));
+		await until(async () => (await h.extras('1', '1001')) !== null);
+
+		expect(await asked()).toEqual([ALBUM_101]);
+		expect(await h.extras('1', '1001')).toEqual({ lyrics: LYRICS, waveform: WAVEFORM });
+		expect(await h.extrasRevs('1')).toEqual({ 1001: 0, 1003: 0 });
+		// Sealed: the stored bodies do not hold a line of the lyrics, and the read gives it back.
+		const stored = (await h.storedExtras('1', '1001'))!;
+		const bytes = Uint8Array.from(stored.lyrics.match(/../g)!, (hex) => parseInt(hex, 16));
+		expect(new TextDecoder('latin1').decode(bytes)).not.toContain(LINE);
+		expect(JSON.stringify((await h.extras('1', '1001'))!.lyrics)).toContain(LINE);
+	});
+
+	it('are stored empty for a track the server leaves out, and for a track with none', async () => {
+		await started();
+		await h.api.setExtras('1001', 2, NONE, null);
+		await h.sql('1', 'UPDATE main.tracks SET extras_rev = 3 WHERE id = 1003');
+		await pinned();
+		await until(all('done'));
+		await until(async () => (await h.extras('1', '1003')) !== null);
+
+		expect(await h.extras('1', '1001')).toEqual({ lyrics: NONE, waveform: null });
+		expect(await h.storedExtras('1', '1001')).toEqual({ lyrics: '', waveform: '' });
+		expect(await h.extras('1', '1003')).toEqual({ lyrics: NONE, waveform: null });
+		expect(await h.extrasRevs('1')).toEqual({ 1001: 2, 1003: 3 });
+		expect(await asked()).toHaveLength(1);
+	});
+
+	/** Album 101 with `n` more tracks, caught up, so that a pin of it wants `n + 2`. */
+	async function grown(n: number) {
+		const golden = library.find((rows) => rows.kind === 'track' && rows.id === '1001')!;
+		// A catch-up this large is fetched as the library's changes only where the library is large.
+		const counts = {
+			position: 11,
+			op: 'upsert',
+			kind: 'library',
+			id: '1',
+			rows: { libraries: [{ id: '1', track_count: 10_000, album_count: 0, artist_count: 0 }] }
+		};
+		await caughtUp(11, [counts]);
+		const tracks = Array.from({ length: n }, (_, i) => {
+			const id = String(5001 + i);
+			const rows = structuredClone(golden.tables) as unknown as Record<
+				string,
+				Record<string, unknown>[]
+			>;
+			for (const row of Object.values(rows).flat()) if ('track_id' in row) row.track_id = id;
+			rows.tracks[0] = { ...rows.tracks[0], id, album_id: '101' };
+			return { position: 12 + i, op: 'upsert', kind: 'track', id, rows } as const;
+		});
+		await caughtUp(11 + n, [counts, ...tracks]);
+	}
+
+	it('are fetched for an album of twelve tracks in one request', async () => {
+		await started();
+		await grown(10);
+		await pinned();
+		await until(async () => Object.keys(await h.extrasRevs('1')).length === 12);
+		await until(async () => !Object.values(await h.extrasRevs('1')).includes(null));
+		expect(Object.keys(await h.extrasRevs('1'))).toHaveLength(12);
+		expect((await asked()).map((ids) => ids.length)).toEqual([12]);
+	});
+
+	it('are fetched for a pin of 250 tracks in three requests', async () => {
+		await started();
+		await grown(248);
+		await pinned();
+		await until(async () => Object.keys(await h.extrasRevs('1')).length === 250, 20_000);
+		await until(async () => !Object.values(await h.extrasRevs('1')).includes(null), 20_000);
+		expect(Object.keys(await h.extrasRevs('1'))).toHaveLength(250);
+		expect((await asked()).map((ids) => ids.length)).toEqual([100, 100, 50]);
+	}, 40_000);
+
+	it('make no request with every body held, and none for a change that left them as they were', async () => {
+		await started();
+		await served();
+		await pinned();
+		await until(all('done'));
+		await until(async () => (await asked()).length === 1);
+		await until(async () => !Object.values(await h.extrasRevs('1')).includes(null));
+
+		await h.message(hello);
+		await h.idle();
+		// A catch-up that changed only a title.
+		await caughtUp(11, [trackChange(11, '1001', { title: 'Renamed' })]);
+		await h.message(hello);
+		await h.idle();
+		expect(await asked()).toHaveLength(1);
+	});
+
+	it('are fetched again for lyrics changed on the server, once the catch-up lands', async () => {
+		await started();
+		await served();
+		await pinned();
+		await until(async () => (await h.extrasRevs('1'))[1001] === 0);
+
+		await served(1, NEW_LYRICS);
+		await caughtUp(11, [trackChange(11, '1001', { extras_rev: 1 })]);
+		await until(async () => (await h.extrasRevs('1'))[1001] === 1);
+		expect((await h.extras('1', '1001'))!.lyrics).toEqual(NEW_LYRICS);
+		expect(await asked()).toEqual([ALBUM_101, ['1001']]);
+	});
+
+	it('are fetched again for a track whose newer revision a snapshot swapped in brings', async () => {
+		await started();
+		await served();
+		await pinned();
+		await until(async () => (await h.extrasRevs('1'))[1001] === 0);
+
+		await h.api.setExtras('1001', 1, NEW_LYRICS, null);
+		await h.snapshotWith(
+			'1',
+			`UPDATE main.tracks SET extras_rev = 1 WHERE id = 1001;
+			 DELETE FROM main.feed_cursors WHERE feed <> 'library'; UPDATE main.feed_cursors SET epoch = NULL`
+		);
+		// A server restored from a backup knows no run of the device's: the new snapshot is swapped in.
+		await h.api.restart('2', true);
+		await h.api.setFeed('1', [], 10);
+		await h.message({ type: 'libraryChanged', libraryId: '1', position: 11 });
+		await until(async () => (await h.extrasRevs('1'))[1001] === 1);
+		expect((await h.extras('1', '1001'))!.lyrics).toEqual(NEW_LYRICS);
+		expect((await h.extrasRevs('1'))[1003]).toBe(0);
+		expect(await asked()).toEqual([ALBUM_101, ['1001']]);
+	});
+
+	it('give a track analyzed after its download its waveform', async () => {
+		await started();
+		await served(0, LYRICS, null);
+		await pinned();
+		await until(async () => (await h.extrasRevs('1'))[1001] === 0);
+		expect((await h.extras('1', '1001'))!.waveform).toBeNull();
+
+		await h.api.setExtras('1001', 1, LYRICS, WAVEFORM);
+		await caughtUp(11, [trackChange(11, '1001', { extras_rev: 1 })]);
+		await until(async () => (await h.extrasRevs('1'))[1001] === 1);
+		expect((await h.extras('1', '1001'))!.waveform).toEqual(WAVEFORM);
+	});
+
+	it('answered ahead of the catalog are kept, and not asked for before or after the catch-up', async () => {
+		await started();
+		await served(5);
+		await pinned();
+		await until(async () => (await h.extrasRevs('1'))[1001] === 5);
+		await h.message(hello);
+		await h.idle();
+		await caughtUp(11, [trackChange(11, '1001', { extras_rev: 5 })]);
+		await h.message(hello);
+		await h.idle();
+		expect(await asked()).toEqual([ALBUM_101]);
+		expect(await h.extrasRevs('1')).toEqual({ 1001: 5, 1003: 5 });
+	});
+
+	it('set the key check value before the first body is sealed, with no file yet', async () => {
+		await started();
+		await served();
+		await h.api.hold('/track-extras');
+		await h.pinAsk('1', 'album', '101');
+		await until(() => h.api.holding());
+		expect(await h.api.audioRanges()).toEqual([]);
+		expect(await h.keyCheck('1')).toBe(await h.deviceCheck());
+		await h.api.release();
+		await until(all('done'));
+	});
+
+	it('that fail leave the rows as they were, are asked for again after a pause and hold the audio up not at all', async () => {
+		await started();
+		await served();
+		await h.api.failAfter('/track-extras', 0, 503, true, { 'retry-after': '1' });
+		await pinned();
+		await until(all('done'));
+		expect(await h.extrasRevs('1')).toEqual({ 1001: null, 1003: null });
+		expect(await h.storedExtras('1', '1001')).toBeNull();
+		expect(await asked()).toHaveLength(1);
+
+		await h.api.healed();
+		await until(async () => (await h.extrasRevs('1'))[1001] === 0, 4000);
+		expect((await h.extras('1', '1001'))!.lyrics).toEqual(LYRICS);
+		expect(await asked()).toHaveLength(2);
+	});
+
+	it('are not stored for a row unpinned meanwhile, and keep a row the catalog moved past asking', async () => {
+		await started();
+		await served();
+		await h.pinAsk('1', 'track', '1001');
+		await h.pinAsk('1', 'track', '1003');
+		await h.idle();
+		await h.api.hold('/track-extras');
+		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
+		await h.message(hello);
+		await until(() => h.api.holding());
+		await h.unpinAsk('1', 'track', '1001');
+		await h.sql('1', 'UPDATE main.tracks SET extras_rev = 9 WHERE id = 1003');
+		await h.api.release();
+		await h.idle();
+		await until(async () => (await h.extras('1', '1003')) !== null);
+
+		expect(await h.extras('1', '1001')).toBeNull();
+		expect(await h.extrasRevs('1')).not.toHaveProperty('1001', 0);
+		expect((await h.extrasRevs('1'))[1003]).toBeNull();
+		// The held request and at most one more: the backoff stops the loop asking for 1003 at once.
+		expect(await asked()).toHaveLength(2);
+	});
+
+	it('are all fetched past a hundred from one trigger, with no audio due', async () => {
+		await started();
+		await grown(448);
+		await pinned();
+		await until(all('done'), 20_000);
+		await until(async () => !Object.values(await h.extrasRevs('1')).includes(null), 20_000);
+		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
+		await h.message(hello);
+		await h.idle();
+		await until(async () => !Object.values(await h.extrasRevs('1')).includes(null), 5000);
+		expect(Object.keys(await h.extrasRevs('1'))).toHaveLength(450);
+	}, 60_000);
+
+	it('are read back by the batch-6 lyrics page, with none left out', async () => {
+		await started();
+		await h.api.setExtras('1001', 0, LYRICS, WAVEFORM);
+		await h.api.setExtras('1003', 0, NEW_LYRICS, null);
+		await pinned();
+		await until(async () => (await h.extrasRevs('1'))[1003] === 0);
+		// Two bodies, so a page whose offsets did not move would read the first twice.
+		expect(await h.heldLyrics('1', '0', 10)).toEqual([
+			{ track: '1001', lyrics: LYRICS },
+			{ track: '1003', lyrics: NEW_LYRICS }
+		]);
+		expect(await h.heldLyrics('1', '1001', 10)).toEqual([{ track: '1003', lyrics: NEW_LYRICS }]);
+	});
+
+	it('read nothing from the sidecar once the key is gone', async () => {
+		await started();
+		await served();
+		await pinned();
+		await until(async () => (await h.extras('1', '1001')) !== null);
+		await h.forgetKey();
+		expect(await h.extras('1', '1001')).toBeNull();
+	});
+});

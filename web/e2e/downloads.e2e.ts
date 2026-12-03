@@ -98,6 +98,40 @@ test('an album downloaded with its button is held sealed and plays once the serv
 	await plays(page, /\/local\//);
 });
 
+test('the lyrics and waveform of a downloaded track show once the server stops', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	const { page, server } = device;
+	// The server analyzes the tracks some seconds after it starts, which gives them their waveforms.
+	const part1 = server.ids.tracks['Signal Part 1'];
+	await expect
+		.poll(
+			async () =>
+				(await server.api(`/libraries/${server.ids.library}/track-extras?ids=${part1}`)).items[0]
+					.waveform,
+			{ timeout: 60_000 }
+		)
+		.not.toBeNull();
+	await download(device, server.ids.albums.Signal);
+	await downloaded(page, 3);
+	await server.halt();
+	await expect(page.getByRole('region', { name: 'Player' }).getByText('Offline')).toBeVisible({
+		timeout: 15_000
+	});
+
+	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	const player = page.getByRole('region', { name: 'Player' });
+	await player.getByRole('button', { name: 'Lyrics' }).click();
+	const panel = page.getByRole('complementary', { name: 'Lyrics' });
+	await expect(panel.getByRole('button', { name: 'First line of the song' })).toBeVisible();
+	// Drawn bars, not the plain strip of a track not analyzed.
+	await expect(player.getByRole('slider', { name: 'Seek' }).locator('svg')).toBeVisible();
+
+	await player.getByRole('button', { name: 'Next' }).click();
+	await expect(panel.getByText('No lyrics for this song.')).toBeVisible();
+});
+
 test('a reload part-way through a file goes on from the bytes held', async ({
 	device,
 	browserName

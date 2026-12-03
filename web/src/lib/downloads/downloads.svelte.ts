@@ -2,6 +2,7 @@
 // to pin, unpin and report what the device holds, and shows how the downloads are going. Nothing
 // is kept here: each call is one request and its answer.
 
+import type { Lyrics, Waveform } from '$lib/api/types';
 import { catalog } from '$lib/catalog/client.svelte';
 import { toast } from '$lib/toast.svelte';
 
@@ -44,6 +45,13 @@ export const summary = async (library: string) =>
 /** The ETag of the whole file the device holds for `track`, or null if it holds none. */
 export const local = async (library: string, track: string) =>
 	JSON.parse(await catalog.download({ type: 'local', library, track })) as { etag: string } | null;
+
+/** The lyrics and waveform the device holds for `track`, opened, or null where it holds none. */
+export const extras = async (library: string, track: string) =>
+	JSON.parse(await catalog.download({ type: 'extras', library, track })) as {
+		lyrics: Lyrics;
+		waveform: Waveform | null;
+	} | null;
 
 /**
  * Has `track`'s file of `etag` deleted and fetched anew, as it would not play; `decode` says it would

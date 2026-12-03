@@ -18,7 +18,9 @@ import {
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
 import { Engine, retryAfterMs } from '$lib/downloads/engine';
+import { readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
+import { loadKey } from '$lib/downloads/key';
 import { ALL, collect, told, type Kind } from './kinds';
 import type { LibraryState, Progress } from './protocol';
 
@@ -570,6 +572,16 @@ export class CatalogSync {
 	async local(library: string, track: string) {
 		const etag = (await this.#sidecar(library)).held(track);
 		return etag === undefined ? null : { etag };
+	}
+
+	/**
+	 * The lyrics and waveform of `track` of `library` the device holds, opened; null where it holds
+	 * none, or no key is kept to open them.
+	 */
+	async extras(library: string, track: string) {
+		const key = await loadKey(this.#user);
+		if (!key) return null;
+		return readExtras(await this.#sidecar(library), key.key, track);
 	}
 
 	/**

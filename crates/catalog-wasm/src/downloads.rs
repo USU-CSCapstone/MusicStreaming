@@ -3,7 +3,7 @@
 //! download. The sidecar outlives the catalog file, so a connection attaches it after every open
 //! and every swap. None of these writes the catalog file, so none lets go of the counted totals.
 
-use jewelcase_catalog::downloads::{self, Kind, Migrated, Touched, Undecodable};
+use jewelcase_catalog::downloads::{self, ExtrasItem, Kind, Migrated, Touched, Undecodable};
 use jewelcase_catalog::query::number;
 use rusqlite::ErrorCode;
 use wasm_bindgen::prelude::*;
@@ -67,6 +67,58 @@ impl Catalog {
         detached.is_ok()
             && reset.is_ok()
             && self.conn.execute_batch("SELECT 1 FROM main.sqlite_schema LIMIT 1").is_ok()
+    }
+}
+
+/// The lyrics and waveform bodies a track holds, sealed as they were stored.
+#[wasm_bindgen]
+pub struct HeldExtras {
+    lyrics: Vec<u8>,
+    waveform: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl HeldExtras {
+    /// The sealed lyrics body, empty where the server had none.
+    #[wasm_bindgen(getter)]
+    pub fn lyrics(&self) -> Vec<u8> {
+        self.lyrics.clone()
+    }
+
+    /// The sealed waveform body, empty where the server had none.
+    #[wasm_bindgen(getter)]
+    pub fn waveform(&self) -> Vec<u8> {
+        self.waveform.clone()
+    }
+}
+
+/// A page of held lyrics bodies: the tracks, the length of each body, and the bodies one after
+/// another.
+#[wasm_bindgen]
+pub struct LyricsPage {
+    tracks: Vec<String>,
+    lengths: Vec<u32>,
+    bodies: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl LyricsPage {
+    /// The tracks, as decimal IDs.
+    #[wasm_bindgen(getter)]
+    pub fn tracks(&self) -> Vec<String> {
+        self.tracks.clone()
+    }
+
+    /// The length of each body, in bytes.
+    #[wasm_bindgen(getter)]
+    pub fn lengths(&self) -> Vec<u32> {
+        self.lengths.clone()
+    }
+
+    /// The bodies, one after another.
+    #[wasm_bindgen(getter)]
+    pub fn bodies(&self) -> Vec<u8> {
+        self.bodies.clone()
     }
 }
 
@@ -351,5 +403,65 @@ impl Catalog {
     #[wasm_bindgen(js_name = requeueAll)]
     pub fn requeue_all(&self, limit: u32) -> Result<u32, JsError> {
         Ok(downloads::requeue_all(&self.conn, limit)?)
+    }
+
+    /// The tracks of up to `n` wanted rows whose lyrics and waveform are to be fetched, as
+    /// [`downloads::needs_extras`] names them.
+    #[wasm_bindgen(js_name = needsExtras)]
+    pub fn needs_extras(&self, n: u32) -> Result<Vec<String>, JsError> {
+        let tracks = downloads::needs_extras(&self.conn, n)?;
+        Ok(tracks.into_iter().map(|track| track.to_string()).collect())
+    }
+
+    /// Stores the sealed bodies of a request's tracks in one transaction, as [`downloads::put_extras`]
+    /// does: `revs[i]` is track `i`'s revision, NaN for the catalog's own, and `bodies` holds each
+    /// track's lyrics body, of `lyric_lengths[i]` bytes, then its waveform body, of
+    /// `waveform_lengths[i]`.
+    #[wasm_bindgen(js_name = putExtras)]
+    pub fn put_extras(
+        &self,
+        tracks: Vec<String>,
+        revs: Vec<f64>,
+        lyric_lengths: Vec<u32>,
+        waveform_lengths: Vec<u32>,
+        bodies: &[u8],
+    ) -> Result<(), JsError> {
+        if [revs.len(), lyric_lengths.len(), waveform_lengths.len()] != [tracks.len(); 3] {
+            return Err(JsError::new("the extras lists differ in length"));
+        }
+        let mut rest = bodies;
+        let mut take = |length: u32| {
+            let (body, tail) = rest.split_at_checked(length as usize)?;
+            rest = tail;
+            Some(body.to_vec())
+        };
+        let mut items = Vec::with_capacity(tracks.len());
+        for (i, track) in tracks.iter().enumerate() {
+            let short = || JsError::new("the extras bodies are shorter than their lengths");
+            items.push(ExtrasItem {
+                track: number(track, "track")?,
+                rev: (!revs[i].is_nan()).then_some(revs[i] as i64),
+                lyrics: take(lyric_lengths[i]).ok_or_else(short)?,
+                waveform: take(waveform_lengths[i]).ok_or_else(short)?,
+            });
+        }
+        Ok(downloads::put_extras(&self.conn, &items)?)
+    }
+
+    /// The bodies held for the track, as [`downloads::extras`] reads them, or nothing.
+    pub fn extras(&self, track: &str) -> Result<Option<HeldExtras>, JsError> {
+        Ok(downloads::extras(&self.conn, number(track, "track")?)?
+            .map(|(lyrics, waveform)| HeldExtras { lyrics, waveform }))
+    }
+
+    /// Up to `n` held lyrics bodies of the tracks after `after` (a decimal ID), as
+    /// [`downloads::lyrics`] pages them.
+    pub fn lyrics(&self, after: &str, n: u32) -> Result<LyricsPage, JsError> {
+        let rows = downloads::lyrics(&self.conn, number(after, "after")?, n)?;
+        Ok(LyricsPage {
+            tracks: rows.iter().map(|(track, _)| track.to_string()).collect(),
+            lengths: rows.iter().map(|(_, body)| body.len() as u32).collect(),
+            bodies: rows.into_iter().flat_map(|(_, body)| body).collect(),
+        })
     }
 }
