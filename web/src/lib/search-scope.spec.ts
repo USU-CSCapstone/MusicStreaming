@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from './api/root';
 
 vi.mock('./api/client', () => ({
+	ApiError,
 	getAlbum: async (_f: unknown, _l: string, id: string) => {
-		if (id === '9') throw new Error('not found');
+		if (id === '9') throw new ApiError(404, 'not_found', 'Not found.');
+		if (id === '5') throw new ApiError(503, 'unavailable', 'Unavailable.');
 		return { title: null };
 	},
 	getArtist: async () => ({ name: 'Weezer' }),
@@ -33,6 +36,8 @@ describe('search scope', () => {
 		expect(HELD.tag).toEqual(['albums', 'artists', 'tracks']);
 		expect(kindOf('artist:21')).toBe('artist');
 		expect(kindOf('song:1')).toBeNull();
+		// Only its own kinds, not what every object inherits.
+		expect(kindOf('toString:1')).toBeNull();
 	});
 
 	it('names a container as its page does, and none it cannot read', async () => {
@@ -52,5 +57,9 @@ describe('search scope', () => {
 		expect(await read('album:9')).toBeNull();
 		expect(await read('song:1')).toBeNull();
 		expect(await read('album:')).toBeNull();
+	});
+
+	it('fails as the read does, where it fails for any other reason than the container gone', async () => {
+		await expect(readContainer(fetch, '1', 'album:5')).rejects.toMatchObject({ status: 503 });
 	});
 });

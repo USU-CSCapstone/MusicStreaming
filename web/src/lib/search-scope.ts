@@ -4,7 +4,7 @@
 // in the URL, so Back, a reload and a link keep them: `from` the container offered, and `within`
 // the one the search keeps to.
 
-import { getAlbum, getArtist, getPlaylist, getTag } from './api/client';
+import { ApiError, getAlbum, getArtist, getPlaylist, getTag } from './api/client';
 import { albumTitle, artistName } from './format';
 import type { SearchTab } from './search-tabs';
 
@@ -47,12 +47,14 @@ export const HELD: Record<ContainerKind, SearchTab[]> = {
 /** What kind of container `within` names, if it names one. */
 export function kindOf(within: string): ContainerKind | null {
 	const kind = within.split(':')[0];
-	return kind in HELD ? (kind as ContainerKind) : null;
+	return Object.hasOwn(HELD, kind) ? (kind as ContainerKind) : null;
 }
 
 /**
  * The container `within` names, with its name as its own page shows it, or null if it names none
- * the caller reaches.
+ * the caller reaches: one the read finds no longer there, or out of reach (`api/openapi.yaml`,
+ * `Within`). Any other failure rejects, so a search kept to it fails as one would rather than
+ * quietly searching everywhere.
  */
 export async function readContainer(
 	fetch: typeof globalThis.fetch,
@@ -72,8 +74,9 @@ export async function readContainer(
 						? (await getPlaylist(fetch, libraryId, id)).title
 						: (await getTag(fetch, libraryId, id)).name;
 		return { within, kind, name };
-	} catch {
-		return null;
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 404) return null;
+		throw error;
 	}
 }
 
