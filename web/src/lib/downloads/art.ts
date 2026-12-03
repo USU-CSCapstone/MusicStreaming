@@ -1,12 +1,14 @@
 // The artwork of the device's downloads (`design/web.md`, Downloads, Art): two renditions of each
 // wanted image, each one encrypted OPFS file at `art/<user>/<library>/<shard>/<key>-<size>` in the
 // audio's format (the header, then the ciphertext), written whole by the catalog worker and kept
-// across a password change. `heldArt` is the one read both the service worker and the page use.
-// Imports nothing of the app, so the service worker can use it.
+// across a password change. `heldArt` is the one read both the service worker and the page use,
+// through `heldImage`. Imports only `image-cache` and the downloads modules, none of Svelte, `$app`
+// or the catalog worker, so the service worker can use it.
 
 import { HEADER_BYTES, crypt, freshNonce, readHeader, same, writeHeader } from './cipher';
 import { ART, directory, named, shard, type WorkerFile } from './files';
-import type { KeyRecord } from './key';
+import { listedLibraries } from '../image-cache';
+import { loadKey, type KeyRecord } from './key';
 
 /** The renditions kept of each image, in pixels, smallest first. */
 export const ART_SIZES = [256, 1024];
@@ -126,4 +128,25 @@ export async function heldArt(
 		});
 	}
 	return null;
+}
+
+/** The end of an image's path in the API, which names its library and its key. */
+const IMAGE_PATH = /\/libraries\/([^/]+)\/images\/([^/]+)$/;
+
+/**
+ * The image at the API's `url` held on the device for `user`, as `heldArt` answers it for the size
+ * the URL asks (the largest held where it asks none), or null: also for a library `user` was not
+ * last listed, and where the store or the key cannot be read, so the caller goes to the network.
+ */
+export async function heldImage(user: string, url: URL): Promise<Response | null> {
+	const [, library, key] = IMAGE_PATH.exec(url.pathname) ?? [];
+	if (!key || !(await listedLibraries(user)).includes(library)) return null;
+	const size = Number(url.searchParams.get('size')) || Infinity;
+	try {
+		const root = await navigator.storage.getDirectory();
+		return await heldArt(root, user, library, key, size, (user) => loadKey(user).catch(() => null));
+	} catch (error) {
+		console.error(error);
+		return null;
+	}
 }

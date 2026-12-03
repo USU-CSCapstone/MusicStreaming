@@ -71,6 +71,41 @@ export async function createUser(
 	return { id: user.id, username, password };
 }
 
+/**
+ * Asks the catalog's owner for `request` as the app's other code will: over the channel, answered
+ * on a channel of the asker's own.
+ */
+export function ask(page: Page, request: object) {
+	return page.evaluate(
+		({ request, protocol }) =>
+			new Promise<string>((resolve, reject) => {
+				const channel = new BroadcastChannel('jewelcase-catalog');
+				const id = crypto.randomUUID();
+				const reply = `jewelcase-catalog-reply-${id}`;
+				const answers = new BroadcastChannel(reply);
+				const send = () => channel.postMessage({ protocol, type: 'request', id, reply, request });
+				answers.onmessage = ({ data }) => {
+					if (data.id !== id) return;
+					clearInterval(timer);
+					channel.close();
+					answers.close();
+					if (data.error) reject(new Error(data.error));
+					else resolve(data.result);
+				};
+				// Until the owner has opened the files nobody answers; an owner says so when it does.
+				const timer = setInterval(send, 250);
+				setTimeout(() => {
+					clearInterval(timer);
+					channel.close();
+					answers.close();
+					reject(new Error('no catalog owner answered'));
+				}, 20_000);
+				send();
+			}),
+		{ request, protocol: PROTOCOL }
+	);
+}
+
 /** Whether the catalog's owner says `library` is on the device. */
 export const onDevice = (page: Page, library: string) =>
 	page.evaluate(
@@ -310,9 +345,9 @@ export const test = base.extend<
 			await Promise.all(settled.map((r) => r.status === 'fulfilled' && r.value.stop()));
 		}
 	},
-	device: async ({ browser, browserName, playwright, freshServer }, use) => {
+	device: async ({ browser, browserName, playwright, freshServer, deviceScaleFactor }, use) => {
 		const server = await populate(await freshServer());
-		const options = { baseURL: server.url, serviceWorkers: 'allow' } as const;
+		const options = { baseURL: server.url, serviceWorkers: 'allow', deviceScaleFactor } as const;
 		// WebKit's ordinary contexts keep nothing on disk, so they have no OPFS: it gets a profile.
 		const profile =
 			browserName === 'webkit' && mkdtempSync(join(process.env[RUN_ENV]!, 'profile-'));
