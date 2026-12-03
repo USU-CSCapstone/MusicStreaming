@@ -74,8 +74,6 @@ impl Index {
         }
         let optional = leading_article(&query_words, |word| ARTICLES.contains(&word.as_str()));
         let required = query_words.len() - optional;
-        // One word may go unmatched where there are others to match.
-        let may_miss = u32::from(required > 1);
 
         // For each query word, how well every document loosely matched it; and for each
         // document, how many of the required words it matched.
@@ -105,7 +103,9 @@ impl Index {
         for d in candidates {
             let missed = required as u32 - matched[d as usize];
             let (kind, id) = (self.kinds[d as usize], self.ids[d as usize]);
-            if missed > may_miss || !kinds.contains(&kind) || !keep(kind, id) {
+            // One word may go unmatched. A query of one has none to spare, and needs no rule for
+            // it: a document is a candidate only once it matches a required word.
+            if missed > 1 || !kinds.contains(&kind) || !keep(kind, id) {
                 continue;
             }
             let (mut typos, mut prefixes, mut matched_all) = (0, 0, 0);
