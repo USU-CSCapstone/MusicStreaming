@@ -716,15 +716,15 @@ pub fn response(
 /// How many near misses a search that found nothing offers.
 const NEAR_MISSES: usize = 3;
 
-/// How many near misses are read to offer [`NEAR_MISSES`]: more, since tags of a type other than
-/// the one asked for are left out, and names alike but for case are one.
-pub const NEAR_MISSES_READ: usize = 10;
+/// How many near misses are read to offer [`NEAR_MISSES`]: more, since one gone since the index
+/// was built is left out.
+const NEAR_MISSES_READ: usize = 10;
 
 /// What a search for `q` of `kinds` in `both` that found `found` nearly found, of what `keep`
 /// keeps, so as narrowed and without what the caller hid, and of tags only those of `tag_type`
-/// if it names one: [`NEAR_MISSES_READ`] of them, nearest first, for [`response`] to name. None where it found anything, since they are offered only
-/// when nothing was. Matching the whole vocabulary again takes a while, so a caller that can runs
-/// it off its async threads.
+/// if it names one: a few more than are offered, nearest first, for [`response`] to name. None
+/// where it found anything, since they are offered only when nothing was. Matching the whole
+/// vocabulary again takes a while, so a caller that can runs it off its async threads.
 pub fn misses(
     both: &Union,
     q: &str,
@@ -740,8 +740,7 @@ pub fn misses(
 }
 
 /// The names of `misses` in `library`, as their own pages name them, at most [`NEAR_MISSES`] of
-/// them, nearest first: each once whatever its case. One gone since the index was built is left
-/// out.
+/// them, nearest first. One gone since the index was built is left out.
 fn near_names(
     conn: &Connection,
     library: i64,
@@ -760,9 +759,7 @@ fn near_names(
         let row: Option<Option<String>> =
             conn.prepare_cached(sql)?.query_row([library, id], |row| row.get(0)).optional()?;
         let Some(Some(name)) = row else { continue };
-        if !names.iter().any(|named| named.to_lowercase() == name.to_lowercase()) {
-            names.push(name);
-        }
+        names.push(name);
         if names.len() == NEAR_MISSES {
             break;
         }
