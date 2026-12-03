@@ -16,6 +16,7 @@ import { FakeApi } from './fake-api';
 import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
 import { forgetKeys, loadKey } from '$lib/downloads/key';
+import { heldLyrics } from '$lib/downloads/extras';
 
 /** A sync access handle as the harness wraps it (the DOM typings leave it out). */
 type AccessHandle = {
@@ -622,6 +623,10 @@ export class Harness {
 	local(library: string, track: string) {
 		return this.#sync!.local(library, track);
 	}
+	extras(library: string, track: string) {
+		return this.#sync!.extras(library, track);
+	}
+
 	repair(library: string, track: string, etag: string, decode: boolean) {
 		return this.#sync!.repair(library, track, etag, decode);
 	}
@@ -728,11 +733,58 @@ export class Harness {
 		return JSON.parse(rows) as Record<string, Record<string, string | number | null>>;
 	}
 
+	/** The `extras_rev` of every row of the library's downloads, by track, null for none. */
+	extrasRevs(library: string) {
+		const rows = this.#sync!.catalogs
+			.get(library)!
+			.value('SELECT json_group_object(track_id, extras_rev) FROM dl.downloads');
+		return JSON.parse(rows) as Record<string, number | null>;
+	}
+
+	/** The lyrics and waveform bodies stored for `track` as hex, or null for none of either. */
+	storedExtras(library: string, track: string) {
+		const catalog = this.#sync!.catalogs.get(library)!;
+		const body = (table: string) =>
+			catalog.value(
+				`SELECT coalesce((SELECT hex(body) FROM dl.${table} WHERE track_id = ${Number(track)}), 'null')`
+			);
+		const [lyrics, waveform] = [body('lyrics'), body('waveforms')];
+		return lyrics === 'null' ? null : { lyrics, waveform };
+	}
+
+	/**
+	 * Has the server serve, as every library's snapshot, the library's open file as it would be with
+	 * `statements` applied to it, which are then rolled back.
+	 */
+	async snapshotWith(library: string, statements: string) {
+		const catalog = this.#sync!.catalogs.get(library)!;
+		catalog.sql(`BEGIN; ${statements}`);
+		try {
+			const hex = catalog.value(
+				"SELECT group_concat(hex(data), '') FROM (SELECT data FROM sqlite_dbpage('main') ORDER BY pgno)"
+			);
+			await this.api.setSnapshot(Uint8Array.from(hex.match(/../g)!, (byte) => parseInt(byte, 16)));
+		} finally {
+			catalog.sql('ROLLBACK');
+		}
+	}
+
+	/** Deletes the account's key from the device, as a sign-out does. */
+	async forgetKey() {
+		await forgetKeys();
+	}
+
 	/** The library's sidecar's key check value as hex, or null with none. */
 	keyCheck(library: string) {
 		return this.#sync!.catalogs
 			.get(library)!
 			.value("SELECT coalesce((SELECT hex(value) FROM dl.state WHERE name = 'key_check'), 'null')");
+	}
+
+	/** The lyrics `heldLyrics` reads from the library's sidecar after `after`, up to `n` tracks. */
+	async heldLyrics(library: string, after: string, n: number) {
+		const key = (await loadKey('1'))!;
+		return heldLyrics(this.#sync!.catalogs.get(library)!, key.key, after, n);
 	}
 
 	/** The check value of the account's key on the device as hex, or null with none. */

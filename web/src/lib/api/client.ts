@@ -6,6 +6,7 @@ import { redirect } from '@sveltejs/kit';
 import { connectivity } from '$lib/connectivity.svelte';
 import { gated } from '$lib/gated-fetch';
 import { catalog } from '$lib/catalog/client.svelte';
+import { downloadsEnabled } from '$lib/downloads/flag';
 import { type LastKnown, lastKnown, owner, remember } from '$lib/last-known';
 import { read, readSearch, unavailableIfNotOnline, unreachable } from '$lib/catalog/read';
 import { API, ApiError, loginUrl } from './root';
@@ -571,12 +572,26 @@ export const getPlaybackInfo = (f: Fetch, libraryId: string, trackId: string) =>
 		quality: 'original'
 	});
 
+/**
+ * The lyrics and waveform the device holds for the track, behind the downloads flag; null where it
+ * holds none, no key opens them, or the owner or library is not there, so the server answers. The
+ * downloads module loads only behind the flag.
+ */
+const onDevice = (libraryId: string, trackId: string) =>
+	downloadsEnabled()
+		? import('$lib/downloads/downloads.svelte')
+				.then(({ extras }) => extras(libraryId, trackId))
+				.catch(() => null)
+		: Promise.resolve(null);
+
 /** The track's waveform, or null while it has not been analyzed (`204`). */
 export async function getWaveform(
 	f: Fetch,
 	libraryId: string,
 	trackId: string
 ): Promise<Waveform | null> {
+	const held = await onDevice(libraryId, trackId);
+	if (held) return held.waveform;
 	const res = await request(
 		f,
 		url(`${lib(libraryId)}/tracks/${encodeURIComponent(trackId)}/waveform`)
@@ -585,8 +600,11 @@ export async function getWaveform(
 	return res.json();
 }
 
-export const getLyrics = (f: Fetch, libraryId: string, trackId: string) =>
-	get<Lyrics>(f, `${lib(libraryId)}/tracks/${encodeURIComponent(trackId)}/lyrics`);
+export async function getLyrics(f: Fetch, libraryId: string, trackId: string) {
+	const held = await onDevice(libraryId, trackId);
+	if (held) return held.lyrics;
+	return get<Lyrics>(f, `${lib(libraryId)}/tracks/${encodeURIComponent(trackId)}/lyrics`);
+}
 
 export const audioUrl = (libraryId: string, trackId: string, variant: string) =>
 	url(`${lib(libraryId)}/tracks/${encodeURIComponent(trackId)}/audio`, { variant });
