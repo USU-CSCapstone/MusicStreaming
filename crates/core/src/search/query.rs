@@ -407,7 +407,7 @@ impl Index {
 
     /// The vocabulary words that `word` matches, and how well.
     pub(super) fn matching_words(&self, word: &str) -> Vec<(u32, Quality)> {
-        matching_words(self, word)
+        matching_words(self, word, true)
     }
 
     /// The vocabulary index of `word`, if it is there.
@@ -455,11 +455,13 @@ fn partition(
 }
 
 /// The words of the sorted `vocabulary` that `word` matches, by their places in it, and how well:
-/// exactly, as a prefix, or with the typos a word as long may have, its first letter right. Names
-/// and lyrics match words alike by it.
+/// exactly, as a prefix if `prefix` allows, or with the typos a word as long may have, its first
+/// letter right. Without `prefix`, typos are counted to the whole word, so `dream` matches
+/// `dreams` with one rather than not at all. Names and lyrics match words alike by it.
 pub(super) fn matching_words(
     vocabulary: &(impl Vocabulary + ?Sized),
     word: &str,
+    prefix: bool,
 ) -> Vec<(u32, Quality)> {
     let chars: Vec<char> = word.chars().collect();
     let max_typos = typos_allowed(chars.len());
@@ -467,8 +469,10 @@ pub(super) fn matching_words(
     if max_typos == 0 || chars.len() > MAX_FUZZY_CHARS {
         // Exact and prefix matches are one contiguous run of the sorted vocabulary.
         for w in prefixed(vocabulary, word) {
-            let prefix = vocabulary.word_at(w).len() != word.len();
-            found.push((w as u32, quality(0, prefix)));
+            let is_prefix = vocabulary.word_at(w).len() != word.len();
+            if prefix || !is_prefix {
+                found.push((w as u32, quality(0, is_prefix)));
+            }
         }
         return found;
     }
@@ -478,25 +482,32 @@ pub(super) fn matching_words(
     for w in prefixed(vocabulary, first) {
         candidate.clear();
         candidate.extend(vocabulary.word_at(w).chars().take(MAX_FUZZY_CHARS + max_typos as usize));
-        if let Some((typos, prefix)) = distance(&chars, &candidate, max_typos) {
-            found.push((w as u32, quality(typos, prefix)));
+        if let Some((typos, is_prefix)) = distance(&chars, &candidate, max_typos, prefix) {
+            found.push((w as u32, quality(typos, is_prefix)));
         }
     }
     found
 }
 
 /// How well query word `query`, its characters `chars`, matches `word`, as [`matching_words`] would
-/// find it, if at all: for one word read back from text rather than looked up.
-pub(super) fn word_quality(query: &str, chars: &[char], word: &str) -> Option<Quality> {
+/// find it with `prefix`, if at all: for one word read back from text rather than looked up.
+pub(super) fn word_quality(
+    query: &str,
+    chars: &[char],
+    word: &str,
+    prefix: bool,
+) -> Option<Quality> {
     let max_typos = typos_allowed(chars.len());
     if max_typos == 0 || chars.len() > MAX_FUZZY_CHARS {
-        return word.starts_with(query).then(|| quality(0, word.len() != query.len()));
+        let is_prefix = word.len() != query.len();
+        return (word.starts_with(query) && (prefix || !is_prefix)).then(|| quality(0, is_prefix));
     }
     if !word.starts_with(&query[..chars[0].len_utf8()]) {
         return None;
     }
     let candidate: Vec<char> = word.chars().take(MAX_FUZZY_CHARS + max_typos as usize).collect();
-    distance(chars, &candidate, max_typos).map(|(typos, prefix)| quality(typos, prefix))
+    distance(chars, &candidate, max_typos, prefix)
+        .map(|(typos, is_prefix)| quality(typos, is_prefix))
 }
 
 /// The places in the sorted `vocabulary` of the words that start with `prefix`.

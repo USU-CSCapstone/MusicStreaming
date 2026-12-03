@@ -31,7 +31,7 @@ Built, and described where it is built: matching and ranking in `crates/core/src
 
 ### 2.2 Matching
 
-- **Every word of the query matches a word of one line**, in any order, as a name's words must: exactly, as a prefix (the query's last word, as it is being typed), or with the typos a word of its length allows, first letter right. A leading article in a query of more than one word may go unmatched, as for names.
+- **Every word of the query matches a word of one line**, in any order, as a name's words must: exactly, as a prefix (the query's last word, as it is being typed), or with the typos a word of its length allows, first letter right. An earlier word's typos count to the whole word, so `dream` matches *dreams* with one. A leading article in a query of more than one word may go unmatched, as for names.
 - **One line, not a span of lines.** A remembered phrase that crosses a line break is the case this misses; matching across two adjacent lines would catch it at the cost of more candidates to check for every query and a larger index. One line, and the second only if it is missed in use.
 
 ### 2.3 Ranking
