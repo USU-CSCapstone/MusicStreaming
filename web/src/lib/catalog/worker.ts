@@ -23,13 +23,16 @@ let current: CatalogSync | undefined;
 /** The device is working offline: no request leaves, and nothing pulls. */
 let workingOffline = false;
 
+/** The user's budget for the downloads on this device, in bytes, or null for none. */
+let budget: number | null = null;
+
 /** The sync is pausing or paused, so a read that fails now was cut short by it. */
 let pausing = false;
 
 /**
- * Handles a message from the page: `offline` takes effect at once, `init` loads the module
- * and makes the sync, `busy` is answered from the sync's state ahead of queued work, and every
- * other message waits, then goes to the sync in order. A read goes to the sync in its turn but is
+ * Handles a message from the page: `offline` and `budget` take effect at once, `init` loads the
+ * module and makes the sync, `busy` is answered from the sync's state ahead of queued work, and
+ * every other message waits, then goes to the sync in order. A read goes to the sync in its turn but is
  * answered whenever it settles, so one waiting for an index build or an apply holds up neither
  * other reads nor a pause; one the pause cuts short is left unanswered, and the asking tab sends
  * it to the next owner. The sync tells the page what each library stands at whenever that
@@ -44,6 +47,12 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 		workingOffline = data.value;
 		return;
 	}
+	// At once too: a budget raised resumes the downloads paused for it.
+	if (data.type === 'budget') {
+		budget = data.value;
+		current?.budgetChanged();
+		return;
+	}
 	if (current && data.type === 'busy') {
 		post({ type: 'answer', id: data.id, result: current.busy() ? '1' : '' });
 		return;
@@ -56,6 +65,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 					user: data.user,
 					fetch: gated(() => workingOffline),
 					online: () => navigator.onLine && !workingOffline,
+					budget: () => budget,
 					report: (r) => post({ type: 'error', ...r }),
 					changed: (libraryId, kinds) => post({ type: 'changed', libraryId, kinds }),
 					state: (libraries) => post({ type: 'state', libraries }),

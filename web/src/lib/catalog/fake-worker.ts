@@ -108,10 +108,12 @@ export class Harness {
 	/** When the sync said it started, and the audio directories listed, in order. */
 	listings: string[] = [];
 	/**
-	 * How many rows the engine forgot, how many reads of unwanted rows it made, how many calls it
-	 * made to forget art, and how many art recomputes it began.
+	 * How many rows the engine forgot, in how many calls (each one sidecar transaction), how many
+	 * reads of unwanted rows it made, how many calls it made to forget art, and how many art
+	 * recomputes it began.
 	 */
 	forgets = 0;
+	forgetCalls = 0;
 	deleteReads = 0;
 	artForgets = 0;
 	recomputes = 0;
@@ -124,6 +126,18 @@ export class Harness {
 	#releaseListings?: () => void;
 	/** How far the worker's `Date.now` is set ahead of the real time, in ms. */
 	skew = 0;
+	/** The user's budget for the downloads, as the sync is told; none by default. */
+	budget: number | null = null;
+	/** What the next storage estimate does once it is in, before it answers. */
+	onEstimate?: () => unknown;
+	/**
+	 * What creating an audio file, or with `art` an art file, finds the device full at: its shard
+	 * directory, the file, or its access handle; and how many times it did.
+	 */
+	quota?: { at: 'directory' | 'file' | 'handle'; art: boolean };
+	quotaRefusals = 0;
+	/** How many times the engine read a library's deletion gate. */
+	gateReads = 0;
 	#sync: CatalogSync | undefined;
 	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
@@ -177,6 +191,7 @@ export class Harness {
 		this.eventLog = [];
 		this.listings = [];
 		this.forgets = 0;
+		this.forgetCalls = 0;
 		this.deleteReads = 0;
 		this.artForgets = 0;
 		this.recomputes = 0;
@@ -184,6 +199,11 @@ export class Harness {
 		this.stopBeforeRepair = false;
 		this.listingHeld = undefined;
 		this.skew = 0;
+		this.budget = null;
+		this.onEstimate = undefined;
+		this.quota = undefined;
+		this.quotaRefusals = 0;
+		this.gateReads = 0;
 		await forgetKeys();
 	}
 
@@ -212,8 +232,16 @@ export class Harness {
 			progress: (progress) => this.progresses.push(progress),
 			rekeyed: (library) => void this.rekeys.push(library),
 			online: () => this.onlineNow,
+			budget: () => this.budget,
 			pending: async (library) => this.log.get(library) ?? []
 		});
+		// The engine reads the gate through the sync's own method.
+		const sync = this.#sync;
+		const deletable = sync.deletable.bind(sync);
+		sync.deletable = (id, unpinned) => {
+			this.gateReads++;
+			return deletable(id, unpinned);
+		};
 		const found = await this.#sync.start();
 		this.listings.push('started');
 		if (sweep) void this.#sync.sweep();
@@ -302,9 +330,15 @@ export class Harness {
 		this.afterRemoval = () => void this.#sync!.close();
 	}
 
-	/** Has the device make `calls`, writes to `library`, once the next file removal is done. */
-	writeAfterNextRemoval(library: string, calls: Call[]) {
-		this.afterRemoval = () => void this.#sync!.mutate(library, calls);
+	/**
+	 * Has the device make `calls`, writes to `library`, once the next file removal is done, or the
+	 * `nth` from now.
+	 */
+	writeAfterNextRemoval(library: string, calls: Call[], nth = 1) {
+		this.afterRemoval = () =>
+			nth > 1
+				? this.writeAfterNextRemoval(library, calls, nth - 1)
+				: void this.#sync!.mutate(library, calls);
 	}
 
 	/**
@@ -347,11 +381,16 @@ export class Harness {
 	}
 
 	/**
-	 * How many rows the engine forgot, how many reads of unwanted rows it made, and how many calls
-	 * it made to forget art.
+	 * How many rows the engine forgot, in how many sidecar transactions, how many reads of
+	 * unwanted rows it made, and how many calls it made to forget art.
 	 */
 	deletions() {
-		return { forgets: this.forgets, reads: this.deleteReads, artForgets: this.artForgets };
+		return {
+			forgets: this.forgets,
+			commits: this.forgetCalls,
+			reads: this.deleteReads,
+			artForgets: this.artForgets
+		};
 	}
 
 	/** How many art recomputes the engine began. */
@@ -535,6 +574,78 @@ export class Harness {
 		};
 	}
 
+	/**
+	 * Sets the user's budget for the downloads to `bytes`, or none, and tells the sync, as the
+	 * worker does.
+	 */
+	setBudget(bytes: number | null) {
+		this.budget = bytes;
+		this.#sync?.budgetChanged();
+	}
+
+	/**
+	 * Makes the browser's storage estimate say the origin has `quota` bytes and uses those of the
+	 * downloaded audio and art files.
+	 */
+	deviceRoom(quota: number) {
+		(navigator.storage as { estimate: unknown }).estimate = async () => {
+			let usage = 0;
+			/** Adds the sizes of the files under `dir`. */
+			const count = async (dir: FileSystemDirectoryHandle) => {
+				for await (const entry of dir.values()) {
+					if (entry instanceof FileSystemDirectoryHandle) await count(entry);
+					else usage += (await (entry as FileSystemFileHandle).getFile()).size;
+				}
+			};
+			const root = await navigator.storage.getDirectory();
+			for (const name of ['audio', 'art'])
+				await root.getDirectoryHandle(name).then(count, () => {});
+			const then = this.onEstimate;
+			this.onEstimate = undefined;
+			await then?.();
+			return { quota, usage };
+		};
+	}
+
+	/**
+	 * Has the next storage estimate of `deviceRoom` un-want `track` of `library` once it is in, as
+	 * an unpin landing while the engine checks the room does.
+	 */
+	unwantDuringNextEstimate(library: string, track: string) {
+		this.onEstimate = () =>
+			this.sql(
+				library,
+				`UPDATE dl.downloads SET wanted = 0, unwanted_at = 0 WHERE track_id = ${track}`
+			);
+	}
+
+	/** Has the next file removal want `track` of `library` again once it is done. */
+	wantAfterNextRemoval(library: string, track: string) {
+		this.afterRemoval = () =>
+			this.sql(
+				library,
+				`UPDATE dl.downloads SET wanted = 1, unwanted_at = NULL WHERE track_id = ${track}`
+			);
+	}
+
+	/**
+	 * Has creating an audio file, or with `art` an art file, find the device full at `at` from now
+	 * on, or no longer.
+	 */
+	failCreate(at?: 'directory' | 'file' | 'handle', art = false) {
+		this.quota = at && { at, art };
+	}
+
+	/** How many times creating a file or its directory found the device full. */
+	createRefusals() {
+		return this.quotaRefusals;
+	}
+
+	/** How many times the engine read a library's deletion gate. */
+	gateCount() {
+		return this.gateReads;
+	}
+
 	/** Makes the browser give no storage estimate at all. */
 	noEstimate() {
 		(navigator.storage as { estimate: unknown }).estimate = undefined;
@@ -676,15 +787,15 @@ export class Harness {
 		return this.#sync!.repair(library, track, etag, decode);
 	}
 
-	/** Writes a file of audio for `track` of the signed-in account's `library`. */
-	async putAudio(library: string, track: string) {
+	/** Writes a file of `bytes` of audio for `track` of the signed-in account's `library`. */
+	async putAudio(library: string, track: string, bytes = 100) {
 		const names = path('1', library, track);
 		let dir = await navigator.storage.getDirectory();
 		for (const name of names.slice(0, -1))
 			dir = await dir.getDirectoryHandle(name, { create: true });
 		const file = await dir.getFileHandle(names.at(-1)!, { create: true });
 		const writable = await file.createWritable();
-		await writable.write(new Uint8Array(100));
+		await writable.write(new Uint8Array(bytes));
 		await writable.close();
 	}
 
@@ -1452,6 +1563,7 @@ const access = FileSystemFileHandle.prototype as unknown as {
 };
 const createAccess = access.createSyncAccessHandle;
 access.createSyncAccessHandle = async function (this: FileSystemFileHandle) {
+	full('handle', this.name);
 	if (!/^\d+$/.test(this.name)) return createAccess.call(this);
 	const handles = harness.audioHandles;
 	handles.since ??= Date.now();
@@ -1472,6 +1584,33 @@ access.createSyncAccessHandle = async function (this: FileSystemFileHandle) {
 		return write(buffer, options);
 	};
 	return handle;
+};
+
+/**
+ * Throws a quota error where the harness has creating the file `name`, an audio file's (all digits)
+ * or an art file's (`<key>-<size>`), or a shard directory, find the device full `at` that step.
+ */
+function full(at: 'directory' | 'file' | 'handle', name: string) {
+	const quota = harness.quota;
+	if (quota?.at !== at) return;
+	const file = quota.art ? /-\d+$/ : /^\d+$/;
+	if (!(at === 'directory' ? /^[\da-f]{2}$/ : file).test(name)) return;
+	harness.quotaRefusals++;
+	throw new DOMException('the device is full', 'QuotaExceededError');
+}
+const { getDirectoryHandle, getFileHandle } = FileSystemDirectoryHandle.prototype;
+FileSystemDirectoryHandle.prototype.getDirectoryHandle = async function (name, options) {
+	// A directory already there takes no room.
+	if (options?.create && harness.quota?.at === 'directory') {
+		const there = await getDirectoryHandle.call(this, name).catch(() => undefined);
+		if (there) return there;
+		full('directory', name);
+	}
+	return getDirectoryHandle.call(this, name, options);
+};
+FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+	if (options?.create) full('file', name);
+	return getFileHandle.call(this, name, options);
 };
 
 // The harness notes the engine's re-key calls in order, and can slow them or close after one.
@@ -1496,10 +1635,11 @@ Catalog.prototype.unwanted = function (n, before, now) {
 	harness.deleteReads++;
 	return unwanted.call(this, n, before, now);
 };
-Catalog.prototype.forget = function (track) {
-	harness.forgets++;
-	harness.eventLog.push(`forgot ${track}`);
-	return forget.call(this, track);
+Catalog.prototype.forget = function (tracks) {
+	harness.forgets += tracks.length;
+	harness.forgetCalls++;
+	for (const track of tracks) harness.eventLog.push(`forgot ${track}`);
+	return forget.call(this, tracks);
 };
 Catalog.prototype.forgetArt = function (keys) {
 	harness.artForgets++;

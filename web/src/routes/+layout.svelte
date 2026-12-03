@@ -14,6 +14,7 @@
 	import Toast from '$lib/components/Toast.svelte';
 	import { catalog } from '$lib/catalog/client.svelte';
 	import { connectivity } from '$lib/connectivity.svelte';
+	import { deviceBudget } from '$lib/downloads/device-budget.svelte';
 	import { controls } from '$lib/controls.svelte';
 	import { tellServiceWorker } from '$lib/image-cache';
 	import { marks } from '$lib/marks.svelte';
@@ -135,6 +136,9 @@
 		realtime.start();
 		return () => realtime.stop();
 	});
+
+	// The budget for this device's downloads reaches the worker as it changes, in any tab.
+	$effect(() => catalog.setBudget(deviceBudget.value));
 
 	/**
 	 * Space plays and pauses what the player bar shows, here or on another device, unless focus

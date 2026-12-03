@@ -81,6 +81,7 @@ window.runBench = async () => {
 		{ phase: 'catchUp' },
 		{ phase: 'downloads' },
 		{ phase: 'repair' },
+		{ phase: 'unpin' },
 		{ phase: 'extras' },
 		{ phase: 'art' }
 	].filter(({ phase }) => !only || only.includes(phase))) {

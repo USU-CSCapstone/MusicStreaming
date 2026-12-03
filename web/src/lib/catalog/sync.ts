@@ -194,6 +194,8 @@ export type Options = {
 	report?: (report: Report) => void;
 	/** Whether the network may be there; pulls wait for it at the start. */
 	online?: () => boolean;
+	/** The user's budget for the downloads on this device, in bytes, or null for none (the default). */
+	budget?: () => number | null;
 	/**
 	 * Told of each library whose rows on the device just changed, and of what kinds: a catch-up, or a
 	 * new snapshot (all kinds).
@@ -383,6 +385,7 @@ export class CatalogSync {
 		fetch: fetcher = (input, init) => fetch(input, init),
 		report = (report) => console.error(report.message),
 		online = () => navigator.onLine,
+		budget = () => null,
 		changed = () => {},
 		state = () => {},
 		heavy = () => {},
@@ -418,6 +421,7 @@ export class CatalogSync {
 			unreachable: (error) => error instanceof Offline,
 			signal: this.#abort.signal,
 			online: () => this.#online(),
+			budget,
 			sleep: (ms) => this.#sleep(ms),
 			yield: async () => {
 				await new Promise((resolve) => setTimeout(resolve));
@@ -533,6 +537,11 @@ export class CatalogSync {
 			},
 			true
 		);
+	}
+
+	/** Runs the download engine again, as when the user's budget changed, which may resume it. */
+	budgetChanged() {
+		this.#download();
 	}
 
 	/** The device's downloaded audio, opened on first use. */

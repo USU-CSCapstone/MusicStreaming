@@ -349,7 +349,7 @@ describe('the download engine', () => {
 			const rows = await h.fullRows('1');
 			for (const track of ALBUM_101)
 				expect(rows[track]).toMatchObject({ state: 'queued', attempts: 0, error: null });
-			expect((await lastProgress())?.paused).toBe(reason);
+			expect((await lastProgress())?.paused).toEqual({ reason });
 		}
 
 		for (const [name, fail, reason] of [
@@ -1421,7 +1421,7 @@ describe('the artwork the engine fetches', () => {
 		await h.fillAudio(true);
 		await h.pinAsk('1', 'track', '1003');
 		await h.idle();
-		expect((await lastProgress())?.paused).toBe('device');
+		expect((await lastProgress())?.paused?.reason).toBe('device');
 		const recomputes = await h.artRecomputes();
 
 		// A row no longer wanted without an unpin, as a playlist removal leaves it.
@@ -1674,4 +1674,366 @@ describe('the artwork the engine fetches', () => {
 			expect(await h.artFile('1', key, 1024)).toMatchObject({ check, whole: true });
 		expect(await h.rekeyed()).toEqual(['1']);
 	});
+});
+
+describe('the room the downloads may take', () => {
+	const hello = { type: 'hello', deviceId: '1', serverTime: '' };
+	/** The tracks `unwantedFiles` gives rows to, the first `n`. */
+	const extra = (n: number) => Array.from({ length: n }, (_, i) => String(100001 + i));
+
+	/** Starts the sync with album 101's files the size the server sends and no art to fetch. */
+	async function sized() {
+		await started();
+		await h.sql(
+			'1',
+			`UPDATE tracks SET file_size = ${AUDIO_BYTES} WHERE id IN (1001, 1003); UPDATE artists SET image_id = NULL`
+		);
+	}
+
+	/** Gives `track` a row no longer wanted and still in its grace (D51), of `bytes`, with a file. */
+	async function inGrace(track: string, bytes: number) {
+		await h.sql(
+			'1',
+			`INSERT INTO dl.downloads (track_id, wanted, state, size, bytes, etag, unwanted_at)
+			 VALUES (${track}, 0, 'done', ${bytes}, ${bytes}, 'e', unixepoch('subsec') * 1000)`
+		);
+		await h.putAudio('1', track, bytes);
+	}
+
+	it('does not start a file that would pass the budget, and says how much more it needs', async () => {
+		await sized();
+		await h.setBudget(AUDIO_BYTES + 20_000);
+		await pinned();
+
+		const rows = await h.fullRows('1');
+		expect(rows['1001']).toMatchObject({ state: 'done' });
+		expect(rows['1003']).toMatchObject({ state: 'queued', attempts: 0, bytes: 0, etag: null });
+		expect(await h.api.audioRanges()).toEqual([{ track: '1001', range: '' }]);
+		expect(await h.hasAudio('1', '1003')).toBe(false);
+		expect((await lastProgress())?.paused).toEqual({
+			reason: 'budget',
+			need: AUDIO_BYTES - 20_000,
+			free: 20_000
+		});
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('goes on, without a reload, once the budget is raised', async () => {
+		await sized();
+		await h.setBudget(AUDIO_BYTES);
+		await pinned();
+		expect((await lastProgress())?.paused?.reason).toBe('budget');
+
+		await h.setBudget(2 * AUDIO_BYTES);
+		await until(all('done'));
+		await h.idle();
+		expect((await lastProgress())?.paused).toBeUndefined();
+	});
+
+	it('removes nothing wanted to make room', async () => {
+		await sized();
+		await h.setBudget(AUDIO_BYTES);
+		await pinned();
+		await h.message(hello);
+		await h.idle();
+
+		expect((await lastProgress())?.paused?.reason).toBe('budget');
+		expect((await h.deletions()).forgets).toBe(0);
+		expect(await h.fullRows('1')).toMatchObject({
+			'1001': { wanted: 1, state: 'done' },
+			'1003': { wanted: 1, state: 'queued' }
+		});
+		expect(await h.audioFile('1', '1001')).toMatchObject({ whole: true });
+	});
+
+	for (const over of ['budget', 'device'] as const)
+		it(`deletes a row still in its grace, once the next file needs its room, rather than pause for the ${over}`, async () => {
+			await sized();
+			await inGrace('100001', 50_000);
+			if (over === 'budget') await h.setBudget(150_000);
+			else await h.deviceRoom(150_000);
+			await pinned();
+			await until(all('done'));
+			await h.idle();
+
+			// Kept while the first file had room, gone before the second.
+			expect(await h.events()).toEqual(['audio closed', 'forgot 100001', 'audio closed']);
+			expect(await h.hasAudio('1', '100001')).toBe(false);
+			expect((await h.progress()).some((progress) => progress.paused)).toBe(false);
+		});
+
+	it('pauses for the budget once its rows in grace are gone, keeping one wanted again meanwhile', async () => {
+		await sized();
+		await inGrace('100001', 30_000);
+		await inGrace('100002', 30_000);
+		await h.setBudget(AUDIO_BYTES + 10_000);
+		await h.wantAfterNextRemoval('1', '100002');
+		await pinned();
+
+		expect(await h.events()).toEqual(['forgot 100001']);
+		const rows = await h.fullRows('1');
+		expect(rows['100001']).toBeUndefined();
+		expect(rows['100002']).toMatchObject({ wanted: 1, state: 'done' });
+		expect(await h.hasAudio('1', '100002')).toBe(true);
+		expect(rows['1001']).toMatchObject({ state: 'queued', attempts: 0 });
+		expect(await h.api.audioRanges()).toEqual([]);
+		expect((await lastProgress())?.paused).toEqual({
+			reason: 'budget',
+			need: 20_000,
+			free: 40_000
+		});
+	});
+
+	it('counts the bytes a file cut short holds as room the device already gave it', async () => {
+		await sized();
+		await h.deviceRoom(AUDIO_BYTES);
+		await h.api.cutAudio(HELD_AT);
+		await pinned();
+		await until(async () => (await lastProgress())?.paused?.reason === 'offline');
+		expect((await h.audioFile('1', '1001'))!.held).toBeGreaterThan(0);
+
+		// The hello alone asks again: the feeds it pulls are down, so no catch-up does.
+		await h.api.failAfter('changes', 0, 500);
+		await h.message(hello);
+		await until(async () => (await h.fullRows('1'))['1001']?.state === 'done');
+		expect(await h.audioFile('1', '1001')).toMatchObject({ whole: true });
+	});
+
+	it('starts no file for a row un-wanted while the room was checked', async () => {
+		await sized();
+		await h.deviceRoom(1e12);
+		await h.unwantDuringNextEstimate('1', '1001');
+		await pinned();
+		await until(async () => (await h.fullRows('1'))['1003']?.state === 'done');
+		await h.idle();
+
+		expect(await h.api.audioRanges()).toEqual([{ track: '1003', range: '' }]);
+		expect(await h.hasAudio('1', '1001')).toBe(false);
+		expect((await h.fullRows('1'))['1001']).toBeUndefined();
+	});
+
+	it('fetches no art and no extras while the budget is full, and both once it is raised', async () => {
+		await started();
+		for (const track of ALBUM_101)
+			await h.api.setExtras(track, 0, { kind: 'none', lines: null, plain: null });
+		await h.setBudget(0);
+		await pinned();
+		expect((await lastProgress())?.paused?.reason).toBe('budget');
+		const extrasAsked = (await h.api.asked('/track-extras')).length;
+
+		// Extras due again, and asked by a kick: they wait with the queue.
+		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
+		await h.message(hello);
+		await h.idle();
+		expect(await h.api.asked('/track-extras')).toHaveLength(extrasAsked);
+		expect(await h.api.asked('/images/')).toEqual([]);
+		expect(await h.api.audioRanges()).toEqual([]);
+
+		await h.setBudget(null);
+		await until(all('done'));
+		await until(async () => (await h.artRows('1'))['40']?.done === 1);
+		await h.idle();
+		expect((await h.api.asked('/track-extras')).length).toBeGreaterThan(extrasAsked);
+		expect((await h.fullRows('1'))['1001'].extras_rev).not.toBeNull();
+	});
+
+	for (const [name, fill] of [
+		['writing', () => h.fillAudio(true)],
+		['creating its shard directory', () => h.failCreate('directory')],
+		['creating the file', () => h.failCreate('file')],
+		['creating its access handle', () => h.failCreate('handle')]
+	] as const)
+		it(`a device full when ${name} an audio file pauses the queue once, failing no row`, async () => {
+			await sized();
+			await fill();
+			await pinned();
+			await new Promise((resolve) => setTimeout(resolve, 300));
+
+			const rows = await h.fullRows('1');
+			for (const track of ALBUM_101)
+				expect(rows[track]).toMatchObject({ state: 'queued', attempts: 0, error: null });
+			expect((await lastProgress())?.paused).toEqual({ reason: 'device' });
+			expect(await h.reported()).toEqual([]);
+			// One try, the request or the file it would have gone into, and none again until asked.
+			expect((await h.api.audioRanges()).length + (await h.createRefusals())).toBe(1);
+
+			await h.fillAudio(false);
+			await h.failCreate();
+			await h.message(hello);
+			await until(all('done'));
+		});
+
+	for (const at of ['directory', 'file', 'handle'] as const)
+		it(`a device full when creating an art file’s ${at} pauses the queue once, the image still due`, async () => {
+			await started();
+			// The audio's shard directories are there already: only the art's are created.
+			for (const track of ALBUM_101) await h.putAudio('1', track);
+			await h.failCreate(at, true);
+			await pinned();
+
+			expect((await lastProgress())?.paused).toEqual({ reason: 'device' });
+			expect(await h.reported()).toEqual([]);
+			expect(await h.createRefusals()).toBe(1);
+			expect((await h.artRows('1'))['40']).toMatchObject({ done: 0 });
+			expect((await h.fullRows('1'))['1003']).toMatchObject({ attempts: 0, error: null });
+
+			await h.failCreate();
+			await h.message(hello);
+			await until(async () => (await h.artRows('1'))['40']?.done === 1);
+			await until(all('done'));
+		});
+
+	it('a device found full by a write takes a row in its grace and holds the extras', async () => {
+		await sized();
+		await inGrace('100001', 50_000);
+		await h.fillAudio(true);
+		await pinned();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+
+		expect((await lastProgress())?.paused).toEqual({ reason: 'device' });
+		expect(await h.events()).toContain('forgot 100001');
+		const extrasAsked = (await h.api.asked('/track-extras')).length;
+		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
+		await h.message(hello);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await h.api.asked('/track-extras')).toHaveLength(extrasAsked);
+	});
+
+	it('tries the queue again for files that went, not for art looked through with none to delete', async () => {
+		await sized();
+		// More held art than one look of the deletion pass takes in, all of it still wanted: the
+		// images of artists a pinned track credits.
+		await h.sql(
+			'1',
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2100)
+			 INSERT INTO artists (id, library_id, sort_key, added_at, image_id)
+			 SELECT 200000 + i, 1, x'', 0, 300000 + i FROM n;
+			 INSERT INTO track_artists (library_id, track_id, position, artist_id)
+			 SELECT 1, 1001, id, id FROM artists WHERE id > 200000;
+			 INSERT INTO dl.art (image_key, wanted, done, bytes)
+			 SELECT image_id, 1, 1, 1 FROM artists WHERE id > 200000`
+		);
+		await h.fillAudio(true);
+		await pinned();
+		await until(async () => (await lastProgress())?.paused?.reason === 'device');
+		expect(await h.api.audioRanges()).toHaveLength(1);
+
+		// A file that goes while the queue waits for room has the art worked out again, and all of
+		// it looked through: the queue is tried once more for the file, not again for the art.
+		const told = (await h.progress()).length;
+		await h.unwantedFiles('1', 1);
+		// The hello alone asks again: the feeds it pulls are down, so no catch-up does.
+		await h.api.failAfter('changes', 0, 500);
+		await h.message(hello);
+		await until(async () => (await h.progress()).length > told && !!(await lastProgress())?.paused);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect((await h.deletions()).forgets).toBe(1);
+		expect(Object.keys(await h.artRows('1'))).toHaveLength(2100);
+		expect(await h.api.audioRanges()).toHaveLength(2);
+	});
+
+	it('a device found full by an art write takes a row in its grace', async () => {
+		await started();
+		for (const track of ALBUM_101) await h.putAudio('1', track);
+		await inGrace('100001', 50_000);
+		await h.failCreate('file', true);
+		await pinned();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+
+		expect((await lastProgress())?.paused).toEqual({ reason: 'device' });
+		expect(await h.events()).toContain('forgot 100001');
+	});
+
+	for (const [kind, hold] of [
+		[
+			'art',
+			async () => {
+				await until(async () => (await h.artRows('1'))['41']?.done === 1);
+				await h.sql('1', 'UPDATE dl.art SET bytes = 900000 WHERE image_key = 41');
+			}
+		],
+		[
+			'an unplayable row',
+			() =>
+				h.sql(
+					'1',
+					`UPDATE dl.downloads SET state = 'unplayable', bytes = 950000 WHERE track_id = 1001`
+				)
+		]
+	] as const)
+		it(`counts ${kind} held toward the budget`, async () => {
+			await sized();
+			await h.sql('1', 'UPDATE albums SET image_id = 41 WHERE id = 101');
+			await h.setBudget(1_000_000);
+			await h.pinAsk('1', 'track', '1001');
+			await h.idle();
+			await hold();
+			await h.pinAsk('1', 'track', '1003');
+			await h.idle();
+
+			// The second file fits beside the first alone, and not beside the bytes the art or the row holds.
+			expect((await lastProgress())?.paused?.reason).toBe('budget');
+			expect(await h.hasAudio('1', '1003')).toBe(false);
+		});
+
+	it('takes rows in their grace a slice at a time, keeping the rest once the next file fits', async () => {
+		await sized();
+		for (let i = 1; i <= 20; i++) await inGrace(String(100000 + i), 10_000);
+		// Both files fit once ten rows have gone, so the other ten are kept.
+		await h.setBudget(2 * AUDIO_BYTES + 100_000);
+		await pinned();
+		await until(all('done'));
+		await h.idle();
+
+		expect(await h.audioCount('1', extra(20))).toBe(10);
+		expect(Object.keys(await h.downloadRows('1')).filter((track) => +track > 100000)).toHaveLength(
+			10
+		);
+	});
+
+	it('fetches the extras again once the queued rows of a budget pause are unpinned', async () => {
+		await sized();
+		await h.pinAsk('1', 'track', '1003');
+		await h.idle();
+		await h.setBudget(AUDIO_BYTES);
+		await h.pinAsk('1', 'track', '1001');
+		await h.idle();
+		expect((await lastProgress())?.paused?.reason).toBe('budget');
+		const extrasAsked = (await h.api.asked('/track-extras')).length;
+
+		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
+		await h.unpinAsk('1', 'track', '1001');
+		await until(async () => (await h.api.asked('/track-extras')).length > extrasAsked);
+	});
+
+	it('forgets together the rows of a slice whose files went with the gate open, and keeps the one it closed during', async () => {
+		const like = { id: 'm1/0', name: 'like', args: { trackId: '1001', likedId: '9001' }, at: 1 };
+		await started();
+		await h.unwantedFiles('1', 3);
+		await h.writeAfterNextRemoval('1', [like], 2);
+		await h.message(hello);
+		await h.idle();
+
+		expect(await h.deletions()).toMatchObject({ forgets: 1, commits: 1 });
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(['100002', '100003']);
+		expect(await h.audioCount('1', extra(3))).toBe(1);
+
+		await h.answered('1', [like]);
+		await h.idle();
+		expect(await h.downloadRows('1')).toEqual({});
+	});
+
+	it('an unpin of 500 done files forgets each slice’s rows in one transaction, the gate read before each file', async () => {
+		await started();
+		await h.unwantedFiles('1', 500);
+		const gates = await h.gateCount();
+		await h.unpinAsk('1', 'album', '101');
+		await until(async () => Object.keys(await h.downloadRows('1')).length === 0, 60_000);
+
+		const { forgets, commits } = await h.deletions();
+		expect(forgets).toBe(500);
+		expect(commits).toBeLessThanOrEqual(55);
+		expect((await h.gateCount()) - gates).toBeGreaterThanOrEqual(500);
+		expect(await h.audioCount('1', extra(500))).toBe(0);
+	}, 90_000);
 });

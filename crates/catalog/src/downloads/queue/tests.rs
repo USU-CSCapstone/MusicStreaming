@@ -154,7 +154,7 @@ fn the_summary_equals_a_count_after_transitions() {
     complete(&conn, 3, 30, "e", 0).unwrap();
     undecodable(&conn, 3, "e").unwrap();
     begin(&conn, 4).unwrap();
-    forget(&conn, 5).unwrap();
+    forget(&conn, &[5]).unwrap();
     conn.execute("UPDATE dl.downloads SET wanted = 0 WHERE track_id = 1", []).unwrap();
     assert_totals(&conn);
 
@@ -218,13 +218,14 @@ fn next_due_is_the_soonest_retry_of_a_row_next_would_take_later() {
 }
 
 #[test]
-fn recorded_gives_what_began_recorded_and_the_tracks_revision_now() {
+fn recorded_gives_what_began_recorded_and_the_tracks_revision_and_size_now() {
     let conn = device();
+    conn.execute("UPDATE tracks SET file_size = 4321 WHERE id = 1", []).unwrap();
     add(&conn, 1, true, "queued");
     add(&conn, 99, true, "queued");
     assert_eq!(
         recorded(&conn, 1).unwrap(),
-        Some(Recorded { etag: None, total: None, audio_rev: 0 })
+        Some(Recorded { etag: None, total: None, audio_rev: 0, file_size: 4321 })
     );
     assert_eq!(recorded(&conn, 2).unwrap(), None, "no row");
     assert_eq!(recorded(&conn, 99).unwrap(), None, "no track");
@@ -234,7 +235,12 @@ fn recorded_gives_what_began_recorded_and_the_tracks_revision_now() {
     conn.execute("UPDATE tracks SET audio_rev = 3 WHERE id = 1", []).unwrap();
     assert_eq!(
         recorded(&conn, 1).unwrap(),
-        Some(Recorded { etag: Some("\"e1\"".into()), total: Some(500), audio_rev: 3 })
+        Some(Recorded {
+            etag: Some("\"e1\"".into()),
+            total: Some(500),
+            audio_rev: 3,
+            file_size: 4321
+        })
     );
     // Written when the file begins, before any byte counts as held.
     assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "bytes")], ["downloading", "0"]);
@@ -319,7 +325,7 @@ fn put_extras_gives_nothing_to_a_row_forgotten_or_unwanted_meanwhile() {
     add(&conn, 2, true, "done");
     conn.execute("UPDATE dl.downloads SET wanted = 0, unwanted_at = 0 WHERE track_id = 1", [])
         .unwrap();
-    forget(&conn, 1).unwrap();
+    forget(&conn, &[1]).unwrap();
     conn.execute("UPDATE dl.downloads SET wanted = 0, unwanted_at = 0 WHERE track_id = 2", [])
         .unwrap();
     put_extras(&conn, &[item(1, 0, b"a", b"b"), item(2, 0, b"c", b"d")]).unwrap();
@@ -385,7 +391,7 @@ fn forgetting_a_row_takes_its_extras_with_it_and_a_re_key_empties_them() {
         "INSERT INTO dl.lyrics VALUES (1, x'01'); INSERT INTO dl.waveforms VALUES (1, x'01')",
     )
     .unwrap();
-    forget(&conn, 1).unwrap();
+    forget(&conn, &[1]).unwrap();
     assert_eq!(extras(&conn, 1).unwrap(), None);
     while requeue_all(&conn, 10).unwrap() > 0 {}
     assert_eq!(extras(&conn, 2).unwrap(), None);
@@ -393,18 +399,19 @@ fn forgetting_a_row_takes_its_extras_with_it_and_a_re_key_empties_them() {
 }
 
 #[test]
-fn forget_removes_the_row_and_its_bodies_alone() {
+fn forget_removes_the_rows_and_their_bodies_alone() {
     let conn = device();
-    add(&conn, 1, false, "done");
-    add(&conn, 2, false, "done");
+    for track in 1..=3 {
+        add(&conn, track, false, "done");
+    }
     conn.execute_batch(
-        "INSERT INTO dl.lyrics VALUES (1, x'01'), (2, x'02');
-         INSERT INTO dl.waveforms VALUES (1, x'01'), (2, x'02');",
+        "INSERT INTO dl.lyrics VALUES (1, x'01'), (2, x'02'), (3, x'03');
+         INSERT INTO dl.waveforms VALUES (1, x'01'), (2, x'02'), (3, x'03');",
     )
     .unwrap();
-    assert_eq!(unwanted(&conn, 10, 0, 0).unwrap(), [1, 2]);
+    assert_eq!(unwanted(&conn, 10, 0, 0).unwrap(), [1, 2, 3]);
     assert_eq!(unwanted(&conn, 1, 0, 0).unwrap(), [1]);
-    forget(&conn, 1).unwrap();
+    forget(&conn, &[1, 3]).unwrap();
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.downloads"), [2]);
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.lyrics"), [2]);
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.waveforms"), [2]);
@@ -415,12 +422,15 @@ fn forget_removes_the_row_and_its_bodies_alone() {
 fn forget_leaves_a_row_wanted_again_with_its_bodies() {
     let conn = device();
     add(&conn, 1, true, "done");
+    add(&conn, 2, false, "done");
     conn.execute_batch(
-        "INSERT INTO dl.lyrics VALUES (1, x'01'); INSERT INTO dl.waveforms VALUES (1, x'01');",
+        "INSERT INTO dl.lyrics VALUES (1, x'01'), (2, x'02');
+         INSERT INTO dl.waveforms VALUES (1, x'01'), (2, x'02');",
     )
     .unwrap();
-    forget(&conn, 1).unwrap();
+    forget(&conn, &[1, 2]).unwrap();
     assert_eq!(column(&conn, 1, "state"), "done");
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.downloads"), [1]);
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.lyrics"), [1]);
     assert_eq!(ids(&conn, "SELECT track_id FROM dl.waveforms"), [1]);
     assert_totals(&conn);
