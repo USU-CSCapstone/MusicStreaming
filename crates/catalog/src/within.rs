@@ -60,6 +60,12 @@ impl Within {
     }
 }
 
+/// Whether `text` names a playlist, as [`Within::parse`] reads it, whether or not its ID is one: a
+/// playlist that names no ID is no more the caller's than one that is not there.
+pub fn names_playlist(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(kind, _)| kind == "playlist")
+}
+
 /// A container out of the caller's reach, which a search treats as one that is not there: the
 /// server's `404` (`requirements/users.md` §10).
 #[derive(Debug, PartialEq, Eq)]
