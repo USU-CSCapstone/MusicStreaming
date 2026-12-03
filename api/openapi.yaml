@@ -4542,7 +4542,8 @@ components:
             again with a wrong first letter, a typo more, or one of its words left unmatched,
             those leaving the fewest words unmatched only. Only what the search could have found
             is named, so not what the caller hid, nor another account's playlist, nor anything
-            beyond `within`, `types` or `tagType`. Empty when anything matched.
+            beyond `within`, `types`, `tagType` or the tag filter (`tagAll`, `tagAny`). Empty when
+            anything matched.
           items: { type: string }
         libraryEmpty:
           type: boolean
