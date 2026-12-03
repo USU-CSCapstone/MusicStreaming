@@ -192,6 +192,11 @@ impl LyricIndex {
         })
     }
 
+    /// How many bytes word `w`'s lines take, at least one a line.
+    pub(super) fn posting_bytes(&self, w: u32) -> usize {
+        span(&self.posting_ends, w as usize).len()
+    }
+
     /// How many words line `l` has, up to 255.
     pub(super) fn length(&self, l: u32) -> u8 {
         self.line_lengths[l as usize]
