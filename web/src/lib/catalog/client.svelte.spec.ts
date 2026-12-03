@@ -1640,7 +1640,7 @@ describe('the downloads asks', () => {
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
-		workers[0].say({ type: 'lost', libraryId: '1' });
+		workers[0].say({ type: 'downloadsLost', libraryId: '1' });
 		await vi.waitFor(() => expect(toaster.current).not.toBeNull());
 		expect(toaster.current?.message).toBe(
 			'Downloads of a music library were lost on this device: download them again to keep them.'

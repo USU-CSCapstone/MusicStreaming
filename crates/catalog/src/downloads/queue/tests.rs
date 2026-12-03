@@ -308,6 +308,21 @@ fn forget_removes_the_row_and_its_bodies_alone() {
 }
 
 #[test]
+fn forget_leaves_a_row_wanted_again_with_its_bodies() {
+    let conn = device();
+    add(&conn, 1, true, "done");
+    conn.execute_batch(
+        "INSERT INTO dl.lyrics VALUES (1, x'01'); INSERT INTO dl.waveforms VALUES (1, x'01');",
+    )
+    .unwrap();
+    forget(&conn, 1).unwrap();
+    assert_eq!(column(&conn, 1, "state"), "done");
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.lyrics"), [1]);
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.waveforms"), [1]);
+    assert_totals(&conn);
+}
+
+#[test]
 fn a_re_key_queues_everything_again_and_keeps_the_pins() {
     let conn = device();
     pin(&conn, Kind::Album, 10, 5).unwrap();
@@ -611,7 +626,7 @@ fn the_start_repair_reads_the_done_rows_by_track_a_page_at_a_time() {
     add(&conn, 6, true, "queued");
     // Done with no ETag: `held` answers nothing for it, so neither does the repair.
     conn.execute("UPDATE dl.downloads SET state = 'done' WHERE track_id = 6", []).unwrap();
-    let done = |track: i64| Done { track, size: 100 * track, etag: format!("e{track}") };
+    let done = |track: i64| Done { track, etag: format!("e{track}") };
 
     assert_eq!(done_after(&conn, 0, 2).unwrap(), [done(1), done(3)]);
     // Unwanted rows are checked too: their files are on disk until the deletion pass.
