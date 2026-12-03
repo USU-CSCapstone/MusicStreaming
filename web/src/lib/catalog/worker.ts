@@ -4,7 +4,7 @@
 
 import init from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import { gated } from '$lib/gated-fetch';
-import { dropLibraryImages } from '$lib/image-cache';
+import { dropLibraryImages, unlist } from '$lib/image-cache';
 import { dropLibraryLists } from '$lib/queue/lists';
 import type { Mutation } from '$lib/sync/mutation';
 import { IdbPort } from '$lib/sync/store';
@@ -64,6 +64,9 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 					rekeyed: (libraryId) => post({ type: 'rekeyed', libraryId }),
 					downloadsLost: (libraryId) => post({ type: 'downloadsLost', libraryId }),
 					lost: async (libraryId) => {
+						// Written where the service worker reads it for every local track, since a
+						// dedicated worker has no `navigator.serviceWorker` in every engine.
+						await unlist(data.user, libraryId);
 						await dropLibraryImages(data.user, libraryId, data.api);
 						await dropLibraryLists(data.user, libraryId);
 					},
