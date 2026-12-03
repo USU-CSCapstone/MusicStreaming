@@ -208,6 +208,21 @@ export class AudioFiles {
 		}
 	}
 
+	/**
+	 * The files of `user`'s `library` with the plaintext bytes each holds, by track, one shard
+	 * directory at a time, so the caller can stop between them.
+	 */
+	async *held(user: string, library: string) {
+		for (const shard of await this.#names([AUDIO, user, library])) {
+			const files: [track: string, size: number][] = [];
+			for await (const handle of (await this.#dir([AUDIO, user, library, shard])).values()) {
+				if (handle.kind !== 'file') continue;
+				files.push([handle.name, Math.max(0, (await handle.getFile()).size - HEADER_BYTES)]);
+			}
+			yield files;
+		}
+	}
+
 	/** Deletes `file`, if there is one. */
 	async remove(file: TrackFile) {
 		const names = path(file.user, file.library, file.track);

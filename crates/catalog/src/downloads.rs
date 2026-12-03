@@ -19,9 +19,9 @@ mod reconcile;
 mod tests;
 
 pub use queue::{
-    Count, Recorded, Summary, Undecodable, began, begin, complete, fail, forget, held, key_check,
-    needs_extras, next, next_due, recorded, repair, requeue_all, requeue_on_start, set_key_check,
-    summary, undecodable, unwanted,
+    Count, Done, Recorded, Summary, Undecodable, began, begin, complete, done_after, fail, forget,
+    held, just_created, key_check, needs_extras, next, next_due, recorded, repair, requeue_all,
+    requeue_on_start, set_just_created, set_key_check, summary, undecodable, untracked, unwanted,
 };
 pub use reconcile::{Touched, follow_pins, reconcile, scope_mark, scope_reconcile};
 

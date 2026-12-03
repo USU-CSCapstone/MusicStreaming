@@ -24,8 +24,14 @@ const SERVER_PAUSE_MS = 30_000;
 const WAKE_CAP_MS = 300_000;
 /** The least time between two progress messages while a file arrives. */
 const PROGRESS_MS = 250;
-/** The rows a re-key queues again in one transaction. */
+/** The rows a re-key, or the loss of a directory, queues again in one transaction. */
 const REKEY_SLICE = 500;
+/** The files the deletion pass removes between two downloads (Firefox takes about 13 ms a file). */
+const DELETE_SLICE = 10;
+/** How long a row a library change un-wanted keeps its file, for one that wants it back (D51). */
+const GRACE_MS = 24 * 60 * 60 * 1000;
+/** The rows the start repair reads, and the files it looks up, at a time. */
+const REPAIR_SLICE = 2000;
 /** The header only the server's own answers carry. */
 const USER = 'x-jewelcase-user';
 /** The answers a download goes on from. */
@@ -57,6 +63,11 @@ export type Host = {
 	 * where its downloads are unavailable or the sync is closed. Used in the turn it resolves.
 	 */
 	catalog(id: string): Promise<Catalog | undefined>;
+	/**
+	 * Whether library `id`'s deletion gate is open; with `unpinned`, a write the server has not
+	 * answered does not close it (D52).
+	 */
+	deletable(id: string, unpinned: boolean): boolean;
 	/** Fetches an API path as the sync does, refusing an answer that names another account. */
 	get(path: string, headers?: Record<string, string>): Promise<Response>;
 	/** Whether `error` is the sync's finding that the server could not be reached. */
@@ -75,6 +86,8 @@ export type Host = {
 	progress(progress: Progress): void;
 	/** Told of a library whose files were written under another key and are fetched again. */
 	rekeyed(library: string): void;
+	/** Told of a library whose downloads were deleted with the pins they were for (D22). */
+	lost(library: string): void;
 	/** Told of a library whose download rows changed. */
 	changed(library: string): void;
 };
@@ -89,8 +102,13 @@ const same = (a: Uint8Array, b: Uint8Array) =>
 /** The download engine of one worker. */
 export class Engine {
 	#host: Host;
-	/** The libraries whose rows left downloading were queued again and whose key was checked. */
+	/**
+	 * The libraries whose rows left downloading were queued again, whose key was checked and whose
+	 * rows and files were checked against each other.
+	 */
 	#prepared = new Set<string>();
+	/** The libraries an unpin was asked of since a deletion pass last found none to delete (D52). */
+	#unpinned = new Set<string>();
 	/** Why the queue is paused, if it is. */
 	#paused?: PauseReason;
 	/** The file being fetched, and the plaintext bytes it holds. */
@@ -104,15 +122,25 @@ export class Engine {
 		this.#host = host;
 	}
 
+	/** Notes that an unpin was asked of library `id`, whose files then go with writes unanswered. */
+	unpinned(id: string) {
+		this.#unpinned.add(id);
+	}
+
 	/**
-	 * Fetches every wanted file it can, and answers in how many ms to run again unless asked
-	 * first: when the soonest failed row is due, or when a pause ends; undefined to wait to be asked.
-	 * Reads nothing beyond whether each sidecar is idle when none holds a row.
+	 * Deletes the audio directory of each library whose sidecar is marked just created, then fetches
+	 * every wanted file it can and deletes those no longer wanted, and answers in how many ms to run
+	 * again unless asked first: when the soonest failed row is due, or when a pause ends; undefined
+	 * to wait to be asked. Reads nothing beyond each sidecar's mark and whether it is idle when none
+	 * holds a row and none is marked.
 	 */
 	async run(): Promise<number | undefined> {
 		const host = this.#host;
 		let held = false;
-		for (const id of host.libraries()) held ||= (await host.catalog(id))?.idle() === false;
+		for (const id of host.libraries()) {
+			if ((await host.catalog(id))?.justCreated()) await this.#lost(id);
+			held ||= (await host.catalog(id))?.idle() === false;
+		}
 		if (!held) return undefined;
 		let stop: Stop | undefined;
 		try {
@@ -127,20 +155,54 @@ export class Engine {
 		this.#paused = stop?.reason;
 		this.#active = false;
 		await this.#publish(true);
-		if (stop) return stop.after;
-		let due: number | undefined;
-		for (const id of host.libraries()) {
-			const at = (await host.catalog(id))?.nextDue();
-			if (at !== undefined) due = Math.min(due ?? at, at);
+		let wake = stop?.after;
+		if (!stop) {
+			for (const id of host.libraries()) {
+				const at = (await host.catalog(id))?.nextDue();
+				if (at !== undefined) wake = Math.min(wake ?? Infinity, at - Date.now());
+			}
 		}
-		return due === undefined ? undefined : Math.min(WAKE_CAP_MS, Math.max(0, due - Date.now()));
+		return wake === undefined ? undefined : Math.min(WAKE_CAP_MS, Math.max(0, wake));
 	}
 
 	/**
-	 * Loads the key, then fetches one due file after another, readying each library holding rows
-	 * before its first, until none is due or the queue stops.
+	 * Deletes library `id`'s audio directory in one call, if it has one, queues any rows again,
+	 * since a run may have fetched files for the new sidecar's pins into the directory, and lifts
+	 * the sidecar's just-created mark; then, if there was a directory, tells the user: the pins its
+	 * files were for went with the old sidecar and cannot be rebuilt (D22). A worker closed part-way
+	 * leaves the mark, so the next run does it again.
 	 */
-	async #download(): Promise<Stop | undefined> {
+	async #lost(id: string) {
+		const host = this.#host;
+		const audio = await host.audio();
+		const had = (await audio.libraries(host.user)).includes(id);
+		if (had) await audio.removeLibrary(host.user, id);
+		if ((await host.catalog(id))?.idle() === false) {
+			if (!(await this.#requeueAll(id))) return;
+			host.changed(id);
+		}
+		const catalog = await host.catalog(id);
+		if (!catalog) return;
+		catalog.setJustCreated(false);
+		if (had) host.lost(id);
+	}
+
+	/**
+	 * Fetches what it can, then deletes what is no longer wanted whatever stopped the queue, so an
+	 * unpin frees its space offline too.
+	 */
+	async #download() {
+		const host = this.#host;
+		const stop = await this.#fetch();
+		while (!host.signal.aborted && (await this.#delete())) await host.yield();
+		return stop;
+	}
+
+	/**
+	 * Loads the key, then fetches one due file after another, a slice of deletions before each,
+	 * readying each library holding rows before its first, until none is due or the queue stops.
+	 */
+	async #fetch(): Promise<Stop | undefined> {
 		const host = this.#host;
 		if (!host.online()) return { reason: 'offline' };
 		let key: KeyRecord;
@@ -152,11 +214,14 @@ export class Engine {
 			throw error;
 		}
 		for (;;) {
+			await this.#delete();
 			if (host.signal.aborted) return undefined;
 			if (!host.online()) return { reason: 'offline' };
 			const now = Date.now();
 			let due: [string, string] | undefined;
 			for (const id of host.libraries()) {
+				// A sidecar marked meanwhile has its directory deleted at the head of the next run.
+				if ((await host.catalog(id))?.justCreated()) continue;
 				if (!this.#prepared.has(id)) {
 					if ((await host.catalog(id))?.idle() !== false || !(await this.#prepare(id, key)))
 						continue;
@@ -186,15 +251,68 @@ export class Engine {
 
 	/**
 	 * Readies library `id` before its first file: the rows a closed worker left downloading are
-	 * queued again, and where its files were written under another key than `key` it is re-keyed
-	 * (D39). False where it was not finished, the library gone or the sync closed.
+	 * queued again; where its files were written under another key than `key` it is re-keyed (D39),
+	 * else its rows and files are checked against each other. False where it was not finished, the
+	 * library gone or the sync closed.
 	 */
 	async #prepare(id: string, key: KeyRecord) {
 		const catalog = await this.#host.catalog(id);
 		if (!catalog) return false;
 		catalog.requeueOnStart();
 		const check = catalog.keyCheck();
-		return !check || same(check, key.check) || this.#rekey(id);
+		return check && !same(check, key.check) ? this.#rekey(id) : this.#repair(id);
+	}
+
+	/**
+	 * Repairs what a closed worker left of library `id`, whose sidecar opened intact: a row held
+	 * whole whose file is missing or short is queued again, and a file with no row is deleted. The
+	 * files are listed a shard directory at a time and the rows read in slices, the worker answering
+	 * between them. False where it was cut short, which the next run begins again.
+	 */
+	async #repair(id: string) {
+		const host = this.#host;
+		const audio = await host.audio();
+		const held = new Map<string, number>();
+		for await (const files of audio.held(host.user, id)) {
+			for (const [track, size] of files) held.set(track, size);
+			if (host.signal.aborted) return false;
+		}
+		const short: { track: string; etag: string }[] = [];
+		for (let after = '0'; ;) {
+			const catalog = await host.catalog(id);
+			if (!catalog || host.signal.aborted) return false;
+			const rows = JSON.parse(catalog.doneAfter(after, REPAIR_SLICE)) as {
+				track: string;
+				size: number;
+				etag: string;
+			}[];
+			if (rows.length === 0) break;
+			for (const { track, size, etag } of rows) {
+				if ((held.get(track) ?? -1) < size) short.push({ track, etag });
+				held.delete(track);
+			}
+			after = rows.at(-1)!.track;
+			await host.yield();
+		}
+		// Each is a transaction of its own.
+		for (const { track, etag } of short) {
+			const catalog = await host.catalog(id);
+			if (!catalog || host.signal.aborted) return false;
+			catalog.repair(track, etag);
+			host.changed(id);
+			await host.yield();
+		}
+		// What is left are the files of rows not held whole, and of none.
+		const files = [...held.keys()];
+		for (let i = 0; i < files.length; i += REPAIR_SLICE) {
+			const catalog = await host.catalog(id);
+			if (!catalog) return false;
+			for (const track of catalog.untracked(files.slice(i, i + REPAIR_SLICE))) {
+				if (host.signal.aborted) return false;
+				await audio.remove({ user: host.user, library: id, track });
+			}
+		}
+		return !host.signal.aborted;
 	}
 
 	/**
@@ -205,15 +323,55 @@ export class Engine {
 	async #rekey(id: string) {
 		const host = this.#host;
 		await (await host.audio()).removeLibrary(host.user, id);
-		for (;;) {
-			const catalog = await host.catalog(id);
-			if (!catalog) return false;
-			if (catalog.requeueAll(REKEY_SLICE) === 0) break;
-			await host.yield();
-		}
+		if (!(await this.#requeueAll(id))) return false;
 		host.changed(id);
 		host.rekeyed(id);
 		return true;
+	}
+
+	/**
+	 * Queues every row of library `id` again in slices, the worker answering between them, until
+	 * the key's check value is gone with the last. False where the library is gone or the sync
+	 * closed first.
+	 */
+	async #requeueAll(id: string) {
+		for (;;) {
+			const catalog = await this.#host.catalog(id);
+			if (!catalog) return false;
+			if (catalog.requeueAll(REKEY_SLICE) === 0) return true;
+			await this.#host.yield();
+		}
+	}
+
+	/**
+	 * Deletes a slice of the files of rows no longer wanted, each before its row, of the first
+	 * library whose deletion gate is open and that has any, and answers whether it found one. A row
+	 * a library change un-wanted waits out `GRACE_MS` first. A library an unpin was asked of is
+	 * noted no longer once none is left to delete.
+	 */
+	async #delete() {
+		const host = this.#host;
+		for (const id of host.libraries()) {
+			const catalog = await host.catalog(id);
+			if (!catalog || !host.deletable(id, this.#unpinned.has(id))) continue;
+			const now = Date.now();
+			const tracks = catalog.unwanted(DELETE_SLICE, now - GRACE_MS, now);
+			if (tracks.length === 0) {
+				this.#unpinned.delete(id);
+				continue;
+			}
+			const audio = await host.audio();
+			for (const track of tracks) {
+				await audio.remove({ user: host.user, library: id, track });
+				// The gate is read again: a change that may want the row back may have begun meanwhile.
+				const current = await host.catalog(id);
+				if (!current || host.signal.aborted || !host.deletable(id, this.#unpinned.has(id))) break;
+				current.forget(track);
+			}
+			host.changed(id);
+			return true;
+		}
+		return false;
 	}
 
 	/**
