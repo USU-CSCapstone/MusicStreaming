@@ -91,7 +91,7 @@ impl Indexes {
 
 /// An index each library keeps in memory, read from the database and built again when the
 /// library's version of what it indexes moves.
-trait Searched: Default + Send + Sync + Sized + 'static {
+trait LibraryIndex: Default + Send + Sync + Sized + 'static {
     /// The column of `libraries` that the triggers bump whenever what this indexes changes.
     const VERSION: &'static str;
 
@@ -156,7 +156,7 @@ impl<T> Built<T> {
     }
 }
 
-impl<T: Searched> Libraries<T> {
+impl<T: LibraryIndex> Libraries<T> {
     /// The index of `library`, starting a rebuild if what it indexes has changed since it was
     /// built. Waits only while the library's first index is built. A library deleted since the
     /// request was let in has an empty index, and the indexes of deleted libraries are dropped.
@@ -208,7 +208,7 @@ fn versions(conn: &Connection, column: &'static str) -> rusqlite::Result<HashMap
 }
 
 /// Builds `library`'s index, timed.
-async fn build<T: Searched>(db: Arc<Database>, library: i64) -> Result<Built<T>, DbError> {
+async fn build<T: LibraryIndex>(db: Arc<Database>, library: i64) -> Result<Built<T>, DbError> {
     let started = Instant::now();
     let (version, index) = T::build(db, library).await?;
     Ok(Built { index: Arc::new(index), version, ready: Instant::now(), took: started.elapsed() })
@@ -225,7 +225,7 @@ async fn off_the_workers<R: Send + 'static>(
     })
 }
 
-impl Searched for Index {
+impl LibraryIndex for Index {
     const VERSION: &'static str = "names_version";
 
     async fn build(db: Arc<Database>, library: i64) -> Result<(i64, Index), DbError> {
@@ -246,7 +246,7 @@ impl Searched for Index {
     }
 }
 
-impl Searched for LyricIndex {
+impl LibraryIndex for LyricIndex {
     const VERSION: &'static str = "lyrics_version";
 
     /// A batch of tracks' lyrics at a time, each its own read, folded into the index off the

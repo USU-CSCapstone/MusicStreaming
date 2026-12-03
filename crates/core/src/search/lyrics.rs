@@ -51,8 +51,8 @@ pub struct LyricIndex {
     line_numbers: Vec<u16>,
     /// Each line's words, counted, up to 255.
     line_lengths: Vec<u8>,
-    /// The tracks, by ID, and where each one's lines end: track `t`'s are
-    /// `span(&track_ends, t)`.
+    /// The tracks' IDs, in the order they were added, and where each one's lines end: track `t`'s
+    /// are `span(&track_ends, t)`.
     track_ids: Vec<i64>,
     track_ends: Vec<u32>,
 }
