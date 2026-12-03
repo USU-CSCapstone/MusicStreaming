@@ -129,28 +129,41 @@ impl LyricIndex {
     /// with typos, whole, or as a prefix if it is the word being typed, `typing`.
     fn matching_lines(&self, word: &str, typing: bool) -> Vec<(u32, Quality)> {
         let words = matching_words(self, word, typing);
+        // Several words' lines are merged, each line once, by the best of the words it matched by.
+        if self.merge_by_slots(&words) {
+            let mut best = vec![Quality::MAX; self.lines()];
+            for &(w, quality) in &words {
+                for line in self.lines_of(w) {
+                    let slot = &mut best[line as usize];
+                    *slot = (*slot).min(quality);
+                }
+            }
+            // Counted first, so the list is no longer than it need be: it can be most of the index.
+            let found = best.iter().filter(|&&quality| quality != Quality::MAX).count();
+            let mut lines = Vec::with_capacity(found);
+            lines.extend((0..).zip(best).filter(|&(_, quality)| quality != Quality::MAX));
+            return lines;
+        }
         let mut lines: Vec<(u32, Quality)> = Vec::new();
         for &(w, quality) in &words {
             lines.extend(self.lines_of(w).map(|line| (line, quality)));
         }
-        // One word's lines are ascending already, each once; several words' are merged, each line
-        // once, by the best of the words it matched by: sorted if they are few, and if they are
-        // many, a common word's, through a slot for every line, which is quicker than sorting them.
+        // One word's lines are ascending already, each once.
         if words.len() > 1 {
-            if lines.len() < self.lines() / 16 {
-                lines.sort_unstable();
-                lines.dedup_by_key(|&mut (line, _)| line);
-            } else {
-                let mut best = vec![Quality::MAX; self.lines()];
-                for &(line, quality) in &lines {
-                    let slot = &mut best[line as usize];
-                    *slot = (*slot).min(quality);
-                }
-                lines.clear();
-                lines.extend((0..).zip(best).filter(|&(_, quality)| quality != Quality::MAX));
-            }
+            lines.sort_unstable();
+            lines.dedup_by_key(|&mut (line, _)| line);
         }
         lines
+    }
+
+    /// Whether `words`, all matched by one query word, have their lines merged through a slot for
+    /// every line, written as their postings are read, rather than gathered and sorted: when they
+    /// are several and may have many lines, as a common prefix's words do, since that is quicker
+    /// than sorting and needs no list of them all. Their postings' bytes bound how many lines they
+    /// have, each line taking a byte at least.
+    fn merge_by_slots(&self, words: &[(u32, Quality)]) -> bool {
+        words.len() > 1
+            && words.iter().map(|&(w, _)| self.posting_bytes(w)).sum::<usize>() >= self.lines() / 16
     }
 }
 
@@ -346,6 +359,43 @@ mod tests {
             LyricIndex::build([(1, vec!["other side"]), (2, vec!["the other side of town"])]);
         assert_eq!(find(&index, "the other side"), [(2, 0), (1, 0)]);
         assert_eq!(find(&index, "other side"), [(1, 0), (2, 0)]);
+    }
+
+    #[test]
+    fn a_line_matched_by_several_words_is_given_once_by_the_best() {
+        // 64 lines: `sing` in every one, `singer` in every other, `zap` and `zapped` in the first.
+        let lines: Vec<String> = (0..64)
+            .map(|i| {
+                let first = match i {
+                    0 => "zap zapped",
+                    _ if i % 2 == 0 => "singer",
+                    _ => "",
+                };
+                format!("{first} sing filler{i}")
+            })
+            .collect();
+        let index = LyricIndex::build([(1, lines.clone())]);
+        // Each line's best quality, from the words it has.
+        let expected = |query: &str| -> Vec<(u32, Quality)> {
+            let chars: Vec<char> = query.chars().collect();
+            (0..)
+                .zip(&lines)
+                .filter_map(|(line, text)| {
+                    let quality = text
+                        .split_whitespace()
+                        .filter_map(|word| word_quality(query, &chars, word, true))
+                        .min()?;
+                    Some((line, quality))
+                })
+                .collect()
+        };
+        // Few lines are sorted; many go through slots.
+        for (query, by_slots) in [("zap", false), ("sing", true)] {
+            let words = matching_words(&index, query, true);
+            assert!(words.len() > 1, "{query}");
+            assert_eq!(index.merge_by_slots(&words), by_slots, "{query}");
+            assert_eq!(index.matching_lines(query, true), expected(query), "{query}");
+        }
     }
 
     #[test]
