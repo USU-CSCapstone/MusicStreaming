@@ -22,7 +22,7 @@ import { readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { ALL, collect, told, type Kind } from './kinds';
-import type { LibraryState, Progress } from './protocol';
+import type { GonePin, LibraryState, Progress } from './protocol';
 import { slice } from './slice';
 
 /** The page size asked of both feeds: the API's largest. */
@@ -35,10 +35,25 @@ const REWOUND: readonly Kind[] = ['playlists', 'liked', 'hidden', 'searches'];
  */
 const SCOPED: readonly Kind[] = ['playlists', 'hidden'];
 /**
- * The device's own writes that change only recent searches, and so nothing a download wants: a
- * write's kinds are known only once it is made, after the scope it may need is marked.
+ * How each of the device's own writes (`jewelcase_catalog::mutate::apply_in`) may change what a
+ * library's downloads want, known before it is made: through the tracks it names (`track`), which
+ * alone are recomputed after it; through tracks it does not name (`scope`), as a deleted playlist's
+ * items, marked before it and reconciled after it ([`#mark`](CatalogSync#mark)); or not at all
+ * (`none`), as a write of recent searches only. A write not listed takes the scope.
  */
-const SEARCHES = new Set(['recordSearch', 'deleteSearch', 'clearSearches']);
+export const WANTS: Readonly<Record<string, 'track' | 'scope' | 'none'>> = {
+	like: 'track',
+	unlike: 'track',
+	hide: 'track',
+	unhide: 'track',
+	createPlaylist: 'track',
+	editPlaylist: 'track',
+	appendToPlaylist: 'track',
+	deletePlaylist: 'scope',
+	recordSearch: 'none',
+	deleteSearch: 'none',
+	clearSearches: 'none'
+};
 /** A catch-up of more than this share of a library's entities downloads its snapshot again. */
 const REDOWNLOAD_SHARE = 0.1;
 /** Downloads of a snapshot that did not match its ETag or would not inflate, before giving up. */
@@ -204,7 +219,7 @@ export type Options = {
 	 * Told of a library's pins found gone, each once: its entity was deleted with nothing to follow.
 	 * The page tells the user of them.
 	 */
-	pinsGone?: (libraryId: string, pins: { kind: string; id: string }[]) => void;
+	pinsGone?: (libraryId: string, pins: GonePin[]) => void;
 	/** Told how the downloads are going, at most a few times a second. */
 	progress?: (progress: Progress) => void;
 	/**
@@ -294,7 +309,7 @@ export class CatalogSync {
 	#changed: (libraryId: string, kinds: readonly Kind[]) => void;
 	#lost: (libraryId: string) => Promise<void> | void;
 	#downloadsLost: (libraryId: string) => void;
-	#pinsGone: (libraryId: string, pins: { kind: string; id: string }[]) => void;
+	#pinsGone: (libraryId: string, pins: GonePin[]) => void;
 	/** The libraries whose next sweep an unpin asked for, which stamps what it un-wants 0. */
 	#unpinned = new Set<string>();
 	#pending: (libraryId: string) => Promise<Call[]>;
@@ -1313,10 +1328,7 @@ export class CatalogSync {
 		if (this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok') return;
 		try {
 			if (catalog.idle() || !this.deletable(id)) return;
-			const gone = JSON.parse(catalog.followPins(true, Date.now())) as {
-				kind: string;
-				id: string;
-			}[];
+			const gone = JSON.parse(catalog.followPins(true, Date.now())) as GonePin[];
 			if (gone.length > 0) this.#pinsGone(id, gone);
 		} catch (error) {
 			this.#fail(error);
@@ -1480,6 +1492,58 @@ export class CatalogSync {
 	}
 
 	/**
+	 * The tracks `calls`, writes of the device's own to library `id`, name whose wants they may
+	 * change ([`WANTS`]), read from `catalog` before they are made: an edit's removals leave no row
+	 * saying which track they held. None where the library has no downloads to keep. Undefined where
+	 * one needs the scope instead: a write that names no track, or an edit beside another write,
+	 * which may move the positions it removes. A failure is reported and the library swept.
+	 */
+	#named(id: string, catalog: Catalog, calls: Call[]): string[] | undefined {
+		try {
+			if (this.#gone(id, catalog) || this.sidecars.get(id) !== 'ok' || catalog.idle()) return [];
+			const tracks: string[] = [];
+			for (const { name, args } of calls) {
+				const wants = WANTS[name];
+				if (wants === 'none') continue;
+				if (wants !== 'track' || (name === 'editPlaylist' && calls.length > 1)) return undefined;
+				const { trackId, items = [] } = args as { trackId?: string; items?: string[] };
+				if (name === 'editPlaylist') tracks.push(...catalog.editedTracks(id, JSON.stringify(args)));
+				else tracks.push(...(trackId === undefined ? items : [trackId]));
+			}
+			return tracks;
+		} catch (error) {
+			this.#fail(error);
+			void this.#sweep(id);
+			return [];
+		}
+	}
+
+	/**
+	 * Recomputes `tracks`, those a write of the device's own to library `id` named ([`#named`](#named)),
+	 * in transactions of `RECONCILE_MAX`, a row un-wanted stamped 0 (D51): the first at once, so a
+	 * write of a few hundred tracks is followed before the worker answers anything else, and each
+	 * next after any apply under way, the worker answering between them. Each reads the rows as they
+	 * are then, so a change between two, as a feed slice or an unpin, is taken as it stands. Stops
+	 * once `stale` says the file is not the one to write. A failure is reported and the library swept.
+	 */
+	async #want(id: string, catalog: Catalog, tracks: string[], stale: () => boolean) {
+		try {
+			for (let done = 0; done < tracks.length; done += RECONCILE_MAX) {
+				if (done > 0) {
+					await new Promise((resolve) => setTimeout(resolve));
+					await this.#queue;
+					while (this.#applying.has(catalog)) await this.#applying.get(catalog);
+				}
+				if (stale()) return;
+				catalog.reconcileTracks(tracks.slice(done, done + RECONCILE_MAX));
+			}
+		} catch (error) {
+			this.#fail(error);
+			void this.#sweep(id);
+		}
+	}
+
+	/**
 	 * Makes those of `calls`, a mutation's writes to library `library`, that its file does not hold,
 	 * after any apply under way, and tells the page what they changed. Nothing where the library
 	 * is not on the device: they are made when it is ([`#replay`](#replay)). With `answered`, the
@@ -1487,7 +1551,8 @@ export class CatalogSync {
 	 * those the file holds are made again through every rebase until an apply of the account feed,
 	 * which brings them; one it lacks is left to that feed, which may have brought it already.
 	 * Writes that may change the playlists or the hidden tracks are followed by what the library's
-	 * downloads want ([`#mark`](#mark)).
+	 * downloads want: the tracks they name recomputed ([`#named`](#named)), or the scope where one
+	 * names no track ([`#mark`](#mark)).
 	 */
 	async mutate(library: string, calls: Call[], answered = false) {
 		if (answered) this.#answers++;
@@ -1500,16 +1565,19 @@ export class CatalogSync {
 				await applying;
 				continue;
 			}
+			const stale = () => this.#gone(library, catalog);
+			let named: string[] | undefined = [];
 			try {
-				if (!answered && calls.some((call) => !SEARCHES.has(call.name)))
-					this.#mark(library, catalog);
+				if (!answered) named = this.#named(library, catalog, calls);
+				if (!named) this.#mark(library, catalog);
 				const { kinds } = this.#make(library, catalog, calls, answered);
 				if (kinds.length > 0) this.#changed(library, kinds);
 			} catch (error) {
 				void this.#run(`lib:${library}`, () => this.#rebuild(library));
 				throw error;
 			}
-			await this.#unmark(library, catalog, () => this.#gone(library, catalog), false);
+			if (named) await this.#want(library, catalog, named, stale);
+			await this.#unmark(library, catalog, stale, false);
 			this.#download();
 			return;
 		}

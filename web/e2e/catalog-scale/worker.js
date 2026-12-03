@@ -393,7 +393,7 @@ const REPAIR_SLICE = 2000;
  * the sync does: a start with nothing pinned, sweeps with mixed pins, a library pin's sweep, the
  * reconcile after a slice of 500 tracks, with mixed pins and with the library pinned and every
  * touched track's row to insert again (the worst case), the start repair's reads, `followPins` with
- * 2,000 album pins, and a like with a pinned 10,000-track Liked Songs.
+ * 2,000 album pins, and the device's own writes with a pinned 10,000-track playlist.
  */
 async function downloadsPhase(rows, library) {
 	const section = 'downloads on import.db';
@@ -538,35 +538,88 @@ async function downloadsPhase(rows, library) {
 		]
 	);
 
-	// A like with a pinned 10,000-track Liked Songs: every write but a search's marks the scope
-	// before it and reconciles the difference after it, as `sync.ts`'s `mutate` does.
-	const liked = 900_001;
-	catalog.sql(
-		`INSERT INTO playlists (id, library_id, user_id, kind, title, folded, sort_key, pinned,
-			created_at, modified_at, track_count)
-		 VALUES (${liked}, ${library}, 1, 'liked', 'Liked Songs', 'liked songs', x'6c', 1, 0, 0, 10000);
-		 INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at)
-		 SELECT ${liked}, row_number() OVER (ORDER BY id), library_id, id, 0 FROM tracks
-		 WHERE library_id = ${library} AND id NOT IN (${files.join(',')}) ORDER BY id LIMIT 10000`
-	);
-	catalog.pin('playlist', String(liked), Date.now());
-	const likes = { mark: [], apply: [], reconcile: [] };
-	for (const [i, track] of files.slice(-10).entries()) {
-		let before = now();
-		catalog.scopeMark();
-		likes.mark.push(now() - before);
-		before = now();
-		const call = { id: `like/${i}`, name: 'like', args: { trackId: track }, at: Date.now() };
+	// The device's own writes with a pinned 10,000-track playlist, each timed whole as `sync.ts`'s
+	// `mutate` makes it: the tracks it names read (an edit's from the file) and recomputed after
+	// it alone, and, for comparison, the scope marked before it and reconciled after it, as
+	// `deletePlaylist` still takes.
+	let made = 0;
+	/** Makes the write `name` with `args` one way or the other, and answers how long it took. */
+	const write = (name, args, scoped) => {
+		const started = now();
+		let named = [];
+		if (scoped === undefined) named = undefined;
+		else if (scoped) catalog.scopeMark();
+		else if (name === 'editPlaylist') named = catalog.editedTracks(library, JSON.stringify(args));
+		else named = args.items ?? [args.trackId];
+		const call = { id: `w/${++made}`, name, args, at: Date.now() };
 		catalog.applyCalls('1', library, JSON.stringify([call]), false);
-		likes.apply.push(now() - before);
-		before = now();
-		while (catalog.scopeReconcile(RECONCILE_MAX) > 0);
-		likes.reconcile.push(now() - before);
-	}
-	rows.push(
-		[section, 'a like, Liked Songs (10,000) pinned: mark', holdsRow(likes.mark)],
-		[section, 'a like, Liked Songs (10,000) pinned: the write', holdsRow(likes.apply)],
-		[section, 'a like, Liked Songs (10,000) pinned: reconcile', holdsRow(likes.reconcile)]
+		if (scoped) while (catalog.scopeReconcile(RECONCILE_MAX) > 0);
+		else if (named) catalog.reconcileTracks(named);
+		return now() - started;
+	};
+	/** Two rows of 10 writes `name`, made each way: `argsOf(i)` the `i`th write's arguments. */
+	const writes = (label, name, argsOf, ways = [true, false]) => {
+		for (const scoped of ways) {
+			const took = Array.from({ length: 10 }, (_, i) =>
+				write(name, argsOf(scoped ? i : 10 + i), scoped)
+			);
+			const way = { true: 'by the scope', false: 'by its tracks' }[scoped] ?? 'the write alone';
+			rows.push([
+				section,
+				`${label}, a 10,000-track playlist ${scoped === undefined ? 'unpinned' : 'pinned'}: ${way}`,
+				`first ${ms(took[0])}, median ${ms(median(took))}, max ${ms(Math.max(...took))}`
+			]);
+		}
+	};
+	/** A playlist `id` of `kind` holding 10,000 tracks none of `files` is, pinned. */
+	const playlist = (id, kind) => {
+		catalog.sql(
+			`INSERT INTO playlists (id, library_id, user_id, kind, title, folded, sort_key, pinned,
+				created_at, modified_at, track_count)
+			 VALUES (${id}, ${library}, 1, '${kind}', 'P', 'p', x'70', 1, 0, 0, 10000);
+			 INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at)
+			 SELECT ${id}, row_number() OVER (ORDER BY id) * 1048576, library_id, id, 0 FROM tracks
+			 WHERE library_id = ${library} AND id NOT IN (${files.join(',')}) ORDER BY id LIMIT 10000`
+		);
+		catalog.pin('playlist', String(id), Date.now());
+	};
+	/** The last twenty tracks playlist `id` holds. */
+	const last20 = (id) =>
+		JSON.parse(
+			catalog.value(
+				`SELECT json_group_array(CAST(track_id AS TEXT)) FROM (SELECT track_id
+				 FROM playlist_items WHERE playlist_id = ${id} ORDER BY key DESC LIMIT 20)`
+			)
+		);
+	// Without the library's pin, which would want every track whatever the writes change.
+	catalog.unpin('library', library);
+	await sweep();
+	const liked = 900_001;
+	playlist(liked, 'liked');
+	const outside = files.slice(-20);
+	writes('a like', 'like', (i) => ({ trackId: outside[i] }));
+	writes('an unlike', 'unlike', (i) => ({ trackId: outside[i] }));
+	const inside = last20(liked);
+	writes('a hide', 'hide', (i) => ({ trackId: inside[i] }));
+	writes('an unhide', 'unhide', (i) => ({ trackId: inside[i] }));
+	catalog.unpin('playlist', String(liked));
+	const saved = String(900_002);
+	playlist(saved, 'saved');
+	writes('an item added', 'appendToPlaylist', (i) => ({ playlistId: saved, items: [outside[i]] }));
+	writes('an item removed', 'editPlaylist', () => ({
+		playlistId: saved,
+		ops: [{ op: 'remove', positions: [5000] }]
+	}));
+	// The baseline: the same edits with the playlist unpinned, so no downloads work comes with them.
+	catalog.unpin('playlist', saved);
+	writes('an item added', 'appendToPlaylist', (i) => ({ playlistId: saved, items: [outside[i]] }), [
+		undefined
+	]);
+	writes(
+		'an item removed',
+		'editPlaylist',
+		() => ({ playlistId: saved, ops: [{ op: 'remove', positions: [5000] }] }),
+		[undefined]
 	);
 	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
 	catalog.free();

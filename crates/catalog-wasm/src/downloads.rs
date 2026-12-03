@@ -213,6 +213,16 @@ impl Catalog {
         Ok(done)
     }
 
+    /// Recomputes `tracks` (decimal IDs, a few hundred at most), those a write of the device's own
+    /// names, as [`downloads::reconcile`] does, a track it un-wants stamped 0 as an account-side
+    /// change (D51).
+    #[wasm_bindgen(js_name = reconcileTracks)]
+    pub fn reconcile_tracks(&self, tracks: Vec<String>) -> Result<(), JsError> {
+        let tracks =
+            tracks.iter().map(|track| number(track, "track")).collect::<Result<Vec<_>, _>>()?;
+        Ok(downloads::reconcile(&self.conn, &Touched { tracks, ..Touched::default() }, 0)?)
+    }
+
     /// Marks, before a change to the playlists or the hidden tracks, the tracks it may change the
     /// wants of, as [`downloads::scope_mark`] does.
     #[wasm_bindgen(js_name = scopeMark)]

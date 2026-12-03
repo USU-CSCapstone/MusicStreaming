@@ -1649,6 +1649,34 @@ describe('the downloads asks', () => {
 		client.disconnect();
 	});
 
+	it('tells the user once of the pins the owner’s worker says are gone, naming the one when it is one', async () => {
+		toaster.dismiss();
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		const shown: string[] = [];
+		const show = vi.spyOn(toaster, 'show').mockImplementation((message) => {
+			shown.push(message);
+			return () => {};
+		});
+		workers[0].say({
+			type: 'pinsGone',
+			libraryId: '1',
+			pins: [
+				{ kind: 'playlist', id: '502' },
+				{ kind: 'album', id: '102' }
+			]
+		});
+		await vi.waitFor(() => expect(shown).toHaveLength(1));
+		expect(shown).toEqual(['2 downloads are gone, so nothing of them is kept on this device.']);
+		workers[0].say({ type: 'pinsGone', libraryId: '1', pins: [{ kind: 'album', id: '102' }] });
+		await vi.waitFor(() => expect(shown).toHaveLength(2));
+		expect(shown[1]).toBe('A downloaded album is gone, so nothing of it is kept on this device.');
+		show.mockRestore();
+		client.disconnect();
+	});
+
 	it('every tab holds the progress the owner’s worker says, and it re-runs no reader of what is on the device', async () => {
 		const b = browser();
 		const first = b.tab('first');
