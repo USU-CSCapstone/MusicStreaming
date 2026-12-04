@@ -414,7 +414,8 @@ async function countAudio(context: BrowserContext) {
 }
 
 test('a song added to a downloaded playlist is downloaded, and one removed is freed once the server has the removal', async ({
-	device
+	device,
+	browserName
 }) => {
 	test.setTimeout(120_000);
 	const { page, context, server } = device;
@@ -430,12 +431,15 @@ test('a song added to a downloaded playlist is downloaded, and one removed is fr
 	expect(await opfsFile(page, names)).not.toBeNull();
 
 	// The removal's request waits, so the device has made it and the server has not answered.
+	// WebKit's routes do not see a worker's requests, so there the server stops instead.
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await context.route(`**/playlists/${mix}`, async (route) => {
-		if (route.request().method() === 'PATCH') await held;
-		return route.continue();
-	});
+	if (browserName === 'webkit') await halt(device);
+	else
+		await context.route(`**/playlists/${mix}`, async (route) => {
+			if (route.request().method() === 'PATCH') await held;
+			return route.continue();
+		});
 	await go(page, `/playlists/${mix}`);
 	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 	await page
@@ -447,7 +451,8 @@ test('a song added to a downloaded playlist is downloaded, and one removed is fr
 	await page.waitForTimeout(1000);
 	expect(await opfsFile(page, names)).not.toBeNull();
 
-	release();
+	if (browserName === 'webkit') await server.restart();
+	else release();
 	await expect.poll(() => opfsFile(page, names), { timeout: 30_000 }).toBeNull();
 	const items = await server.api(`/libraries/${server.ids.library}/playlists/${mix}/items`);
 	expect(items.items.map((item: { track: { title: string } }) => item.track.title)).toEqual([
@@ -486,17 +491,20 @@ test('with Liked Songs downloaded, a song liked offline is wanted before the ser
 });
 
 test('a downloaded playlist deleted and undone keeps its pin and every file, and nothing is downloaded again', async ({
-	device
+	device,
+	browserName
 }) => {
 	test.setTimeout(120_000);
 	const { page, context, server } = device;
 	const mix = await createPlaylist(server, 'Kept Mix', ['Kindling', 'Signal Part 1']);
 	const asked = await countAudio(context);
+	// WebKit's routes do not see a worker's requests, so only the others count them.
+	const counted = browserName !== 'webkit';
 	await pin(device, 'playlist', mix);
 	await downloaded(page, 2);
 	const files = await audioFiles(page);
 	expect(files).toHaveLength(2);
-	expect(asked.count).toBe(2);
+	if (counted) expect(asked.count).toBe(2);
 
 	await go(page, `/playlists/${mix}`);
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
@@ -512,7 +520,7 @@ test('a downloaded playlist deleted and undone keeps its pin and every file, and
 	);
 	expect(summary).toMatchObject({ wanted: 2, wantedDone: 2 });
 	expect(await audioFiles(page)).toEqual(files);
-	expect(asked.count).toBe(2);
+	if (counted) expect(asked.count).toBe(2);
 	expect((await server.api(`/libraries/${server.ids.library}/playlists/${mix}`)).id).toBe(mix);
 });
 
