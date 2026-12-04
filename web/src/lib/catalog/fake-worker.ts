@@ -357,6 +357,17 @@ export class Harness {
 		};
 	}
 
+	/**
+	 * Has the server list `libraries` once the next file removal is done, and the account's devices
+	 * told so, as an admin's grant that lands while a lost library is deleted.
+	 */
+	listAfterNextRemoval(libraries: string[]) {
+		this.afterRemoval = () => {
+			this.api.setLibraries(libraries);
+			this.#sync!.message({ type: 'accessChanged' } as never);
+		};
+	}
+
 	/** Has the next `repair` of a row throw, as a tab closed after its file went does. */
 	stopBeforeNextRepair() {
 		this.stopBeforeRepair = true;
