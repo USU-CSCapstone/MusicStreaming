@@ -11,9 +11,20 @@ import init, {
 import type { Call } from '$lib/sync/mutation';
 import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
-import type { LibraryState } from './protocol';
+import type { LibraryState, Progress } from './protocol';
 import { FakeApi } from './fake-api';
+import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
+import { forgetKeys, loadKey } from '$lib/downloads/key';
+
+/** A sync access handle as the harness wraps it (the DOM typings leave it out). */
+type AccessHandle = {
+	write(buffer: Uint8Array, options: { at: number }): number;
+	close(): void;
+};
+
+/** Hex of `bytes`. */
+const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /** What a test can ask of the worker. */
 export class Harness {
@@ -63,6 +74,27 @@ export class Harness {
 	private gates: boolean[] = [];
 	/** Whether the next commit closes the sync once it is in, as a closed tab does. */
 	private closing = false;
+	/** What the engine has said of the downloads, and the libraries it said it re-keyed, in order. */
+	private progresses: Progress[] = [];
+	private rekeys: string[] = [];
+	/** Whether the network may be there, as the sync is told. */
+	private onlineNow = true;
+	/**
+	 * What opening an audio file's handle does: refused as held for `busyMs` from the first try, and
+	 * whether writes through it find the device full. `refused` counts the refusals.
+	 */
+	audioHandles: { busyMs: number; since?: number; refused: number; full: boolean } = {
+		busyMs: 0,
+		refused: 0,
+		full: false
+	};
+	/** How long each `requeueAll` seems to take, and whether the sync closes after the next. */
+	requeueMs = 0;
+	closeAfterRequeue = false;
+	/** The engine's calls to `requeueOnStart` and `requeueAll`, in order. */
+	requeueLog: string[] = [];
+	/** When audio files' handles were closed and when `stop` resolved, in order. */
+	eventLog: string[] = [];
 	#sync: CatalogSync | undefined;
 	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
@@ -104,6 +136,15 @@ export class Harness {
 		this.gateOf = undefined;
 		this.gates = [];
 		this.closing = false;
+		this.progresses = [];
+		this.rekeys = [];
+		this.onlineNow = true;
+		this.audioHandles = { busyMs: 0, refused: 0, full: false };
+		this.requeueMs = 0;
+		this.closeAfterRequeue = false;
+		this.requeueLog = [];
+		this.eventLog = [];
+		await forgetKeys();
 	}
 
 	/**
@@ -128,6 +169,9 @@ export class Harness {
 			downloadsLost: (library) => void this.sidecarsLost.push(library),
 			pinsGone: (library, pins) =>
 				this.pinsFoundGone.push(...pins.map((pin) => ({ library, ...pin }))),
+			progress: (progress) => this.progresses.push(progress),
+			rekeyed: (library) => void this.rekeys.push(library),
+			online: () => this.onlineNow,
 			pending: async (library) => this.log.get(library) ?? []
 		});
 		const found = await this.#sync.start();
@@ -520,9 +564,137 @@ export class Harness {
 		return slots.length;
 	}
 
+	/** What the engine has said of the downloads, in order. */
+	progress() {
+		return this.progresses;
+	}
+
+	/** The libraries the engine said it re-keyed, in order. */
+	rekeyed() {
+		return this.rekeys;
+	}
+
+	/** Says the network is there or not from now on. */
+	setOnline(on: boolean) {
+		this.onlineNow = on;
+	}
+
+	/** Each download row of the library's sidecar, by track ID, whole. */
+	fullRows(library: string) {
+		const rows = this.#sync!.catalogs
+			.get(library)!
+			.value(
+				"SELECT json_group_object(track_id, json_object('wanted', wanted, 'state', state, 'size', size, 'bytes', bytes, 'etag', etag, 'attempts', attempts, 'retry_at', retry_at, 'error', error, 'audio_rev', audio_rev)) FROM dl.downloads"
+			);
+		return JSON.parse(rows) as Record<string, Record<string, string | number | null>>;
+	}
+
+	/** The library's sidecar's key check value as hex, or null with none. */
+	keyCheck(library: string) {
+		return this.#sync!.catalogs
+			.get(library)!
+			.value("SELECT coalesce((SELECT hex(value) FROM dl.state WHERE name = 'key_check'), 'null')");
+	}
+
+	/** The check value of the account's key on the device as hex, or null with none. */
+	async deviceCheck() {
+		const key = await loadKey('1');
+		return key && hex(key.check).toUpperCase();
+	}
+
+	/**
+	 * What the file of `track` of `library` holds: its plaintext bytes, its nonce and check value as
+	 * hex, and whether it decrypts under the device's key to the server's audio; null with no file or
+	 * no header.
+	 */
+	async audioFile(library: string, track: string) {
+		const names = path('1', library, track);
+		let dir = await navigator.storage.getDirectory();
+		try {
+			for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+			const file = await (await dir.getFileHandle(names.at(-1)!)).getFile();
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			const header = readHeader(bytes.subarray(0, HEADER_BYTES));
+			if (!header) return null;
+			const key = (await loadKey('1'))!;
+			const plain = await crypt(key.key, header.nonce, 0, bytes.slice(HEADER_BYTES));
+			const served = this.api.audio(track);
+			return {
+				held: plain.length,
+				nonce: hex(header.nonce),
+				check: hex(header.check).toUpperCase(),
+				whole: plain.length === served.length && plain.every((byte, i) => byte === served[i])
+			};
+		} catch (error) {
+			if ((error as Error).name === 'NotFoundError') return null;
+			throw error;
+		}
+	}
+
+	/** Refuses every audio file's handle as held for `ms` from the first try at one. */
+	holdAudioHandles(ms: number) {
+		this.audioHandles.busyMs = ms;
+		this.audioHandles.since = undefined;
+	}
+
+	/** Has every write to an audio file find the device full, or not any more. */
+	fillAudio(full: boolean) {
+		this.audioHandles.full = full;
+	}
+
+	/** Has each `requeueAll` seem to take `ms`, as on a slow device. */
+	slowRequeue(ms: number) {
+		this.requeueMs = ms;
+	}
+
+	/** Closes the sync after the next `requeueAll`, as a closed tab does. */
+	closeAfterNextRequeue() {
+		this.closeAfterRequeue = true;
+	}
+
+	/** Called by the catalog's `requeueAll` once it is made. */
+	requeued() {
+		if (!this.closeAfterRequeue) return;
+		this.closeAfterRequeue = false;
+		void this.#sync!.close();
+	}
+
+	/**
+	 * Pauses the sync, as a hand-over does, once the engine has made `requeues` calls to
+	 * `requeueAll`, and answers how long the pause took, in ms.
+	 */
+	async pauseAfterRequeues(requeues: number) {
+		while (this.requeueLog.filter((call) => call === 'requeueAll').length < requeues)
+			await new Promise((resolve) => setTimeout(resolve));
+		return this.timedPause();
+	}
+
+	/** Pauses the sync, as a hand-over does, and answers how long that took, in ms. */
+	async timedPause() {
+		const started = Date.now();
+		await this.#sync?.pause();
+		return Date.now() - started;
+	}
+
 	/** Closes the sync, leaving the files. */
 	async stop() {
 		await this.#sync?.close();
+		this.eventLog.push('stopped');
+	}
+
+	/** The engine's calls to `requeueOnStart` and `requeueAll`, in order. */
+	requeues() {
+		return this.requeueLog;
+	}
+
+	/** When audio files' handles were closed and when `stop` resolved, in order. */
+	events() {
+		return this.eventLog;
+	}
+
+	/** How many times an audio file's handle was refused as held. */
+	audioRefusals() {
+		return this.audioHandles.refused;
 	}
 
 	/** Resolves once the sync has no pull under way. */
@@ -947,4 +1119,48 @@ const { applyCalls } = Catalog.prototype;
 Catalog.prototype.applyCalls = function (user, library, calls, answered) {
 	harness.applyBatches.push((JSON.parse(calls) as unknown[]).length);
 	return applyCalls.call(this, user, library, calls, answered);
+};
+
+// The harness can hold an audio file's handle as another worker would, and fill the device under
+// its writes: audio files alone are named by a track's ID, all digits.
+const access = FileSystemFileHandle.prototype as unknown as {
+	createSyncAccessHandle(): Promise<AccessHandle>;
+};
+const createAccess = access.createSyncAccessHandle;
+access.createSyncAccessHandle = async function (this: FileSystemFileHandle) {
+	if (!/^\d+$/.test(this.name)) return createAccess.call(this);
+	const handles = harness.audioHandles;
+	handles.since ??= Date.now();
+	if (Date.now() - handles.since < handles.busyMs) {
+		handles.refused++;
+		throw new DOMException('the file is held', 'NoModificationAllowedError');
+	}
+	const handle = await createAccess.call(this);
+	const { write: written, close } = handle;
+	const write = written.bind(handle);
+	handle.close = () => {
+		close.call(handle);
+		harness.eventLog.push('audio closed');
+	};
+	handle.write = (buffer, options) => {
+		if (harness.audioHandles.full)
+			throw new DOMException('the device is full', 'QuotaExceededError');
+		return write(buffer, options);
+	};
+	return handle;
+};
+
+// The harness notes the engine's re-key calls in order, and can slow them or close after one.
+const { requeueAll, requeueOnStart } = Catalog.prototype;
+Catalog.prototype.requeueAll = function (limit) {
+	harness.requeueLog.push('requeueAll');
+	const started = Date.now();
+	while (Date.now() - started < harness.requeueMs);
+	const left = requeueAll.call(this, limit);
+	harness.requeued();
+	return left;
+};
+Catalog.prototype.requeueOnStart = function () {
+	harness.requeueLog.push('requeueOnStart');
+	return requeueOnStart.call(this);
 };

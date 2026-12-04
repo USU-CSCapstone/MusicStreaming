@@ -32,16 +32,22 @@ export type LibraryState = {
 };
 
 /**
- * How the downloads are going, as the engine last said: the files being fetched now, and the
- * wanted ones done of the wanted in all and the bytes they hold. `paused` says why nothing is
- * fetched, if that is so.
+ * Why the download queue is paused: the server refused or failed, the server cannot be reached,
+ * or the device has no room to write.
+ */
+export type PauseReason = 'server' | 'offline' | 'device';
+
+/**
+ * How the downloads are going, as the engine last said: the files being fetched now, the wanted
+ * ones done of the wanted in all, and `bytes`, the plaintext held so far of the file being
+ * fetched (not the bytes the downloads hold). `paused` says why nothing is fetched, if that is so.
  */
 export type Progress = {
 	active: number;
 	done: number;
 	total: number;
 	bytes: number;
-	paused?: string;
+	paused?: PauseReason;
 };
 
 /** What the owner tells every tab of the catalog, and every tab holds. */
@@ -101,6 +107,11 @@ export type FromWorker =
 	 * what is on the device run again; the sender spaces them out.
 	 */
 	| ({ type: 'progress' } & Progress)
+	/**
+	 * The library's downloads were written under another key than the account's, as after the server
+	 * was restored from an older backup: they were deleted and are fetched again (D39).
+	 */
+	| { type: 'rekeyed'; libraryId: string }
 	/** The worker is about to enter, or has left, a call that holds it for seconds. */
 	| { type: 'heavy'; on: boolean }
 	/** The pool is released. */

@@ -182,10 +182,95 @@ fn the_summary_equals_a_count_after_transitions() {
             failed: count("failed"),
             unplayable: count("unplayable"),
             wanted,
+            wanted_done: 0,
             art: Count { items: 1, bytes: 70 },
         }
     );
     assert_eq!(summary(&conn).unwrap().done, Count { items: 1, bytes: 100 });
+
+    // Only a done row that is wanted counts as wanted and done.
+    complete(&conn, 4, 40, "e", 0).unwrap();
+    assert_eq!(summary(&conn).unwrap().wanted_done, 1);
+    assert_eq!(summary(&conn).unwrap().done.items, 2);
+}
+
+#[test]
+fn next_due_is_the_soonest_retry_of_a_row_next_would_take_later() {
+    let conn = device();
+    assert_eq!(next_due(&conn).unwrap(), None);
+    add(&conn, 2, false, "queued");
+    add(&conn, 3, true, "done");
+    add(&conn, 6, true, "queued");
+    assert_eq!(next_due(&conn).unwrap(), None, "unwanted, done and missing rows are not due");
+
+    add(&conn, 1, true, "queued");
+    add(&conn, 4, true, "queued");
+    begin(&conn, 1).unwrap();
+    fail(&conn, 1, "http 404", 1_000).unwrap();
+    begin(&conn, 4).unwrap();
+    fail(&conn, 4, "http 404", 2_000).unwrap();
+    assert_eq!(next_due(&conn).unwrap(), Some(6_000));
+    assert_eq!(next(&conn, 5_999, 10).unwrap(), Vec::<i64>::new());
+    assert_eq!(next(&conn, 6_000, 1).unwrap(), [1]);
+
+    add(&conn, 5, true, "queued");
+    assert_eq!(next_due(&conn).unwrap(), Some(0));
+}
+
+#[test]
+fn recorded_gives_what_began_recorded_and_the_tracks_revision_now() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 99, true, "queued");
+    assert_eq!(
+        recorded(&conn, 1).unwrap(),
+        Some(Recorded { etag: None, total: None, audio_rev: 0 })
+    );
+    assert_eq!(recorded(&conn, 2).unwrap(), None, "no row");
+    assert_eq!(recorded(&conn, 99).unwrap(), None, "no track");
+
+    begin(&conn, 1).unwrap();
+    began(&conn, 1, "\"e1\"", 500).unwrap();
+    conn.execute("UPDATE tracks SET audio_rev = 3 WHERE id = 1", []).unwrap();
+    assert_eq!(
+        recorded(&conn, 1).unwrap(),
+        Some(Recorded { etag: Some("\"e1\"".into()), total: Some(500), audio_rev: 3 })
+    );
+    // Written when the file begins, before any byte counts as held.
+    assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "bytes")], ["downloading", "0"]);
+    assert_totals(&conn);
+}
+
+#[test]
+fn began_keeps_a_decode_error_only_for_the_file_that_failed() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    assert_eq!(undecodable(&conn, 1, "e1").unwrap(), Undecodable::Repair);
+
+    // The same file fetched again keeps the error through its begin and its completion.
+    begin(&conn, 1).unwrap();
+    began(&conn, 1, "e1", 100).unwrap();
+    assert_eq!(column(&conn, 1, "error"), "decode");
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    assert_eq!(column(&conn, 1, "error"), "decode");
+    assert_eq!(undecodable(&conn, 1, "e1").unwrap(), Undecodable::Unplayable);
+
+    // Another file clears it at its begin, though `complete` then sees the ETag just recorded.
+    conn.execute("UPDATE dl.downloads SET state = 'queued' WHERE track_id = 1", []).unwrap();
+    begin(&conn, 1).unwrap();
+    began(&conn, 1, "e2", 120).unwrap();
+    assert_eq!(
+        [column(&conn, 1, "error"), column(&conn, 1, "etag"), column(&conn, 1, "size")],
+        ["NULL", "e2", "120"]
+    );
+    complete(&conn, 1, 120, "e2", 0).unwrap();
+    assert_eq!(column(&conn, 1, "error"), "NULL");
+
+    // Any other error goes at a begin too.
+    fail(&conn, 1, "http 404", 0).unwrap();
+    began(&conn, 1, "e2", 120).unwrap();
+    assert_eq!(column(&conn, 1, "error"), "NULL");
 }
 
 #[test]
@@ -320,6 +405,13 @@ fn the_statements_read_through_their_indexes() {
              WHERE d.wanted = 1 AND d.state IN ('queued', 'failed') AND d.retry_at <= 1 \
              AND NOT EXISTS (SELECT 1 FROM main.tracks t WHERE t.id = d.track_id \
                  AND t.missing_since IS NOT NULL) ORDER BY d.retry_at LIMIT 5",
+            "downloads_queue",
+        ),
+        (
+            "SELECT d.retry_at FROM dl.downloads d INDEXED BY downloads_queue \
+             WHERE d.wanted = 1 AND d.state IN ('queued', 'failed') \
+             AND NOT EXISTS (SELECT 1 FROM main.tracks t WHERE t.id = d.track_id \
+                 AND t.missing_since IS NOT NULL) ORDER BY d.retry_at LIMIT 1",
             "downloads_queue",
         ),
         (
@@ -465,4 +557,20 @@ fn a_repair_keeps_a_decode_error_for_the_next_failure_to_find() {
     complete(&conn, 1, 100, "e1", 0).unwrap();
     assert!(repair(&conn, 1, "e1").unwrap());
     assert_eq!(column(&conn, 1, "error"), "decode");
+}
+
+#[test]
+fn an_unwanted_row_whose_file_began_stays_for_the_deletion_pass() {
+    let stops: [fn(&Connection); 2] =
+        [|conn| requeue_on_start(conn).unwrap(), |conn| fail(conn, 3, "http 404", 0).unwrap()];
+    for stop in stops {
+        let conn = device();
+        pinned(&conn, Kind::Track, 3);
+        begin(&conn, 3).unwrap();
+        began(&conn, 3, "\"e\"", 1000).unwrap();
+        stop(&conn);
+        unpinned(&conn, Kind::Track, 3);
+        assert_eq!(unwanted(&conn, 10, i64::MAX, i64::MAX).unwrap(), [3]);
+        assert_totals(&conn);
+    }
 }

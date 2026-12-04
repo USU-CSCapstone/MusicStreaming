@@ -3,6 +3,7 @@
 // is kept here: each call is one request and its answer.
 
 import { catalog } from '$lib/catalog/client.svelte';
+import { toast } from '$lib/toast.svelte';
 
 /** What a pin can be on; a library's pin has the library's own ID. */
 export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
@@ -19,6 +20,8 @@ export type Summary = {
 	unplayable: Count;
 	/** The tracks in any state that are wanted. */
 	wanted: number;
+	/** The wanted tracks that are done. */
+	wantedDone: number;
 	/** The art held. */
 	art: Count;
 };
@@ -56,3 +59,10 @@ export const progress = {
 		return catalog.progress;
 	}
 };
+
+/**
+ * Tells the user that a library's downloads could not be read under the account's key, as after the
+ * server was restored from an older backup, and are being fetched again; once for each library.
+ */
+export const rekeyed = () =>
+	toast('Downloads of a music library could no longer be read and are being downloaded again.');
