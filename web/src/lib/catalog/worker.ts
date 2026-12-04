@@ -164,7 +164,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 					}
 				);
 			} else if (data.type === 'signOut') {
-				await sync.signOut();
+				await sync.signOut(data.keep);
 				post({ type: 'answer', id: data.id, result: '' });
 			} else {
 				// A newer build's request, from a tab of that version: its asker reads the server.

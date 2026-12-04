@@ -79,4 +79,20 @@ describe('forgetKeys', () => {
 			other.close();
 		}
 	});
+
+	it('leaves no key stored by a fetch still in flight when it clears them, and the next fetch keeps its key', async () => {
+		let answer: (key: string) => void = () => {};
+		const held = new Promise<string>((resolve) => (answer = resolve));
+		const fetchKey = vi.fn(() => held);
+		const loading = loadKey('ada', fetchKey);
+		// The fetch is asked for once the read has missed.
+		await vi.waitFor(() => expect(fetchKey).toHaveBeenCalled());
+		await forgetKeys();
+		answer(base64(raw()));
+		await expect(loading).rejects.toThrow('forgotten');
+		expect(await loadKey('ada')).toBeNull();
+
+		const again = await loadKey('ada', async () => base64(raw()));
+		expect((await loadKey('ada'))?.check).toEqual(again?.check);
+	});
 });

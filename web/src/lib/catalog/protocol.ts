@@ -12,10 +12,10 @@ import type { Kind } from './kinds';
  * message of another version, which an older or newer build of the app left open sends: its
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
  * across versions, so two builds never open the pool together. Raised to 3 for the downloads'
- * asks, to 4 for the `extras` ask, to 5 for `pinsGone`, and to 6 for the budget and the shape
- * of `paused`.
+ * asks, to 4 for the `extras` ask, to 5 for `pinsGone`, to 6 for the budget and the shape of
+ * `paused`, and to 7 for the sign-out's `keep`.
  */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 
 /** What a pin can be on; a library's pin has the library's own ID. */
 export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
@@ -192,8 +192,11 @@ export type Request =
 	 */
 	| { type: 'confirmed'; library: string; playlistId: string; version: number; user?: string }
 	| DownloadRequest
-	/** Deletes every file on the device. */
-	| { type: 'signOut' };
+	/**
+	 * Deletes every file on the device, or with `keep` every file but the downloads' sidecars,
+	 * which are left whole and unopened.
+	 */
+	| { type: 'signOut'; keep: boolean };
 
 /** What a tab of the app asks of the device's downloads of a library: `user` is as a query's. */
 export type DownloadRequest =

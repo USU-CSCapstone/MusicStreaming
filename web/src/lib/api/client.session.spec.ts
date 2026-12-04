@@ -41,7 +41,8 @@ describe('a request the session no longer covers', () => {
 		async (code) => {
 			signedInAs('7');
 			await expect(listKeptQueues(problem(401, code))).rejects.toMatchObject({ status: 307 });
-			expect(catalog.signOut).toHaveBeenCalledOnce();
+			// No reason given: the device keeps its downloads (`catalog.signOut`).
+			expect(catalog.signOut).toHaveBeenCalledExactlyOnceWith(false, undefined);
 		}
 	);
 

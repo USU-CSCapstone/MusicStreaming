@@ -5,6 +5,8 @@ import searchCases from '../../../../crates/catalog/parity/search.json';
 import recipeCases from '../../../../crates/catalog/parity/recipes.json';
 import type { Harness } from './fake-worker';
 import { ALL } from './kinds';
+import { artPath } from '$lib/downloads/art';
+import { path } from '$lib/downloads/files';
 
 /** What a test asks of the worker, each call answered when the worker is done. */
 type Remote<T> = {
@@ -649,6 +651,53 @@ describe('catalog sync', () => {
 
 		await h.signOut();
 		expect(await h.downloads()).toEqual([]);
+	});
+
+	it('sign-out keeping the downloads deletes the libraries’ files and a download cut short, and leaves the sidecars, audio and art whole', async () => {
+		await started('1', '2');
+		await h.putAudio('1', '81');
+		await h.putFile(artPath('1', '1', 'k', 256));
+		await h.leaveDownload(`download-3-${'a'.repeat(64)}.tmp`);
+		const sidecars = (await h.files()).filter((name) => name.startsWith('dl-')).sort();
+		expect(sidecars.filter((name) => name.endsWith('.db'))).toEqual(['dl-1-1.db', 'dl-1-2.db']);
+		const held = await h.opfs();
+		expect(held).toHaveLength(2);
+
+		await h.signOut(true);
+		expect((await h.files()).sort()).toEqual(sidecars);
+		expect(await h.downloads()).toEqual([]);
+		expect(await h.opfs()).toEqual(held);
+	});
+
+	it('sign-out deletes the audio, art and sidecars of every account', async () => {
+		await started('1');
+		await h.putAudio('1', '81');
+		await h.run('dl-2-1.db', ['CREATE TABLE t (a)']);
+		await h.putFile(path('2', '1', '81'));
+		await h.putFile(artPath('2', '1', 'k', 256));
+		// An account with art and no audio.
+		await h.putFile(artPath('3', '1', 'k', 256));
+
+		await h.signOut();
+		expect(await h.files()).toEqual([]);
+		expect(await h.opfs()).toEqual([]);
+	});
+
+	it('a start deletes the downloads another account kept, before its own are kept, and keeps its own', async () => {
+		await h.run('dl-2-1.db', ['CREATE TABLE t (a)']);
+		await h.putFile(path('2', '1', '81'));
+		await h.putFile(artPath('2', '2', 'k', 256));
+		await h.run('dl-1-1.db', ['CREATE TABLE t (a)']);
+		await h.putAudio('1', '82');
+		await serve('1');
+		await h.start('1', false);
+		await h.idle();
+
+		expect((await h.files()).filter((name) => name.startsWith('dl-')).sort()).toEqual([
+			'dl-1-1.db',
+			'dl-1-1.db-journal'
+		]);
+		expect(await h.opfs()).toEqual([path('1', '1', '82').join('/')]);
 	});
 
 	it('a file kept for another account is deleted', async () => {
@@ -2612,6 +2661,19 @@ describe('the sidecar', () => {
 		expect(await files()).toHaveLength(12);
 		// Four files a library, two for the import, and a spare.
 		expect(await h.capacity()).toBeGreaterThanOrEqual(4 * 3 + 2 + 1);
+	});
+
+	it('has that room too beside the sidecars a sign-out kept of libraries it does not hold', async () => {
+		const kept = ['4', '5', '6', '7', '8', '9'].map((id) => `dl-1-${id}.db`);
+		for (const name of kept) await h.run(name, ['CREATE TABLE t (a)']);
+		await started('1', '2', '3');
+		await expire();
+
+		expect(await h.reported()).toEqual([]);
+		expect(await files()).toEqual(expect.arrayContaining(kept));
+		// Each kept sidecar with its journal.
+		expect(await files()).toHaveLength(12 + 2 * kept.length);
+		expect(await h.capacity()).toBeGreaterThanOrEqual(4 * 3 + 2 * kept.length + 2 + 1);
 	});
 
 	it('and its library are opened as they were by a worker that waits out a pool refused for two seconds', async () => {

@@ -143,6 +143,8 @@ const FILE = /^lib-(\d+)-(\d+)\.db(-journal)?$/;
  * downloads and outlives every generation of the library's file; its journal adds `-journal`.
  */
 const SIDECAR = (user: string, library: string) => `dl-${user}-${library}.db`;
+/** Matches a `SIDECAR` name or its journal's, giving its user. */
+const SIDECARS = /^dl-(\d+)-\d+\.db(-journal)?$/;
 /** The name a sweep of library `id`'s downloads runs under ([`#run`](#run)). */
 const SWEEP = (id: string) => `dl:${id}`;
 /** The name the download engine runs under. */
@@ -451,6 +453,13 @@ export class CatalogSync {
 		let had: string[];
 		try {
 			const names = await this.#retrying(() => this.#names());
+			// Downloads another account kept for coming back go before anything of this one's is kept.
+			for (const name of names) {
+				const sidecar = SIDECARS.exec(name);
+				if (sidecar && sidecar[1] !== this.#user) await this.#remove(name);
+			}
+			const audio = await this.#files();
+			for (const user of await audio.users()) if (user !== this.#user) await audio.removeUser(user);
 			const found = new Map<string, { file: string; generation: number }[]>();
 			for (const name of names) {
 				const match = FILE.exec(name);
@@ -462,7 +471,8 @@ export class CatalogSync {
 				]);
 			}
 			had = [...found].filter(([, files]) => files.length > 0).map(([id]) => id);
-			await this.#reserve(found.size, 0);
+			// Each library's journal, its sidecar and the sidecar's journal, should they be missing.
+			await this.#reserve(3 * found.size);
 			for (const [id, files] of found) {
 				let kept: string | undefined;
 				for (const { file } of files.sort((a, b) => b.generation - a.generation)) {
@@ -900,15 +910,21 @@ export class CatalogSync {
 	}
 
 	/**
-	 * Closes, then deletes every file: nothing of the account stays on the device. A pool another
-	 * worker still holds is tried again a few times; if the files stay, it throws.
+	 * Closes, then deletes every file of every account: nothing of the session stays on the
+	 * device. With `keep`, the downloads stay for the account to come back to: the sidecars, left
+	 * whole and unopened, and the audio and art, all unreadable once the key is gone. A pool
+	 * another worker still holds is tried again a few times; if the files stay, it throws.
 	 */
-	async signOut() {
+	async signOut(keep = false) {
 		await this.close();
 		if (!(await this.#hasOpfs())) return;
 		await this.#retrying(async () => {
-			for (const name of await this.#names()) await this.#remove(name);
+			for (const name of await this.#names())
+				if (!(keep && SIDECARS.test(name))) await this.#remove(name);
 			await this.#clearDownloads(() => false);
+			if (keep) return;
+			const audio = await this.#files();
+			for (const user of await audio.users()) await audio.removeUser(user);
 		});
 	}
 
@@ -1839,9 +1855,9 @@ export class CatalogSync {
 		}, 0);
 		const file = `lib-${id}-${generation + 1}.db`;
 		await this.#room(id);
-		// Each install under way counts as a library, held or not, and an outdated library's files
-		// stay in the pool.
-		await this.#reserve(this.catalogs.size + this.#outdated.size + this.#booting, this.#booting);
+		// The journals of the files held and of an outdated library's, which stays in the pool, and
+		// for each install under way, its new file, its sidecar and their journals.
+		await this.#reserve(2 * (this.catalogs.size + this.#outdated.size) + 4 * this.#booting);
 		let position: number;
 		let epoch: string;
 		for (let mismatches = 0, older = 0; ;) {
@@ -2104,13 +2120,12 @@ export class CatalogSync {
 	}
 
 	/**
-	 * Makes room in the pool for `libraries` libraries and `imports` imports under way, queued
-	 * behind other pool operations: four files a library (its file, its sidecar and their
-	 * journals), two an import (a new file and its journal), and a spare, so that a transaction
-	 * that wrote a file and its sidecar at once would still find room for its super-journal.
+	 * Makes room in the pool for `adding` files beside those it holds, a sign-out's kept sidecars
+	 * included, queued behind other pool operations; and a spare, so that a transaction that wrote
+	 * a file and its sidecar at once would still find room for its super-journal.
 	 */
-	#reserve(libraries: number, imports: number) {
-		return this.#pool(() => storeReserve(4 * libraries + 2 * imports + 1));
+	#reserve(adding: number) {
+		return this.#pool(async () => storeReserve((await storeNames()).length + adding + 1));
 	}
 
 	/** Opens the pool file `file` as a catalog, queued behind other pool operations. */

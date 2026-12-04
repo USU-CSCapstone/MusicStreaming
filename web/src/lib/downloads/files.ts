@@ -241,9 +241,9 @@ export class AudioFiles {
 		await this.#removeEntry([ART], user);
 	}
 
-	/** The accounts with a directory of files. */
-	users() {
-		return this.#names([AUDIO]);
+	/** The accounts with a directory of audio or of art. */
+	async users() {
+		return [...new Set([...(await this.#names([AUDIO])), ...(await this.#names([ART]))])];
 	}
 
 	/** The libraries `user` has a directory of files for. */
