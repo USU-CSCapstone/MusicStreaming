@@ -24,7 +24,7 @@ pub struct ExtrasQuery {
     ids: String,
 }
 
-/// An item of the spec's `TrackExtrasPage`.
+/// The spec's `TrackExtras`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TrackExtras {
@@ -34,9 +34,9 @@ struct TrackExtras {
     waveform: Option<Waveform>,
 }
 
-/// The spec's `TrackExtrasPage`.
+/// The spec's `TrackExtrasList`.
 #[derive(Serialize)]
-pub struct TrackExtrasPage {
+pub struct TrackExtrasList {
     items: Vec<TrackExtras>,
 }
 
@@ -50,7 +50,7 @@ pub async fn get(
     State(db): State<Arc<Database>>,
     Scope { library, .. }: Scope,
     Query(query): Query<ExtrasQuery>,
-) -> Result<Json<TrackExtrasPage>, Problem> {
+) -> Result<Json<TrackExtrasList>, Problem> {
     if query.ids.split(',').count() > MAX_IDS {
         return Err(Problem::invalid(format!("ids names at most {MAX_IDS} tracks")));
     }
@@ -83,7 +83,7 @@ pub async fn get(
             waveform: Waveform::from_blob(blob.as_deref()),
         })
         .collect();
-    Ok(Json(TrackExtrasPage { items }))
+    Ok(Json(TrackExtrasList { items }))
 }
 
 #[cfg(test)]
