@@ -217,7 +217,7 @@ export class Engine {
 	 * Cuts the requests under way once a player waits on a stream, a file's bytes kept for later,
 	 * and lets requests go again once none waits; the sync then runs the queue again (A11).
 	 */
-	streaming() {
+	streamingChanged() {
 		const host = this.#host;
 		if (host.waiting()) this.#requests.abort();
 		else if (this.#requests.signal.aborted && !host.signal.aborted)
@@ -332,8 +332,10 @@ export class Engine {
 		let stop = await this.#fetch();
 		for (;;) {
 			let freed = false;
-			while (!host.signal.aborted && (await this.#delete(this.#full))) {
-				freed ||= this.#full;
+			// Rows in their grace go only for a stop for room; `#full` may be left from before another.
+			const room = stop?.reason === 'budget' || stop?.reason === 'device';
+			while (!host.signal.aborted && (await this.#delete(room))) {
+				freed ||= room;
 				// A slice at a time, so no more rows in their grace go than the queue needs.
 				if (freed && stop) break;
 				await host.yield();

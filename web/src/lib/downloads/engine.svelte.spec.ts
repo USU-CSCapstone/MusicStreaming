@@ -1964,6 +1964,45 @@ describe('the room the downloads may take', () => {
 		);
 	});
 
+	describe('keeps every row in its grace while the queue stops for no want of room', () => {
+		/** Pauses album 101's second file for the budget, then adds 20 rows in their grace. */
+		async function heldForRoom() {
+			await sized();
+			await h.setBudget(AUDIO_BYTES);
+			await pinned();
+			expect((await lastProgress())?.paused?.reason).toBe('budget');
+			for (let i = 1; i <= 20; i++) await inGrace(String(100000 + i), 10_000);
+		}
+
+		it('a stream waiting, then a slice at a time once it plays', async () => {
+			await heldForRoom();
+			await h.setStreaming('waiting');
+			// Both files fit once ten rows have gone.
+			await h.setBudget(2 * AUDIO_BYTES + 100_000);
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(20);
+
+			await h.setStreaming('playing');
+			await until(all('done'));
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(10);
+		});
+
+		it('offline, then a slice at a time once back', async () => {
+			await heldForRoom();
+			await h.setOnline(false);
+			await h.setBudget(2 * AUDIO_BYTES + 100_000);
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(20);
+
+			await h.setOnline(true);
+			await h.message(hello);
+			await until(all('done'));
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(10);
+		});
+	});
+
 	it('fetches the extras again once the queued rows of a budget pause are unpinned', async () => {
 		await sized();
 		await h.pinAsk('1', 'track', '1003');
