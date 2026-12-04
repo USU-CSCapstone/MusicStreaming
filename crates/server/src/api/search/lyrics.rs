@@ -27,11 +27,12 @@ use crate::api::{Code, Problem};
 use crate::db::{self, Database};
 use jewelcase_catalog::tracks::{self, TrackSummary};
 
-/// How many searches' step-one matches are kept: a few, since one that matches every track of
-/// the heavy case holds about 6 MB.
+/// How many searches' step-one matches are kept, the least recently used going first: a few,
+/// since one that matches every track of the heavy case holds about 6 MB.
 const KEPT: usize = 4;
 
-/// The step-one matches of the last few searches of any library, before anything is left out.
+/// The step-one matches of the last few searches of any library, before anything is left out,
+/// the most recently used first.
 #[derive(Default)]
 pub struct Matches {
     recent: Mutex<VecDeque<Searched>>,
@@ -39,8 +40,8 @@ pub struct Matches {
 
 /// One search's step-one matches.
 struct Searched {
-    library: i64,
-    /// The index they were matched in: another, rebuilt since, matches anew.
+    /// The index they were matched in, which is a library's: another, rebuilt since, matches
+    /// anew. Held weakly, it keeps its allocation, so no other index can be taken for it.
     index: Weak<LyricIndex>,
     /// The query's words, which are what is matched.
     words: Vec<String>,
@@ -48,24 +49,22 @@ struct Searched {
 }
 
 impl Matches {
-    /// Every track `index`, `library`'s, finds for `q`, by step one, matched again only when the
-    /// last few searches did not match the same words in it.
-    async fn get(
-        &self,
-        library: i64,
-        index: Arc<LyricIndex>,
-        q: &str,
-    ) -> Result<Arc<Vec<LyricHit>>, Problem> {
-        let words = words(q);
-        let same = |searched: &Searched| {
-            searched.library == library
-                && Weak::ptr_eq(&searched.index, &Arc::downgrade(&index))
-                && searched.words == words
-        };
-        if let Some(searched) = self.recent.lock().recover().iter().find(|s| same(s)) {
-            return Ok(searched.hits.clone());
+    /// Every track `index` finds for `q`, by step one, matched again only when the last few
+    /// searches did not match the same words in it.
+    async fn get(&self, index: Arc<LyricIndex>, q: &str) -> Result<Arc<Vec<LyricHit>>, Problem> {
+        let (words, weak) = (words(q), Arc::downgrade(&index));
+        let same =
+            |searched: &Searched| Weak::ptr_eq(&searched.index, &weak) && searched.words == words;
+        {
+            let mut recent = self.recent.lock().recover();
+            // Used again, so let go last: the search being paged through stays.
+            if let Some(searched) = recent.iter().position(same).and_then(|at| recent.remove(at)) {
+                let hits = searched.hits.clone();
+                recent.push_front(searched);
+                return Ok(hits);
+            }
         }
-        let (q, weak) = (q.to_owned(), Arc::downgrade(&index));
+        let q = q.to_owned();
         // Tens of milliseconds for a common word at full scale.
         let hits = tokio::task::spawn_blocking(move || index.search(&q, |_| true))
             .await
@@ -73,7 +72,7 @@ impl Matches {
         let hits = Arc::new(hits);
         let mut recent = self.recent.lock().recover();
         recent.retain(|searched| searched.index.strong_count() > 0);
-        recent.push_front(Searched { library, index: weak, words, hits: hits.clone() });
+        recent.push_front(Searched { index: weak, words, hits: hits.clone() });
         recent.truncate(KEPT);
         Ok(hits)
     }
@@ -92,7 +91,7 @@ pub async fn ranked(
         return Ok(RankedLyrics::default());
     }
     let index = indexes.lyrics(db, library).await?;
-    let all = indexes.lyric_matches.get(library, index, q).await?;
+    let all = indexes.lyric_matches.get(index, q).await?;
     let hits: Vec<LyricHit> = all.iter().filter(|hit| keep(hit.track)).cloned().collect();
     if !wants_phrases(q) {
         return Ok(RankedLyrics { hits, lifted: 0 });

@@ -164,7 +164,8 @@ async fn pages(app: &Router, query: &str, limit: u32) -> Vec<Vec<String>> {
     let base = format!("/api/v1/libraries/1/search/lyrics?q={query}&limit={limit}");
     let mut pages = Vec::new();
     let mut uri = base.clone();
-    loop {
+    // More than any test pages through, so a page that repeats fails rather than hangs.
+    for _ in 0..10 {
         let (status, page) = json(app, &uri).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
         let items = page["items"].as_array().unwrap();
@@ -174,6 +175,7 @@ async fn pages(app: &Router, query: &str, limit: u32) -> Vec<Vec<String>> {
             None => return pages,
         }
     }
+    panic!("{base} pages on: {pages:?}");
 }
 
 #[tokio::test]
@@ -192,7 +194,7 @@ async fn the_section_pages_through_every_match_in_order() {
     assert_eq!(pages(&app, "sid", 2).await, [ids(&["1005", "1001"]), ids(&["1003", "1004"])]);
     let (_, page) = json(&app, "/api/v1/libraries/1/search/lyrics?q=other%20side&limit=2").await;
     assert_eq!(page["total"], 4);
-    // Another section's cursor is not ours.
+    // Our own label, with the wrong number of values, is not a cursor of ours.
     let cursor = crate::api::cursor::encode("search.lyrics", &[rusqlite::types::Value::Integer(2)]);
     let uri = format!("/api/v1/libraries/1/search/lyrics?q=side&cursor={cursor}");
     assert_eq!(send(app.clone(), "GET", &uri).await.0, StatusCode::UNPROCESSABLE_ENTITY);
@@ -229,14 +231,33 @@ async fn a_search_matches_its_words_once_while_the_index_stands() {
     let (_temp, db, _app) = app_with_lyrics().await;
     let indexes = Indexes::default();
     let index = indexes.lyrics(&db, 1).await.unwrap();
-    let first = indexes.lyric_matches.get(1, index.clone(), "other side").await.unwrap();
-    let again = indexes.lyric_matches.get(1, index.clone(), "Other  SIDE!").await.unwrap();
+    let first = indexes.lyric_matches.get(index.clone(), "other side").await.unwrap();
+    let again = indexes.lyric_matches.get(index.clone(), "Other  SIDE!").await.unwrap();
     assert!(Arc::ptr_eq(&first, &again), "the same words");
-    let other = indexes.lyric_matches.get(1, index, "other sid").await.unwrap();
+    let other = indexes.lyric_matches.get(index, "other sid").await.unwrap();
     assert!(!Arc::ptr_eq(&first, &other));
     let rebuilt = Arc::new(LyricIndex::build([(1001, vec!["the other side"])]));
-    let anew = indexes.lyric_matches.get(1, rebuilt, "other side").await.unwrap();
+    let anew = indexes.lyric_matches.get(rebuilt, "other side").await.unwrap();
     assert_eq!(anew.len(), 1, "matched anew in the index rebuilt");
+}
+
+#[tokio::test]
+async fn the_search_used_again_is_let_go_last() {
+    let (_temp, db, _app) = app_with_lyrics().await;
+    let indexes = Indexes::default();
+    let index = indexes.lyrics(&db, 1).await.unwrap();
+    let matches = &indexes.lyric_matches;
+    let queries: Vec<String> = (0..=KEPT).map(|i| format!("word{i}")).collect();
+    let mut kept = Vec::new();
+    for q in &queries[..KEPT] {
+        kept.push(matches.get(index.clone(), q).await.unwrap());
+    }
+    // The first, used again, outlasts one more search; the second, used least recently, goes.
+    let again = matches.get(index.clone(), &queries[0]).await.unwrap();
+    assert!(Arc::ptr_eq(&kept[0], &again));
+    matches.get(index.clone(), &queries[KEPT]).await.unwrap();
+    assert!(Arc::ptr_eq(&kept[0], &matches.get(index.clone(), &queries[0]).await.unwrap()));
+    assert!(!Arc::ptr_eq(&kept[1], &matches.get(index, &queries[1]).await.unwrap()));
 }
 
 #[tokio::test]
