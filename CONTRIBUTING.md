@@ -125,6 +125,12 @@ build the server and run a real one for each Playwright worker on generated musi
 ffmpeg, Node, and the Rust toolchain with the `wasm32-wasip2` target, which builds the server and
 the test plugin in `web/e2e/test-plugin/`. The first run is slow because of those builds.
 
+The downloads' end-to-end tests (`web/e2e/downloads.e2e.ts`) also run in Firefox, and in WebKit
+in CI and on machines where Playwright's WebKit starts. On a host missing its libraries the WebKit
+project is left out; the run's first line says whether WebKit started and which projects run.
+`pnpm exec playwright install firefox webkit` fetches the browsers, and
+`pnpm exec playwright test e2e/downloads.e2e.ts --project=firefox` runs one engine.
+
 ### Catalog parity and golden files
 
 `crates/catalog` holds the SQL the server and the browser share, and a test in the server crate

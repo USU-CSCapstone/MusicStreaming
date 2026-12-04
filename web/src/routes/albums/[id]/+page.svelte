@@ -4,6 +4,7 @@
 	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import ArtistLinks from '$lib/components/ArtistLinks.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import {
@@ -14,6 +15,8 @@
 		shownFilter,
 		tagTypesKnown
 	} from '$lib/filters';
+	import * as downloads from '$lib/downloads/downloads.svelte';
+	import { downloadsEnabled } from '$lib/downloads/flag';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import { albumTitle, formatLength, plural, releaseYear } from '$lib/format';
 	import { knownTags } from '$lib/known-tags.svelte';
@@ -21,6 +24,7 @@
 	import { albumRecipe, type PlayFrom } from '$lib/queue';
 	import { currentSort, showSorted } from '$lib/sort-url';
 	import { ALBUM_FIELDS, serverSort } from '$lib/sorting';
+	import { toast } from '$lib/toast.svelte';
 	import { sortTracks } from '$lib/track-sort';
 	import { _readAlbum } from './+page';
 
@@ -102,6 +106,15 @@
 		}
 		return parts.join(' · ');
 	});
+
+	/** Keeps the album on the device; a library the device does not hold is refused in a toast. */
+	function download() {
+		downloads
+			.pin('album', data.lib, album.id)
+			.catch((e) =>
+				toast(`Couldn’t download the album. ${e instanceof Error ? e.message : ''}`.trim())
+			);
+	}
 </script>
 
 <svelte:head><title>{albumTitle(album.title)} · Jewelcase</title></svelte:head>
@@ -122,6 +135,11 @@
 	</span>
 	{#snippet actions()}
 		{#if albumTracks.length}<AddToPlaylistButton what={adding} />{/if}
+		{#if downloadsEnabled()}
+			<button type="button" class="action" onclick={download}>
+				<Icon name="down" size={16} /> Download
+			</button>
+		{/if}
 	{/snippet}
 </DetailHeader>
 
@@ -145,5 +163,23 @@
 
 	.incomplete {
 		color: var(--text);
+	}
+
+	.action {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		height: 38px;
+		padding: 0 var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: 19px;
+		background: var(--surface);
+		color: var(--text);
+		font-weight: 500;
+		cursor: pointer;
+	}
+
+	.action:hover {
+		background: var(--surface-hover);
 	}
 </style>
