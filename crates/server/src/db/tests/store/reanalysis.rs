@@ -103,7 +103,9 @@ fn a_result_for_replaced_audio_writes_nothing() {
     testing::replace_audio(&file.path, "Track 1");
     assert_eq!(testing::scan_library(&store, &lib).progress.updated, 1);
     assert_eq!(revisions(&store), [(None, 1)], "replaced before its first analysis");
+    let before = extras_rev(&store);
     store.store_analysis(lib.id, picked, hashed(1)).unwrap();
+    assert_eq!(extras_rev(&store), before, "no raise, no feed entry");
     assert_eq!(analysis(&store), [("A/X/01 - Track 1.wav".to_owned(), 0, None, None, false)]);
     assert_eq!(revisions(&store), [(None, 1)]);
     assert_eq!(store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap().len(), 1);
@@ -222,4 +224,56 @@ fn scanned_album(n: usize) -> (tempfile::TempDir, SqliteStore, LibraryConfig, st
     let lib = testing::library(&root);
     testing::scan_library(&store, &lib);
     (tmp, store, lib, root)
+}
+
+/// The only track's `extras_rev` and its position in the library feed.
+fn extras_rev(store: &SqliteStore) -> (i64, i64) {
+    let sql = "SELECT t.extras_rev, c.seq FROM tracks t JOIN library_changes c \
+               ON c.entity_type = 'track' AND c.entity_id = t.id";
+    store
+        .db()
+        .read_blocking(|conn| conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?))))
+        .unwrap()
+}
+
+/// A waveform stored where there was none raises the track's `extras_rev` once, the same bytes
+/// stored again raise nothing, other bytes raise it, and an empty result removing the waveform
+/// raises it again, each as a change to the track on the feed.
+#[test]
+fn a_waveform_raises_the_extras_revision_only_when_it_changes() {
+    let (_tmp, store, lib, _) = scanned_album(1);
+    let requeue = "UPDATE tracks SET analyzer_version = 0";
+    let mut before = extras_rev(&store);
+    let mut store_result = |result: AnalysisResult, raised: i64, what: &str| {
+        store.db().write_blocking(move |tx| tx.execute(requeue, [])).unwrap();
+        let (track, _) = store.next_unanalyzed(lib.id, ANALYZER_VERSION, 1).unwrap().remove(0);
+        store.store_analysis(lib.id, track, result).unwrap();
+        let after = extras_rev(&store);
+        assert_eq!(after.0, before.0 + raised, "{what}");
+        assert!(after.1 > before.1, "{what}: on the feed");
+        before = after;
+    };
+    store_result(measured(-10.0), 1, "first analysis");
+    store_result(measured(-9.0), 0, "the same waveform");
+    store_result(AnalysisResult { waveform: vec![2, 3], ..measured(-9.0) }, 1, "other bytes");
+    store_result(AnalysisResult::empty(ANALYZER_VERSION), 1, "removed");
+    store_result(AnalysisResult::empty(ANALYZER_VERSION), 0, "none, none held");
+}
+
+/// A file change drops the waveform without raising `extras_rev`; the analysis after it does,
+/// once.
+#[test]
+fn a_changed_file_raises_the_extras_revision_at_its_analysis_not_its_scan() {
+    let (_tmp, store, lib, root) = scanned_album(1);
+    let pick = || store.next_unanalyzed(lib.id, ANALYZER_VERSION, 1).unwrap().remove(0).0;
+    store.store_analysis(lib.id, pick(), measured(-10.0)).unwrap();
+    assert_eq!(extras_rev(&store).0, 1);
+
+    testing::replace_audio(&root.join("A/X/01 - Track 1.wav"), "Track 1");
+    assert_eq!(testing::scan_library(&store, &lib).progress.updated, 1);
+    assert!(!analysis(&store)[0].4, "the waveform is gone");
+    assert_eq!(extras_rev(&store).0, 1, "nothing at the scan");
+
+    store.store_analysis(lib.id, pick(), measured(-10.0)).unwrap();
+    assert_eq!(extras_rev(&store).0, 2, "once at the analysis");
 }
