@@ -200,7 +200,7 @@ fn label(kind: Kind) -> String {
 }
 
 /// The keyset of the list sort `name` of the section of `kind`: one of `listTracks`',
-/// `listAlbums`', or `listArtists`'. Any other is [`Invalid`].
+/// `listAlbums`', `listArtists`', `listPlaylists`' or `listTags`'. Any other is [`Invalid`].
 fn list_sort(kind: Kind, name: &str) -> Result<&'static Sort, Invalid> {
     let name: StrDeserializer<serde::de::value::Error> = name.into_deserializer();
     match kind {
@@ -253,91 +253,61 @@ pub fn section(
         SectionReading::Sorted(request) => {
             // Every match, unranked: the sort orders them.
             let ids = index.matching(&q, kind, |kind, id| keep.keeps(kind, id));
-            let page = match kind {
-                Kind::Playlist => sorted_playlists(conn, user, library, request, &ids, losses)?,
-                Kind::Tag => sorted_tags(conn, user, library, group, request, &ids, losses)?,
-                kind => sorted(conn, user, library, kind, request, &ids, losses)?,
-            };
+            let page = sorted(conn, user, library, kind, group, request, &ids)?;
             let total = usize::try_from(page.total).unwrap_or(0);
-            Ok(SectionPage { query: q, items: page.items, next_cursor: page.next_cursor, total })
+            let group = group.map(str::to_owned);
+            let found = vec![Found { kind, group, ids: page.items, total }];
+            let items = sections(conn, user, library, found, losses)?
+                .pop()
+                .map_or_else(Vec::new, |section| section.items);
+            Ok(SectionPage { query: q, items, next_cursor: page.next_cursor, total })
         }
     }
 }
 
-/// The page `request` asks for of the matches `ids` of `kind`, sorted as their list sorts
-/// them, as `user` sees them, whose hidden tracks take `losses` from albums and artists. The
-/// matches are already only what the search keeps. Only their IDs and sort keys are read, their
-/// summaries after, by ID, as a ranked section's are.
+/// The IDs of the page `request` asks for of the matches `ids` of `kind`, of `group` for a kind
+/// that has groups, sorted as their list sorts them for `user`. The matches are already only what
+/// the search keeps. Only their IDs and sort keys are read: their summaries are read after, by ID,
+/// as a ranked section's are.
 fn sorted(
     conn: &Connection,
     user: i64,
     library: i64,
     kind: Kind,
-    request: Request,
-    ids: &[i64],
-    losses: &Losses,
-) -> rusqlite::Result<Page<SearchResult>> {
-    let (table, id): (&Table, &'static [&'static str]) = match kind {
-        Kind::Track => (&tracks::TRACKS, &["t.id"]),
-        Kind::Album => (&albums::ALBUMS, &["al.id"]),
-        Kind::Artist => (&artists::ARTISTS, &["ar.id"]),
-        // Each sorted by a reader of its own: `sorted_playlists` and `sorted_tags`.
-        Kind::Playlist | Kind::Tag => {
-            return Ok(Page { items: Vec::new(), next_cursor: None, total: 0 });
-        }
-    };
-    let page = read_matches(conn, library, table, id, request, ids)?;
-    let found = Found { kind, group: None, ids: page.items, total: ids.len() };
-    let items = sections(conn, user, library, vec![found], losses)?.pop();
-    let items = items.map_or_else(Vec::new, |section| section.items);
-    Ok(Page { items, next_cursor: page.next_cursor, total: page.total })
-}
-
-/// The page `request` asks for of the matches `ids` of the playlists section, `user`'s own,
-/// sorted as their list sorts them, pinned first. A user's playlists are few, so the matches are
-/// read through the list's own query, narrowed to them, rather than walked.
-fn sorted_playlists(
-    conn: &Connection,
-    user: i64,
-    library: i64,
-    request: Request,
-    ids: &[i64],
-    losses: &Losses,
-) -> rusqlite::Result<Page<SearchResult>> {
-    let mut source = playlists::source(user, library, None);
-    source.select = &["p.id"];
-    source.filter += " AND p.id IN (SELECT value FROM json_each(?))";
-    source.params.push(Value::Text(serde_json::to_string(ids).expect("IDs are JSON")));
-    let page = request.read(conn, &source, |row| row.get::<_, i64>(0))?;
-    let total = usize::try_from(page.total).unwrap_or(0);
-    let found = Found { kind: Kind::Playlist, group: None, ids: page.items, total };
-    let items = sections(conn, user, library, vec![found], losses)?.pop();
-    let items = items.map_or_else(Vec::new, |section| section.items);
-    Ok(Page { items, next_cursor: page.next_cursor, total: page.total })
-}
-
-/// The page `request` asks for of the matches `ids` of a tags section, of the type `group` names,
-/// sorted as the tag list sorts them, as `user` sees them. A library's tags are few, so the
-/// matches are read through the list's own query, narrowed to them, rather than walked.
-fn sorted_tags(
-    conn: &Connection,
-    user: i64,
-    library: i64,
     group: Option<&str>,
     request: Request,
     ids: &[i64],
-    losses: &Losses,
-) -> rusqlite::Result<Page<SearchResult>> {
-    let mut source = tags::source(library, group.map(str::to_owned), None);
-    source.select = &["g.id"];
-    source.filter += " AND g.id IN (SELECT value FROM json_each(?))";
+) -> rusqlite::Result<Page<i64>> {
+    match kind {
+        Kind::Track => read_matches(conn, library, &tracks::TRACKS, &["t.id"], request, ids),
+        Kind::Album => read_matches(conn, library, &albums::ALBUMS, &["al.id"], request, ids),
+        Kind::Artist => read_matches(conn, library, &artists::ARTISTS, &["ar.id"], request, ids),
+        // `user`'s own playlists, pinned first, as their list has them.
+        Kind::Playlist => {
+            let mine = playlists::source(user, library, None);
+            read_listed(conn, mine, &["p.id"], request, ids)
+        }
+        Kind::Tag => {
+            let of_type = tags::source(library, group.map(str::to_owned), None);
+            read_listed(conn, of_type, &["g.id"], request, ids)
+        }
+    }
+}
+
+/// The IDs of the page `request` asks for of the rows of the list `source` that `ids` names, whose
+/// `id` column is the one selected. A user's playlists and a library's tags are few, so the list's
+/// own query is narrowed to them rather than walked.
+fn read_listed(
+    conn: &Connection,
+    mut source: Source,
+    id: &'static [&'static str],
+    request: Request,
+    ids: &[i64],
+) -> rusqlite::Result<Page<i64>> {
+    source.select = id;
+    source.filter += &format!(" AND {} IN (SELECT value FROM json_each(?))", id[0]);
     source.params.push(Value::Text(serde_json::to_string(ids).expect("IDs are JSON")));
-    let page = request.read(conn, &source, |row| row.get::<_, i64>(0))?;
-    let total = usize::try_from(page.total).unwrap_or(0);
-    let found = Found { kind: Kind::Tag, group: group.map(str::to_owned), ids: page.items, total };
-    let items = sections(conn, user, library, vec![found], losses)?.pop();
-    let items = items.map_or_else(Vec::new, |section| section.items);
-    Ok(Page { items, next_cursor: page.next_cursor, total: page.total })
+    request.read(conn, &source, |row| row.get::<_, i64>(0))
 }
 
 /// The fewest rows a sorted section's walk reads before it gives up and leads: a few
