@@ -59,15 +59,15 @@ afterAll(() => worker.terminate());
 beforeEach(() => h.reset(snapshot));
 
 /**
- * The database files on the device, not counting their journals, each of which must have its file.
+ * The libraries' database files on the device, not counting their journals or the sidecars, each
+ * journal having its file.
  */
 const dbs = async () => {
 	const names = await h.files();
-	const files = names.filter((name) => !name.endsWith('-journal'));
 	for (const name of names) {
-		if (name.endsWith('-journal')) expect(files).toContain(name.slice(0, -'-journal'.length));
+		if (name.endsWith('-journal')) expect(names).toContain(name.slice(0, -'-journal'.length));
 	}
-	return files;
+	return names.filter((name) => name.startsWith('lib-') && !name.endsWith('-journal'));
 };
 
 /** The feed position the fake server's snapshots are current to. */
@@ -562,7 +562,7 @@ describe('catalog sync', () => {
 		await h.api.setFeed('1', [tag(BASE, '99', 'Late')], BASE);
 		await h.message(libraryChanged(BASE));
 		await h.idle();
-		const [file, journal] = (await h.files()).sort();
+		const [file, journal] = (await h.files()).filter((name) => name.startsWith('lib-')).sort();
 		expect(journal).toBe(`${file}-journal`);
 		await h.pause();
 
@@ -572,7 +572,8 @@ describe('catalog sync', () => {
 			expect(await other.inspect(file)).toMatchObject({ version: 10, position: BASE });
 			await other.remove(journal);
 			await other.remove(file);
-			expect(await other.files()).toEqual([]);
+			// The sidecar is the user's, which deleting the library's file leaves.
+			expect((await other.files()).sort()).toEqual(['dl-1-1.db', 'dl-1-1.db-journal']);
 		} finally {
 			next.terminate();
 			// The paused worker must not touch the pool again, so the next test starts a new one.
@@ -2306,5 +2307,254 @@ describe('the device’s own writes', () => {
 		await h.idle();
 		expect((await shown()).liked).toBe(true);
 		expect(await h.applied('1')).toBe(1);
+	});
+});
+
+describe('the sidecar', () => {
+	/** Library 1's sidecar for the account the tests sign in as. */
+	const SIDECAR = 'dl-1-1.db';
+	/** The names in the pool, sorted. */
+	const files = async () => (await h.files()).sort();
+	/** Has library 1's server feed fall behind the device's, so the device downloads it again. */
+	const expire = async () => {
+		await h.api.setPosition('1', 5);
+		await h.api.setFeed('1', [], 5);
+		await h.message(libraryChanged(POSITION + 1));
+		await h.idle();
+	};
+
+	it('is attached to every library on the device, and a write to it adds no file to the pool', async () => {
+		await started('1', '2');
+		expect(await h.sidecars()).toEqual({ '1': 'ok', '2': 'ok' });
+		const before = await files();
+		expect(before).toEqual(expect.arrayContaining([SIDECAR, 'dl-1-2.db']));
+
+		await h.pin('1', 'album', '101');
+		expect(await files()).toEqual(before);
+		expect(await h.pinless('1')).toBe(false);
+		expect(await h.pinless('2')).toBe(true);
+	});
+
+	it('keeps a pin through a snapshot swap, the old file letting go of it before the new one attaches it', async () => {
+		await started('1');
+		await h.pin('1', 'track', '1001');
+		const seen = (await h.connected()).length;
+		await expire();
+
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(2);
+		expect((await h.connected()).slice(seen)).toEqual(['free', 'attach']);
+		expect(await h.sidecars()).toEqual({ '1': 'ok' });
+		expect(await h.pinless('1')).toBe(false);
+		expect(await files()).toEqual(expect.arrayContaining([SIDECAR, 'lib-1-2.db']));
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('keeps its pins when a damaged library file is downloaded again', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.damage('1');
+		await expect(h.query('1', 'listTracks', {})).rejects.toThrow(/malformed/);
+		await h.idle();
+
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(2);
+		expect(await h.sidecars()).toEqual({ '1': 'ok' });
+		expect(await h.pinless('1')).toBe(false);
+		expect(await h.downloadsLost()).toEqual([]);
+	});
+
+	it('keeps its pins when a library file it cannot trust is deleted at the start', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.stop();
+		const [file] = await dbs();
+		await h.run(file, ['PRAGMA user_version = 1']);
+		await h.start();
+		await h.idle();
+
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(2);
+		expect(await h.pinless('1')).toBe(false);
+	});
+
+	it('damaged, is replaced with an empty one and reported, and its library is not downloaded again', async () => {
+		await started('1', '2');
+		await h.pin('1', 'album', '101');
+		await h.pin('2', 'album', '101');
+		await h.damageSidecar('1');
+		await expect(h.query('1', 'listTracks', {})).rejects.toThrow(/malformed/);
+		await h.idle();
+
+		expect(await h.downloadsLost()).toEqual(['1']);
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+		expect(await h.sidecars()).toEqual({ '1': 'ok', '2': 'ok' });
+		expect(await h.pinless('1')).toBe(true);
+		expect(await h.pinless('2')).toBe(false);
+		expect(await total('listTracks')).toBe(SHOWN);
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('damaged, found by a pull, is replaced and both feeds caught up', async () => {
+		await started('1');
+		await h.damageSidecar('1');
+		await h.api.setFeed('1', [tag(BASE, '99', 'Late')], BASE);
+		const renamed = { ...roadTrip.rows.playlists[0], title: 'Long Drive' };
+		await h.api.setAccount(
+			[...playlists, { ...roadTrip, position: accountHead + 1, rows: { playlists: [renamed] } }],
+			accountHead + 1
+		);
+		await h.message(hello);
+		await h.idle();
+
+		expect(await h.downloadsLost()).toEqual(['1']);
+		expect(await tagName('99')).toBe('Late');
+		expect(await h.query('1', 'getPlaylist', { playlistId: '501' })).toMatchObject({
+			title: 'Long Drive'
+		});
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('of a newer version is left on disk as it is, and its library answers', async () => {
+		await started('1');
+		await h.stop();
+		await h.onSidecar(SIDECAR, ['PRAGMA s.user_version = 99']);
+		await h.start();
+		await h.idle();
+
+		expect(await h.sidecars()).toEqual({ '1': 'newer' });
+		expect(await total('listTracks')).toBe(SHOWN);
+		await h.stop();
+		expect(await h.onSidecar(SIDECAR, [])).toBe('99');
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+	});
+
+	it('that will not attach leaves its library answering, with its downloads unavailable', async () => {
+		await started('1');
+		await h.stop();
+		// Its tables are there, so they cannot be created again.
+		await h.onSidecar(SIDECAR, ['PRAGMA s.user_version = 0']);
+		await h.start();
+		await h.idle();
+
+		expect(await h.sidecars()).toEqual({ '1': 'failed' });
+		expect(await total('listTracks')).toBe(SHOWN);
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+		expect(await files()).toContain(SIDECAR);
+	});
+
+	it('of garbage bytes is replaced with an empty one and reported once, and its library is not downloaded again', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.stop();
+		await h.garbleSidecar(SIDECAR);
+		await h.start();
+		await h.idle();
+
+		await expect.poll(() => h.downloadsLost()).toEqual(['1']);
+		expect(await h.sidecars()).toEqual({ '1': 'ok' });
+		expect(await h.pinless('1')).toBe(true);
+		expect(await total('listTracks')).toBe(SHOWN);
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('that the store refuses to read is left as it is, and nothing is reported', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.stop();
+		await h.refuseNextAttach();
+		await h.start();
+		await h.idle();
+
+		expect(await h.sidecars()).toEqual({ '1': 'failed' });
+		expect(await total('listTracks')).toBe(SHOWN);
+		expect(await h.downloadsLost()).toEqual([]);
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+		// The next start finds the pins where they were.
+		await h.stop();
+		await h.start();
+		await h.idle();
+		expect(await h.sidecars()).toEqual({ '1': 'ok' });
+		expect(await h.pinless('1')).toBe(false);
+		expect(await h.downloadsLost()).toEqual([]);
+	});
+
+	it('of a library the account no longer reaches is deleted with it', async () => {
+		await started('1', '2');
+		await h.api.setLibraries(['1']);
+		await h.message({ type: 'accountChanged', position: accountHead + 1 });
+		await h.idle();
+
+		expect((await files()).filter((name) => name.startsWith('dl-'))).toEqual([
+			SIDECAR,
+			`${SIDECAR}-journal`
+		]);
+	});
+
+	it('is deleted with its library on the server’s own 404 from the feed', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.api.failAfter('/libraries/1/changes', 0, 404);
+		await h.message(libraryChanged(POSITION + 1));
+		await h.idle();
+
+		expect(await h.lost()).toEqual(['1']);
+		expect(await files()).not.toContain(SIDECAR);
+	});
+
+	it('and its pins outlive a 404 from the feed that names no account, as a proxy answers', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.api.failAfter('/libraries/1/changes', 0, 404, false);
+		await h.message(libraryChanged(POSITION + 1));
+		await h.idle();
+
+		expect(await h.lost()).toEqual([]);
+		expect(await h.libraries()).toEqual(['1']);
+		expect(await files()).toContain(SIDECAR);
+		expect(await h.pinless('1')).toBe(false);
+	});
+
+	it('and its pins outlive a 404 for the snapshot that names no account, as a proxy answers', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.api.failAfter('/libraries/1/catalog', 0, 404, false);
+		await expire();
+
+		expect(await h.lost()).toEqual([]);
+		expect(await h.libraries()).toEqual(['1']);
+		expect(await files()).toContain(SIDECAR);
+		expect(await h.pinless('1')).toBe(false);
+	});
+
+	it('has room in the pool, with its journal, beside the files of three libraries while one is downloaded again', async () => {
+		await started('1', '2', '3');
+		await expire();
+
+		expect(await h.reported()).toEqual([]);
+		expect(await h.sidecars()).toEqual({ '1': 'ok', '2': 'ok', '3': 'ok' });
+		expect(await files()).toHaveLength(12);
+		// Four files a library, two for the import, and a spare.
+		expect(await h.capacity()).toBeGreaterThanOrEqual(4 * 3 + 2 + 1);
+	});
+
+	it('and its library are opened as they were by a worker that waits out a pool refused for two seconds', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		const before = await files();
+		await h.pause();
+		// The paused worker must not touch the pool again.
+		worker.terminate();
+		worker = spawn();
+
+		await h.refuseHandles(2000);
+		await h.api.setSnapshot(snapshot);
+		await serve('1');
+		await h.start();
+		await h.idle();
+		expect(await h.libraries()).toEqual(['1']);
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(0);
+		expect(await files()).toEqual(before);
+		expect(await h.pinless('1')).toBe(false);
+		expect(await h.reported()).toEqual([]);
 	});
 });

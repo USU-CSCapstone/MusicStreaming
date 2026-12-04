@@ -8,6 +8,7 @@
 import {
 	Catalog,
 	Import,
+	type Attached,
 	schemaVersion,
 	storeNames,
 	storePause,
@@ -65,8 +66,11 @@ const INDEX_MAX = 1 << 20;
 const JOURNAL_BYTES = 16 * 1024 * 1024;
 /** Bytes copied from a download into the pool at a time. */
 const CHUNK = 1 << 20;
-/** Tries at reading or deleting the files, which fail while another worker holds the pool. */
-const WIPE_TRIES = 5;
+/**
+ * Tries at reading or deleting the files, which fail while another worker holds the pool: for
+ * about 3 s, since a worker that was terminated holds its files for up to 2 s.
+ */
+const WIPE_TRIES = 11;
 /** How long to wait between those tries. */
 const WIPE_WAIT_MS = 300;
 /**
@@ -86,9 +90,19 @@ const ACCOUNT = 'account';
 const OWNER = 'owner';
 /** The header every signed-in answer names its account in. */
 const USER = 'x-jewelcase-user';
+/**
+ * Whether `response` is the server's own answer that the account no longer reaches the library:
+ * a `404` naming the account, which a proxy's `404` in front of the server does not.
+ */
+const unreached = (response: Response) => response.status === 404 && response.headers.has(USER);
 
 /** A database file's name: `lib-<library>-<generation>.db`, and its journal with `-journal`. */
 const FILE = /^lib-(\d+)-(\d+)\.db(-journal)?$/;
+/**
+ * The name of `user`'s sidecar for `library`, which holds the user's pins and the library's
+ * downloads and outlives every generation of the library's file; its journal adds `-journal`.
+ */
+const SIDECAR = (user: string, library: string) => `dl-${user}-${library}.db`;
 
 /** One entry of a feed: `rows` are the entity's rows, by table, for anything but a delete. */
 type Change = { position: number; op: string; kind: string; id: string; rows?: Rows };
@@ -153,6 +167,11 @@ export type Options = {
 	 * is kept for it.
 	 */
 	lost?: (libraryId: string) => Promise<void> | void;
+	/**
+	 * Told of each library whose sidecar was found damaged and replaced with an empty one: the
+	 * user's pins went with it, and what was downloaded for them is the caller's to delete.
+	 */
+	downloadsLost?: (libraryId: string) => Promise<void> | void;
 	/**
 	 * The writes of the mutations the log holds for a library, in the order they were made: what the
 	 * device shows over the server's rows until each is answered (`$lib/sync`).
@@ -228,6 +247,11 @@ export class CatalogSync {
 	 * The libraries on this device, by ID: a library is here only once its snapshot is swapped in.
 	 */
 	readonly catalogs = new Map<string, Catalog>();
+	/**
+	 * What attaching each library's sidecar to its file answered: `ok`, or why the library's
+	 * downloads are unavailable (`newer`, `failed`, or `damaged` until it is replaced).
+	 */
+	readonly sidecars = new Map<string, Attached>();
 
 	#api: string;
 	#user: string;
@@ -236,6 +260,7 @@ export class CatalogSync {
 	#online: () => boolean;
 	#changed: (libraryId: string, kinds: readonly Kind[]) => void;
 	#lost: (libraryId: string) => Promise<void> | void;
+	#downloadsLost: (libraryId: string) => Promise<void> | void;
 	#pending: (libraryId: string) => Promise<Call[]>;
 	#state: (libraries: Record<string, LibraryState>) => void;
 	#heavy: (heavy: boolean) => void;
@@ -295,6 +320,7 @@ export class CatalogSync {
 		state = () => {},
 		heavy = () => {},
 		lost = () => {},
+		downloadsLost = () => {},
 		pending = async () => []
 	}: Options) {
 		this.#api = api;
@@ -306,6 +332,7 @@ export class CatalogSync {
 		this.#state = state;
 		this.#heavy = heavy;
 		this.#lost = lost;
+		this.#downloadsLost = downloadsLost;
 		this.#pending = pending;
 	}
 
@@ -336,14 +363,17 @@ export class CatalogSync {
 				]);
 			}
 			had = [...found].filter(([, files]) => files.length > 0).map(([id]) => id);
-			await this.#reserve(2 * (found.size + 2));
+			await this.#reserve(found.size, 0);
 			for (const [id, files] of found) {
 				let kept: string | undefined;
 				for (const { file } of files.sort((a, b) => b.generation - a.generation)) {
 					if (kept) break;
 					const catalog = await this.#adopt(file, id);
 					if (catalog) {
+						// The attach opens a pool file, so not while a pool operation is under way.
+						await this.#queue;
 						this.catalogs.set(id, catalog);
+						this.#attach(id, catalog);
 						this.#publish();
 					}
 					if (catalog || this.#outdated.has(id)) kept = file;
@@ -623,6 +653,7 @@ export class CatalogSync {
 		await this.idle();
 		for (const catalog of this.catalogs.values()) catalog.free();
 		this.catalogs.clear();
+		this.sidecars.clear();
 		this.#publish();
 	}
 
@@ -739,12 +770,14 @@ export class CatalogSync {
 	}
 
 	/** Brings `catalog`'s playlists up to the account feed's head. */
-	async #syncAccount(id: string, catalog: Catalog) {
+	async #syncAccount(id: string, catalog: Catalog): Promise<void> {
 		let expired: boolean;
 		try {
 			expired = !(await this.#catchUpAccount(id, catalog, () => this.#gone(id, catalog)));
 		} catch (error) {
 			if (!damaged(error)) throw error;
+			// Only the sidecar was damaged, and is replaced: the file is caught up again.
+			if (await this.#sidecarDamaged(id, catalog)) return this.#syncAccount(id, catalog);
 			await this.#discard(id);
 			// After any pull under way, which finds the file gone and leaves it so.
 			void this.#pullLibrary(id, true);
@@ -828,6 +861,11 @@ export class CatalogSync {
 			let catalog = this.catalogs.get(id);
 			if (!catalog || outcome !== 'current') {
 				if (catalog && outcome === 'damaged') {
+					// Only the sidecar was damaged, and is replaced: the file is caught up again.
+					if (await this.#sidecarDamaged(id, catalog)) {
+						outcome = 'current';
+						continue;
+					}
 					await this.#discard(id);
 				}
 				// A snapshot behind the feed's own reach replaces the copy; the copy serves until then.
@@ -887,7 +925,7 @@ export class CatalogSync {
 			);
 			if (stale()) return 'current';
 			if (response.status === 410) return 'expired';
-			if (response.status === 404) {
+			if (unreached(response)) {
 				await this.#lose(id);
 				return 'current';
 			}
@@ -1189,26 +1227,71 @@ export class CatalogSync {
 		return this.#closed || this.catalogs.get(id) !== catalog;
 	}
 
-	/** Deletes a library's file and downloads it again. */
+	/**
+	 * Deals with damage library `id`'s file reported: deletes the file and downloads it again, or
+	 * replaces only its sidecar where the damage was the sidecar's.
+	 */
 	async #rebuild(id: string) {
+		const catalog = this.catalogs.get(id);
+		if (catalog && (await this.#sidecarDamaged(id, catalog))) return;
 		await this.#discard(id);
 		await this.#syncLibrary(id);
 	}
 
-	/** Lets go of a library and deletes its files. */
+	/**
+	 * Whether the damage library `id`'s file `catalog` reported is its sidecar's: if so, the
+	 * sidecar is deleted and an empty one attached in its place, and `downloadsLost` is told, since
+	 * the user's pins went with it. False where the damage is the file's own, which the caller
+	 * deletes; its sidecar stays for the new file. `known` says the sidecar's attach already found
+	 * it damaged.
+	 */
+	async #sidecarDamaged(id: string, catalog: Catalog, known = false) {
+		const replaced = await this.#pool(async () => {
+			if (this.#gone(id, catalog) || !(known || catalog.downloadsDamaged())) return false;
+			catalog.detachDownloads();
+			const sidecar = SIDECAR(this.#user, id);
+			await storeRemove(sidecar);
+			await storeRemove(`${sidecar}-journal`);
+			// Not through `#attach`: a new file found damaged too is not replaced again and again.
+			this.sidecars.set(id, catalog.attachDownloads(sidecar));
+			return true;
+		});
+		if (replaced) await this.#downloadsLost(id);
+		return replaced;
+	}
+
+	/**
+	 * Attaches library `id`'s sidecar to `catalog`, its file just opened or swapped in, and keeps
+	 * what that answered. Any other connection to the sidecar was freed first, in the same turn:
+	 * within one worker the pool's lock would not stop two writing it. A sidecar too damaged to
+	 * attach is replaced as one found damaged later is.
+	 */
+	#attach(id: string, catalog: Catalog) {
+		const attached = catalog.attachDownloads(SIDECAR(this.#user, id));
+		this.sidecars.set(id, attached);
+		if (attached === 'damaged') {
+			this.#sidecarDamaged(id, catalog, true).catch((error) => this.#fail(error));
+		}
+	}
+
+	/** Lets go of a library and deletes its files. Its sidecar stays. */
 	async #discard(id: string) {
 		this.catalogs.get(id)?.free();
 		this.catalogs.delete(id);
+		this.sidecars.delete(id);
 		this.#publish();
 		await this.#removeFiles(id);
 	}
 
 	/**
-	 * Deletes a library the account no longer reaches, and tells `lost` so what else is kept for it
-	 * goes too.
+	 * Deletes a library the account no longer reaches, its sidecar with it, and tells `lost` so what
+	 * else is kept for it goes too.
 	 */
 	async #lose(id: string) {
 		await this.#discard(id);
+		const sidecar = SIDECAR(this.#user, id);
+		await this.#remove(sidecar);
+		await this.#remove(`${sidecar}-journal`);
 		await this.#lost(id);
 	}
 
@@ -1276,8 +1359,9 @@ export class CatalogSync {
 		}, 0);
 		const file = `lib-${id}-${generation + 1}.db`;
 		await this.#room(id);
-		// Every open file keeps its journal too, and the installs under way each add a new file.
-		await this.#reserve(2 * (this.catalogs.size + this.#booting + 2));
+		// Each install under way counts as a library, held or not, and an outdated library's files
+		// stay in the pool.
+		await this.#reserve(this.catalogs.size + this.#outdated.size + this.#booting, this.#booting);
 		let position: number;
 		let epoch: string;
 		for (let mismatches = 0, older = 0; ;) {
@@ -1320,6 +1404,8 @@ export class CatalogSync {
 			catalog.commit(OWNER, BigInt(this.#user), APPLY_CHUNK);
 			// The device's own writes show on the new copy as they did on the old.
 			await this.#replay(id, catalog, () => this.#closed, await this.#pending(id));
+			// The swap below attaches the sidecar, which opens a pool file.
+			await this.#queue;
 			if (this.#closed) throw new Closed();
 		} catch (error) {
 			catalog?.free();
@@ -1327,8 +1413,10 @@ export class CatalogSync {
 			await this.#remove(`${file}-journal`);
 			throw error;
 		}
+		// The old file lets go of the sidecar before the new one attaches it, in one turn.
 		this.catalogs.get(id)?.free();
 		this.catalogs.set(id, catalog);
+		this.#attach(id, catalog);
 		this.#noRoom.delete(id);
 		this.#publish();
 		await this.#removeFiles(id, file);
@@ -1385,8 +1473,8 @@ export class CatalogSync {
 				? { range: `bytes=${partial.size}-`, 'if-range': `"${partial.etag}"` }
 				: {};
 			const response = await this.#get(`/libraries/${id}/catalog`, headers);
-			if (response.status === 404 || response.status === 416) await this.#unlink(partial?.name);
-			if (response.status === 404) return null;
+			if (unreached(response) || response.status === 416) await this.#unlink(partial?.name);
+			if (unreached(response)) return null;
 			// The download is whole and only its import was cut short: it is asked for again whole.
 			if (response.status === 416 && partial) {
 				partial = undefined;
@@ -1533,9 +1621,14 @@ export class CatalogSync {
 		return this.#pool(() => storeRemove(name));
 	}
 
-	/** Makes room in the pool for `files` files, queued behind other pool operations. */
-	#reserve(files: number) {
-		return this.#pool(() => storeReserve(files));
+	/**
+	 * Makes room in the pool for `libraries` libraries and `imports` imports under way, queued
+	 * behind other pool operations: four files a library (its file, its sidecar and their
+	 * journals), two an import (a new file and its journal), and a spare, so that a transaction
+	 * that wrote a file and its sidecar at once would still find room for its super-journal.
+	 */
+	#reserve(libraries: number, imports: number) {
+		return this.#pool(() => storeReserve(4 * libraries + 2 * imports + 1));
 	}
 
 	/** Opens the pool file `file` as a catalog, queued behind other pool operations. */

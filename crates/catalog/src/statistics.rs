@@ -11,11 +11,11 @@ use rusqlite::Connection;
 /// large.
 pub const STATISTICS_FROM_TRACKS: i64 = 1_000;
 
-/// Gathers statistics for every table that lacks them or has grown or shrunk tenfold since they
-/// were gathered (0x10000 checks every table, 0x2 analyzes), within SQLite's analysis limit
-/// (0x10), so even a large database is quick to analyze. When no table needs it, it only reads
-/// each table's size.
-pub const OPTIMIZE: &str = "PRAGMA optimize = 0x10012";
+/// Gathers statistics for every table of `main` that lacks them or has grown or shrunk tenfold
+/// since they were gathered (0x10000 checks every table, 0x2 analyzes), within SQLite's analysis
+/// limit (0x10), so even a large database is quick to analyze. When no table needs it, it only
+/// reads each table's size. An attached database, such as a device's sidecar, is left alone.
+pub const OPTIMIZE: &str = "PRAGMA main.optimize = 0x10012";
 
 /// Runs [`OPTIMIZE`] when the libraries together hold at least [`STATISTICS_FROM_TRACKS`]
 /// tracks, and does nothing otherwise.
