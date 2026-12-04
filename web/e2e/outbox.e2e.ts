@@ -56,8 +56,14 @@ test('a like and a play made offline reach the server after the app reopens onli
 	const heart = page.getByRole('button', { name: 'Like “Signal Part 1”' });
 	await heart.click();
 	await expect(heart).toHaveAttribute('aria-pressed', 'true');
-	await page.waitForTimeout(2500);
-	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Pause' }).click();
+	// Played for three seconds, as heard: a sound output can take a moment to start.
+	const player = page.getByRole('region', { name: 'Player' });
+	await expect(player.getByRole('slider', { name: 'Seek' })).toHaveAttribute(
+		'aria-valuenow',
+		/^([3-9]|\d{2,})$/,
+		{ timeout: 15_000 }
+	);
+	await player.getByRole('button', { name: 'Pause' }).click();
 	// Both were tried and could not go, and both are in the database, which outlives the page.
 	await expect
 		.poll(() => failed.some((path) => path.endsWith(`/tracks/${tracks['Signal Part 1']}/like`)))

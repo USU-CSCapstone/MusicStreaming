@@ -4,6 +4,8 @@
 // empty it at sign-out. Images are the one API response that is kept: their IDs are
 // content-addressed, so a kept answer is never stale.
 
+import { owner } from './last-known';
+
 /** The start of every account's cache's name. */
 export const IMAGE_PREFIX = 'images-';
 
@@ -161,9 +163,17 @@ let told: { user: string | null; libraries?: string[] } = { user: null };
 /** Whether `controllerchange` is already listened for, so it is added once. */
 let listening = false;
 
-/** Posts `told` to the active service worker, if there is one. */
-const sendUser = async () =>
+/**
+ * Posts `told` to the active service worker, if there is one. A tab whose account no longer owns
+ * the device, signed out in another tab, tells it no one is signed in, and tells it nothing once
+ * another account owns the device, whose own tabs tell it.
+ */
+async function sendUser() {
+	const user = owner();
+	if (user && told.user !== user) return;
+	if (!user) told = { user: null };
 	(await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'user', ...told });
+}
 
 /**
  * Tells the service worker which account is signed in, or `null` for none, and the libraries it is

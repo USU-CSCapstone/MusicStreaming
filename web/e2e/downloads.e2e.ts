@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
@@ -8,10 +9,12 @@ import type { Server } from './server';
 import {
 	ask,
 	createPlaylist,
+	createUser,
 	downloadProgress,
 	downloadsOn,
 	expect,
 	go,
+	login,
 	onDevice,
 	opfsFile,
 	proxyAudio,
@@ -38,11 +41,17 @@ const watchAudio = (context: BrowserContext) =>
 		};
 	});
 
-/** Where the audio element last reached playing from, once it has, and its time then. */
+/**
+ * Where the audio element last reached playing from, once it has, and its time then, or null while
+ * it has an error: a browser that cannot output the sound moves its clock a little before failing.
+ */
 const playing = (page: Page) =>
 	page.evaluate(() => {
 		const seen = window as unknown as { audio?: HTMLMediaElement; playedFrom?: string };
-		return { from: seen.playedFrom, time: seen.audio?.currentTime ?? 0 };
+		return {
+			from: seen.playedFrom,
+			time: seen.audio?.error ? null : (seen.audio?.currentTime ?? 0)
+		};
 	});
 
 /** Plays the album shown and waits until its audio, from the URL `from` matches, moves on. */
@@ -50,7 +59,9 @@ async function plays(page: Page, from: RegExp) {
 	await page.locator('main').getByRole('button', { name: 'Play', exact: true }).click();
 	await expect.poll(async () => (await playing(page)).from, { timeout: 15_000 }).toMatch(from);
 	const { time } = await playing(page);
-	await expect.poll(async () => (await playing(page)).time).toBeGreaterThan(time + 0.5);
+	await expect
+		.poll(async () => (await playing(page)).time ?? -1)
+		.toBeGreaterThan((time ?? Infinity) + 0.5);
 }
 
 /**
@@ -111,16 +122,7 @@ test('the lyrics and waveform of a downloaded track show once the server stops',
 }) => {
 	test.setTimeout(120_000);
 	const { page, server } = device;
-	// The server analyzes the tracks some seconds after it starts, which gives them their waveforms.
-	const part1 = server.ids.tracks['Signal Part 1'];
-	await expect
-		.poll(
-			async () =>
-				(await server.api(`/libraries/${server.ids.library}/track-extras?ids=${part1}`)).items[0]
-					.waveform,
-			{ timeout: 60_000 }
-		)
-		.not.toBeNull();
+	await analyzed(server, 'Signal Part 1');
 	await download(device, server.ids.albums.Signal);
 	await downloaded(page, 3);
 	await server.halt();
@@ -139,6 +141,22 @@ test('the lyrics and waveform of a downloaded track show once the server stops',
 	await player.getByRole('button', { name: 'Next' }).click();
 	await expect(panel.getByText('No lyrics for this song.')).toBeVisible();
 });
+
+/**
+ * Waits until the server has analyzed the track titled `title`, which it does some seconds after
+ * it starts, giving it its waveform.
+ */
+async function analyzed(server: Server, title: string) {
+	const id = server.ids.tracks[title];
+	await expect
+		.poll(
+			async () =>
+				(await server.api(`/libraries/${server.ids.library}/track-extras?ids=${id}`)).items[0]
+					.waveform,
+			{ timeout: 60_000 }
+		)
+		.not.toBeNull();
+}
 
 test('a reload part-way through a file goes on from the bytes held', async ({
 	device,
@@ -255,9 +273,9 @@ async function pin({ page, context, server }: Device, kind: string, id: string) 
 	await ask(page, { type: 'pin', library: server.ids.library, kind, id });
 }
 
-/** Waits until both renditions of each of `keys` are held on the device. */
-async function artHeld(device: Device, keys: string[]) {
-	const user = (await device.server.api('/me')).id as string;
+/** Waits until both renditions of each of `keys` are held on the device for `user`, the owner's by default. */
+async function artHeld(device: Device, keys: string[], user?: string) {
+	user ??= (await device.server.api('/me')).id as string;
 	for (const key of keys)
 		for (const size of [256, 1024])
 			await expect
@@ -529,3 +547,413 @@ test('a song a scan adds to a downloaded album is downloaded', async ({ device }
 	const embers = items.find((t: { title: string }) => t.title === 'Embers').id as string;
 	expect(await opfsFile(page, path(user, server.ids.library, embers))).not.toBeNull();
 });
+
+/** A user on the device's server who reaches its library, as whom the device's page is signed in. */
+async function asUser({ page, server }: Device) {
+	const user = await createUser(server, [server.ids.library]);
+	await login(page, server.url, user.username, user.password);
+	return user;
+}
+
+/** Logs in on the login page, as a person does. */
+async function logIn(page: Page, username: string, password: string) {
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Log in' }).click();
+}
+
+/**
+ * The OPFS files of the page's origin, the catalog's pool included, that hold any of `needles`:
+ * each as its path and the index of the needle.
+ */
+const holding = (page: Page, needles: Uint8Array[]) =>
+	page.evaluate(
+		async (needles) => {
+			/** Whether `bytes` hold `needle` anywhere. */
+			const has = (bytes: Uint8Array, needle: number[]) => {
+				for (let at = bytes.indexOf(needle[0]); at !== -1; at = bytes.indexOf(needle[0], at + 1))
+					if (needle.every((byte, i) => bytes[at + i] === byte)) return true;
+				return false;
+			};
+			const found: string[] = [];
+			const walk = async (dir: FileSystemDirectoryHandle, path: string) => {
+				for await (const [name, handle] of (
+					dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }
+				).entries()) {
+					if (handle.kind === 'directory')
+						await walk(handle as FileSystemDirectoryHandle, `${path}/${name}`);
+					else {
+						const file = await (handle as FileSystemFileHandle).getFile();
+						const bytes = new Uint8Array(await file.arrayBuffer());
+						for (const [i, needle] of needles.entries())
+							if (has(bytes, needle)) found.push(`${path}/${name} holds ${i}`);
+					}
+				}
+			};
+			await walk(await navigator.storage.getDirectory(), '');
+			return found;
+		},
+		needles.map((needle) => [...needle])
+	);
+
+/** The users the device keeps a download key for, without making the keys' database. */
+const keyUsers = (page: Page) =>
+	page.evaluate(async () => {
+		const names = (await indexedDB.databases()).map((db) => db.name);
+		if (!names.includes('jewelcase-keys')) return [];
+		return new Promise<string[]>((resolve, reject) => {
+			const request = indexedDB.open('jewelcase-keys');
+			request.onerror = () => reject(request.error);
+			request.onsuccess = () => {
+				const db = request.result;
+				const keys = db.transaction('keys').objectStore('keys').getAllKeys();
+				keys.onsuccess = () => {
+					db.close();
+					resolve(keys.result.map(String).filter((key) => !key.startsWith('#')));
+				};
+			};
+		});
+	});
+
+/** What [`trace`](#trace) has noted, read out once the test is over; null when nothing is traced. */
+let traced: (() => Promise<string[]>) | null = null;
+
+/**
+ * Notes, from now on, what the pages of `device` log and where they go, every answer about a key or
+ * a local track (with its reason) and every `401`; at the end, the audio element's state, the key
+ * records and what local storage holds. Printed only if the test fails, by the `afterEach` below.
+ */
+function trace({ context }: Device) {
+	const start = Date.now();
+	const lines: string[] = [];
+	const note = (line: string) => lines.push(`${String(Date.now() - start).padStart(6)} ${line}`);
+	const watch = (page: Page) => {
+		page.on('console', (message) => note(`console.${message.type()} ${message.text()}`));
+		page.on('pageerror', (error) => note(`pageerror ${error.message}`));
+		page.on('framenavigated', (frame) => {
+			if (frame === page.mainFrame()) note(`navigated ${frame.url()}`);
+		});
+	};
+	context.pages().forEach(watch);
+	context.on('page', watch);
+	context.on('response', (response) => {
+		const url = response.url();
+		if (!/\/local\/|download-key|track-extras|\/lyrics/.test(url) && response.status() !== 401)
+			return;
+		const headers = response.headers();
+		const range = response.request().headers()['range'] ?? '-';
+		note(
+			`${response.request().method()} ${url} ${response.status()} reason=${headers['x-jewelcase-reason'] ?? '-'} range=${range} sw=${response.fromServiceWorker()}`
+		);
+	});
+	context.on('requestfailed', (request) => {
+		if (/\/local\/|download-key/.test(request.url()))
+			note(`failed ${request.url()} ${request.failure()?.errorText}`);
+	});
+	traced = async () => {
+		const page = context.pages().at(-1);
+		if (!page) return lines;
+		const audio = await page
+			.evaluate(() => {
+				const audio = (window as unknown as { audio?: HTMLMediaElement }).audio;
+				return (
+					audio && {
+						src: audio.currentSrc,
+						time: audio.currentTime,
+						paused: audio.paused,
+						readyState: audio.readyState,
+						networkState: audio.networkState,
+						error: audio.error && { code: audio.error.code, message: audio.error.message }
+					}
+				);
+			})
+			.catch(String);
+		note(`audio ${JSON.stringify(audio)}`);
+		note(`keys ${JSON.stringify(await keyUsers(page).catch(String))}`);
+		const stored = await page
+			.evaluate(() =>
+				Object.entries(localStorage).map(([key, value]) => `${key}=${value.slice(0, 120)}`)
+			)
+			.catch(String);
+		note(`localStorage ${JSON.stringify(stored)}`);
+		return lines;
+	};
+}
+
+test.afterEach(async ({ browserName }, testInfo) => {
+	const lines = await traced?.();
+	traced = null;
+	if (lines && testInfo.status !== testInfo.expectedStatus)
+		console.log(`[${browserName}] ${testInfo.title}\n${lines.join('\n')}`);
+});
+
+/** The bytes of `text` as UTF-8. */
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+/** Counts the requests of `context` for lyrics and waveforms from now on, one or many tracks at a time. */
+async function countExtras(context: BrowserContext) {
+	const asked = { count: 0 };
+	for (const pattern of ['**/track-extras?*', '**/tracks/*/lyrics', '**/tracks/*/waveform'])
+		await context.route(pattern, (route) => {
+			asked.count++;
+			return route.continue();
+		});
+	return asked;
+}
+
+/** Counts the image requests of `context` from now on. */
+async function countImages(context: BrowserContext) {
+	const asked = { count: 0 };
+	await context.route('**/images/*', (route) => {
+		asked.count++;
+		return route.continue();
+	});
+	return asked;
+}
+
+/** The server's ends of a session that keep the device's downloads, by how the test makes them. */
+const ENDS = {
+	'a password change on another device': async (
+		server: Server,
+		user: { id: string; username: string; password: string },
+		password: string
+	) => {
+		const session = await fetch(`${server.url}/api/v1/auth/login`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				username: user.username,
+				password: user.password,
+				device: { name: 'Another device', type: 'desktop' }
+			})
+		});
+		const { token } = (await session.json()) as { token: string };
+		const changed = await fetch(`${server.url}/api/v1/me/password`, {
+			method: 'PUT',
+			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ currentPassword: user.password, newPassword: password })
+		});
+		expect(changed.status).toBe(204);
+	},
+	'a reset link redeemed elsewhere': async (
+		server: Server,
+		user: { id: string },
+		password: string
+	) => {
+		const { code } = await server.api(`/admin/users/${user.id}/password-reset`, {
+			method: 'POST',
+			body: { password: server.password }
+		});
+		const redeemed = await fetch(`${server.url}/api/v1/auth/password-resets/redeem`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ code, password })
+		});
+		expect(redeemed.status).toBe(204);
+	}
+};
+
+for (const [end, signOut] of Object.entries(ENDS)) {
+	test(`after ${end}, the device keeps its downloads sealed with no key, and the account signed in again plays them and shows their cover, lyrics and waveform with no request for any`, async ({
+		device,
+		browserName
+	}) => {
+		test.setTimeout(180_000);
+		trace(device);
+		const { page, context, server } = device;
+		const { library, albums, tracks } = server.ids;
+		// Noise, so a run of its bytes is found nowhere else by chance.
+		addToLibrary(server, {
+			'Aurora Lane/Signal/cover.jpg': [
+				...['-f', 'lavfi', '-i', 'color=c=red:s=600x600,noise=alls=100:allf=u'],
+				...['-frames:v', '1']
+			]
+		});
+		const cover = await imageOf(device, `/albums/${albums.Signal}`);
+		await analyzed(server, 'Signal Part 1');
+		const user = await asUser(device);
+		await watchAudio(context);
+		await pin(device, 'album', albums.Signal);
+		await downloaded(page, 3);
+		await artHeld(device, [cover], user.id);
+		const rendition = await (
+			await page.request.get(`/api/v1/libraries/${library}/images/${cover}?size=256`)
+		).body();
+
+		const password = `e2e-${randomUUID()}`;
+		await signOut(server, user, password);
+		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		// The form shows only once the wipe's reload has come: read the device after it.
+		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
+
+		// Ciphertext, and no key: no file holds a run of the track, the cover or a lyric line.
+		const names = path(user.id, library, tracks['Signal Part 2']);
+		expect(await opfsFile(page, names)).not.toBeNull();
+		const source = readFileSync(
+			join(server.home, 'music', 'Aurora Lane/Signal/Signal Part 2.flac')
+		);
+		const middle = Math.floor(source.length / 2);
+		const art = Math.floor(rendition.length / 2);
+		expect(
+			await holding(page, [
+				source.subarray(middle - 2048, middle + 2048),
+				rendition.subarray(art - 32, art + 32),
+				utf8('First line of the song')
+			])
+		).toEqual([]);
+		expect(await keyUsers(page)).toEqual([]);
+
+		// The same account signs in again, as the same device.
+		const audio = await countAudio(context);
+		const extras = await countExtras(context);
+		const images = await countImages(context);
+		await logIn(page, user.username, password);
+		await expect(page).not.toHaveURL(/\/login(\?|$)/);
+		await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
+		await go(page, `/albums/${albums.Signal}`);
+		await expect(page.locator('main header img.loaded')).toBeVisible();
+		// Shown from the device's download: the image cache, which keeps what the server answers, has
+		// none of it.
+		const kept = await page.evaluate(
+			async (name) => (await (await caches.open(name)).keys()).map((r) => r.url),
+			`images-${user.id}`
+		);
+		expect(kept.filter((url) => url.includes(`/images/${cover}`))).toEqual([]);
+
+		await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+		await expect
+			.poll(async () => (await playing(page)).from, { timeout: 15_000 })
+			.toMatch(/\/local\//);
+		const player = page.getByRole('region', { name: 'Player' });
+		await player.getByRole('button', { name: 'Lyrics' }).click();
+		const panel = page.getByRole('complementary', { name: 'Lyrics' });
+		await expect(panel.getByRole('button', { name: 'First line of the song' })).toBeVisible();
+		await expect(player.getByRole('slider', { name: 'Seek' }).locator('svg')).toBeVisible();
+		// WebKit's routes miss the downloads' requests, so only the other browsers count them.
+		if (browserName !== 'webkit') {
+			expect(audio.count).toBe(0);
+			expect(extras.count).toBe(0);
+			expect(images.count).toBe(0);
+		}
+	});
+}
+
+/** Suspends or restores `user`, as an admin does on the accounts page. */
+const setStatus = (server: Server, user: { id: string }, status: 'suspended' | 'active') =>
+	server.api(`/admin/users/${user.id}/status`, { method: 'PUT', body: { status } });
+
+for (const open of [true, false]) {
+	test(`a suspension ${open ? 'heard by the open app' : 'first met by a request, the app closed when it came,'} keeps the downloads, and the restored account plays them without downloading them again`, async ({
+		device,
+		browserName
+	}) => {
+		test.setTimeout(120_000);
+		trace(device);
+		const { context, server } = device;
+		let { page } = device;
+		const user = await asUser(device);
+		await watchAudio(context);
+		await pin(device, 'album', server.ids.albums.Hearth);
+		await downloaded(page, 1);
+		const files = await audioFiles(page);
+		expect(files).toHaveLength(1);
+
+		// A blank page is opened before the app's closes: WebKit's browser crashed opening one in a
+		// context left with no page.
+		const next = open ? page : await context.newPage();
+		if (!open) await page.close();
+		await setStatus(server, user, 'suspended');
+		if (!open) {
+			page = next;
+			await page.goto(`/albums/${server.ids.albums.Hearth}`);
+		}
+		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		// The form shows only once the wipe's reload has come: read the device after it.
+		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
+		expect(await audioFiles(page)).toEqual(files);
+		expect(await keyUsers(page)).toEqual([]);
+
+		await setStatus(server, user, 'active');
+		const audio = await countAudio(context);
+		await logIn(page, user.username, user.password);
+		await expect(page).not.toHaveURL(/\/login(\?|$)/);
+		await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
+		await go(page, `/albums/${server.ids.albums.Hearth}`);
+		await plays(page, /\/local\//);
+		// WebKit's routes miss the downloads' requests, so only the other browsers count them.
+		if (browserName !== 'webkit') expect(audio.count).toBe(0);
+		expect(await audioFiles(page)).toEqual(files);
+	});
+}
+
+test('another account signing in on a device holding kept downloads finds no file of the first', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	const { page, server } = device;
+	addToLibrary(server, { 'Birch Hollow/Hearth/cover.jpg': picture('green', 300) });
+	const cover = await imageOf(device, `/albums/${server.ids.albums.Hearth}`);
+	const user = await asUser(device);
+	await pin(device, 'album', server.ids.albums.Hearth);
+	await downloaded(page, 1);
+	await artHeld(device, [cover], user.id);
+	await setStatus(server, user, 'suspended');
+	await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+	// The form shows only once the wipe's reload has come: read the device after it.
+	await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
+	expect(await holding(page, [utf8(`dl-${user.id}-`)])).not.toEqual([]);
+
+	await logIn(page, server.username, server.password);
+	await expect(page).not.toHaveURL(/\/login(\?|$)/);
+	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
+	// A page the service worker leaves to the server, so no app holds the catalog's pool.
+	await page.goto('/api/v1/server');
+	await expect
+		.poll(() => holding(page, [utf8(`dl-${user.id}-`), utf8(`audio/${user.id}`)]), {
+			timeout: 10_000
+		})
+		.toEqual([]);
+	expect(
+		await page.evaluate(async () => {
+			const root = await navigator.storage.getDirectory();
+			const users = async (top: string) => {
+				const found: string[] = [];
+				try {
+					for await (const name of (await root.getDirectoryHandle(top)).keys()) found.push(name);
+				} catch {
+					// None.
+				}
+				return found;
+			};
+			return { audio: await users('audio'), art: await users('art') };
+		})
+	).toEqual({ audio: [], art: [] });
+});
+
+for (const offline of [false, true]) {
+	test(`logging out ${offline ? 'offline' : 'online'} removes the downloads, their sidecars, the catalog and the key`, async ({
+		device,
+		browserName
+	}) => {
+		test.setTimeout(120_000);
+		const { page, server } = device;
+		const owner = (await server.api('/me')).id as string;
+		await pin(device, 'album', server.ids.albums.Hearth);
+		await downloaded(page, 1);
+		expect(await audioFiles(page)).toHaveLength(1);
+
+		// WebKit is kept online with the server stopped: a page it reloads offline never loads (A7).
+		if (offline && browserName === 'webkit') await halt(device);
+		else if (offline) await page.getByRole('switch', { name: 'Work offline' }).check();
+		await page.getByRole('button', { name: 'Log out', exact: true }).click();
+		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		// The form shows only once the wipe's reload has come: read the device after it.
+		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
+
+		expect(await audioFiles(page)).toEqual([]);
+		expect(await keyUsers(page)).toEqual([]);
+		expect(await holding(page, [utf8(`dl-${owner}-`), utf8(`lib-${server.ids.library}-`)])).toEqual(
+			[]
+		);
+	});
+}

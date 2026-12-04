@@ -129,7 +129,8 @@ The downloads' end-to-end tests (`web/e2e/downloads.e2e.ts`) also run in Firefox
 in CI and on machines where Playwright's WebKit starts. On a host missing its libraries the WebKit
 project is left out; the run's first line says whether WebKit started and which projects run.
 `pnpm exec playwright install firefox webkit` fetches the browsers, and
-`pnpm exec playwright test e2e/downloads.e2e.ts --project=firefox` runs one engine.
+`pnpm exec playwright test e2e/downloads.e2e.ts --project=firefox` runs one engine. Firefox plays
+nothing without a sound server, so a host with none (CI starts PulseAudio) fails the playback tests.
 
 ### Catalog parity and golden files
 
