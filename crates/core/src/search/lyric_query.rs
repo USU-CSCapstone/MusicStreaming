@@ -193,8 +193,49 @@ pub fn lyrics_place(sections: &[Section], first: &LyricHit) -> usize {
     sections.partition_point(|section| section.best <= lyric)
 }
 
+/// A query whose words hold fewer characters searches no lyrics (`design/search.md` §2.2): its
+/// first letters are in about half of a large library's lines, and match none that a word more
+/// would not.
+pub const MIN_LYRIC_QUERY_CHARS: usize = 3;
+
+/// Whether `query` searches lyrics: [`MIN_LYRIC_QUERY_CHARS`] or more in its words.
+pub fn searches_lyrics(query: &str) -> bool {
+    words(query).iter().map(|word| word.chars().count()).sum::<usize>() >= MIN_LYRIC_QUERY_CHARS
+}
+
 /// How many of the best tracks step two reads back to lift those that hold the query as a phrase.
 pub const PHRASE_TRACKS: usize = 200;
+
+/// A search's lyric matches in the section's order, ranked in both steps: those step two lifted
+/// first, then the rest, each part in order. A section's pages are read from it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct RankedLyrics {
+    pub hits: Vec<LyricHit>,
+    /// How many of `hits` lead because step two lifted them.
+    pub lifted: usize,
+}
+
+/// Where a match is in a lyrics section's order, which a page continues after: whether past the
+/// tracks lifted for holding the query as a phrase, and the match.
+pub type LyricPlace = (bool, LyricHit);
+
+impl RankedLyrics {
+    /// The place of `hits[i]`.
+    pub fn place(&self, i: usize) -> LyricPlace {
+        (i >= self.lifted, self.hits[i].clone())
+    }
+
+    /// How many matches come at or before `place`, so the page after it starts there, though the
+    /// match there is gone.
+    pub fn after(&self, (rest, hit): &LyricPlace) -> usize {
+        let (lifted, others) = self.hits.split_at(self.lifted);
+        if *rest {
+            self.lifted + others.partition_point(|other| other <= hit)
+        } else {
+            lifted.partition_point(|other| other <= hit)
+        }
+    }
+}
 
 /// Step two of ranking lyrics (`design/search.md` §2.3): of the first [`PHRASE_TRACKS`] of `hits`,
 /// in the order [`LyricIndex::search`] gave them for `query`, the tracks with a line that holds
@@ -205,15 +246,15 @@ pub const PHRASE_TRACKS: usize = 200;
 ///
 /// `lyrics` gives a track's lines as they were given to the index, so places agree. It is asked
 /// only when the query [`wants_phrases`], once for each track considered; a track it gives none
-/// for is not lifted. Returns how many were lifted, now the first of `hits`.
+/// for is not lifted.
 pub fn lift_phrases<S: AsRef<str>>(
     query: &str,
-    hits: &mut [LyricHit],
+    mut hits: Vec<LyricHit>,
     mut lyrics: impl FnMut(i64) -> Option<Vec<S>>,
-) -> usize {
+) -> RankedLyrics {
     let (query_words, optional) = query_words(query);
     if query_words.len() - optional < 2 {
-        return 0;
+        return RankedLyrics { hits, lifted: 0 };
     }
     let last = query_words.len() - 1;
     // Each query word, its characters, and whether it is the one being typed.
@@ -248,7 +289,7 @@ pub fn lift_phrases<S: AsRef<str>>(
     for (slot, hit) in hits.iter_mut().zip(lifted.into_iter().chain(rest)) {
         *slot = hit;
     }
-    count
+    RankedLyrics { hits, lifted: count }
 }
 
 /// Whether [`lift_phrases`] reads lyrics back for `query`: when it has two words or more to put
@@ -446,11 +487,11 @@ mod tests {
     /// what the index was built of.
     fn lifted(tracks: &[(i64, Vec<&str>)], query: &str) -> Vec<(i64, u16)> {
         let index = LyricIndex::build(tracks.iter().cloned());
-        let mut hits = index.search(query, |_| true);
-        lift_phrases(query, &mut hits, |track| {
+        let hits = index.search(query, |_| true);
+        let ranked = lift_phrases(query, hits, |track| {
             tracks.iter().find(|(id, _)| *id == track).map(|(_, lines)| lines.clone())
         });
-        hits.iter().map(|hit| (hit.track, hit.line)).collect()
+        ranked.hits.iter().map(|hit| (hit.track, hit.line)).collect()
     }
 
     #[test]
@@ -528,13 +569,12 @@ mod tests {
 
     #[test]
     fn lyrics_are_read_only_for_a_phrase_and_only_what_they_give_is_lifted() {
-        let index = songs();
-        let mut hits = index.search("ain't", |_| true);
-        let before = hits.clone();
-        lift_phrases("ain't", &mut hits, |_| -> Option<Vec<&str>> { panic!("one word") });
-        lift_phrases("the ain't", &mut hits, |_| -> Option<Vec<&str>> { panic!("an article") });
-        lift_phrases("say ain't", &mut hits, |_| None::<Vec<&str>>);
-        assert_eq!(hits, before);
+        let hits = songs().search("ain't", |_| true);
+        let unlifted = RankedLyrics { hits: hits.clone(), lifted: 0 };
+        let read = |why: &'static str| move |_| -> Option<Vec<&str>> { panic!("{why}") };
+        assert_eq!(lift_phrases("ain't", hits.clone(), read("one word")), unlifted);
+        assert_eq!(lift_phrases("the ain't", hits.clone(), read("an article")), unlifted);
+        assert_eq!(lift_phrases("say ain't", hits, |_| None::<Vec<&str>>), unlifted);
     }
 
     /// Where the lyrics section for `query` goes among the sections of `names`, the albums with
@@ -568,12 +608,42 @@ mod tests {
         let tracks =
             [(1, vec!["side other"]), (2, vec!["other side"]), (3, vec!["the other side"])];
         let index = LyricIndex::build(tracks.clone());
-        let mut hits = index.search("other side", |_| true);
+        let hits = index.search("other side", |_| true);
         let lyrics = |track| tracks.iter().find(|(id, _)| *id == track).map(|(_, l)| l.clone());
-        assert_eq!(lift_phrases("other side", &mut hits, lyrics), 2);
-        assert_eq!(lift_phrases("side", &mut hits, lyrics), 0);
+        assert_eq!(lift_phrases("other side", hits.clone(), lyrics).lifted, 2);
+        assert_eq!(lift_phrases("side", hits, lyrics).lifted, 0);
         assert!(wants_phrases("other side"));
         assert!(!wants_phrases("side") && !wants_phrases("the side") && !wants_phrases(""));
+    }
+
+    #[test]
+    fn a_page_continues_after_its_place_among_the_lifted_or_the_rest() {
+        let tracks = [
+            (1, vec!["side other"]),
+            (2, vec!["other side"]),
+            (3, vec!["the other side"]),
+            (4, vec!["side to other"]),
+        ];
+        let index = LyricIndex::build(tracks.clone());
+        let lyrics = |track| tracks.iter().find(|(id, _)| *id == track).map(|(_, l)| l.clone());
+        let ranked = lift_phrases("other side", index.search("other side", |_| true), lyrics);
+        assert_eq!(ranked.lifted, 2);
+        for i in 0..ranked.hits.len() {
+            assert_eq!(ranked.after(&ranked.place(i)), i + 1, "{i}");
+        }
+        // A match gone since, lifted or not, still marks where the next page starts.
+        for i in [0, 2] {
+            let mut gone = ranked.clone();
+            gone.hits.remove(i);
+            gone.lifted -= usize::from(i < ranked.lifted);
+            assert_eq!(gone.after(&ranked.place(i)), i, "{i}");
+        }
+    }
+
+    #[test]
+    fn a_query_too_short_searches_no_lyrics() {
+        assert!(searches_lyrics("abc") && searches_lyrics("a b c") && searches_lyrics("ñoñ"));
+        assert!(!searches_lyrics("ab") && !searches_lyrics("a b!") && !searches_lyrics(""));
     }
 
     #[test]

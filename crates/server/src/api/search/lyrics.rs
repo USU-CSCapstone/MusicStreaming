@@ -13,8 +13,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
 use jewelcase_core::{
-    LyricHit, LyricIndex, PHRASE_TRACKS, Recover, is_lyric_line, lift_phrases, plain_lines,
-    wants_phrases, words,
+    LyricHit, LyricIndex, PHRASE_TRACKS, RankedLyrics, Recover, is_lyric_line, lift_phrases,
+    plain_lines, searches_lyrics, wants_phrases, words,
 };
 use jewelcase_scanner::SyncedLine;
 use rusqlite::Connection;
@@ -27,18 +27,9 @@ use crate::api::{Code, Problem};
 use crate::db::{self, Database};
 use jewelcase_catalog::tracks::{self, TrackSummary};
 
-/// A query whose words hold fewer characters searches no lyrics: its first letters are in about
-/// half of a large library's lines, and match none that a word more would not.
-pub const MIN_QUERY_CHARS: usize = 3;
-
 /// How many searches' step-one matches are kept: a few, since one that matches every track of
 /// the heavy case holds about 6 MB.
 const KEPT: usize = 4;
-
-/// Whether `q` searches lyrics: [`MIN_QUERY_CHARS`] or more in its words.
-pub fn searches(q: &str) -> bool {
-    words(q).iter().map(|word| word.chars().count()).sum::<usize>() >= MIN_QUERY_CHARS
-}
 
 /// The step-one matches of the last few searches of any library, before anything is left out.
 #[derive(Default)]
@@ -88,62 +79,32 @@ impl Matches {
     }
 }
 
-/// A search's lyric matches, in the section's order: those step two lifted first, then the rest.
-pub struct Ranked {
-    pub hits: Vec<LyricHit>,
-    /// How many of `hits` lead because step two lifted them.
-    pub lifted: usize,
-}
-
-/// Where a match is in a section's order, which a page continues after: lifted or not, then the
-/// match, as [`Ranked`] orders them.
-pub use jewelcase_catalog::search::LyricPlace as Place;
-
-impl Ranked {
-    /// The place of `hits[i]`.
-    pub fn place(&self, i: usize) -> Place {
-        (i >= self.lifted, self.hits[i].clone())
-    }
-
-    /// How many matches come at or before `place`, so the page after it starts there.
-    pub fn after(&self, place: &Place) -> usize {
-        let (rest, hit) = place;
-        let lifted = &self.hits[..self.lifted];
-        if *rest {
-            self.lifted + self.hits[self.lifted..].partition_point(|other| other <= hit)
-        } else {
-            lifted.partition_point(|other| other <= hit)
-        }
-    }
-}
-
 /// The lyric matches of `q` in `library` of the tracks `keep` keeps, ranked in both steps. A query
-/// [`searches`] does not has none.
+/// too short to search lyrics ([`searches_lyrics`]) has none.
 pub async fn ranked(
     db: &Arc<Database>,
     indexes: &Indexes,
     library: i64,
     q: &str,
     keep: impl Fn(i64) -> bool,
-) -> Result<Ranked, Problem> {
-    if !searches(q) {
-        return Ok(Ranked { hits: Vec::new(), lifted: 0 });
+) -> Result<RankedLyrics, Problem> {
+    if !searches_lyrics(q) {
+        return Ok(RankedLyrics::default());
     }
     let index = indexes.lyrics(db, library).await?;
     let all = indexes.lyric_matches.get(library, index, q).await?;
-    let mut hits: Vec<LyricHit> = all.iter().filter(|hit| keep(hit.track)).cloned().collect();
+    let hits: Vec<LyricHit> = all.iter().filter(|hit| keep(hit.track)).cloned().collect();
     if !wants_phrases(q) {
-        return Ok(Ranked { hits, lifted: 0 });
+        return Ok(RankedLyrics { hits, lifted: 0 });
     }
     let read: Vec<i64> = hits.iter().take(PHRASE_TRACKS).map(|hit| hit.track).collect();
     let stored = db.read(move |conn| stored(conn, library, &read)).await?;
     let q = q.to_owned();
     // A few milliseconds folding the lines read back.
     tokio::task::spawn_blocking(move || {
-        let lifted = lift_phrases(&q, &mut hits, |track| {
+        lift_phrases(&q, hits, |track| {
             stored.get(&track).map(|lyrics| lyrics.lines.iter().map(String::as_str).collect())
-        });
-        Ranked { hits, lifted }
+        })
     })
     .await
     .map_err(|_| Problem::new(Code::Internal))
