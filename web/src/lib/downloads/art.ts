@@ -4,8 +4,8 @@
 // across a password change. `heldArt` is the one read both the service worker and the page use.
 // Imports nothing of the app, so the service worker can use it.
 
-import { HEADER_BYTES, crypt, freshNonce, readHeader, writeHeader } from './cipher';
-import { ART, named, shard, type WorkerFile } from './files';
+import { HEADER_BYTES, crypt, freshNonce, readHeader, same, writeHeader } from './cipher';
+import { ART, directory, named, shard, type WorkerFile } from './files';
 import type { KeyRecord } from './key';
 
 /** The renditions kept of each image, in pixels, smallest first. */
@@ -20,13 +20,6 @@ export type ArtFile = { user: string; library: string; key: string; size: number
  */
 export function artPath(user: string, library: string, key: string, size: number) {
 	return [ART, user, library, shard(key), `${key}-${size}`];
-}
-
-/** The directory `names` lead to from `root`; rejects `NotFoundError` unless `create`. */
-async function directory(root: FileSystemDirectoryHandle, names: string[], create = false) {
-	let dir = root;
-	for (const name of names) dir = await dir.getDirectoryHandle(name, { create });
-	return dir;
 }
 
 /**
@@ -126,7 +119,7 @@ export async function heldArt(
 		const header = readHeader(new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer()));
 		if (!header) continue;
 		const record = await loadKey(user);
-		if (!record || !header.check.every((byte, i) => byte === record.check[i])) return null;
+		if (!record || !same(header.check, record.check)) return null;
 		const sealed = new Uint8Array(await file.slice(HEADER_BYTES).arrayBuffer());
 		return new Response(await crypt(record.key, header.nonce, 0, sealed), {
 			headers: { 'content-type': header.type }

@@ -1383,6 +1383,55 @@ describe('the artwork the engine fetches', () => {
 		expect((await h.summary('1')).art).toEqual({ items: 0, bytes: 0 });
 	});
 
+	it('frees 1,000 images an unpin leaves unwanted, forgetting a slice of their rows at a time', async () => {
+		await downloaded();
+		await h.unwantedArt('1', 1000);
+		await h.unpinAsk('1', 'album', '101');
+		await until(async () => Object.keys(await h.artRows('1')).length === 0, 60_000);
+
+		expect((await h.deletions()).artForgets).toBeLessThan(200);
+		for (const key of ['200001', '201000', ...ART])
+			for (const size of [256, 1024]) expect(await h.artFile('1', key, size)).toBeNull();
+		expect((await h.summary('1')).art).toEqual({ items: 0, bytes: 0 });
+	}, 90_000);
+
+	it('a hide deletes the track’s audio and starts no art recompute; an unpin still does, and frees the images', async () => {
+		await downloaded();
+		const hide = { id: 'm2/0', name: 'hide', args: { trackId: '1003' }, at: 1 };
+		const recomputes = await h.artRecomputes();
+		await h.mutate('1', [hide]);
+		await h.answered('1', [hide]);
+		await h.idle();
+		expect(await h.audioFile('1', '1003')).toBeNull();
+		expect(Object.keys(await h.downloadRows('1'))).toEqual(['1001']);
+		expect(await h.artRecomputes()).toBe(recomputes);
+
+		await h.unpinAsk('1', 'album', '101');
+		await h.idle();
+		expect(await h.artRecomputes()).toBe(recomputes + 1);
+		expect(await h.artRows('1')).toEqual({});
+		for (const key of ART) expect(await h.artFile('1', key, 256)).toBeNull();
+	});
+
+	it('works the art out again after a deletion while the device is full', async () => {
+		await startedWithArt();
+		await h.pinAsk('1', 'track', '1001');
+		await h.idle();
+		await until(async () => (await h.artRows('1'))['41']?.done === 1);
+		await h.fillAudio(true);
+		await h.pinAsk('1', 'track', '1003');
+		await h.idle();
+		expect((await lastProgress())?.paused).toBe('device');
+		const recomputes = await h.artRecomputes();
+
+		// A row no longer wanted without an unpin, as a playlist removal leaves it.
+		await h.unwantedFiles('1', 1);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.idle();
+		expect(await h.hasAudio('1', '100001')).toBe(false);
+		expect(await h.artRecomputes()).toBe(recomputes + 1);
+	});
+
 	it('keeps the art another pin still wants', async () => {
 		await downloaded();
 		await h.pinAsk('1', 'artist', '10');
@@ -1456,10 +1505,12 @@ describe('the artwork the engine fetches', () => {
 		await until(all('done'));
 		await h.idle();
 
-		// A file deleted makes the art stale; its recompute scans every wanted key again.
+		// A file an unpin deletes makes the art stale; its recompute scans every wanted key again.
+		const recomputes = await h.artRecomputes();
 		await h.unwantedFiles('1', 1);
-		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await h.unpinAsk('1', 'artist', '10');
 		await h.idle();
+		expect(await h.artRecomputes()).toBe(recomputes + 1);
 		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(ALBUM_101);
 		expect(await h.api.asked('/images/41')).toHaveLength(1);
 		expect((await h.artRows('1'))['41']).toEqual({ wanted: 1, done: 0, bytes: 0 });
@@ -1548,36 +1599,43 @@ describe('the artwork the engine fetches', () => {
 		await until(async () => (await h.artRows('1'))['43']?.done === 1);
 	});
 
-	it('stops waking for the art of a library no longer on the device', async () => {
-		await started();
-		await h.api.setLibraries(['1', '2']);
-		await h.api.setPosition('2', 10);
-		await h.api.setFeed('2', [], 10);
-		await h.message({ type: 'accessChanged' });
-		await h.idle();
-		// The fixture's rows are library 1's; library 2's copy is made its own.
-		await h.sql(
-			'2',
-			'UPDATE tracks SET library_id = 2; UPDATE albums SET library_id = 2, image_id = 41 WHERE id = 101'
-		);
-		await h.api.failAfter('/libraries/2/images/', 0, 503, true, { 'retry-after': '1' });
-		await h.pinAsk('1', 'album', '101');
-		await h.pinAsk('2', 'album', '101');
-		await h.idle();
-		await until(async () =>
-			Object.values(await h.downloadRows('2')).every((row) => row.state === 'done')
-		);
-		await h.idle();
-		expect(await h.api.asked('/libraries/2/images/')).toHaveLength(1);
+	for (const [name, status, asked] of [
+		['a 503', 503, 1],
+		['a signed 404', 404, 2]
+	] as const) {
+		it(`stops waking for the art of a library no longer on the device, after ${name}`, async () => {
+			await started();
+			await h.api.setLibraries(['1', '2']);
+			await h.api.setPosition('2', 10);
+			await h.api.setFeed('2', [], 10);
+			await h.message({ type: 'accessChanged' });
+			await h.idle();
+			// The fixture's rows are library 1's; library 2's copy is made its own.
+			await h.sql(
+				'2',
+				'UPDATE tracks SET library_id = 2; UPDATE albums SET library_id = 2, image_id = 41 WHERE id = 101'
+			);
+			await h.api.failAfter('/libraries/2/images/', 0, status, true, { 'retry-after': '1' });
+			await h.pinAsk('1', 'album', '101');
+			await h.pinAsk('2', 'album', '101');
+			await h.idle();
+			await until(async () =>
+				Object.values(await h.downloadRows('2')).every((row) => row.state === 'done')
+			);
+			await h.idle();
+			expect(await h.api.asked('/libraries/2/images/')).toHaveLength(asked);
 
-		await h.api.setLibraries(['1']);
-		await h.message({ type: 'accessChanged' });
-		await h.idle();
-		await new Promise((resolve) => setTimeout(resolve, 1500));
-		const told = (await h.progress()).length;
-		await new Promise((resolve) => setTimeout(resolve, 1000));
-		expect((await h.progress()).length).toBe(told);
-	});
+			// Past the hour a missing image waits, and the backoff of the library's art.
+			await h.setClock(61 * 60 * 1000);
+			await h.api.setLibraries(['1']);
+			await h.message({ type: 'accessChanged' });
+			await h.idle();
+			await new Promise((resolve) => setTimeout(resolve, 1500));
+			const told = (await h.progress()).length;
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			expect((await h.progress()).length).toBe(told);
+		});
+	}
 
 	it('works the wanted art out again at a start: the art a row needs is fetched, and art none needs goes', async () => {
 		await downloaded();

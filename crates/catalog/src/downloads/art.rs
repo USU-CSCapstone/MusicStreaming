@@ -4,11 +4,11 @@
 //! decimal or a mosaic such as `m1-2-3-4`.
 //!
 //! What is wanted is kept current two ways, neither counting references: a completed file adds its
-//! track's keys and each art pass the pinned playlists' ([`want_art`]), and a recompute over every row works the whole set out again in
-//! slices ([`gather_art`], then [`settle_art`]), which the engine runs at its start and after the
-//! deletion pass removed files. The art to fetch and to delete is read in bounded slices of the
-//! primary key ([`art_due`], [`art_unwanted`]), so no index is needed and no call reads the whole
-//! table.
+//! track's keys and each art pass the pinned playlists' ([`want_art`]), and a recompute over every
+//! row works the whole set out again in slices ([`gather_art`], then [`settle_art`]), which the
+//! engine runs at its start and after the deletion pass removed files for an unpin or a pause for
+//! room. The art to fetch and to delete is read in bounded slices of the primary key
+//! ([`art_due`], [`art_unwanted`]), so no index is needed and no call reads the whole table.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -238,16 +238,18 @@ pub fn art_done(conn: &Connection, key: &str, bytes: i64) -> rusqlite::Result<bo
     Ok(marked == 1)
 }
 
-/// Records that the files of `key` are gone: its row is removed if it is still unwanted, or marked
-/// not held, to be fetched again, if it was wanted again meanwhile.
-pub fn forget_art(conn: &Connection, key: &str) -> rusqlite::Result<()> {
+/// Records that the files of `keys` are gone, in one transaction: each row is removed if it is
+/// still unwanted, or marked not held, to be fetched again, if it was wanted again meanwhile.
+pub fn forget_art(conn: &Connection, keys: &[String]) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
-    let gone = tx
-        .prepare_cached("DELETE FROM dl.art WHERE image_key = ?1 AND wanted = 0")?
-        .execute([key])?;
-    if gone == 0 {
-        tx.prepare_cached("UPDATE dl.art SET done = 0, bytes = 0 WHERE image_key = ?1")?
+    for key in keys {
+        let gone = tx
+            .prepare_cached("DELETE FROM dl.art WHERE image_key = ?1 AND wanted = 0")?
             .execute([key])?;
+        if gone == 0 {
+            tx.prepare_cached("UPDATE dl.art SET done = 0, bytes = 0 WHERE image_key = ?1")?
+                .execute([key])?;
+        }
     }
     tx.commit()
 }

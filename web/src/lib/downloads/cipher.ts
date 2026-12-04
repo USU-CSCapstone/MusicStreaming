@@ -57,6 +57,10 @@ export function freshNonce() {
 	return nonce;
 }
 
+/** Whether two check values are the same bytes. */
+export const same = (a: Uint8Array, b: Uint8Array) =>
+	a.length === b.length && a.every((byte, i) => byte === b[i]);
+
 /** The key's check value: the first four bytes of keystream under the reserved nonce. */
 export function checkValue(key: CryptoKey) {
 	return cryptBlocks(key, counterBlock(RESERVED_NONCE, 0), new Uint8Array(4));
