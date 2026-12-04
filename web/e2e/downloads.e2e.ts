@@ -1111,3 +1111,46 @@ test('a library an admin revokes while the app is open loses its sidecar, audio 
 	expect(await holding(page, [utf8(`dl-${user.id}-${library}.`)])).toEqual([]);
 	expect(await holding(page, [utf8(`dl-${user.id}-${far.id}.`)])).not.toEqual([]);
 });
+
+/** What each kind of entity is downloaded from, where it is shown, and how many files it holds. */
+const surfaces = [
+	{ kind: 'track', files: 1, path: (s: Server) => `/albums/${s.ids.albums.Signal}` },
+	{ kind: 'album', files: 3, path: (s: Server) => `/albums/${s.ids.albums.Signal}` },
+	{ kind: 'artist', files: 3, path: (s: Server) => `/artists/${s.ids.artists['Aurora Lane']}` },
+	{ kind: 'playlist', files: 2, path: (_: Server, mix: string) => `/playlists/${mix}` },
+	{ kind: 'library', files: 4, path: () => '/songs' }
+];
+
+for (const { kind, files, path: at } of surfaces) {
+	test(`a ${kind} is downloaded and removed from the interface, its files freed at once`, async ({
+		device
+	}) => {
+		test.setTimeout(120_000);
+		trace(device);
+		const { page, context, server } = device;
+		const mix = await createPlaylist(server, 'Kept Mix', ['Kindling', 'Signal Part 2']);
+		await downloadsOn(context);
+		await page.goto(at(server, mix));
+		await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
+		await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+		const main = page.locator('main');
+
+		// A song's actions are on its row; the others', in the header, beside Play.
+		const actions =
+			kind === 'track'
+				? main.getByRole('button', { name: 'Actions for Signal Part 2' })
+				: main.getByRole('button', { name: /^Actions for / }).first();
+		if (kind === 'track') {
+			await actions.click();
+			await page.getByRole('menuitem', { name: /^Download/ }).click();
+		} else {
+			await main.getByRole('button', { name: 'Download', exact: true }).click();
+		}
+		await downloaded(page, files);
+		expect(await audioFiles(page)).toHaveLength(files);
+
+		await actions.click();
+		await page.getByRole('menuitem', { name: 'Remove download' }).click();
+		await expect.poll(() => audioFiles(page), { timeout: 10_000 }).toEqual([]);
+	});
+}

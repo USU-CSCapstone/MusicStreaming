@@ -3,6 +3,7 @@
 	import { view } from '$lib/adding.svelte';
 	import { listTracks } from '$lib/api/client';
 	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
+	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import type { PlayContext } from '$lib/api/types';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
@@ -47,7 +48,22 @@
 <!-- Songs are always a list: a grid of one album cover per song says nothing. -->
 <PageHeader title="Songs" subtitle={plural(tracks.total, 'song')}>
 	{#snippet actions()}
-		{#if tracks.total}<AddToPlaylistButton what={all} />{/if}
+		<!-- A filtered list is a view of the library, not the library, so it is not downloaded. -->
+		{#if !filtered}
+			<DownloadButton
+				as="button"
+				kind="library"
+				library={data.lib}
+				id={data.lib}
+				label="the library"
+			/>
+		{/if}
+		{#if tracks.total}
+			<AddToPlaylistButton
+				what={all}
+				pin={filtered ? undefined : { kind: 'library', id: data.lib }}
+			/>
+		{/if}
 	{/snippet}
 </PageHeader>
 <TrackList

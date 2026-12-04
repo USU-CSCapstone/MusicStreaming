@@ -7,6 +7,7 @@
 	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
+	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import ViewToggle from '$lib/components/ViewToggle.svelte';
@@ -122,7 +123,16 @@
 	<span>{counts}</span>
 	{#if Object.keys(artist.tags).length}<TagLinks tags={artist.tags} />{/if}
 	{#snippet actions()}
-		{#if tracks.total}<AddToPlaylistButton what={adding} />{/if}
+		<DownloadButton
+			as="button"
+			kind="artist"
+			library={data.lib}
+			id={artist.id}
+			label={adding.label}
+		/>
+		{#if tracks.total}
+			<AddToPlaylistButton what={adding} pin={{ kind: 'artist', id: artist.id }} />
+		{/if}
 	{/snippet}
 </DetailHeader>
 

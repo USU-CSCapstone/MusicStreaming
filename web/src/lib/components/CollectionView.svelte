@@ -52,7 +52,12 @@
 					<span class="title" {@attach fullText}>{card.title}</span>
 					<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
 				</a>
-				<span class="more"><AddToPlaylistButton what={cardAdding(fetch, libraryId, card)} /></span>
+				<span class="more"
+					><AddToPlaylistButton
+						what={cardAdding(fetch, libraryId, card)}
+						pin={card.type === 'tag' ? undefined : { kind: card.type, id: card.id }}
+					/></span
+				>
 			</li>
 		{/each}
 	</ul>
@@ -84,7 +89,12 @@
 						<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
 					</span>
 				</a>
-				<span class="more"><AddToPlaylistButton what={cardAdding(fetch, libraryId, card)} /></span>
+				<span class="more"
+					><AddToPlaylistButton
+						what={cardAdding(fetch, libraryId, card)}
+						pin={card.type === 'tag' ? undefined : { kind: card.type, id: card.id }}
+					/></span
+				>
 			</li>
 		{/each}
 	</ul>

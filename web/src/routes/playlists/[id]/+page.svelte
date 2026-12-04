@@ -5,6 +5,7 @@
 	import { collection, opened, playables } from '$lib/adding.svelte';
 	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
+	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import PlaylistDetailsDialog, {
 		type PlaylistDetails
@@ -233,7 +234,16 @@
 		>
 			<Icon name="trash" size={16} />
 		</button>
-		{#if tracks.length}<AddToPlaylistButton what={adding} />{/if}
+		<DownloadButton
+			as="button"
+			kind="playlist"
+			library={data.lib}
+			id={playlist.id}
+			label={adding.label}
+		/>
+		{#if tracks.length}
+			<AddToPlaylistButton what={adding} pin={{ kind: 'playlist', id: playlist.id }} />
+		{/if}
 	{/snippet}
 </DetailHeader>
 
