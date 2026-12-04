@@ -11,9 +11,8 @@ import type { Kind } from './kinds';
  * The version of what tabs say to each other. Every message carries it, and a tab ignores a
  * message of another version, which an older or newer build of the app left open sends: its
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
- * across versions, so two builds never open the pool together. Raised to 3 for the downloads'
- * asks, to 4 for the `extras` ask, to 5 for `pinsGone`, to 6 for the budget and the shape of
- * `paused`, to 7 for the sign-out's `keep`, and to 8 for `streaming`.
+ * across versions, so two builds never open the pool together. Raised by one whenever an ask
+ * or a message between tabs is added or changes shape.
  */
 export const PROTOCOL = 8;
 
