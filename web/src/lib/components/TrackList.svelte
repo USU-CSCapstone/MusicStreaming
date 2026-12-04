@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { type Snippet, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -53,7 +53,8 @@
 		onremove,
 		onmove,
 		filter,
-		onfilter
+		onfilter,
+		detail
 	}: {
 		tracks: TrackSummary[];
 		/**
@@ -104,6 +105,11 @@
 		filter?: TagFilter;
 		/** The filter as the user changed it. */
 		onfilter?: (filter: TagFilter) => void;
+		/**
+		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
+		 * search found it by.
+		 */
+		detail?: Snippet<[number]>;
 	} = $props();
 
 	// The filter as its controls show it: one just chosen shows before its load finishes.
@@ -755,6 +761,7 @@
 					>
 						<Icon name="more" size={18} />
 					</button>
+					{#if detail}<div class="detail">{@render detail(i)}</div>{/if}
 				</li>
 			{/each}
 			{#if drag?.started && drag.gap !== null}
@@ -861,6 +868,14 @@
 
 	.album .track {
 		min-height: 52px;
+	}
+
+	/* A row's own line below the rest, from the title to the row's end, in every layout. */
+	.detail {
+		grid-row: 3;
+		grid-column: title-start / -1;
+		min-width: 0;
+		padding-block-end: var(--space-1);
 	}
 
 	/* Only where every column has its heading; narrower lists sort from a menu instead. */

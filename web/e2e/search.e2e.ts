@@ -368,11 +368,13 @@ test('a line of a song’s lyrics finds it, shown among its words, and plays it'
 		});
 	await expect(lyrics.getByRole('listitem')).toHaveCount(1);
 	await expect(lyrics.getByRole('listitem')).toHaveText(
-		/Signal Part 1\s*Aurora Lane\s*First line of the song\s*Second line of the song/
+		/Signal Part 1\s*Aurora Lane[\s\S]*First line of the song\s*Second line of the song/
 	);
+	// As a song's row, with all a song's row does.
+	await expect(lyrics.getByRole('button', { name: 'Actions for Signal Part 1' })).toBeVisible();
 
 	// Played, the song plays, and the search is kept.
-	await lyrics.getByRole('button', { name: 'Play Signal Part 1' }).click();
+	await lyrics.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
 	await expect
 		.poll(searches)
