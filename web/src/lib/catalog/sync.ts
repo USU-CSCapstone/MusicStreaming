@@ -18,6 +18,7 @@ import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
 import { ALL, collect, told, type Kind } from './kinds';
 import type { LibraryState } from './protocol';
+import { onlyOnServer } from './server-only';
 
 /** The page size asked of both feeds: the API's largest. */
 const PAGE = 1000;
@@ -164,12 +165,12 @@ export type Options = {
 const INDEX_SPACING = 10;
 
 /**
- * Whether the query `name` reads the search index: a search, a section of one, or a recipe that
- * starts from one.
+ * Whether the query `name` reads the search index: a search, a section of one but lyrics, which a
+ * device answers empty, or a recipe that starts from one.
  */
 const usesIndex = (name: string, params: object) =>
 	name === 'search' ||
-	name === 'searchSection' ||
+	(name === 'searchSection' && !onlyOnServer(name, params)) ||
 	(name === 'resolveRecipe' &&
 		(params as { recipe?: { type?: string } }).recipe?.type === 'search');
 
