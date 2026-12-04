@@ -6,7 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { view } from '$lib/adding.svelte';
 	import { searchSection } from '$lib/api/client';
-	import type { LyricMatch, PlayContext } from '$lib/api/types';
+	import type { LyricMatch, PlayContext, SearchSectionType } from '$lib/api/types';
 	import { resultCard } from '$lib/cards';
 	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import CollectionView from '$lib/components/CollectionView.svelte';
@@ -23,7 +23,7 @@
 	import type { Selected } from '$lib/recent';
 	import { searchRecipe, type PlayFrom } from '$lib/queue';
 	import { HELD, scopeParams } from '$lib/search-scope';
-	import { LYRICS_TAB, SEARCH_TABS, tabHref, tabLabel, type Tab } from '$lib/search-tabs';
+	import { tabHref, tabLabel, type Tab } from '$lib/search-tabs';
 	import { currentSort, showSorted } from '$lib/sort-url';
 	import { FIELDS, serverSort } from '$lib/sorting';
 	import { sortTracks } from '$lib/track-sort';
@@ -92,13 +92,13 @@
 	const tagTypes = $derived(data.tagTypes ?? []);
 	const looking = $derived(tabLabel(data.tab, tagTypes)?.toLowerCase() ?? 'music');
 
-	/** The tab that holds every match of `section`, which on All it leads to. */
-	function tabOf(section: { type: string; tagType?: string }): Tab | undefined {
-		if (section.type === 'tags')
-			return section.tagType ? { type: 'tags', tagType: section.tagType } : undefined;
-		if (section.type === LYRICS_TAB.type) return { type: LYRICS_TAB.type };
-		const found = SEARCH_TABS.find((t) => t.type === section.type);
-		return found && { type: found.type };
+	/**
+	 * The tab that holds every match of `section`, which on All it leads to: its own, as every
+	 * section is a tab, the tags' of its type of tag.
+	 */
+	function tabOf(section: { type: SearchSectionType; tagType?: string }): Tab | undefined {
+		if (section.type !== 'tags') return { type: section.type };
+		return section.tagType ? { type: 'tags', tagType: section.tagType } : undefined;
 	}
 	// Songs come in match order; sorted, they play as shown (`requirements/conventions.md` §4.1).
 	// All sorts the few it shows itself; the Songs tab's come sorted by the server.

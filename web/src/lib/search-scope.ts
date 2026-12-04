@@ -6,7 +6,7 @@
 
 import { ApiError, getAlbum, getArtist, getPlaylist, getTag } from './api/client';
 import { albumTitle, artistName } from './format';
-import type { SearchTab } from './search-tabs';
+import type { SearchSectionType } from './api/types';
 
 /** The kinds of container, as `within` names them. */
 export type ContainerKind = 'album' | 'artist' | 'playlist' | 'tag';
@@ -37,7 +37,7 @@ export function containerOf(routeId: string | null, params: Record<string, strin
  * their songs, an artist their albums and songs, and a tag the albums, artists and songs that
  * carry it, and each its songs' lyrics. A tab of anything else would always be empty.
  */
-export const HELD: Record<ContainerKind, SearchTab[]> = {
+export const HELD: Record<ContainerKind, SearchSectionType[]> = {
 	album: ['tracks', 'lyrics'],
 	artist: ['albums', 'tracks', 'lyrics'],
 	playlist: ['tracks', 'lyrics'],
