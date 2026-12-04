@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
-import { activeQueue, observe } from './observe';
+import { activeQueue, distinctStarts, observe } from './observe';
 import { setupOwner, type Server } from './server';
 import { expect, login, test } from './test';
 
@@ -46,13 +46,14 @@ test('the top result plays a song or an album from where it stands, and keeps th
 	await expect(player(page).getByText('Signal Remix')).toBeVisible();
 	// The queue starts from the search's songs at the song, by the search's recipe, and the
 	// server has it.
-	await expect.poll(() => sent.starts.length).toBe(1);
-	expect(sent.starts[0]).toMatchObject({
+	await expect.poll(() => distinctStarts(sent).length).toBe(1);
+	const [song] = distinctStarts(sent);
+	expect(song).toMatchObject({
 		context: { type: 'search', query: 'signal remix', section: 'tracks' },
 		source: { recipe: { type: 'search', q: 'signal remix' } },
 		startTrackId: server.ids.tracks['Signal Remix']
 	});
-	await expect.poll(() => activeQueue(server)).toBe(sent.starts[0].queueId);
+	await expect.poll(() => activeQueue(server)).toBe(song.queueId);
 	await expect
 		.poll(searches)
 		.toEqual([['signal remix', { type: 'track', id: server.ids.tracks['Signal Remix'] }]]);
@@ -62,13 +63,15 @@ test('the top result plays a song or an album from where it stands, and keeps th
 	await top.getByRole('button', { name: 'Play Hearth' }).click();
 	// The album plays from its first song, as its page's Play does, by the album's recipe.
 	await expect(player(page).getByText('Kindling')).toBeVisible();
-	await expect.poll(() => sent.starts.length).toBe(2);
-	expect(sent.starts[1]).toMatchObject({
+	// The song's start may be sent again by the page reloaded before it heard it was taken.
+	await expect.poll(() => distinctStarts(sent).length).toBe(2);
+	const album = distinctStarts(sent).find((start) => start.queueId !== song.queueId);
+	expect(album).toMatchObject({
 		context: { type: 'album', id: server.ids.albums.Hearth },
 		source: { recipe: { type: 'album', albumId: server.ids.albums.Hearth } },
 		startTrackId: server.ids.tracks.Kindling
 	});
-	await expect.poll(() => activeQueue(server)).toBe(sent.starts[1].queueId);
+	await expect.poll(() => activeQueue(server)).toBe(album?.queueId);
 	await expect
 		.poll(async () => (await searches())[0])
 		.toEqual(['hearth', { type: 'album', id: server.ids.albums.Hearth }]);

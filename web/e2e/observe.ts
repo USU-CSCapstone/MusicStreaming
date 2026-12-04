@@ -36,6 +36,15 @@ export function observe(page: Page) {
 	return sent;
 }
 
+/**
+ * Each queue start `sent` posted, once, in the order first sent. A page reloaded before its
+ * sender heard that a start was taken sends it again, with the same `queueId`, which the server
+ * applies once.
+ */
+export const distinctStarts = (sent: { starts: StartQueue[] }) => [
+	...new Map(sent.starts.map((start) => [start.queueId, start])).values()
+];
+
 /** The ID of the account's active queue, or null before it has one. */
 export const activeQueue = (server: Server) =>
 	server.api('/me/queue').then(
