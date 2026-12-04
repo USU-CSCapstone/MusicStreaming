@@ -131,11 +131,11 @@ const available = () =>
 	typeof navigator.locks !== 'undefined';
 
 /**
- * The browser's: IndexedDB and Web Locks; memory where it has none, which keeps nothing past the
- * page.
+ * The browser's: IndexedDB and Web Locks; memory, which keeps nothing past the page, where it has
+ * none, or where nothing may be `kept`, as on a device not claimed for the account.
  */
-export function browserEnv(): Env {
-	if (!available()) return fallback;
+export function browserEnv(kept = true): Env {
+	if (!kept || !available()) return fallback;
 	return {
 		open: (user) => new IdbPort(user),
 		tryLock: (name, run) =>
@@ -144,7 +144,7 @@ export function browserEnv(): Env {
 			)
 	};
 }
-/** The one memory environment every `browserEnv()` without IndexedDB or Web Locks shares. */
+/** The one memory environment every `browserEnv()` that keeps nothing shares. */
 const fallback = memoryEnv();
 
 /**
@@ -350,16 +350,16 @@ function tellToClose(user: string) {
 }
 
 /**
- * Deletes the database `name`, telling the tabs again if one holds it open; gives up waiting after
- * `CALL_MS`, when the deletion stays queued until they let go.
+ * Deletes the database `name`, telling the tabs again if one holds it open, and resolves whether it
+ * is gone: false on an error, or after `CALL_MS`, when the deletion stays queued until they let go.
  */
-function deleteDatabase(name: string, user: string): Promise<void> {
+function deleteDatabase(name: string, user: string): Promise<boolean> {
 	return new Promise((resolve) => {
-		const timer = setTimeout(resolve, CALL_MS);
+		const timer = setTimeout(() => resolve(false), CALL_MS);
 		const request = indexedDB.deleteDatabase(name);
-		request.onsuccess = request.onerror = () => {
+		request.onsuccess = request.onerror = (event) => {
 			clearTimeout(timer);
-			resolve();
+			resolve(event.type === 'success');
 		};
 		request.onblocked = () => tellToClose(user);
 	});
@@ -367,11 +367,12 @@ function deleteDatabase(name: string, user: string): Promise<void> {
 
 /**
  * Deletes the databases of `users` and of any other user this browser has one for, after telling
- * every tab to close its connection and stop writing. A deletion a tab blocks is queued behind
- * it, so nothing is read from a database that was to be wiped. The sync framework's `wipe`.
+ * every tab to close its connection and stop writing, and resolves whether every one is gone. A
+ * deletion a tab blocks is queued behind it, so nothing is read from a database that was to be
+ * wiped. The sync framework's `wipe`.
  */
-export async function wipeDatabases(users: Iterable<string>) {
-	if (typeof indexedDB === 'undefined') return;
+export async function wipeDatabases(users: Iterable<string>): Promise<boolean> {
+	if (typeof indexedDB === 'undefined') return true;
 	const names = new Set([...users].map(databaseName));
 	try {
 		for (const { name } of (await indexedDB.databases?.()) ?? [])
@@ -379,15 +380,16 @@ export async function wipeDatabases(users: Iterable<string>) {
 	} catch {
 		// A browser that cannot list databases wipes the ones it knows.
 	}
-	await Promise.all(
+	const deleted = await Promise.all(
 		[...names].map(async (name) => {
 			const user = name.slice(PREFIX.length);
 			tellToClose(user);
 			// A tick for the tabs to hear it before the deletion asks them.
 			await new Promise((resolve) => setTimeout(resolve));
-			await deleteDatabase(name, user);
+			return deleteDatabase(name, user);
 		})
 	);
+	return deleted.every(Boolean);
 }
 
 /** The channel on which `user`'s database hears that it is wiped. */

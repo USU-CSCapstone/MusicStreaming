@@ -124,13 +124,17 @@ export async function keptImageUrl(user: string, url: string): Promise<string | 
 
 /**
  * Deletes every account's kept images: the next person to sign in must not see the last one's art.
+ * Resolves whether they are gone; a browser without Cache Storage kept none.
  */
-export async function clearImageCache() {
+export async function clearImageCache(): Promise<boolean> {
+	if (typeof caches === 'undefined') return true;
 	try {
 		for (const name of await caches.keys())
 			if (name.startsWith(IMAGE_PREFIX)) await caches.delete(name);
+		return true;
 	} catch (error) {
 		console.error(error);
+		return false;
 	}
 }
 

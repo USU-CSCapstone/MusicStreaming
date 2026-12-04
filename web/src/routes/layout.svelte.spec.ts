@@ -70,6 +70,7 @@ vi.mock('$app/state', () => ({
 import { connectivity } from '$lib/connectivity.svelte';
 import { deviceBudget } from '$lib/downloads/device-budget.svelte';
 import { playback } from '$lib/playback.svelte';
+import { sender } from '$lib/sync/sender';
 import Layout from './+layout.svelte';
 
 const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
@@ -85,6 +86,78 @@ describe('the app layout', () => {
 		expect(catalog.disconnect).toHaveBeenCalled();
 		expect(catalog.signOut).not.toHaveBeenCalled();
 		expect(catalog.connect).not.toHaveBeenCalled();
+	});
+
+	it('keeps and connects nothing of a session on a device it could not claim, and still takes its changes to send', async () => {
+		route.id = '/';
+		catalog.connect.mockClear();
+		queue.connect.mockClear();
+		told.mockClear();
+		await render(Layout, {
+			data: {
+				me: { id: '975' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: false
+			},
+			children
+		} as never);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(catalog.connect).not.toHaveBeenCalled();
+		expect(queue.connect).not.toHaveBeenCalled();
+		expect(told).not.toHaveBeenCalled();
+		// A change is taken to send, from memory: no log of the account is opened on the device.
+		expect(sender.enqueue('play', { playId: 'p' } as never, { now: false })?.key).toBeTruthy();
+		// Once the change is written, it is in no database.
+		await sender.idle();
+		expect(await sender.pending()).toBe(1);
+		const logs = (await indexedDB.databases()).map((db) => db.name);
+		expect(logs).not.toContain('jewelcase-outbox-975');
+	});
+
+	it('keeps the changes of a session on a device claimed for it in the device’s log', async () => {
+		route.id = '/';
+		await render(Layout, {
+			data: {
+				me: { id: '976' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
+			children
+		} as never);
+		onTestFinished(() => void indexedDB.deleteDatabase('jewelcase-outbox-976'));
+
+		expect(sender.enqueue('play', { playId: 'p' } as never, { now: false })?.key).toBeTruthy();
+		await vi.waitFor(async () =>
+			expect((await indexedDB.databases()).map((db) => db.name)).toContain('jewelcase-outbox-976')
+		);
+	});
+
+	it('builds no search index on a device it could not claim, offline', async () => {
+		route.id = '/';
+		catalog.prepareIndex.mockClear();
+		connectivity.setWorkOffline(true);
+		onTestFinished(() => {
+			connectivity.setWorkOffline(false);
+			player.stopStreaming.mockClear();
+		});
+		await render(Layout, {
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: false
+			},
+			children
+		} as never);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(catalog.prepareIndex).not.toHaveBeenCalled();
 	});
 
 	it.each(['/invite', '/reset'])(
@@ -139,7 +212,13 @@ describe('the app layout', () => {
 		queue.connect.mockImplementation(() => void connectivity.workOffline);
 		try {
 			await render(Layout, {
-				data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+				data: {
+					me: { id: '1' },
+					library: { id: '7' },
+					libraries: ['7'],
+					tagTypes: [],
+					claimed: true
+				},
 				children
 			} as never);
 			await vi.waitFor(() => expect(catalog.connect).toHaveBeenCalled());
@@ -167,7 +246,13 @@ describe('the app layout', () => {
 	it('keeps the catalog connected when the load runs again for the same account', async () => {
 		route.id = '/';
 		const shown = await render(Layout, {
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		await vi.waitFor(() => expect(catalog.connect).toHaveBeenCalled());
@@ -176,7 +261,7 @@ describe('the app layout', () => {
 
 		// As `invalidateAll` does: the same account, read again.
 		await shown.rerender({
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] }
+			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [], claimed: true }
 		} as never);
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(catalog.disconnect).not.toHaveBeenCalled();
@@ -187,7 +272,13 @@ describe('the app layout', () => {
 		route.id = '/';
 		const { realtime } = await import('$lib/realtime.svelte');
 		const shown = await render(Layout, {
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		await vi.waitFor(() => expect(realtime.start).toHaveBeenCalled());
@@ -197,7 +288,7 @@ describe('the app layout', () => {
 		// As `invalidateAll` does, which a connection saying hello may run: a new connection each
 		// time would say hello again.
 		await shown.rerender({
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] }
+			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [], claimed: true }
 		} as never);
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(realtime.stop).not.toHaveBeenCalled();
@@ -218,7 +309,13 @@ describe('the app layout', () => {
 		const errors = vi.spyOn(console, 'error');
 		try {
 			await render(Layout, {
-				data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+				data: {
+					me: { id: '1' },
+					library: { id: '7' },
+					libraries: ['7'],
+					tagTypes: [],
+					claimed: true
+				},
 				children
 			} as never);
 			await vi.waitFor(() => expect(playback.devices).toHaveLength(1));
@@ -236,7 +333,13 @@ describe('the app layout', () => {
 	it('has the search index of the library on screen built once the app is offline, and not before', async () => {
 		route.id = '/';
 		await render(Layout, {
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		await vi.waitFor(() => expect(catalog.connect).toHaveBeenCalled());
@@ -250,7 +353,13 @@ describe('the app layout', () => {
 	it('has it built only once a lost connection stays lost, not for a moment’s drop such as a server restart', async () => {
 		route.id = '/';
 		await render(Layout, {
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		catalog.prepareIndex.mockClear();
@@ -276,7 +385,13 @@ describe('the app layout', () => {
 	it('has it built at once when the browser loses its network, though the connection was already lost', async () => {
 		route.id = '/';
 		await render(Layout, {
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		catalog.prepareIndex.mockClear();
@@ -300,7 +415,13 @@ describe('the app layout', () => {
 	it('runs the root load again once when the account’s access changes', async () => {
 		route.id = '/';
 		await render(Layout, {
-			data: { me: { id: '1' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		await vi.waitFor(() => expect(catalog.connect).toHaveBeenCalled());
@@ -314,7 +435,13 @@ describe('the app layout', () => {
 	it('keeps the page as loaded at a connection that finds the account and its library as they were', async () => {
 		route.id = '/';
 		await render(Layout, {
-			data: { me: { id: '1', role: 'user' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1', role: 'user' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		await vi.waitFor(() => expect(catalog.connect).toHaveBeenCalled());
@@ -333,7 +460,13 @@ describe('the app layout', () => {
 	it('runs the root load again at a connection that finds the role or the library changed', async () => {
 		route.id = '/';
 		await render(Layout, {
-			data: { me: { id: '1', role: 'user' }, library: { id: '7' }, libraries: ['7'], tagTypes: [] },
+			data: {
+				me: { id: '1', role: 'user' },
+				library: { id: '7' },
+				libraries: ['7'],
+				tagTypes: [],
+				claimed: true
+			},
 			children
 		} as never);
 		await vi.waitFor(() => expect(catalog.connect).toHaveBeenCalled());
@@ -355,7 +488,12 @@ describe('the app layout', () => {
 
 	it('tells the service worker the libraries listed at load, at every load, and when a connection finds them changed', async () => {
 		route.id = '/';
-		const data = { me: { id: '1', role: 'user' }, library: { id: '7' }, tagTypes: [] };
+		const data = {
+			me: { id: '1', role: 'user' },
+			library: { id: '7' },
+			tagTypes: [],
+			claimed: true
+		};
 		const view = await render(Layout, { data: { ...data, libraries: ['7'] }, children } as never);
 		await vi.waitFor(() => expect(told).toHaveBeenLastCalledWith('1', ['7']));
 

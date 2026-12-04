@@ -10,12 +10,16 @@ const cacheName = (user: string) => `${PREFIX}${user}`;
 
 /**
  * Deletes every account's kept lists: the next person to sign in must not see the last one's queue.
+ * Resolves whether they are gone; a browser without Cache Storage kept none.
  */
-export async function clearQueueLists() {
+export async function clearQueueLists(): Promise<boolean> {
+	if (typeof caches === 'undefined') return true;
 	try {
 		for (const name of await caches.keys()) if (name.startsWith(PREFIX)) await caches.delete(name);
+		return true;
 	} catch (error) {
 		console.error(error);
+		return false;
 	}
 }
 

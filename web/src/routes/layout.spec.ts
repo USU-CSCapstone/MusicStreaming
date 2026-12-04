@@ -8,7 +8,10 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('$lib/api/client', () => api);
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-const catalog = vi.hoisted(() => ({ signOut: vi.fn(async () => {}) }));
+const catalog = vi.hoisted(() => ({
+	signOut: vi.fn(async () => true),
+	finishWipe: vi.fn(async () => true)
+}));
 vi.mock('$lib/catalog/client.svelte', () => ({ catalog }));
 const kept = vi.hoisted(() => ({
 	owner: null as string | null,
@@ -38,7 +41,8 @@ beforeEach(() => {
 	kept.pending = false;
 	for (const mock of [api.getMe, api.listLibraries, api.listTagTypes]) mock.mockReset();
 	api.listLibraries.mockResolvedValue({ items: [] });
-	catalog.signOut.mockClear();
+	catalog.signOut.mockReset().mockResolvedValue(true);
+	catalog.finishWipe.mockReset().mockResolvedValue(true);
 	kept.claim.mockClear();
 	kept.remember.mockClear();
 	logout.finishLogout.mockClear();
@@ -61,7 +65,54 @@ describe('the app layout load', () => {
 		await expect(loadAt('/albums')).rejects.toMatchObject({ status: 307, location: '/login' });
 		expect(api.getMe).not.toHaveBeenCalled();
 		expect(logout.finishLogout).toHaveBeenCalledTimes(2);
-		expect(catalog.signOut).toHaveBeenCalled();
+		// The logout's wipe is finished as at every load, and not run again.
+		expect(catalog.finishWipe).toHaveBeenCalledTimes(2);
+		expect(catalog.signOut).not.toHaveBeenCalled();
+	});
+
+	it.each(['/login', '/invite', '/reset', '/albums'])(
+		'finishes a wipe still owed at the head of the load of %s',
+		async (route) => {
+			api.getMe.mockRejectedValue(new Error('unauthenticated'));
+			await loadAt(route).catch(() => {});
+			expect(catalog.finishWipe).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it('claims the device only once an owed wipe is finished', async () => {
+		api.getMe.mockResolvedValue({ id: '2' });
+		const order: string[] = [];
+		catalog.finishWipe.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve));
+			order.push('wiped');
+			return true;
+		});
+		kept.claim.mockImplementation(() => void order.push('claimed'));
+		await expect(loadAt('/')).resolves.toMatchObject({ claimed: true });
+		expect(order).toEqual(['wiped', 'claimed']);
+	});
+
+	it('adopts no one while an owed wipe cannot finish, and serves the session from the server', async () => {
+		api.getMe.mockResolvedValue({ id: '2' });
+		api.listLibraries.mockResolvedValue({ items: [{ id: '7' }] });
+		api.listTagTypes.mockResolvedValue([]);
+		catalog.finishWipe.mockResolvedValue(false);
+		await expect(loadAt('/')).resolves.toMatchObject({
+			me: { id: '2' },
+			library: { id: '7' },
+			claimed: false
+		});
+		expect(kept.claim).not.toHaveBeenCalled();
+		expect(catalog.signOut).not.toHaveBeenCalled();
+	});
+
+	it('claims nothing where the wipe of another account’s data does not finish', async () => {
+		kept.owner = '1';
+		api.getMe.mockResolvedValue({ id: '2' });
+		catalog.signOut.mockResolvedValue(false);
+		await expect(loadAt('/')).resolves.toMatchObject({ claimed: false });
+		expect(kept.claim).not.toHaveBeenCalled();
+		expect(kept.remember).not.toHaveBeenCalled();
 	});
 
 	it.each(['/invite', '/reset'])(
@@ -72,7 +123,8 @@ describe('the app layout load', () => {
 				me: null,
 				library: null,
 				libraries: [],
-				tagTypes: []
+				tagTypes: [],
+				claimed: false
 			});
 			expect(api.getMe).not.toHaveBeenCalled();
 			expect(catalog.signOut).not.toHaveBeenCalled();
@@ -94,7 +146,7 @@ describe('the app layout load', () => {
 		kept.owner = '1';
 		api.getMe.mockResolvedValue({ id: '2' });
 		const order: string[] = [];
-		catalog.signOut.mockImplementation(async () => void order.push('wiped'));
+		catalog.signOut.mockImplementation(async () => (order.push('wiped'), true));
 		api.listLibraries.mockImplementation(async () => (order.push('libraries'), { items: [] }));
 
 		await loadAt('/');
