@@ -456,6 +456,10 @@ mod tests {
         assert_eq!(lifted(&tracks, "othr sid"), [(2, 0), (1, 0)]);
         // An earlier word is whole, in the phrase as in the line.
         assert_eq!(lifted(&tracks, "oth side"), []);
+        // And in step two too: "dream" is no prefix of "dreamers" there, so line 1 is no phrase.
+        let tracks = [(1, vec!["on dreams", "dreamers on"])];
+        assert_eq!(find(&LyricIndex::build(tracks.clone()), "dream on"), [(1, 0)]);
+        assert_eq!(lifted(&tracks, "dream on"), [(1, 0)]);
     }
 
     #[test]
