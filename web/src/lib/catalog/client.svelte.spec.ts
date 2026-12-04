@@ -3,14 +3,18 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
 import { deviceBudget } from '$lib/downloads/device-budget.svelte';
+import { clearImageCache } from '$lib/image-cache';
 import {
+	WIPE_OWED,
 	deviceLibraries,
 	rememberDevice,
 	rememberPlayback,
-	reclaimedDevice
+	reclaimedDevice,
+	setWipeOwed
 } from '$lib/last-known';
+import { clearQueueLists } from '$lib/queue/lists';
 import { toaster } from '$lib/toast.svelte';
-import { IdbPort } from '$lib/sync/store';
+import { IdbPort, wipeDatabases } from '$lib/sync/store';
 import { CatalogClient } from './client.svelte';
 import { FakeClock } from './fake-clock';
 import {
@@ -45,6 +49,7 @@ class FakeWorker {
 			stalled: boolean;
 			slow: boolean;
 			mute: boolean;
+			fail: boolean;
 			libraries: Record<string, LibraryState>;
 			/**
 			 * The libraries it says it found a file for; by default those it holds, and none said when
@@ -69,7 +74,11 @@ class FakeWorker {
 			this.say({ type: 'answer', id: message.id, result: this.flags.busy ? '1' : '' });
 		else if (message.type === 'pause') this.say({ type: 'paused' });
 		else if (message.type === 'signOut' && !this.flags.mute)
-			this.say({ type: 'answer', id: message.id, result: '' });
+			this.say(
+				this.flags.fail
+					? { type: 'answer', id: message.id, error: 'the catalog is not running' }
+					: { type: 'answer', id: message.id, result: '' }
+			);
 		else if (message.type === 'download')
 			this.say({ type: 'answer', id: message.id, result: JSON.stringify(message.request) });
 		else if (message.type === 'query' && !this.silent())
@@ -131,6 +140,7 @@ function browser() {
 		stalled: false,
 		slow: false,
 		mute: false,
+		fail: false,
 		libraries: HERE,
 		found: undefined as string[] | null | undefined
 	};
@@ -1765,5 +1775,267 @@ describe('the downloads asks', () => {
 		await vi.waitFor(() => expect(client.onDevice('1')).toBe(true));
 		expect(client.progress).toBeNull();
 		client.disconnect();
+	});
+});
+
+describe('a wipe owed', () => {
+	/** The marker of a wipe not yet whole, as kept. */
+	const owed = () => localStorage.getItem(WIPE_OWED);
+
+	/** Leaves user `user`'s log with one unsent change, its images and its queue lists. */
+	async function leave(user: string) {
+		const port = new IdbPort(user);
+		await port.put('mutations', { key: 'p', rev: 'r', owner: 'tab', createdAt: 1, tries: 0 });
+		port.close();
+		await (await caches.open(`images-${user}`)).put('/a', new Response('jpeg'));
+		await (await caches.open(`queue-lists-${user}`)).put('/b', new Response('{}'));
+	}
+
+	/** Whether anything of user `user`'s log, images or queue lists is on the device. */
+	async function left(user: string) {
+		const logs = (await indexedDB.databases()).map((db) => db.name);
+		return {
+			log: logs.includes(`jewelcase-outbox-${user}`),
+			images: await caches.has(`images-${user}`),
+			lists: await caches.has(`queue-lists-${user}`)
+		};
+	}
+	const nothing = { log: false, images: false, lists: false };
+
+	/**
+	 * Calls `path` of a new catalog sync harness (`fake-worker.ts`) with `args`, and stops it, which
+	 * lets go of the pool.
+	 */
+	async function harness(path: string, ...args: unknown[]) {
+		const worker = new Worker(new URL('./fake-worker.ts', import.meta.url), { type: 'module' });
+		try {
+			return await new Promise<unknown>((resolve, reject) => {
+				worker.onmessage = ({ data }) =>
+					data.error === undefined ? resolve(data.result) : reject(new Error(data.error));
+				worker.postMessage({ id: 1, path, args });
+			});
+		} finally {
+			worker.terminate();
+		}
+	}
+
+	it('is marked before the session is forgotten, and taken down once the wipe is whole', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const out = browser().tab('a').client.signOut();
+		expect(owed()).toBe('all');
+		expect(localStorage.getItem('jewelcase-owner')).toBeNull();
+		expect(await out).toBe(true);
+		expect(owed()).toBeNull();
+	});
+
+	it('stays where the worker answers the wipe with an error', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.fail = true;
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		onTestFinished(() => void vi.restoreAllMocks());
+		expect(await b.tab('a').client.signOut()).toBe(false);
+		expect(owed()).toBe('all');
+	});
+
+	it('stays where the sync log cannot be deleted', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		await leave('1');
+		const real = indexedDB.deleteDatabase.bind(indexedDB);
+		const refused = vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation((name) => {
+			if (!name.startsWith('jewelcase-outbox-')) return real(name);
+			const request = {} as IDBOpenDBRequest;
+			queueMicrotask(() => request.onerror?.(new Event('error')));
+			return request;
+		});
+		onTestFinished(() => refused.mockRestore());
+		expect(await browser().tab('a').client.signOut()).toBe(false);
+		expect(owed()).toBe('all');
+	});
+
+	it('stays while the owner tab does not answer the first ask, and is done when it answers the next', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		const owner = b.tab('owner');
+		owner.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		b.flags.mute = true;
+		const out = b.tab('other').client.signOut();
+		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('signOut'));
+		// The owner stays silent past the ask's wait, then answers the next ask.
+		await b.clock.advance(3_100);
+		b.flags.mute = false;
+		await vi.waitFor(() =>
+			expect(types(owner.workers[0]).filter((type) => type === 'signOut')).toHaveLength(2)
+		);
+		expect(await out).toBe(true);
+		expect(owed()).toBeNull();
+		owner.client.disconnect();
+	});
+
+	it('is not marked by a second sign-out of a session already ended', async () => {
+		const b = browser();
+		b.flags.mute = true;
+		const out = b.tab('a').client.signOut();
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		expect(owed()).toBeNull();
+	});
+
+	it('stays while the worker never answers, and the next client finishes it', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.mute = true;
+		const out = b.tab('a').client.signOut();
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		expect(owed()).toBe('all');
+
+		// The page closed before the rest was deleted.
+		await leave('1');
+		const next = browser();
+		const { client, workers } = next.tab('a');
+		expect(await client.finishWipe()).toBe(true);
+		expect(types(workers[0])).toEqual(['init', 'signOut']);
+		expect(await left('1')).toEqual(nothing);
+		expect(owed()).toBeNull();
+	});
+
+	it.each([
+		['the sync log', null],
+		['the image cache', 'images-'],
+		['the lists', 'queue-lists-']
+	])('stays where %s is not deleted', async (_, cache) => {
+		localStorage.setItem('jewelcase-owner', '1');
+		await leave('1');
+		let stuck: IDBDatabase | undefined;
+		if (!cache)
+			// A connection that ignores the wipe, as a stuck tab's does.
+			stuck = await new Promise<IDBDatabase>((resolve) => {
+				const request = indexedDB.open('jewelcase-outbox-1');
+				request.onsuccess = () => resolve(request.result);
+			});
+		else {
+			const remove = caches.delete.bind(caches);
+			const refused = vi
+				.spyOn(caches, 'delete')
+				.mockImplementation(async (name) =>
+					name.startsWith(cache) ? Promise.reject(new Error('refused')) : remove(name)
+				);
+			onTestFinished(() => refused.mockRestore());
+		}
+		expect(await browser().tab('a').client.signOut()).toBe(false);
+		expect(owed()).toBe('all');
+
+		stuck?.close();
+		vi.restoreAllMocks();
+		expect(await browser().tab('a').client.finishWipe()).toBe(true);
+		expect(await left('1')).toEqual(nothing);
+		expect(owed()).toBeNull();
+	});
+
+	it('still owed at a load that cannot finish it is tried again at the next', async () => {
+		setWipeOwed('all');
+		const b = browser();
+		b.flags.mute = true;
+		const first = b.tab('a').client.finishWipe();
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await first).toBe(false);
+		expect(owed()).toBe('all');
+
+		b.flags.mute = false;
+		expect(await b.tab('b').client.finishWipe()).toBe(true);
+		expect(owed()).toBeNull();
+	});
+
+	it('is finished by one of two tabs that load together, the other finding it done', async () => {
+		setWipeOwed('all');
+		const b = browser();
+		const tabs = [b.tab('a'), b.tab('b')];
+		const finished = await Promise.all(tabs.map((tab) => tab.client.finishWipe()));
+		expect(finished).toEqual([true, true]);
+		expect(owed()).toBeNull();
+		// One wipe: a second would delete what the first tab went on to keep for its session.
+		const asked = tabs.flatMap((tab) => tab.workers.flatMap(types));
+		expect(asked.filter((type) => type === 'signOut')).toHaveLength(1);
+	});
+
+	it('is finished after a sign-out under way in the same tab, and only if that one fell short', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.mute = true;
+		const { client, workers } = b.tab('a');
+		const out = client.signOut();
+		const finished = client.finishWipe();
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		b.flags.mute = false;
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		expect(await finished).toBe(true);
+		expect(workers).toHaveLength(2);
+		expect(owed()).toBeNull();
+		// A sign-out that was whole leaves nothing to finish.
+		localStorage.setItem('jewelcase-owner', '1');
+		const whole = client.signOut();
+		expect(await client.finishWipe()).toBe(true);
+		expect(await whole).toBe(true);
+		expect(workers).toHaveLength(3);
+	});
+
+	it('found with a session still recorded is finished before that session is used', async () => {
+		// The page closed between marking the wipe and forgetting the session.
+		localStorage.setItem('jewelcase-owner', '1');
+		localStorage.setItem('jewelcase-user:1', '{"me":{"id":"1"}}');
+		rememberPlayback('1', { deviceId: '7' });
+		setWipeOwed('all');
+		await leave('1');
+
+		expect(await browser().tab('a').client.finishWipe()).toBe(true);
+		expect(localStorage.getItem('jewelcase-owner')).toBeNull();
+		expect(localStorage.getItem('jewelcase-user:1')).toBeNull();
+		expect(localStorage.getItem('jewelcase-playback:1')).toBeNull();
+		expect(await left('1')).toEqual(nothing);
+		expect(owed()).toBeNull();
+	});
+
+	it('runs nothing where none is owed', async () => {
+		await leave('1');
+		const { client, workers } = browser().tab('a');
+		expect(await client.finishWipe()).toBe(true);
+		expect(workers).toHaveLength(0);
+		expect(await left('1')).toEqual({ log: true, images: true, lists: true });
+		await wipeDatabases(['1']);
+		await clearImageCache();
+		await clearQueueLists();
+	});
+
+	it('cut short is finished by the real worker, and the next account finds nothing of the first', async () => {
+		const file = 'lib-1-1.db';
+		const download = `download-1-${'a'.repeat(64)}.tmp`;
+		await harness('run', file, ['CREATE TABLE t (a)']);
+		await harness('leaveDownload', download);
+		localStorage.setItem('jewelcase-owner', '1');
+		await leave('1');
+
+		// The worker never answers, so the files stay, and the page closes before the rest goes.
+		const b = browser();
+		b.flags.mute = true;
+		const out = b.tab('a').client.signOut();
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		await leave('1');
+		expect(await harness('files')).toContain(file);
+
+		// The next load, with the app's own worker.
+		const next = new CatalogClient(undefined, `catalog-test-real-${Math.random()}`);
+		expect(await next.finishWipe()).toBe(true);
+		expect(owed()).toBeNull();
+		expect(await harness('files')).toEqual([]);
+		expect(await harness('downloads')).toEqual([]);
+		expect(await left('1')).toEqual(nothing);
 	});
 });
