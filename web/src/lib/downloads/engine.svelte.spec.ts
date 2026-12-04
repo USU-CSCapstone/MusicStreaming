@@ -1745,6 +1745,35 @@ describe('the room the downloads may take', () => {
 		expect((await lastProgress())?.paused).toBeUndefined();
 	});
 
+	it('goes on with the other library once a library lost while the budget holds the queue frees its room', async () => {
+		await sized();
+		await h.api.setLibraries(['1', '2']);
+		await h.api.setPosition('2', 10);
+		await h.api.setFeed('2', [], 10);
+		await h.message({ type: 'accessChanged' });
+		await h.idle();
+		// The fixture's rows are library 1's; library 2's copy is made its own.
+		await h.sql(
+			'2',
+			`UPDATE tracks SET library_id = 2; UPDATE tracks SET file_size = ${AUDIO_BYTES} WHERE id IN (1001, 1003); UPDATE albums SET library_id = 2 WHERE id = 101; UPDATE artists SET image_id = NULL`
+		);
+		await h.setBudget(2 * AUDIO_BYTES + 20_000);
+		await h.pinAsk('2', 'album', '101');
+		await h.idle();
+		await until(async () =>
+			Object.values(await h.downloadRows('2')).every((row) => row.state === 'done')
+		);
+		await h.pinAsk('1', 'album', '101');
+		await h.idle();
+		expect((await lastProgress())?.paused?.reason).toBe('budget');
+
+		await h.api.setLibraries(['1']);
+		await h.message({ type: 'accessChanged' });
+		await until(all('done'));
+		await h.idle();
+		expect((await lastProgress())?.paused).toBeUndefined();
+	});
+
 	it('removes nothing wanted to make room', async () => {
 		await sized();
 		await h.setBudget(AUDIO_BYTES);
