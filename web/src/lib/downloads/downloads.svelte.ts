@@ -4,10 +4,8 @@
 
 import type { Lyrics, Waveform } from '$lib/api/types';
 import { catalog } from '$lib/catalog/client.svelte';
+import type { PinKind } from '$lib/catalog/protocol';
 import { toast } from '$lib/toast.svelte';
-
-/** What a pin can be on; a library's pin has the library's own ID. */
-export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
 
 /** A count of downloads and the bytes they hold. */
 type Count = { items: number; bytes: number };
