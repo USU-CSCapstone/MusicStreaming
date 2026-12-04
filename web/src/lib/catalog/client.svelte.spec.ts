@@ -1,12 +1,14 @@
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
 import { deviceBudget } from '$lib/downloads/device-budget.svelte';
-import { clearImageCache } from '$lib/image-cache';
+import { clearImageCache, tellServiceWorker } from '$lib/image-cache';
 import {
 	WIPE_OWED,
+	claim,
 	deviceLibraries,
+	forget,
 	rememberDevice,
 	rememberPlayback,
 	reclaimedDevice,
@@ -14,7 +16,11 @@ import {
 } from '$lib/last-known';
 import { clearQueueLists } from '$lib/queue/lists';
 import { toaster } from '$lib/toast.svelte';
+import { forgetKeys, loadKey } from '$lib/downloads/key';
+import { Realtime, type Revoked } from '$lib/realtime.svelte';
 import { IdbPort, wipeDatabases } from '$lib/sync/store';
+import { artPath } from '$lib/downloads/art';
+import { path } from '$lib/downloads/files';
 import { CatalogClient } from './client.svelte';
 import { FakeClock } from './fake-clock';
 import {
@@ -51,6 +57,8 @@ class FakeWorker {
 			mute: boolean;
 			fail: boolean;
 			libraries: Record<string, LibraryState>;
+			/** Run before a sign-out is answered, as the worker's own work under way is. */
+			beforeSignOut?: () => Promise<unknown>;
 			/**
 			 * The libraries it says it found a file for; by default those it holds, and none said when
 			 * null, as a failed start says.
@@ -74,10 +82,12 @@ class FakeWorker {
 			this.say({ type: 'answer', id: message.id, result: this.flags.busy ? '1' : '' });
 		else if (message.type === 'pause') this.say({ type: 'paused' });
 		else if (message.type === 'signOut' && !this.flags.mute)
-			this.say(
-				this.flags.fail
-					? { type: 'answer', id: message.id, error: 'the catalog is not running' }
-					: { type: 'answer', id: message.id, result: '' }
+			void Promise.resolve(this.flags.beforeSignOut?.()).then(() =>
+				this.say(
+					this.flags.fail
+						? { type: 'answer', id: message.id, error: 'the catalog is not running' }
+						: { type: 'answer', id: message.id, result: '' }
+				)
 			);
 		else if (message.type === 'download')
 			this.say({ type: 'answer', id: message.id, result: JSON.stringify(message.request) });
@@ -142,7 +152,8 @@ function browser() {
 		mute: false,
 		fail: false,
 		libraries: HERE,
-		found: undefined as string[] | null | undefined
+		found: undefined as string[] | null | undefined,
+		beforeSignOut: undefined as (() => Promise<unknown>) | undefined
 	};
 	let hear: (message: RealtimeServerMessage) => void = () => {};
 	/** A realtime connection whose messages the test sends through `hear`. */
@@ -209,6 +220,9 @@ function browser() {
 const types = (worker: FakeWorker) => worker.sent.map((m) => m.type);
 
 describe('CatalogClient', () => {
+	// The device is the account's whose tabs these are, unless a test says otherwise.
+	beforeEach(() => claim('7'));
+
 	it('starts the worker for the account and passes on only the messages that make it pull', async () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
@@ -288,6 +302,7 @@ describe('CatalogClient', () => {
 		const { client, workers } = b.tab('a');
 		client.preconnect('7');
 		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		claim('8');
 		client.connect(b.realtime, '8');
 		await vi.waitFor(() => expect(workers).toHaveLength(2));
 		expect(types(workers[0])).toContain('pause');
@@ -1115,11 +1130,11 @@ describe('CatalogClient', () => {
 		expect(sessionStorage.getItem('jewelcase-discarded')).toBeNull();
 	});
 
-	it('a session ended by a credentials change keeps the device ID for the next login, and any other end keeps none', async () => {
+	it('a session ended by a credentials change or for no reason keeps the device ID for the next login, and any other end keeps none', async () => {
 		for (const [reason, kept] of [
 			['credentials_changed', '7'],
 			['logged_out', null],
-			[undefined, null]
+			[undefined, '7']
 		] as const) {
 			localStorage.setItem('jewelcase-owner', '1');
 			rememberPlayback('1', { deviceId: '7' });
@@ -1223,6 +1238,7 @@ describe('CatalogClient', () => {
 	});
 
 	it('gives an account’s page nothing of another account’s owner', async () => {
+		claim('8');
 		const b = browser();
 		const owner = b.tab('a');
 		owner.client.connect(b.realtime, '8');
@@ -1293,6 +1309,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		const out = client.signOut();
+		claim('8');
 		client.connect(b.realtime, '8');
 		// Shown again while the sign-out is still running: no second way into the election.
 		document.dispatchEvent(new Event('visibilitychange'));
@@ -1318,6 +1335,7 @@ describe('CatalogClient', () => {
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		claim('8');
 		second.client.connect(b.realtime, '8');
 
 		// Refused by the stale owner, or already answered by the next one: never from the old account.
@@ -1344,6 +1362,7 @@ describe('CatalogClient', () => {
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		claim('8');
 		second.client.connect(b.realtime, '8');
 
 		await second.client.query('1', 'listTracks').catch(() => {});
@@ -1353,6 +1372,7 @@ describe('CatalogClient', () => {
 	});
 
 	it('a stale tab’s query is refused and the owner of the session’s account stays owner', async () => {
+		claim('8');
 		const session = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: '8' }));
 		const b = browser();
 		const owner = b.tab('owner');
@@ -1372,6 +1392,7 @@ describe('CatalogClient', () => {
 	});
 
 	it('a stale tab’s index request builds nothing for the owner’s account', async () => {
+		claim('8');
 		const session = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: '8' }));
 		const b = browser();
 		const owner = b.tab('owner');
@@ -1389,6 +1410,54 @@ describe('CatalogClient', () => {
 		owner.client.disconnect();
 		stale.client.disconnect();
 		session.mockRestore();
+	});
+
+	it('a tab of an account that no longer owns the device starts no worker, whose start would delete the owner’s downloads', async () => {
+		claim('2');
+		const b = browser();
+		const { client, workers } = b.tab('stale');
+		client.connect(b.realtime, '1');
+		await flush(b.name);
+		expect(workers).toHaveLength(0);
+		expect((await navigator.locks.query()).held?.filter((l) => l.name === b.name)).toHaveLength(0);
+	});
+
+	it('a tab waiting for the catalog while the device changed hands starts no worker when its turn comes', async () => {
+		const b = browser();
+		const first = b.tab('first');
+		const second = b.tab('second');
+		first.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		second.client.connect(b.realtime, '7');
+		await vi.waitFor(async () => expect(await waiting(b.name)).toBe(1));
+		forget();
+		claim('8');
+		first.client.disconnect();
+		await vi.waitFor(async () => expect(await waiting(b.name)).toBe(0));
+		await flush(b.name);
+		expect(second.workers).toHaveLength(0);
+	});
+
+	it('a tab that missed its sign-out and is shown again leaves the catalog to the account that owns the device', async () => {
+		const b = browser();
+		const stale = b.tab('stale');
+		stale.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(stale.workers[0])).toContain('start'));
+		// The page is put away, and the session ends while it is.
+		dispatchEvent(new Event('pagehide'));
+		await vi.waitFor(() => expect(stale.workers[0].terminated).toBe(true));
+		forget();
+		claim('8');
+		const owner = b.tab('owner');
+		owner.client.connect(b.realtime, '8');
+		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		owner.hide();
+
+		dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+		await flush(b.name);
+		expect(stale.workers).toHaveLength(1);
+		expect(owner.workers[0].terminated).toBe(false);
+		owner.client.disconnect();
 	});
 
 	it('a sign-out the local worker never answers is given up on after the router’s timeout', async () => {
@@ -1509,6 +1578,7 @@ describe('CatalogClient', () => {
 	});
 
 	it('an owner that has to check who the session is makes no request while working offline', async () => {
+		claim('8');
 		const session = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: '8' }));
 		const b = browser();
 		const owner = b.tab('owner');
@@ -1559,6 +1629,8 @@ describe('CatalogClient', () => {
 });
 
 describe('the downloads asks', () => {
+	beforeEach(() => claim('7'));
+
 	/** One of each ask, for the library on the fake devices. */
 	const ASKS: DownloadRequest[] = [
 		{ type: 'pin', library: '1', kind: 'album', id: '101' },
@@ -1821,7 +1893,7 @@ describe('a wipe owed', () => {
 
 	it('is marked before the session is forgotten, and taken down once the wipe is whole', async () => {
 		localStorage.setItem('jewelcase-owner', '1');
-		const out = browser().tab('a').client.signOut();
+		const out = browser().tab('a').client.signOut(true);
 		expect(owed()).toBe('all');
 		expect(localStorage.getItem('jewelcase-owner')).toBeNull();
 		expect(await out).toBe(true);
@@ -1834,7 +1906,7 @@ describe('a wipe owed', () => {
 		b.flags.fail = true;
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		onTestFinished(() => void vi.restoreAllMocks());
-		expect(await b.tab('a').client.signOut()).toBe(false);
+		expect(await b.tab('a').client.signOut(true)).toBe(false);
 		expect(owed()).toBe('all');
 	});
 
@@ -1849,7 +1921,7 @@ describe('a wipe owed', () => {
 			return request;
 		});
 		onTestFinished(() => refused.mockRestore());
-		expect(await browser().tab('a').client.signOut()).toBe(false);
+		expect(await browser().tab('a').client.signOut(true)).toBe(false);
 		expect(owed()).toBe('all');
 	});
 
@@ -1857,7 +1929,7 @@ describe('a wipe owed', () => {
 		localStorage.setItem('jewelcase-owner', '1');
 		const b = browser();
 		const owner = b.tab('owner');
-		owner.client.connect(b.realtime, '7');
+		owner.client.connect(b.realtime, '1');
 		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
 		b.flags.mute = true;
 		const out = b.tab('other').client.signOut();
@@ -1887,7 +1959,7 @@ describe('a wipe owed', () => {
 		localStorage.setItem('jewelcase-owner', '1');
 		const b = browser();
 		b.flags.mute = true;
-		const out = b.tab('a').client.signOut();
+		const out = b.tab('a').client.signOut(true);
 		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
 		await b.clock.advance(11_000);
 		expect(await out).toBe(false);
@@ -1926,7 +1998,7 @@ describe('a wipe owed', () => {
 				);
 			onTestFinished(() => refused.mockRestore());
 		}
-		expect(await browser().tab('a').client.signOut()).toBe(false);
+		expect(await browser().tab('a').client.signOut(true)).toBe(false);
 		expect(owed()).toBe('all');
 
 		stuck?.close();
@@ -2026,4 +2098,331 @@ describe('a wipe owed', () => {
 		expect(await harness('downloads')).toEqual([]);
 		expect(await left('1')).toEqual(nothing);
 	});
+
+	/** What the first sign-out each of `workers` was asked does with the downloads. */
+	const keeps = (workers: { sent: ToWorker[] }[]) =>
+		workers.map((worker) => worker.sent.find((message) => message.type === 'signOut')?.keep);
+
+	it('keeping the downloads, cut short, is finished keeping them by the next load', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.mute = true;
+		const out = b.tab('a').client.signOut(false, 'credentials_changed');
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		expect(owed()).toBe('keep');
+
+		await leave('1');
+		await loadKey('1', async () => btoa(String.fromCharCode(...new Uint8Array(32))));
+		const { client, workers } = browser().tab('a');
+		expect(await client.finishWipe()).toBe(true);
+		expect(keeps(workers)).toEqual([true]);
+		expect(await left('1')).toEqual(nothing);
+		expect(await loadKey('1')).toBeNull();
+		expect(owed()).toBeNull();
+	});
+
+	it('removing everything, cut short, is finished removing everything by the next load', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.mute = true;
+		const out = b.tab('a').client.signOut(false, 'logged_out');
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		expect(owed()).toBe('all');
+
+		const { client, workers } = browser().tab('a');
+		expect(await client.finishWipe()).toBe(true);
+		expect(keeps(workers)).toEqual([false]);
+		expect(owed()).toBeNull();
+	});
+
+	it('keeping the downloads takes down only its own mark: one to remove everything, made meanwhile, stays for the next load', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		// Another tab ends a session that removes everything while this one's wipe runs.
+		b.flags.beforeSignOut = async () => setWipeOwed('all');
+		expect(await b.tab('a').client.signOut(false, 'credentials_changed')).toBe(true);
+		expect(owed()).toBe('all');
+
+		// Finished by a load that found the keeping mark, it is not done while the other stays.
+		setWipeOwed('keep');
+		const loading = b.tab('b');
+		expect(await loading.client.finishWipe()).toBe(false);
+		expect(owed()).toBe('all');
+
+		b.flags.beforeSignOut = undefined;
+		const next = b.tab('c');
+		expect(await next.client.finishWipe()).toBe(true);
+		expect(keeps(next.workers)).toEqual([false]);
+		expect(owed()).toBeNull();
+	});
+
+	it('does not lower a mark to remove everything to one keeping the downloads', async () => {
+		setWipeOwed('all');
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.mute = true;
+		const out = b.tab('a').client.signOut(false, 'credentials_changed');
+		expect(owed()).toBe('all');
+		await vi.waitFor(() => expect(b.clock.waiting).toBeGreaterThan(0));
+		await b.clock.advance(11_000);
+		expect(await out).toBe(false);
+		expect(owed()).toBe('all');
+	});
+
+	it('finishes a mark it does not know, as a newer build may write, keeping the downloads, and takes it down only once whole', async () => {
+		await harness('run', 'lib-1-1.db', ['CREATE TABLE t (a)']);
+		await harness('run', 'dl-1-1.db', ['CREATE TABLE t (a)']);
+		await harness('putFile', path('1', '1', '81'));
+		await harness('putFile', artPath('1', '1', 'k', 256));
+		const held = await harness('opfs');
+		expect(held).toHaveLength(2);
+		const client = new CatalogClient(undefined, `catalog-test-real-${Math.random()}`);
+		// A logout after takes the kept files away, for the specs that follow.
+		onTestFinished(async () => {
+			localStorage.setItem('jewelcase-owner', '1');
+			await client.signOut(true);
+		});
+		localStorage.setItem(WIPE_OWED, 'newer');
+
+		// A part that fails leaves the mark for the next load.
+		const b = browser();
+		b.flags.fail = true;
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		onTestFinished(() => void vi.restoreAllMocks());
+		const failing = b.tab('a');
+		expect(await failing.client.finishWipe()).toBe(false);
+		expect(keeps(failing.workers)).toEqual([true]);
+		expect(owed()).toBe('newer');
+
+		await loadKey('1', async () => btoa(String.fromCharCode(...new Uint8Array(32))));
+		await leave('1');
+		expect(await client.finishWipe()).toBe(true);
+		const files = (await harness('files')) as string[];
+		expect(files.filter((name) => name.endsWith('.db'))).toEqual(['dl-1-1.db']);
+		expect(await harness('opfs')).toEqual(held);
+		expect(await loadKey('1')).toBeNull();
+		expect(await left('1')).toEqual(nothing);
+		expect(owed()).toBeNull();
+	});
+
+	it('keeps the downloads through the real worker and its files, and a logout after removes them', async () => {
+		await harness('run', 'lib-1-1.db', ['CREATE TABLE t (a)']);
+		await harness('run', 'dl-1-1.db', ['CREATE TABLE t (a)']);
+		await harness('putFile', path('1', '1', '81'));
+		await harness('putFile', artPath('1', '1', 'k', 256));
+		const held = await harness('opfs');
+		expect(held).toHaveLength(2);
+		await loadKey('1', async () => btoa(String.fromCharCode(...new Uint8Array(32))));
+		localStorage.setItem('jewelcase-owner', '1');
+
+		const client = new CatalogClient(undefined, `catalog-test-real-${Math.random()}`);
+		expect(await client.signOut(false, 'credentials_changed')).toBe(true);
+		const files = (await harness('files')) as string[];
+		expect(files.filter((name) => name.endsWith('.db'))).toEqual(['dl-1-1.db']);
+		expect(await harness('opfs')).toEqual(held);
+		expect(await loadKey('1')).toBeNull();
+		expect(owed()).toBeNull();
+
+		// Signed in again, then logged out.
+		localStorage.setItem('jewelcase-owner', '1');
+		expect(await client.signOut(true)).toBe(true);
+		expect(await harness('files')).toEqual([]);
+		expect(await harness('opfs')).toEqual([]);
+	});
+});
+
+describe('the downloads at a sign-out', () => {
+	/** A key for user `user` on the device, as a download keeps it. */
+	const keepKey = (user: string) =>
+		loadKey(user, async () => btoa(String.fromCharCode(...new Uint8Array(32).fill(7))));
+
+	/** What the first worker of `workers` was asked to do with the downloads at its sign-out. */
+	const kept = (workers: { sent: ToWorker[] }[]) =>
+		workers[0].sent.find((message) => message.type === 'signOut')?.keep;
+
+	it.each([
+		{
+			chosen: false,
+			reason: 'credentials_changed',
+			keep: true,
+			as: 'a password change, a reset or a suspension heard'
+		},
+		{
+			chosen: false,
+			reason: undefined,
+			keep: true,
+			as: 'a 401 with no reason, as a suspended account’s'
+		},
+		{
+			chosen: false,
+			reason: 'logged_out',
+			keep: false,
+			as: 'an admin or another device signing it out, or a deletion'
+		},
+		{ chosen: true, reason: undefined, keep: false, as: 'a logout' },
+		{
+			chosen: true,
+			reason: 'credentials_changed',
+			keep: false,
+			as: 'a logout whatever the reason'
+		},
+		{ chosen: true, reason: 'logged_out', keep: false, as: 'a logout whatever the reason' }
+	] as const)(
+		'$as (chosen $chosen, $reason) keeps the downloads: $keep',
+		async ({ chosen, reason, keep }) => {
+			localStorage.setItem('jewelcase-owner', '1');
+			const { client, workers } = browser().tab('a');
+			const out = client.signOut(chosen, reason as Revoked | undefined);
+			expect(localStorage.getItem(WIPE_OWED)).toBe(keep ? 'keep' : 'all');
+			expect(await out).toBe(true);
+			expect(kept(workers)).toBe(keep);
+			expect(localStorage.getItem(WIPE_OWED)).toBeNull();
+		}
+	);
+
+	it('asks the tab that owns the files to keep them, which its worker is told', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		const owner = b.tab('owner');
+		owner.client.connect(b.realtime, '1');
+		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await b.tab('other').client.signOut(false, 'credentials_changed');
+		expect(kept(owner.workers)).toBe(true);
+	});
+
+	it('an owner ignores a sign-out asked by a tab of the previous protocol, which carries no keep', async () => {
+		claim('7');
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		const old = new BroadcastChannel(b.name);
+		old.postMessage({
+			protocol: PROTOCOL - 1,
+			type: 'request',
+			id: 'old',
+			request: { type: 'signOut' }
+		});
+		// Heard in order: once this answer is back, the old request was heard and not answered.
+		await b.router().ask({ type: 'query', library: '1', name: 'y', params: {} });
+		expect(types(workers[0])).not.toContain('signOut');
+		expect(workers[0].terminated).toBe(false);
+		old.close();
+		client.disconnect();
+	});
+
+	it('every sign-out clears the download key, a chosen one included and one keeping the downloads', async () => {
+		for (const [chosen, reason] of [
+			[true, undefined],
+			[false, undefined],
+			[false, 'credentials_changed']
+		] as const) {
+			localStorage.setItem('jewelcase-owner', '1');
+			await keepKey('1');
+			expect(await loadKey('1')).not.toBeNull();
+			await browser().tab('a').client.signOut(chosen, reason);
+			expect(await loadKey('1'), `${chosen} ${reason}`).toBeNull();
+		}
+	});
+
+	it('leaves no key stored by a fetch still in flight when the sign-out clears them', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		let answer: (key: string) => void = () => {};
+		const fetchKey = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
+		const loading = loadKey('1', fetchKey);
+		await vi.waitFor(() => expect(fetchKey).toHaveBeenCalled());
+		await browser().tab('a').client.signOut(false, 'credentials_changed');
+		answer(btoa(String.fromCharCode(...new Uint8Array(32))));
+		await expect(loading).rejects.toThrow();
+		expect(await loadKey('1')).toBeNull();
+	});
+
+	it('leaves no key that the owner’s worker fetched on its way out, after the first clear', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const b = browser();
+		b.flags.beforeSignOut = () => keepKey('1');
+		expect(await b.tab('a').client.signOut(true)).toBe(true);
+		expect(await loadKey('1')).toBeNull();
+	});
+
+	it('a second sign-out with no reason, after one that kept the downloads, keeps them too', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const first = browser().tab('a');
+		await first.client.signOut(false, 'credentials_changed');
+		expect(kept(first.workers)).toBe(true);
+		for (const reason of [undefined, 'logged_out'] as const) {
+			const second = browser().tab('b');
+			expect(await second.client.signOut(false, reason)).toBe(true);
+			expect(kept(second.workers), String(reason)).toBe(true);
+			expect(localStorage.getItem(WIPE_OWED)).toBeNull();
+		}
+	});
+
+	it('keeps the downloads of a session the realtime connection finds over, refused for no reason or for changed credentials, and clears the key', async () => {
+		for (const answer of [false, 'credentials_changed'] as const) {
+			localStorage.setItem('jewelcase-owner', '1');
+			await keepKey('1');
+			const { client, workers } = browser().tab('a');
+			const ended = new Promise<void>((resolve) => {
+				const realtime = new Realtime({
+					url: () => 'ws://test/api/v1/realtime',
+					// Refused: it closes before the server says hello.
+					create: () => {
+						const socket = { close: () => {} } as unknown as WebSocket;
+						queueMicrotask(() => socket.onclose?.(new CloseEvent('close')));
+						return socket;
+					},
+					signedIn: async () => answer,
+					revoked: resolve
+				});
+				realtime.onSessionEnd = (reason) => client.signOut(false, reason);
+				realtime.start();
+			});
+			await ended;
+			expect(kept(workers), String(answer)).toBe(true);
+			expect(await loadKey('1')).toBeNull();
+		}
+	});
+
+	it('deletes the log only once the worker that reads it has answered, so a read it makes on the way out does not make it again', async () => {
+		localStorage.setItem('jewelcase-owner', '1');
+		const log = new IdbPort('1');
+		await log.all('mutations');
+		log.close();
+		const logs = async () => (await indexedDB.databases()).map((db) => db.name);
+		const b = browser();
+		// The worker's first read of the log, as a library's install makes it, lands while it closes,
+		// after the log would have been deleted.
+		b.flags.beforeSignOut = async () => {
+			for (let i = 0; i < 20 && (await logs()).includes('jewelcase-outbox-1'); i++)
+				await new Promise((resolve) => setTimeout(resolve, 25));
+			const port = new IdbPort('1');
+			await port.all('mutations');
+			port.close();
+		};
+		expect(await b.tab('a').client.signOut(true)).toBe(true);
+		expect(await logs()).not.toContain('jewelcase-outbox-1');
+	});
+
+	it('leaves a tab that missed the sign-out telling the service worker no one is signed in when it takes over', async () => {
+		const postMessage = vi.fn();
+		const spy = vi
+			.spyOn(navigator.serviceWorker, 'getRegistration')
+			.mockResolvedValue({ active: { postMessage } } as never);
+		onTestFinished(() => spy.mockRestore());
+		claim('1');
+		await tellServiceWorker('1', ['5']);
+		// Another tab signs out, which this one does not hear.
+		forget();
+		postMessage.mockClear();
+		navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+		await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
+		expect(postMessage).toHaveBeenCalledWith({ type: 'user', user: null });
+	});
+
+	afterEach(() => forgetKeys());
 });

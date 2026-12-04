@@ -917,9 +917,16 @@ class Player {
 		else if (why === 'healthy' && connectivity.state === 'online') repair(true);
 		else if (why === 'no-key' && !local.retried && reachable()) {
 			const user = owner();
+			// A key answered for an account signed in since, which the server names, is not this one's.
+			const ours: typeof fetch = async (input, init) => {
+				const response = await fetch(input, init);
+				const named = response.headers.get('x-jewelcase-user');
+				if (named !== null && named !== user) throw new Error('the session is another account’s');
+				return response;
+			};
 			const key =
 				user &&
-				(await loadKey(user, () => getDownloadKey(fetch).then(({ key }) => key)).catch(() => null));
+				(await loadKey(user, () => getDownloadKey(ours).then(({ key }) => key)).catch(() => null));
 			if (load !== this.#load) return;
 			if (key) {
 				this.#loading = this.playing;

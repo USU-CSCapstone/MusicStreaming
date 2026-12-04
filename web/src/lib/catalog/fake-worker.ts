@@ -788,8 +788,12 @@ export class Harness {
 	}
 
 	/** Writes a file of `bytes` of audio for `track` of the signed-in account's `library`. */
-	async putAudio(library: string, track: string, bytes = 100) {
-		const names = path('1', library, track);
+	putAudio(library: string, track: string, bytes = 100) {
+		return this.putFile(path('1', library, track), bytes);
+	}
+
+	/** Writes a file of `bytes` at `names`, its directories then its name, under the OPFS root. */
+	async putFile(names: string[], bytes = 100) {
 		let dir = await navigator.storage.getDirectory();
 		for (const name of names.slice(0, -1))
 			dir = await dir.getDirectoryHandle(name, { create: true });
@@ -797,6 +801,26 @@ export class Harness {
 		const writable = await file.createWritable();
 		await writable.write(new Uint8Array(bytes));
 		await writable.close();
+	}
+
+	/** The path of every file of audio and art on the device, sorted. */
+	async opfs() {
+		const found: string[] = [];
+		const walk = async (dir: FileSystemDirectoryHandle, at: string) => {
+			for await (const [name, handle] of (
+				dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }
+			).entries()) {
+				if (handle.kind === 'file') found.push(`${at}/${name}`);
+				else await walk(handle as FileSystemDirectoryHandle, `${at}/${name}`);
+			}
+		};
+		const root = await navigator.storage.getDirectory();
+		for (const top of ['audio', 'art'])
+			await root
+				.getDirectoryHandle(top)
+				.then((dir) => walk(dir, top))
+				.catch(() => {});
+		return found.sort();
 	}
 
 	/** Has every removal of a file fail, or not any more. */
@@ -1155,9 +1179,9 @@ export class Harness {
 		return found;
 	}
 
-	/** Signs the sync out, deleting every file. */
-	async signOut() {
-		await this.#sync?.signOut();
+	/** Signs the sync out, deleting every file, or every file but the downloads with `keep`. */
+	async signOut(keep = false) {
+		await this.#sync?.signOut(keep);
 	}
 
 	/** Whether a snapshot is being downloaded or installed. */

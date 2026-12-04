@@ -37,39 +37,65 @@ function open() {
 	return opening;
 }
 
-/** One request in a transaction on the store, resolving with its result once that commits. */
-async function run<T>(mode: IDBTransactionMode, use: (store: IDBObjectStore) => IDBRequest<T>) {
+/**
+ * The record changed at every [`forgetKeys`](#forgetKeys), which a key fetched across one is not
+ * kept past: under a name no user ID takes.
+ */
+const FORGOTTEN = '#forgotten';
+
+/**
+ * A transaction on the store that `use` makes its requests in, resolving with what the function
+ * `use` returns answers once it commits.
+ */
+async function run<T>(mode: IDBTransactionMode, use: (store: IDBObjectStore) => () => T) {
 	const db = await open();
 	return new Promise<T>((resolve, reject) => {
 		const tx = db.transaction(STORE, mode);
-		const request = use(tx.objectStore(STORE));
-		tx.oncomplete = () => resolve(request.result);
-		tx.onabort = tx.onerror = () => reject(tx.error ?? request.error);
+		const result = use(tx.objectStore(STORE));
+		tx.oncomplete = () => resolve(result());
+		tx.onabort = tx.onerror = () => reject(tx.error);
 	});
 }
 
 /**
  * `user`'s key: the record kept on this device, else, given `fetchKey`, the server's base64 key it
  * answers, imported and kept. Null when none is kept and there is no `fetchKey`; a failure of
- * `fetchKey` rejects, for the caller to tell an unreachable server from a signed-out account.
- * Without `fetchKey` it is a plain read, which the service worker makes for every request.
+ * `fetchKey` rejects, for the caller to tell an unreachable server from a signed-out account, and
+ * so does a sign-out's [`forgetKeys`](#forgetKeys) between the read and the keeping, which keeps
+ * nothing. Without `fetchKey` it is a plain read, which the service worker makes for every request.
  */
 export async function loadKey(
 	user: string,
 	fetchKey?: () => Promise<string>
 ): Promise<KeyRecord | null> {
-	const kept = await run<KeyRecord | undefined>('readonly', (store) => store.get(user));
+	const [kept, forgotten] = await run('readonly', (store) => {
+		const kept = store.get(user);
+		const forgotten = store.get(FORGOTTEN);
+		return () => [kept.result as KeyRecord | undefined, forgotten.result as unknown];
+	});
 	if (kept) return kept;
 	if (!fetchKey) return null;
 	const raw = Uint8Array.from(atob(await fetchKey()), (char) => char.charCodeAt(0));
 	const key = await crypto.subtle.importKey('raw', raw, 'AES-CTR', false, ['encrypt', 'decrypt']);
 	raw.fill(0);
 	const record = { key, check: await checkValue(key) };
-	await run('readwrite', (store) => store.put(record, user));
+	const stored = await run('readwrite', (store) => {
+		const now = store.get(FORGOTTEN);
+		now.onsuccess = () => now.result === forgotten && store.put(record, user);
+		return () => now.result === forgotten;
+	});
+	if (!stored) throw new Error('the keys were forgotten while this one was fetched');
 	return record;
 }
 
-/** Deletes every user's key record in one transaction, settling once it commits. */
+/**
+ * Deletes every user's key record in one transaction, settling once it commits; a key fetched
+ * across it is not kept ([`loadKey`](#loadKey)).
+ */
 export async function forgetKeys() {
-	await run('readwrite', (store) => store.clear());
+	await run('readwrite', (store) => {
+		store.clear();
+		store.put(crypto.randomUUID(), FORGOTTEN);
+		return () => undefined;
+	});
 }

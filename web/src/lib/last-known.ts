@@ -35,8 +35,9 @@ const DEVICE = 'jewelcase-device:';
 /** The start of the key of an account's devices and playback as last heard; the user's ID follows. */
 const PLAYBACK = 'jewelcase-playback:';
 /**
- * The key of this browser's device ID, kept past a sign-out the server ended by changing the
- * account's credentials so the next login can take the device back.
+ * The key of this browser's device ID, kept past a sign-out the server ended for changed
+ * credentials or for no reason, which keeps the downloads, so the next login can take the device
+ * back.
  */
 const RECLAIM = 'jewelcase-reclaim';
 /** The marker of a logout the server has not been told of. */
@@ -47,10 +48,13 @@ export const LOGOUT_PENDING = 'jewelcase-logout-pending';
  */
 export const WIPE_OWED = 'jewelcase-wipe-owed';
 
-/** What an owed wipe deletes: `all` is everything of the session. */
-export type WipeMode = 'all';
+/**
+ * What an owed wipe deletes: `all` is everything of the session; `keep` is everything but the
+ * audio, art and sidecars of a sign-out that keeps the downloads, unreadable once the key is gone.
+ */
+export type WipeMode = 'all' | 'keep';
 /** Every mode a marker may hold. */
-const WIPE_MODES: readonly string[] = ['all'] satisfies WipeMode[];
+const WIPE_MODES: readonly string[] = ['all', 'keep'] satisfies WipeMode[];
 
 /**
  * The JSON kept under `key`; nothing, where there is none or the browser has no storage to read.
@@ -136,8 +140,8 @@ export function lastPlayback(user: string): LastPlayback {
 
 /**
  * Deletes everything kept of any account and who owns the device; the server's details are not an
- * account's. Only `reclaim`, the ID of a device the server signed out for a credentials change, is
- * kept, for the next login (`reclaimedDevice`).
+ * account's. Only `reclaim`, the ID of a device whose downloads a sign-out kept, is kept, for the
+ * next login (`reclaimedDevice`).
  */
 export function forget(reclaim?: string) {
 	try {
@@ -193,14 +197,14 @@ export function logoutPending(): boolean {
 }
 
 /**
- * The wipe owed on this device, or null for none. A marker this build does not know is taken as
- * `all`, the one wipe it knows to be whole.
+ * The wipe owed on this device, or null for none. An unknown mode is taken as `keep`, which still
+ * deletes the catalog, the log, the caches and the key and leaves only ciphertext.
  */
 export function wipeOwed(): WipeMode | null {
 	try {
 		const mode = localStorage.getItem(WIPE_OWED);
 		if (mode === null) return null;
-		return WIPE_MODES.includes(mode) ? (mode as WipeMode) : 'all';
+		return WIPE_MODES.includes(mode) ? (mode as WipeMode) : 'keep';
 	} catch {
 		return null;
 	}

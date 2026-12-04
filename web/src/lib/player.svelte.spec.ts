@@ -64,7 +64,8 @@ vi.mock('$lib/downloads/downloads.svelte', () => ({
 		fake.repair(library, track, etag, decode)
 }));
 vi.mock('$lib/downloads/key', () => ({
-	loadKey: (user: string, fetchKey: () => Promise<string>) => fake.loadKey(user, fetchKey)
+	loadKey: (user: string, fetchKey: () => Promise<string>) => fake.loadKey(user, fetchKey),
+	forgetKeys: async () => {}
 }));
 vi.mock('$lib/queue/client.svelte', async (actual) => {
 	const { QueueClient } = await actual<typeof import('$lib/queue/client.svelte')>();
@@ -1685,6 +1686,23 @@ describe('player with downloads', () => {
 
 		expect(streams(audio)).toBe(true);
 		expect(fake.repair).not.toHaveBeenCalled();
+	});
+
+	it('refuses a key the server answers for another account, and streams', async () => {
+		answer = () => refusal('no-key');
+		let fetched: Promise<unknown> | undefined;
+		fake.loadKey.mockImplementation((_, fetchKey) => (fetched = fetchKey()));
+		const before = fetches.getMockImplementation()!;
+		fetches.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+			String(input).endsWith('/me/download-key')
+				? Response.json({ key: 'AAAA' }, { headers: { 'x-jewelcase-user': '8' } })
+				: before(input, init)
+		);
+		const { audio } = await start('81');
+		await breaks(audio);
+
+		await expect(fetched).rejects.toThrow('another account');
+		expect(streams(audio)).toBe(true);
 	});
 
 	it('repairs nothing for a refusal that is not the file’s, and streams or passes over', async () => {
