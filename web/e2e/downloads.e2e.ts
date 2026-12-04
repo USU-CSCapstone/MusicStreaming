@@ -965,6 +965,7 @@ test('a reset link opened on the device signed in as its own account is redeemed
 	browserName
 }) => {
 	test.setTimeout(120_000);
+	trace(device);
 	const { page, context, server } = device;
 	const user = await asUser(device);
 	await watchAudio(context);
