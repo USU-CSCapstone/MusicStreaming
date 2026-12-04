@@ -52,6 +52,7 @@ Built, and described where it is built: matching and ranking in `crates/core/src
 - **The line, one line before it and one after**, as `LyricMatch` names them, read from the stored lyrics for the matches shown, not kept in the index. A synced line carries its `startMs`, a plain one none.
 - **Playing a match plays the song from its start**, as any song plays from a list; the line is shown, not played from. Starting at `startMs` would need the queue to start partway through a track, which it does not, or a seek once it has started.
 - **Lyrics change on their own**: a plugin adds them, a scan finds an `.lrc`. They get **a version of their own**, which triggers on `track_lyrics` move, so a lyric written rebuilds only the lyric index and a renamed track only the names one.
+- **A search never waits for a library's first lyric index**, which at the heavy case reads every lyric back and takes seconds, far longer on a Pi. The server builds every library's indexes as it starts, names first; until a library's lyric index is ready, a search of every section answers with its names and no lyrics section, and starts that build if nothing has. The lyrics section, which has nothing else to show, waits for it.
 
 ### 2.5 Memory, on the server
 

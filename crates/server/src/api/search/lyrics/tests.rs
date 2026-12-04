@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use axum::Router;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use tokio::time::timeout;
 
 use super::*;
 use crate::api::testing::{catalog, json, send};
@@ -11,7 +14,15 @@ use crate::api::testing::{catalog, json, send};
 /// sings Something's title; untitled (1006), which sings a word of Her Majesty's; and library 2's
 /// Elsewhere (2001).
 async fn app_with_lyrics() -> (tempfile::TempDir, Arc<Database>, Router) {
-    let (temp, db, app) = catalog::app().await;
+    let (temp, db, app, indexes) = catalog::app_with_indexes().await;
+    write_lyrics(&db).await;
+    // Built, as the server builds every library's at startup, so a search finds lyrics at once.
+    indexes.lyrics(&db, 1).await.unwrap();
+    (temp, db, app)
+}
+
+/// Writes the lyrics [`app_with_lyrics`] has.
+async fn write_lyrics(db: &Database) {
     db.write(|tx| {
         tx.execute_batch(
             r#"INSERT INTO track_lyrics (library_id, track_id, plain, synced) VALUES
@@ -34,7 +45,6 @@ Oh majesty, majesty rose', NULL),
     })
     .await
     .unwrap();
-    (temp, db, app)
 }
 
 /// The lyrics section's matches of `uri`'s search, each as its track's ID and its line's text.
@@ -114,6 +124,28 @@ async fn lyrics_that_match_better_than_any_name_lead_with_the_top_result() {
         assert_eq!(matched(&body["top"]["lyric"]), line("1006", "Majesty"), "{q}");
         assert_eq!(body["top"]["type"], "lyric");
     }
+}
+
+#[tokio::test]
+async fn a_search_finds_names_while_the_first_lyric_index_is_built() {
+    let (_temp, db, app, indexes) = catalog::app_with_indexes().await;
+    write_lyrics(&db).await;
+    let building = indexes.building_lyrics(1);
+    // The names are found at once, and the lyrics section is left out until it is ready.
+    let search = "/api/v1/libraries/1/search?q=something";
+    let (status, body) = timeout(Duration::from_secs(5), json(&app, search)).await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kinds(&body), ["tracks"]);
+    // The lyrics section, which has nothing else to show, waits for it.
+    let section = json(&app, "/api/v1/libraries/1/search/lyrics?q=something");
+    let mut section = std::pin::pin!(section);
+    assert!(timeout(Duration::from_millis(200), &mut section).await.is_err(), "waits");
+    drop(building);
+    let (_, page) = section.await;
+    assert_eq!(matched(&page["items"][0]["lyric"]), line("1005", "Something in the way"));
+    // Built, a search finds lyrics again.
+    let (_, body) = json(&app, search).await;
+    assert_eq!(kinds(&body), ["tracks", "lyrics"]);
 }
 
 #[tokio::test]

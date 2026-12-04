@@ -23,6 +23,7 @@ use jewelcase_core::{Index, Kind, RankedLyrics, Union};
 use serde::Deserialize;
 
 pub use indexes::Indexes;
+use lyrics::Unbuilt;
 use tagged::Sets;
 
 use super::extract::{Path, Query};
@@ -91,7 +92,10 @@ pub async fn search(
         }
         let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
         let keep = |id| keep.keeps(Kind::Track, id);
-        Ok(Some(lyrics::ranked(&db, &indexes, library, &query.q, keep).await?))
+        // Lyrics are not waited for while their first index is built, after a restart, say:
+        // the names are found meanwhile, and the lyrics section is left out until it is ready.
+        let ranked = lyrics::ranked(&db, &indexes, library, &query.q, Unbuilt::Skip, keep);
+        Ok(Some(ranked.await?))
     };
     let names = {
         let (index, mine, hid) = (index.clone(), mine.clone(), hid.clone());
@@ -237,7 +241,7 @@ async fn lyric_section(
     let held = container::reached(within, held, &hid).map_err(|_| Problem::not_found())?;
     let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
     let keep = |id| keep.keeps(Kind::Track, id);
-    let ranked = lyrics::ranked(&db, &indexes, library, &query.q, keep).await?;
+    let ranked = lyrics::ranked(&db, &indexes, library, &query.q, Unbuilt::Wait, keep).await?;
     let start = after.map_or(0, |place| ranked.after(&place));
     let end = ranked.hits.len().min(start + limit as usize);
     let next_cursor =

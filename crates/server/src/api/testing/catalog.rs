@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::json;
 use crate::api::Snapshots;
+use crate::api::search::Indexes;
 use crate::db::Database;
 use crate::db::testing::{Album, Artist, Image, Track, library};
 
@@ -30,6 +31,16 @@ pub async fn app_with_snapshots() -> (tempfile::TempDir, Arc<Database>, Router, 
     super::add_owner(&temp);
     db.write(insert).await.unwrap();
     (temp, db, super::router_over(state), snapshots)
+}
+
+/// [`app`], and the search [`Indexes`] it searches with, for a test that holds one being built.
+pub async fn app_with_indexes() -> (tempfile::TempDir, Arc<Database>, Router, Arc<Indexes>) {
+    let (temp, db) = crate::db::testing::open();
+    let state = super::state(&temp, db.clone());
+    let indexes = state.indexes.clone();
+    super::add_owner(&temp);
+    db.write(insert).await.unwrap();
+    (temp, db, super::router_over(state), indexes)
 }
 
 /// Adds two libraries. Library 1, "Music", holds:

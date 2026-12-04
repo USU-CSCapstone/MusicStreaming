@@ -78,19 +78,37 @@ impl Matches {
     }
 }
 
+/// What a lyric search does while its library's first lyric index is built, which at the heavy
+/// case takes seconds, far longer on a Pi (`design/search.md` §2.4).
+#[derive(Clone, Copy)]
+pub enum Unbuilt {
+    /// Waits for it, as the lyrics section does, which has nothing else to show.
+    Wait,
+    /// Finds nothing meanwhile, as a search of every section does, whose names are ready.
+    Skip,
+}
+
 /// The lyric matches of `q` in `library` of the tracks `keep` keeps, ranked in both steps. A query
-/// too short to search lyrics ([`searches_lyrics`]) has none.
+/// too short to search lyrics ([`searches_lyrics`]) has none, and so has one that skips an index
+/// not yet built.
 pub async fn ranked(
     db: &Arc<Database>,
     indexes: &Indexes,
     library: i64,
     q: &str,
+    unbuilt: Unbuilt,
     keep: impl Fn(i64) -> bool,
 ) -> Result<RankedLyrics, Problem> {
     if !searches_lyrics(q) {
         return Ok(RankedLyrics::default());
     }
-    let index = indexes.lyrics(db, library).await?;
+    let index = match unbuilt {
+        Unbuilt::Wait => indexes.lyrics(db, library).await?,
+        Unbuilt::Skip => match indexes.built_lyrics(db, library).await? {
+            Some(index) => index,
+            None => return Ok(RankedLyrics::default()),
+        },
+    };
     let all = indexes.lyric_matches.get(index, q).await?;
     let hits: Vec<LyricHit> = all.iter().filter(|hit| keep(hit.track)).cloned().collect();
     if !wants_phrases(q) {
