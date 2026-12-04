@@ -292,8 +292,8 @@ fn recipes() -> Vec<Value> {
         }
         for q in ["a", "e", "come", "zzz"] {
             recipes.push(json!({ "type": "search", "q": q, "filters": filters }));
-            // And as its Songs tab sorts them.
-            for (sort, order) in [("name", "asc"), ("album", "desc"), ("duration", "asc")] {
+            // And as its Songs tab sorts them, each in an order the ranking is not in for "come".
+            for (sort, order) in [("name", "desc"), ("album", "desc"), ("duration", "desc")] {
                 recipes.push(json!({
                     "type": "search", "q": q, "filters": filters, "sort": sort, "order": order,
                 }));
