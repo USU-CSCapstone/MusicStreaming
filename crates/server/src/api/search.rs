@@ -161,7 +161,8 @@ pub struct SectionQuery {
 /// The spec's `searchSection`: one section of `search`, all of it, a page at a time, in the
 /// same ranking or by one of the section's list sorts. A ranked page continues after the last
 /// match of the one before, so one read after the index is rebuilt neither repeats a match nor
-/// passes over one still there; a sorted page continues as its list's do.
+/// passes over one still there, but for lyrics ([`lyric_section`]); a sorted page continues as
+/// its list's do.
 pub async fn section(
     State(db): State<Arc<Database>>,
     State(indexes): State<Arc<Indexes>>,
@@ -212,7 +213,10 @@ pub async fn section(
 }
 
 /// The spec's `searchSection` of `lyrics`: in the section's ranking only, a page continuing after
-/// the last match of the one before. Only the server searches lyrics.
+/// the last match of the one before. Only the server searches lyrics. Which tracks lead for
+/// holding the query as a phrase depends on which come first of those the search keeps, so one
+/// hidden or added between pages can move a match not yet shown ahead of the page, which then
+/// passes over it.
 async fn lyric_section(
     db: Arc<Database>,
     indexes: Arc<Indexes>,
