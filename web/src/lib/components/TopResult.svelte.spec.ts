@@ -148,6 +148,26 @@ describe('TopResult.svelte', () => {
 		expect(acted).toHaveBeenCalledWith({ type: 'track', id: '5' });
 	});
 
+	it('plays a lyric alone once its song is no longer among the matches', async () => {
+		const [other, song] = [track('4', 'Buddy Holly'), track('5', "Say It Ain't So")];
+		const lyric = {
+			track: song,
+			line: { text: "Say it ain't so", startMs: 0 },
+			before: [],
+			after: []
+		};
+		const lyricContext: PlayContext = { type: 'search', query: 'say it', section: 'lyrics' };
+		// Hidden on another device, so the matches no longer hold it.
+		const lyrics = { tracks: [other], context: lyricContext };
+		render(TopResult, {
+			props: { result: { type: 'lyric', lyric }, context, from, lyrics, onact: vi.fn() }
+		});
+
+		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
+
+		expect(fake.plays).toEqual([[[song], 0, lyricContext]]);
+	});
+
 	it('plays an album from its first song, the server resolving the rest', async () => {
 		const acted = vi.fn();
 		const first = [track('7', 'My Name Is Jonas'), track('8', 'No One Else')];

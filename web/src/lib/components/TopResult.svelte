@@ -72,13 +72,13 @@
 	 */
 	async function play() {
 		if (track && result.lyric) {
-			// From its start, then the matches after it, as its section plays it.
-			const tracks = lyrics?.tracks.length ? lyrics.tracks : [track];
-			const at = Math.max(
-				0,
-				tracks.findIndex((t) => t.id === track.id)
-			);
-			player.play(tracks, at, lyrics?.context ?? context);
+			// From its start, then the matches after it, as its section plays it; alone if it is no
+			// longer among them, hidden since, rather than another song in its place.
+			const among = lyrics?.tracks ?? [];
+			const at = among.findIndex((t) => t.id === track.id);
+			const played = lyrics?.context ?? context;
+			if (at === -1) player.play([track], 0, played);
+			else player.play(among, at, played);
 			onact({ type: 'track', id: track.id });
 			return;
 		}
