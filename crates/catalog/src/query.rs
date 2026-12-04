@@ -365,13 +365,17 @@ pub fn answer(
             let kind = match search::SectionType::named(&p.section) {
                 Some(search::SectionType::Kind(kind)) => kind,
                 // Only the server searches lyrics, so a device finds none, but refuses what the
-                // server would.
+                // server would: a sort, a bad page, and a filter or container it cannot keep to.
                 Some(search::SectionType::Lyrics) => {
                     if p.sort.is_some() || p.order.is_some() {
                         return Err(Error("this section has no sorts".to_owned()));
                     }
                     page::limit(p.limit)?;
                     search::lyric_after(p.cursor.as_deref())?;
+                    let within = container(p.within.as_deref())?;
+                    let filter = TagFilter::new(p.tag_all.as_deref(), p.tag_any.as_deref())?;
+                    let hid = search::Hid::read(conn, user, library, &filter, within)?;
+                    held(conn, user, library, within, &hid)?;
                     return json(search::SectionPage::lyrics(p.q, Vec::new(), None, 0));
                 }
                 None => return Err(Error(format!("no section {}", p.section))),

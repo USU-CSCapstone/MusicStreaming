@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
+use jewelcase_catalog::tag_filter::MAX_TAGS;
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -253,6 +254,17 @@ async fn what_the_caller_hid_and_what_is_beyond_the_search_is_left_out() {
     let (_, page) =
         json(&app, "/api/v1/libraries/1/search/lyrics?q=other%20side&within=album:101").await;
     assert_eq!(page["total"], 2);
+    // A container that is not there, and a filter of too many tags, are refused, as a device
+    // refuses them.
+    let section = |rest: &str| format!("/api/v1/libraries/1/search/lyrics?q=other%20side{rest}");
+    let status = |rest: String| {
+        let app = app.clone();
+        async move { send(app, "GET", &section(&rest)).await.0 }
+    };
+    assert_eq!(status("&within=album:999".to_owned()).await, StatusCode::NOT_FOUND);
+    let tags: Vec<String> = (1..=MAX_TAGS + 1).map(|id| id.to_string()).collect();
+    let tags = format!("&tagAny={}", tags.join(","));
+    assert_eq!(status(tags).await, StatusCode::UNPROCESSABLE_ENTITY);
     // Only Come Together is Rock (30).
     let (_, body) = json(&app, &search("&tagAll=30")).await;
     assert_eq!(found(&body), [line("1001", "Hello from the other side")]);

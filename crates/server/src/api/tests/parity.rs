@@ -11,6 +11,7 @@ use std::sync::Arc;
 use axum::Router;
 
 use jewelcase_catalog::sync::{Kind, Rows, apply, export, export_for};
+use jewelcase_catalog::tag_filter::MAX_TAGS;
 use jewelcase_catalog::{create_schema, mutate, query, search};
 use jewelcase_core::sort_key;
 use rusqlite::Connection;
@@ -738,6 +739,8 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
     let first = json!({ "section": "albums", "q": "a", "limit": 1 });
     let albums = ask(&db, &device, "searchSection", first).await;
     let cursor = albums["nextCursor"].as_str().unwrap().to_owned();
+    let too_many_tags: Vec<String> = (1..=MAX_TAGS + 1).map(|id| id.to_string()).collect();
+    let too_many_tags = too_many_tags.join(",");
     for params in [
         json!({ "section": "albums", "q": "a", "tagAll": "30" }),
         json!({ "section": "tracks", "q": "come", "within": "album:101" }),
@@ -756,6 +759,10 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
         json!({ "section": "lyrics", "q": "come" }),
         json!({ "section": "lyrics", "q": "come", "sort": "name" }),
         json!({ "section": "lyrics", "q": "come", "cursor": cursor }),
+        json!({ "section": "lyrics", "q": "come", "within": "album:101", "tagAll": "30" }),
+        json!({ "section": "lyrics", "q": "come", "within": "playlist:503" }),
+        json!({ "section": "lyrics", "q": "come", "within": "album:999" }),
+        json!({ "section": "lyrics", "q": "come", "tagAny": too_many_tags }),
         json!({ "section": "songs", "q": "a" }),
         json!({ "section": "tracks", "q": "a", "cursor": cursor }),
         json!({ "section": "albums", "q": "" }),
