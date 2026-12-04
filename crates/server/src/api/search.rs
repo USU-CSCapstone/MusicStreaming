@@ -53,7 +53,7 @@ pub async fn search(
 ) -> Result<Json<SearchResponse>, Problem> {
     let limit = section_limit(&query.q, query.section_limit)?;
     let kinds = query.types.as_deref().map_or_else(|| Ok(SEARCHED.to_vec()), kinds)?;
-    let within = container(query.within.as_deref())?;
+    let within = parse_within(query.within.as_deref())?;
 
     let filter = TagFilter::new(query.tag_all.as_deref(), query.tag_any.as_deref())?;
     let tagged = indexes.tagged.get(&db, library, &filter, &kinds).await?;
@@ -114,7 +114,7 @@ pub async fn section(
         SectionType::Lyrics => return Err(Problem::invalid("lyrics cannot be searched yet")),
     };
     let SectionQuery { q, tag_type, within, sort, order, cursor, limit, tag_all, tag_any } = query;
-    let within = container(within.as_deref())?;
+    let within = parse_within(within.as_deref())?;
     // Each type of tag is a section of its own, so the tags section is one type.
     let group = match kind {
         Kind::Tag => Some(tag_type.ok_or_else(|| Problem::invalid("tags need a tagType"))?),
@@ -148,7 +148,7 @@ pub async fn section(
 
 /// The container `within` names, if any: one that names nothing there could be is `404`, as one
 /// out of the caller's reach is.
-fn container(within: Option<&str>) -> Result<Option<Within>, Problem> {
+fn parse_within(within: Option<&str>) -> Result<Option<Within>, Problem> {
     within.map(|within| Within::parse(within)?.ok_or_else(Problem::not_found)).transpose()
 }
 
