@@ -166,7 +166,8 @@ fn benchmark_lyrics_full_scale() {
     let mut line = || {
         let words = 4 + (next() % 7) as usize;
         let words = (0..words).map(|_| {
-            let r = (next() % 1_000_000) as f64 / 1_000_000.0;
+            // Every bit a float holds, so the rarest words can be drawn too.
+            let r = (next() >> 11) as f64 / (1u64 << 53) as f64;
             let i = usize::try_from(((vocabulary.len() as f64).powf(r) - 1.0) as i64).unwrap();
             vocabulary[i.min(vocabulary.len() - 1)].as_str()
         });
