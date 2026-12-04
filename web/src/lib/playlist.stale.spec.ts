@@ -4,7 +4,8 @@ import type { Playlist } from './api/types';
 // A device whose copy of the playlist is at version 1, behind the server's version 5.
 const device = vi.hoisted(() => ({ onDevice: vi.fn(() => true), query: vi.fn() }));
 vi.mock('$lib/catalog/client.svelte', () => ({ catalog: device }));
-vi.mock('$lib/realtime.svelte', () => ({ realtime: { offline: false } }));
+// The marks, which adding loads, listen for realtime messages; none come here.
+vi.mock('$lib/realtime.svelte', () => ({ realtime: { offline: false, on: () => () => {} } }));
 vi.mock('$app/paths', () => ({ base: '', resolve: (path: string) => path }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
