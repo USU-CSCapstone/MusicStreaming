@@ -91,6 +91,22 @@ pub struct LyricsPage {
     pub bodies: Vec<u8>,
 }
 
+/// A bounded read of the art keys: those found, and the last key read, for the next read to go on
+/// after, or nothing once it reached the end.
+#[wasm_bindgen(getter_with_clone)]
+pub struct ArtPage {
+    /// The keys found.
+    pub keys: Vec<String>,
+    /// The last key read, or nothing once the read reached the end.
+    pub next: Option<String>,
+}
+
+impl From<downloads::ArtPage> for ArtPage {
+    fn from(page: downloads::ArtPage) -> Self {
+        ArtPage { keys: page.keys, next: page.next }
+    }
+}
+
 #[wasm_bindgen]
 impl Catalog {
     /// Attaches the library's sidecar, the pool file `name` (created if there is none), as `dl`.
@@ -168,7 +184,7 @@ impl Catalog {
         Ok(downloads::sweep(&self.conn, library, from, limit, unwanted_at as i64)?)
     }
 
-    /// Whether the sidecar holds no pin and no download.
+    /// Whether the sidecar holds no pin, no download and no art.
     pub fn idle(&self) -> Result<bool, JsError> {
         Ok(downloads::idle(&self.conn)?)
     }
@@ -415,6 +431,59 @@ impl Catalog {
             });
         }
         Ok(downloads::put_extras(&self.conn, &items)?)
+    }
+
+    /// Marks wanted the artwork of the track (a decimal ID), if given, whose file is complete and
+    /// of the pinned playlists, as [`downloads::want_art`] does, and answers the keys this made
+    /// wanted that are not held.
+    #[wasm_bindgen(js_name = wantArt)]
+    pub fn want_art(&self, track: Option<String>) -> Result<Vec<String>, JsError> {
+        let track = track.map(|track| number(&track, "track")).transpose()?;
+        Ok(downloads::want_art(&self.conn, track)?)
+    }
+
+    /// Adds to the art recompute's set what the rows from the track ID `from` up to `limit` of them
+    /// reach, as [`downloads::gather_art`] does, `from` 0 beginning it anew, and answers where the
+    /// next slice starts, or nothing after the last.
+    #[wasm_bindgen(js_name = gatherArt)]
+    pub fn gather_art(&self, from: i64, limit: u32) -> Result<Option<i64>, JsError> {
+        Ok(downloads::gather_art(&self.conn, from, limit)?)
+    }
+
+    /// Un-wants, of the next `limit` art keys after `after`, those the art recompute's set leaves
+    /// out, as [`downloads::settle_art`] does, and answers the last key read, or nothing after the
+    /// last slice.
+    #[wasm_bindgen(js_name = settleArt)]
+    pub fn settle_art(&self, after: &str, limit: u32) -> Result<Option<String>, JsError> {
+        Ok(downloads::settle_art(&self.conn, after, limit)?)
+    }
+
+    /// Up to `n` keys of art wanted and not held after the key `after`, read from at most `scan`
+    /// rows, as [`downloads::art_due`] reads them.
+    #[wasm_bindgen(js_name = artDue)]
+    pub fn art_due(&self, after: &str, n: u32, scan: u32) -> Result<ArtPage, JsError> {
+        Ok(downloads::art_due(&self.conn, after, n, scan)?.into())
+    }
+
+    /// Marks the art of `key` held with its files' `bytes`, if still wanted, as
+    /// [`downloads::art_done`] does, and answers whether it did.
+    #[wasm_bindgen(js_name = artDone)]
+    pub fn art_done(&self, key: &str, bytes: f64) -> Result<bool, JsError> {
+        Ok(downloads::art_done(&self.conn, key, bytes as i64)?)
+    }
+
+    /// Up to `n` keys of art no longer wanted after the key `after`, read from at most `scan` rows,
+    /// as [`downloads::art_unwanted`] reads them.
+    #[wasm_bindgen(js_name = artUnwanted)]
+    pub fn art_unwanted(&self, after: &str, n: u32, scan: u32) -> Result<ArtPage, JsError> {
+        Ok(downloads::art_unwanted(&self.conn, after, n, scan)?.into())
+    }
+
+    /// Records that the files of `keys` are gone, in one transaction, as
+    /// [`downloads::forget_art`] does.
+    #[wasm_bindgen(js_name = forgetArt)]
+    pub fn forget_art(&self, keys: Vec<String>) -> Result<(), JsError> {
+        Ok(downloads::forget_art(&self.conn, &keys)?)
     }
 
     /// The bodies held for the track, as [`downloads::extras`] reads them, or nothing.

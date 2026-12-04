@@ -497,14 +497,19 @@ fn lyrics_waveforms_and_state_keep_their_bytes() {
 }
 
 #[test]
-fn idle_is_true_only_with_no_pin_and_no_row() {
+fn idle_is_true_only_with_no_pin_no_row_and_no_art() {
     let conn = device();
     assert!(idle(&conn).unwrap());
     pin(&conn, Kind::Library, 1, 100).unwrap();
     assert!(!idle(&conn).unwrap());
     unpin(&conn, Kind::Library, 1).unwrap();
     assert!(idle(&conn).unwrap());
-    conn.execute_batch("INSERT INTO dl.downloads (track_id, wanted) VALUES (1, 0)").unwrap();
+    conn.execute_batch("INSERT INTO dl.art (image_key, wanted) VALUES ('1', 0)").unwrap();
+    assert!(!idle(&conn).unwrap());
+    conn.execute_batch(
+        "DELETE FROM dl.art; INSERT INTO dl.downloads (track_id, wanted) VALUES (1, 0)",
+    )
+    .unwrap();
     assert!(!idle(&conn).unwrap());
 }
 

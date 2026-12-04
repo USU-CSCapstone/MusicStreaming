@@ -8,7 +8,7 @@ import { HEADER_BYTES, crypt, freshNonce, readHeader, writeHeader } from './ciph
 import type { KeyRecord } from './key';
 
 /** A file's synchronous handle, which only a worker has (the DOM typings leave it out). */
-type WorkerFile = FileSystemFileHandle & {
+export type WorkerFile = FileSystemFileHandle & {
 	createSyncAccessHandle(): Promise<{
 		read(buffer: Uint8Array, options: { at: number }): number;
 		write(buffer: Uint8Array, options: { at: number }): number;
@@ -47,21 +47,31 @@ export type FetchOptions = {
  */
 export class Unverifiable extends Error {}
 
-/** The first directory of every audio file. */
+/** The first directory of every audio file, and of every file of art (`art.ts`). */
 const AUDIO = 'audio';
+export const ART = 'art';
 
-/**
- * Where `track`'s file is under the OPFS root: the directory names, then the file name. The shard is
- * two hex digits of a hash of the track ID, so 256 shards share the files out.
- */
-export function path(user: string, library: string, track: string) {
+/** The shard directory of the file named by `id`: two hex digits of a hash of it, 256 in all. */
+export function shard(id: string) {
 	let hash = 0;
-	for (let i = 0; i < track.length; i++) hash = (hash * 31 + track.charCodeAt(i)) & 0xff;
-	return [AUDIO, user, library, hash.toString(16).padStart(2, '0'), track];
+	for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) & 0xff;
+	return hash.toString(16).padStart(2, '0');
+}
+
+/** Where `track`'s file is under the OPFS root: the directory names, then the file name. */
+export function path(user: string, library: string, track: string) {
+	return [AUDIO, user, library, shard(track), track];
+}
+
+/** The directory `names` lead to from `root`, created if `create`; rejects `NotFoundError`. */
+export async function directory(root: FileSystemDirectoryHandle, names: string[], create = false) {
+	let dir = root;
+	for (const name of names) dir = await dir.getDirectoryHandle(name, { create });
+	return dir;
 }
 
 /** Whether `error` is a DOMException named one of `names`. */
-const named = (error: unknown, ...names: string[]) =>
+export const named = (error: unknown, ...names: string[]) =>
 	names.includes((error as { name?: string })?.name ?? '');
 
 /** The ETag of `response` if it is strong, else null. */
@@ -80,14 +90,8 @@ function contentRange(response: Response) {
 
 /** The audio files of every account on this device, under one OPFS directory. */
 export class AudioFiles {
-	constructor(private readonly root: FileSystemDirectoryHandle) {}
-
-	/** The directory `names` lead to from the root, created if `create`; rejects `NotFoundError`. */
-	async #dir(names: string[], create = false) {
-		let dir = this.root;
-		for (const name of names) dir = await dir.getDirectoryHandle(name, { create });
-		return dir;
-	}
+	/** The store over the directory `root`, where the art of the same accounts is kept too. */
+	constructor(readonly root: FileSystemDirectoryHandle) {}
 
 	/**
 	 * Downloads `file` from `url` into its file, going on from the bytes held when the caller's
@@ -100,7 +104,7 @@ export class AudioFiles {
 	async fetchInto(file: TrackFile, options: FetchOptions) {
 		const { url, etag, total, key, signal, get, onBegin, onProgress } = options;
 		const names = path(file.user, file.library, file.track);
-		const dir = await this.#dir(names.slice(0, -1), true);
+		const dir = await directory(this.root, names.slice(0, -1), true);
 		const handle = (await dir.getFileHandle(names.at(-1)!, { create: true })) as WorkerFile;
 		let access;
 		try {
@@ -199,7 +203,7 @@ export class AudioFiles {
 	async file(file: TrackFile): Promise<File | null> {
 		const names = path(file.user, file.library, file.track);
 		try {
-			const dir = await this.#dir(names.slice(0, -1));
+			const dir = await directory(this.root, names.slice(0, -1));
 			return await (await dir.getFileHandle(names.at(-1)!)).getFile();
 		} catch (error) {
 			if (named(error, 'NotFoundError')) return null;
@@ -223,14 +227,16 @@ export class AudioFiles {
 		await this.#removeEntry(names.slice(0, -1), names.at(-1)!);
 	}
 
-	/** Deletes every file of `user`'s `library` in one recursive call. */
+	/** Deletes every file of `user`'s `library`, its audio and its art, a recursive call each. */
 	async removeLibrary(user: string, library: string) {
 		await this.#removeEntry([AUDIO, user], library);
+		await this.#removeEntry([ART, user], library);
 	}
 
-	/** Deletes every file of `user` in one recursive call. */
+	/** Deletes every file of `user`, audio and art, a recursive call each. */
 	async removeUser(user: string) {
 		await this.#removeEntry([AUDIO], user);
+		await this.#removeEntry([ART], user);
 	}
 
 	/** The accounts with a directory of files. */
@@ -246,7 +252,7 @@ export class AudioFiles {
 	/** Deletes the entry `name` of the directory `names` lead to, recursively; none is no error. */
 	async #removeEntry(names: string[], name: string) {
 		try {
-			await (await this.#dir(names)).removeEntry(name, { recursive: true });
+			await (await directory(this.root, names)).removeEntry(name, { recursive: true });
 		} catch (error) {
 			if (!named(error, 'NotFoundError')) throw error;
 		}
@@ -256,7 +262,7 @@ export class AudioFiles {
 	async #names(names: string[]) {
 		const found: string[] = [];
 		try {
-			for await (const name of (await this.#dir(names)).keys()) found.push(name);
+			for await (const name of (await directory(this.root, names)).keys()) found.push(name);
 		} catch (error) {
 			if (!named(error, 'NotFoundError')) throw error;
 		}

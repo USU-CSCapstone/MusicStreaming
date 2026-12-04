@@ -12,9 +12,10 @@ import type { Call } from '$lib/sync/mutation';
 import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
 import type { LibraryState, Progress } from './protocol';
-import { FakeApi } from './fake-api';
+import { FakeApi, imageOf } from './fake-api';
 import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
+import { ART_SIZES, artPath, heldArt } from '$lib/downloads/art';
 import { forgetKeys, loadKey } from '$lib/downloads/key';
 import { heldLyrics } from '$lib/downloads/extras';
 
@@ -101,9 +102,14 @@ export class Harness {
 	eventLog: string[] = [];
 	/** When the sync said it started, and the audio directories listed, in order. */
 	listings: string[] = [];
-	/** How many rows the engine forgot, and how many reads of unwanted rows it made. */
+	/**
+	 * How many rows the engine forgot, how many reads of unwanted rows it made, how many calls it
+	 * made to forget art, and how many art recomputes it began.
+	 */
 	forgets = 0;
 	deleteReads = 0;
+	artForgets = 0;
+	recomputes = 0;
 	/** What the next removal of an audio file does once it is done, awaited before it resolves. */
 	afterRemoval?: () => unknown;
 	/** Whether the next `repair` of a row throws, as a tab closed just before it does. */
@@ -126,6 +132,7 @@ export class Harness {
 		const root = await navigator.storage.getDirectory();
 		for (const name of await this.downloads()) await root.removeEntry(name);
 		await root.removeEntry('audio', { recursive: true }).catch(() => {});
+		await root.removeEntry('art', { recursive: true }).catch(() => {});
 		this.api = new FakeApi();
 		delete (navigator.storage as { estimate?: unknown }).estimate;
 		await this.api.setSnapshot(snapshot);
@@ -165,6 +172,8 @@ export class Harness {
 		this.listings = [];
 		this.forgets = 0;
 		this.deleteReads = 0;
+		this.artForgets = 0;
+		this.recomputes = 0;
 		this.afterRemoval = undefined;
 		this.stopBeforeRepair = false;
 		this.listingHeld = undefined;
@@ -227,6 +236,28 @@ export class Harness {
 			 SELECT 100000 + i, 0, 'done', 36, 36, 'e', 0 FROM n`
 		);
 		for (let i = 1; i <= n; i++) await this.putAudio(library, String(100000 + i));
+	}
+
+	/**
+	 * Gives the library `n` more art rows held and no longer wanted, each with both files, keys
+	 * 200001 on.
+	 */
+	async unwantedArt(library: string, n: number) {
+		this.sql(
+			library,
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${n})
+			 INSERT INTO dl.art (image_key, wanted, done, bytes) SELECT 200000 + i, 0, 1, 20 FROM n`
+		);
+		const root = await navigator.storage.getDirectory();
+		for (let i = 1; i <= n; i++) {
+			for (const size of ART_SIZES) {
+				const names = artPath('1', library, String(200000 + i), size);
+				let dir = root;
+				for (const name of names.slice(0, -1))
+					dir = await dir.getDirectoryHandle(name, { create: true });
+				await dir.getFileHandle(names.at(-1)!, { create: true });
+			}
+		}
 	}
 
 	/** How many of `tracks` of the library have a file. */
@@ -309,9 +340,17 @@ export class Harness {
 		await after?.();
 	}
 
-	/** How many rows the engine forgot, and how many reads of unwanted rows it made. */
+	/**
+	 * How many rows the engine forgot, how many reads of unwanted rows it made, and how many calls
+	 * it made to forget art.
+	 */
 	deletions() {
-		return { forgets: this.forgets, reads: this.deleteReads };
+		return { forgets: this.forgets, reads: this.deleteReads, artForgets: this.artForgets };
+	}
+
+	/** How many art recomputes the engine began. */
+	artRecomputes() {
+		return this.recomputes;
 	}
 
 	/** When the sync said it started, and the audio directories listed, in order. */
@@ -666,7 +705,7 @@ export class Harness {
 		this.pinInSweep = { library, kind, id };
 	}
 
-	/** Whether the library's sidecar holds no pin and no download. */
+	/** Whether the library's sidecar holds no pin, no download and no art. */
 	pinless(library: string) {
 		return this.#sync!.catalogs.get(library)!.idle();
 	}
@@ -774,6 +813,12 @@ export class Harness {
 		await forgetKeys();
 	}
 
+	/** Replaces the account's key on the device with `key`, base64 of 32 bytes. */
+	async keepKey(key: string) {
+		await forgetKeys();
+		await loadKey('1', async () => key);
+	}
+
 	/** The library's sidecar's key check value as hex, or null with none. */
 	keyCheck(library: string) {
 		return this.#sync!.catalogs
@@ -820,6 +865,69 @@ export class Harness {
 			if ((error as Error).name === 'NotFoundError') return null;
 			throw error;
 		}
+	}
+
+	/** Each art row of the library's sidecar, by key: whether wanted and held, and its bytes. */
+	artRows(library: string) {
+		const rows = this.#sync!.catalogs
+			.get(library)!
+			.value(
+				"SELECT json_group_object(image_key, json_object('wanted', wanted, 'done', done, 'bytes', bytes)) FROM dl.art"
+			);
+		return JSON.parse(rows) as Record<string, { wanted: number; done: number; bytes: number }>;
+	}
+
+	/**
+	 * What the file of the rendition of `key` at `size` of `library` holds: its length, its check
+	 * value and media type, whether its ciphertext holds the served image's first 64 bytes, and
+	 * whether it decrypts under the device's key to the served image; null with no file.
+	 */
+	async artFile(library: string, key: string, size: number) {
+		const names = artPath('1', library, key, size);
+		let dir = await navigator.storage.getDirectory();
+		try {
+			for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+			const file = await (await dir.getFileHandle(names.at(-1)!)).getFile();
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			const header = readHeader(bytes.subarray(0, HEADER_BYTES))!;
+			const sealed = bytes.slice(HEADER_BYTES);
+			const served = imageOf(key, size);
+			const plain = await crypt((await loadKey('1'))!.key, header.nonce, 0, sealed);
+			const run = hex(served.subarray(0, 64));
+			return {
+				length: bytes.length,
+				check: hex(header.check).toUpperCase(),
+				type: header.type,
+				holdsPlain: hex(sealed).includes(run),
+				whole: plain.length === served.length && plain.every((byte, i) => byte === served[i])
+			};
+		} catch (error) {
+			if ((error as Error).name === 'NotFoundError') return null;
+			throw error;
+		}
+	}
+
+	/**
+	 * What `heldArt` answers for `key` of `library` at `size`: the served rendition it decrypts to,
+	 * and its media type, or null; with how many times it read the key.
+	 */
+	async heldArt(library: string, key: string, size: number) {
+		let reads = 0;
+		const answer = await heldArt(
+			await navigator.storage.getDirectory(),
+			'1',
+			library,
+			key,
+			size,
+			(user) => {
+				reads++;
+				return loadKey(user);
+			}
+		);
+		if (!answer) return { answer: null, reads };
+		const bytes = hex(new Uint8Array(await answer.arrayBuffer()));
+		const rendition = [256, 1024].find((held) => hex(imageOf(key, held)) === bytes);
+		return { answer: { rendition, type: answer.headers.get('content-type') }, reads };
 	}
 
 	/** Refuses every audio file's handle as held for `ms` from the first try at one. */
@@ -1356,8 +1464,9 @@ Catalog.prototype.requeueOnStart = function () {
 	return requeueOnStart.call(this);
 };
 
-// The harness counts the deletion pass's reads, notes the rows it forgets, and can stop a repair.
-const { unwanted, forget, repair } = Catalog.prototype;
+// The harness counts the deletion pass's reads, notes the rows it forgets, counts its calls to
+// forget art and the art recomputes begun, and can stop a repair.
+const { unwanted, forget, repair, forgetArt, gatherArt } = Catalog.prototype;
 Catalog.prototype.unwanted = function (n, before, now) {
 	harness.deleteReads++;
 	return unwanted.call(this, n, before, now);
@@ -1366,6 +1475,14 @@ Catalog.prototype.forget = function (track) {
 	harness.forgets++;
 	harness.eventLog.push(`forgot ${track}`);
 	return forget.call(this, track);
+};
+Catalog.prototype.forgetArt = function (keys) {
+	harness.artForgets++;
+	return forgetArt.call(this, keys);
+};
+Catalog.prototype.gatherArt = function (from, limit) {
+	if (from === 0n) harness.recomputes++;
+	return gatherArt.call(this, from, limit);
 };
 Catalog.prototype.repair = function (track, etag) {
 	if (harness.stopBeforeRepair) {

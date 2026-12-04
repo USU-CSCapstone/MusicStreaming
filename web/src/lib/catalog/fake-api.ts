@@ -1,5 +1,6 @@
 // A fake server for the catalog sync's tests: the library list, each library's gzipped snapshot and
-// change feed, the account feed, the account's download key and every track's audio, held in memory
+// change feed, the account feed, the account's download key, every track's audio and every image,
+// held in memory
 // and served as `fetch` does. A test sets what the server holds and how it misbehaves, and reads
 // what was asked.
 
@@ -30,6 +31,13 @@ const AUDIO_PIECE = 7001;
 /** Track `track`'s audio as the server holds it at `version`: the same bytes in every worker. */
 export const audioOf = (track: string, version = 0) =>
 	Uint8Array.from({ length: AUDIO_BYTES }, (_, i) => (i * 31 + Number(track) + version * 7) & 0xff);
+
+/** Image `key` at `size` pixels as the server serves it: the same bytes in every worker. */
+export const imageOf = (key: string, size: number) => {
+	let seed = size;
+	for (const char of key) seed = (seed * 31 + char.charCodeAt(0)) & 0xff;
+	return Uint8Array.from({ length: 500 + (size % 97) }, (_, i) => (i * 13 + seed) & 0xff);
+};
 
 /** A JSON error as the API sends one. */
 const problem = (status: number, headers: Record<string, string> = {}) =>
@@ -359,6 +367,13 @@ export class FakeApi {
 		if (path === '/me/download-key') return this.#key ? json({ key: this.#key }) : problem(404);
 		const audio = /^\/libraries\/(\d+)\/tracks\/(\d+)\/audio$/.exec(path);
 		if (audio && this.#libraries.includes(audio[1])) return this.#audio(audio[2], headers, signal);
+		const image = /^\/libraries\/(\d+)\/images\/([^/]+)$/.exec(path);
+		if (image && this.#libraries.includes(image[1])) {
+			const size = Number(url.searchParams.get('size'));
+			return new Response(imageOf(decodeURIComponent(image[2]), size), {
+				headers: { 'content-type': 'image/jpeg' }
+			});
+		}
 		const extras = /^\/libraries\/(\d+)\/track-extras$/.exec(path);
 		if (extras && this.#libraries.includes(extras[1])) {
 			const ids = (url.searchParams.get('ids') ?? '').split(',');
