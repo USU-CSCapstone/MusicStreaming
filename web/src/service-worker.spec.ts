@@ -70,7 +70,13 @@ async function load(version: string, build: string[], caches: ReturnType<typeof 
 		let reply: Promise<unknown> | undefined;
 		let kept: Promise<unknown> = Promise.resolve();
 		handlers.fetch({
-			request: { url: `https://app.test${path}`, method: 'GET', mode, headers: new Headers() },
+			request: {
+				url: `https://app.test${path}`,
+				method: 'GET',
+				mode,
+				destination: 'image',
+				headers: new Headers()
+			},
 			respondWith: (promise: Promise<unknown>) => (reply = promise),
 			waitUntil: (promise: Promise<unknown>) => (kept = promise)
 		});
