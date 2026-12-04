@@ -30,6 +30,10 @@
 
 	// The public pages, such as setup and login, come before there is anything to browse or play.
 	const bare = $derived(isPublic(page.route.id));
+	// The device is the signed-in account's: its catalog, log, queue, playback and images are kept
+	// and connected only then. One whose wipe of an earlier session is still owed is served by the
+	// server alone, keeping nothing the wipe would delete when it finishes.
+	const claimed = $derived(!bare && data.claimed);
 
 	$effect.pre(() => {
 		player.libraryId = data.library?.id ?? '';
@@ -52,13 +56,13 @@
 	// The service worker plays downloaded tracks only of the libraries the account is listed: told
 	// at load, and at every load run again, as hearing `accessChanged` does.
 	$effect(() => {
-		if (!bare && userId) void tellServiceWorker(userId, data.libraries);
+		if (claimed && userId) void tellServiceWorker(userId, data.libraries);
 	});
 
 	// Live updates, the account's devices and playback as last heard, its queue and the device's
-	// copy of its libraries, for someone signed in; the public pages have nothing to update. They
-	// leave the catalog's election but keep its files, which stay the last account's until the
-	// server ends its session or another signs in.
+	// copy of its libraries, for someone signed in on a device claimed for them; the public pages
+	// have nothing to update. They leave the catalog's election but keep its files, which stay the
+	// last account's until the server ends its session or another signs in.
 	// Keyed on the account alone: a load run again, as `invalidateAll` does, gives the same
 	// account as a new object, which must not start the catalog's worker over. Nothing the
 	// connecting reads is tracked either: the workers read Work offline as they start, and a toggle
@@ -66,7 +70,7 @@
 	const userId = $derived(data.me?.id);
 	$effect(() => {
 		const user = userId;
-		if (bare || !user) {
+		if (!claimed || !user) {
 			untrack(() => catalog.disconnect());
 			return;
 		}
@@ -98,8 +102,11 @@
 	// What was done while the server could not be reached waits in the log, kept for this account
 	// alone, until it can be sent (`$lib/sync/sender`).
 	$effect(() => {
-		if (bare || !userId) return;
-		sender.start(userId);
+		if (!claimed || !userId) return;
+		// Keyed on the account alone: the connectivity `start` reads would restart a sender the
+		// wipe has stopped, on the log the wipe deleted.
+		const user = userId;
+		untrack(() => sender.start(user));
 		return () => sender.stop();
 	});
 
@@ -119,7 +126,7 @@
 	$effect(() => {
 		const library = data.library?.id;
 		const wait = indexAfter;
-		if (bare || !data.me || !library || wait === undefined) return;
+		if (!claimed || !data.me || !library || wait === undefined) return;
 		const timer = setTimeout(() => catalog.prepareIndex(library), wait);
 		return () => clearTimeout(timer);
 	});

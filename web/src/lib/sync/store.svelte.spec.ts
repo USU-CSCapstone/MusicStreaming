@@ -294,7 +294,7 @@ describe('wiping', () => {
 		const port = new IdbPort(user);
 		await port.put('mutations', record('a'));
 		expect(await names()).toContain(database());
-		await wipeDatabases([user]);
+		expect(await wipeDatabases([user])).toBe(true);
 		expect(await names()).not.toContain(database());
 		port.close();
 	});
@@ -310,13 +310,27 @@ describe('wiping', () => {
 		const channel = wipeChannel(user)!;
 		channel.onmessage = told;
 		const started = Date.now();
-		await wipeDatabases([user]);
+		// Not gone yet, so the wipe is not whole.
+		expect(await wipeDatabases([user])).toBe(false);
 		expect(Date.now() - started).toBeGreaterThanOrEqual(CALL_MS - 100);
 		expect(told.mock.calls.length).toBeGreaterThanOrEqual(2);
 		// The deletion waits behind the stuck connection and goes through once it lets go.
 		stuck.close();
 		await vi.waitFor(async () => expect(await names()).not.toContain(database()));
 		channel.close();
+	});
+
+	it('is not whole while one of two logs is held by a stuck connection', async () => {
+		await new IdbPort('other').put('mutations', record('a'));
+		await new IdbPort(user).put('mutations', record('b'));
+		const stuck = await new Promise<IDBDatabase>((resolve) => {
+			const request = indexedDB.open(database());
+			request.onsuccess = () => resolve(request.result);
+		});
+		expect(await wipeDatabases([user, 'other'])).toBe(false);
+		expect(await names()).not.toContain('jewelcase-outbox-other');
+		stuck.close();
+		await vi.waitFor(async () => expect(await names()).not.toContain(database()));
 	});
 
 	it('makes an open sender let go and write nothing more', async () => {

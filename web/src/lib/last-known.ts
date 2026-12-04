@@ -41,6 +41,16 @@ const PLAYBACK = 'jewelcase-playback:';
 const RECLAIM = 'jewelcase-reclaim';
 /** The marker of a logout the server has not been told of. */
 export const LOGOUT_PENDING = 'jewelcase-logout-pending';
+/**
+ * The marker of a sign-out's wipe not yet whole, holding what it deletes: set before the owner is
+ * forgotten, and cleared only once every part of the wipe has said it is done.
+ */
+export const WIPE_OWED = 'jewelcase-wipe-owed';
+
+/** What an owed wipe deletes: `all` is everything of the session. */
+export type WipeMode = 'all';
+/** Every mode a marker may hold. */
+const WIPE_MODES: readonly string[] = ['all'] satisfies WipeMode[];
 
 /**
  * The JSON kept under `key`; nothing, where there is none or the browser has no storage to read.
@@ -179,6 +189,30 @@ export function logoutPending(): boolean {
 		return localStorage.getItem(LOGOUT_PENDING) === '1';
 	} catch {
 		return false;
+	}
+}
+
+/**
+ * The wipe owed on this device, or null for none. A marker this build does not know is taken as
+ * `all`, the one wipe it knows to be whole.
+ */
+export function wipeOwed(): WipeMode | null {
+	try {
+		const mode = localStorage.getItem(WIPE_OWED);
+		if (mode === null) return null;
+		return WIPE_MODES.includes(mode) ? (mode as WipeMode) : 'all';
+	} catch {
+		return null;
+	}
+}
+
+/** Sets the marker of a wipe owed in `mode`, or clears it with null. */
+export function setWipeOwed(mode: WipeMode | null) {
+	try {
+		if (mode) localStorage.setItem(WIPE_OWED, mode);
+		else localStorage.removeItem(WIPE_OWED);
+	} catch {
+		// Storage that refuses it keeps no marker; the wipe still runs.
 	}
 }
 
