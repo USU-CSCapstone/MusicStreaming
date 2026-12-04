@@ -62,7 +62,7 @@ impl Within {
 
 /// Whether `text` names a playlist, as [`Within::parse`] reads it, whether or not its ID is one: a
 /// playlist that names no ID is no more the caller's than one that is not there.
-pub fn names_playlist(text: &str) -> bool {
+pub(crate) fn names_playlist(text: &str) -> bool {
     text.split_once(':').is_some_and(|(kind, _)| kind == "playlist")
 }
 
