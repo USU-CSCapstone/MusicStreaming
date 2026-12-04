@@ -19,8 +19,7 @@ use jewelcase_catalog::search::{
     SectionType, kinds, response, section_limit,
 };
 use jewelcase_catalog::within::{self as container, Within};
-use jewelcase_core::{Index, Kind, Union};
-use lyrics::Ranked;
+use jewelcase_core::{Index, Kind, RankedLyrics, Union};
 use serde::Deserialize;
 
 pub use indexes::Indexes;
@@ -127,7 +126,7 @@ pub async fn search(
     let response = db
         .read(move |conn| {
             let lyrics = match lyrics {
-                Some(Ranked { mut hits, .. }) if !hits.is_empty() => {
+                Some(RankedLyrics { mut hits, .. }) if !hits.is_empty() => {
                     let (total, first) = (hits.len(), hits[0].clone());
                     hits.truncate(limit);
                     let matches = lyrics::matches(conn, user, library, &hits)?;

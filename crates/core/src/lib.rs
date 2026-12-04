@@ -23,8 +23,9 @@ pub use queue::{
 };
 pub use search::{
     Document, Finishing, Index, IndexBuilder, Kind, LyricHit, LyricIndex, LyricIndexBuilder,
-    LyricScore, PHRASE_TRACKS, Rank, Score, Section, SectionPage, Union, is_lyric_line,
-    lift_phrases, lyrics_place, plain_lines, wants_phrases, words,
+    LyricPlace, LyricScore, MIN_LYRIC_QUERY_CHARS, PHRASE_TRACKS, Rank, RankedLyrics, Score,
+    Section, SectionPage, Union, is_lyric_line, lift_phrases, lyrics_place, plain_lines,
+    searches_lyrics, wants_phrases, words,
 };
 pub use sort::{SortField, SortRow, sort_key, sort_rows, tag_sort_key};
 pub use waveform::{shape_waveform, waveform_level};

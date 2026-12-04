@@ -209,9 +209,7 @@ fn label(kind: Kind) -> String {
     format!("search.{}", section_type(kind))
 }
 
-/// Where a page of the lyrics section stands: whether past the tracks lifted for holding the
-/// query as a phrase, and the last match.
-pub type LyricPlace = (bool, LyricHit);
+pub use jewelcase_core::LyricPlace;
 
 /// The label of the lyrics section's cursors.
 const LYRICS_LABEL: &str = "search.lyrics";

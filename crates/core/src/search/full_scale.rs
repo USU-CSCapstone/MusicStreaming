@@ -236,13 +236,15 @@ fn benchmark_lyrics_full_scale() {
         }
         let searched = started.elapsed() / rounds;
         // Step two, given the lyrics already read: the best tracks' lines folded and checked.
+        // Each round lifts its own copy, made before the clock starts.
+        let copies: Vec<Vec<LyricHit>> = (0..rounds).map(|_| hits.clone()).collect();
         let started = std::time::Instant::now();
-        for _ in 0..rounds {
-            lift_phrases(query, &mut hits, |track| {
+        for hits in copies {
+            std::hint::black_box(lift_phrases(query, hits, |track| {
                 usize::try_from(track)
                     .ok()
                     .map(|t| tracks[t].1.iter().map(String::as_str).collect())
-            });
+            }));
         }
         let lifted = started.elapsed() / rounds;
         println!(
