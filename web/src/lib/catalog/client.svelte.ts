@@ -15,7 +15,8 @@ import {
 	owner,
 	rememberDevice,
 	setWipeOwed,
-	wipeOwed
+	wipeOwed,
+	type WipeMode
 } from '$lib/last-known';
 import type { Local } from '$lib/sync/mutation';
 import { DISCARDED, IdbPort, unsent, wipeDatabases } from '$lib/sync/store';
@@ -25,6 +26,7 @@ import type { Realtime, Revoked } from '$lib/realtime.svelte';
 import { toast } from '$lib/toast.svelte';
 import { downloadsLost, pinsGone, rekeyed } from '$lib/downloads/downloads.svelte';
 import { deviceBudget } from '$lib/downloads/device-budget.svelte';
+import { forgetKeys } from '$lib/downloads/key';
 import type { Kind } from './kinds';
 import {
 	PROTOCOL,
@@ -477,57 +479,85 @@ export class CatalogClient {
 	 * sign in must see nothing of the last, nor the account and library list kept for starting
 	 * offline, nor the images and queue lists kept for it, and the service worker keeps no more
 	 * images until it is told who is signed in, nor the log's unsent work: every tab lets go of
-	 * its database before it is deleted. A tab that owns the catalog does it; if none does, this
-	 * tab starts a worker for it. Where the server ended the session (not `chosen`, as a logout
-	 * or a sign-in as someone else is), the unsent plays and changes the wipe deletes are counted
-	 * first and told once on the login page. A session still recorded is marked as owed a wipe
-	 * before it is forgotten, and the mark is taken down only once every part says it is done, so a
-	 * wipe cut short is finished by [`finishWipe`](#finishWipe). Resolves whether it is whole.
+	 * its database before it is deleted. The download key goes first. A tab that owns the catalog
+	 * does it; if none does, this tab starts a worker for it. Where the server ended the session
+	 * (not `chosen`, as a logout or a sign-in as someone else is), the unsent plays and changes the
+	 * wipe deletes are counted first and told once on the login page; and where it gave no reason or
+	 * changed credentials (a password change, a reset, a suspension), the downloads stay for the
+	 * account to come back to, unreadable without the key, with the device's ID for its next login.
+	 * Otherwise they go too. A second sign-out of a session already ended removes nothing the first
+	 * kept. See [`#wipe`](#wipe). Resolves whether it is whole.
 	 */
 	signOut(chosen = false, reason?: Revoked): Promise<boolean> {
+		const kept = !chosen && (reason === undefined || reason === 'credentials_changed');
+		if (owner()) return this.#wipe(kept ? 'keep' : 'all', chosen);
+		return this.#wipe(chosen ? 'all' : (wipeOwed() ?? 'keep'), chosen);
+	}
+
+	/**
+	 * Runs the wipe owed on this device again, in its mode, once any sign-out under way is over, and
+	 * resolves whether none is owed any more. One tab at a time, each reading the mark only at its
+	 * turn: of tabs that load together, as a restored session's do, the first wipes and the rest
+	 * find it done, where a wipe of their own would delete what the first went on to keep.
+	 */
+	async finishWipe() {
+		await this.#signingOut;
+		const finish = async () => {
+			const mode = wipeOwed();
+			// An `all` marked meanwhile is still owed after a `keep`.
+			return !mode || ((await this.#wipe(mode, true)) && !wipeOwed());
+		};
+		return available() ? navigator.locks.request(WIPE_LOCK, finish) : finish();
+	}
+
+	/**
+	 * The wipe of [`signOut`](#signOut) in `mode`. A session still recorded is marked as owed a
+	 * wipe in that mode before it is forgotten, unless an `all` is owed already, and the mark is
+	 * taken down only once every part says it is done, a `keep` taking down only a `keep`, so a wipe
+	 * cut short is finished by [`finishWipe`](#finishWipe). The log is deleted, and the key cleared
+	 * again, once the worker that reads them has stopped. Resolves whether it is whole.
+	 */
+	#wipe(mode: WipeMode, chosen: boolean): Promise<boolean> {
+		const forgotten = forgetKeys();
 		// A tab owning the catalog lets go of it first, or the wipe would wait on its own lock.
 		this.disconnect();
 		const user = owner();
-		if (user) setWipeOwed('all');
-		// A device signed out for a changed password comes back as itself when it logs in.
-		forget(reason === 'credentials_changed' && user ? lastPlayback(user).deviceId : undefined);
-		const wiped = (async () => {
+		if (user && !(mode === 'keep' && wipeOwed() === 'all')) setWipeOwed(mode);
+		// A device whose downloads are kept comes back as itself when it logs in.
+		forget(mode === 'keep' && user ? lastPlayback(user).deviceId : undefined);
+		const worker = this.#signOut(mode === 'keep');
+		// Another tab's worker may fetch the key again until it has stopped.
+		const keys = Promise.all([forgotten, worker.then(forgetKeys)]).then(
+			() => true,
+			(error) => (console.error(error), false)
+		);
+		const wiped = worker.then(async () => {
 			if (user && !chosen) await discarded(user);
 			return wipeDatabases(user ? [user] : []);
-		})();
+		});
 		// What the service worker keeps is the image cache this page deletes itself, so telling it
 		// is a courtesy no part waits on.
 		void tellServiceWorker(null);
 		return (this.#signingOut = Promise.allSettled([
+			keys,
 			wiped,
 			clearImageCache(),
 			clearQueueLists(),
-			this.#signOut()
+			worker
 		]).then((parts) => {
 			const whole = parts.every((part) => part.status === 'fulfilled' && part.value);
-			if (whole) setWipeOwed(null);
-			else console.error('the wipe did not finish; the next load finishes it');
+			if (!whole) console.error('the wipe did not finish; the next load finishes it');
+			else if (mode === 'all' || wipeOwed() === 'keep') setWipeOwed(null);
 			return whole;
 		}));
 	}
 
 	/**
-	 * Runs the wipe owed on this device again, once any sign-out under way is over, and resolves
-	 * whether none is owed any more. One tab at a time, each reading the mark only at its turn: of
-	 * tabs that load together, as a restored session's do, the first wipes and the rest find it
-	 * done, where a wipe of their own would delete what the first went on to keep.
-	 */
-	async finishWipe() {
-		await this.#signingOut;
-		const finish = async () => !wipeOwed() || this.signOut(true);
-		return available() ? navigator.locks.request(WIPE_LOCK, finish) : finish();
-	}
-
-	/**
 	 * Does the wipe of [`signOut`](#signOut): runs it here if no tab owns the catalog, else asks the
-	 * owner, trying a few times. Resolves whether the worker that did it said it was done.
+	 * owner, trying a few times; with `keep`, the downloads stay. Resolves whether the worker that
+	 * did it said it was done.
 	 */
-	async #signOut() {
+	async #signOut(keep: boolean) {
 		if (!available()) return true;
 		await this.#held;
 		for (let attempt = 0; attempt < SIGN_OUT_TRIES; attempt++) {
@@ -538,14 +568,14 @@ export class CatalogClient {
 					// Another tab's owner that does not answer is asked again.
 					if (!lock)
 						return this.#route()
-							.ask({ type: 'signOut' }, SIGN_OUT_MS)
+							.ask({ type: 'signOut', keep }, SIGN_OUT_MS)
 							.then(
 								() => true,
 								() => undefined
 							);
 					this.#launch('');
 					const answered = await Promise.race([
-						this.#call({ type: 'signOut' }).then(
+						this.#call({ type: 'signOut', keep }).then(
 							() => true,
 							(error) => (console.error(error), false)
 						),
@@ -636,9 +666,13 @@ export class CatalogClient {
 
 	/**
 	 * Waits for the lock; whoever holds it owns the catalog, for as long as it is held. A tab out
-	 * of sight takes it only if no one holds it, and otherwise waits to be shown.
+	 * of sight takes it only if no one holds it, and otherwise waits to be shown. A tab of an account
+	 * that no longer owns the device leaves the election instead.
 	 */
 	#elect() {
+		// A tab that missed its account's sign-out leaves the catalog to the account on the device:
+		// its worker's start would delete that account's downloads.
+		if (owner() !== this.#user) return this.disconnect();
 		const abort = (this.#abort = new AbortController());
 		const released = new Promise<void>((resolve) => (this.#release = resolve));
 		const hidden = this.#hidden();
@@ -672,6 +706,8 @@ export class CatalogClient {
 	 * behind any tab waiting, so the catalog is never left without an owner.
 	 */
 	async #own(released: Promise<void>) {
+		// The device may have changed hands while this tab waited.
+		if (owner() !== this.#user) return this.disconnect();
 		this.#holding = true;
 		this.#hurry = false;
 		this.#launch(this.#user);
