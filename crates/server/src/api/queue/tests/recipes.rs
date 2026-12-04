@@ -374,16 +374,44 @@ async fn a_search_within_what_is_not_there_resolves_to_nothing() {
         let recipe = json!({ "type": "search", "q": "song", "within": within });
         assert!(resolved(&state, &recipe).await.is_empty(), "{within}");
     }
-    // A playlist that is not the caller's own is not found, as a playlist recipe's is, and nor is
-    // one that names no ID.
+    // A playlist that is not there is not found, as a playlist recipe's is, and nor is one that
+    // names no ID.
     for within in ["playlist:999", "playlist:abc"] {
         let recipe = json!({ "type": "search", "q": "song", "within": within });
-        let recipe: Recipe = serde_json::from_value(recipe).unwrap();
-        let caller = Caller { user: 1, device: 1, admin: true, owner: true };
-        let problem =
-            resolve(&state.db, &state.indexes, &caller, Id(1), &recipe).await.unwrap_err();
-        assert_eq!(serde_json::to_value(problem).unwrap()["code"], "not_found", "{within}");
+        let owner = Caller { user: 1, device: 1, admin: true, owner: true };
+        assert_eq!(refusal(&state, owner, &recipe).await, "not_found", "{within}");
     }
+}
+
+#[tokio::test]
+async fn a_search_within_another_accounts_playlist_is_not_found() {
+    let (_temp, state, _app) = fixture().await;
+    // The owner's playlist of a Song.
+    state
+        .db
+        .write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO playlists
+                     (id, library_id, user_id, title, folded, sort_key, created_at, modified_at)
+                     VALUES (61, 1, 1, 'Mine', 'mine', CAST('mine' AS BLOB), 0, 0);
+                 INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at)
+                     VALUES (61, 1, 1, 2, 0);",
+            )
+        })
+        .await
+        .unwrap();
+    let recipe = json!({ "type": "search", "q": "song", "within": "playlist:61" });
+    assert_eq!(resolved(&state, &recipe).await, ["2"]);
+    // Another account, who reaches the library, is refused it, as a playlist recipe of it is.
+    let user2 = Caller { user: 2, device: 3, admin: false, owner: false };
+    assert_eq!(refusal(&state, user2, &recipe).await, "not_found");
+}
+
+/// The code of the problem `recipe` is refused with in library 1 for `caller`.
+async fn refusal(state: &AppState, caller: Caller, recipe: &Value) -> Value {
+    let recipe: Recipe = serde_json::from_value(recipe.clone()).unwrap();
+    let problem = resolve(&state.db, &state.indexes, &caller, Id(1), &recipe).await.unwrap_err();
+    serde_json::to_value(problem).unwrap()["code"].clone()
 }
 
 #[tokio::test]
