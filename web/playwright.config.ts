@@ -3,7 +3,9 @@ import { type Project, defineConfig } from '@playwright/test';
 
 // The scale gate is a benchmark: it runs only when its name is on the command line, and it
 // serves its own page, so it neither builds nor starts a server.
-const scale = process.argv.some((arg) => arg.includes('catalog-scale'));
+// The runner's workers load this file with an argument list of their own, so they inherit the answer.
+process.env.PW_SCALE ??= String(process.argv.some((arg) => arg.includes('catalog-scale')));
+const scale = process.env.PW_SCALE === 'true';
 
 // The downloads also run in Firefox and WebKit. Playwright's WebKit does not start on every Linux
 // host (it needs libraries some distributions lack), so its project joins only where a launch

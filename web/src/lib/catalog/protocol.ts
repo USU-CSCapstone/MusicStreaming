@@ -11,9 +11,10 @@ import type { Kind } from './kinds';
  * The version of what tabs say to each other. Every message carries it, and a tab ignores a
  * message of another version, which an older or newer build of the app left open sends: its
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
- * across versions, so two builds never open the pool together.
+ * across versions, so two builds never open the pool together. Raised to 3 for the downloads'
+ * asks, and to 4 for the `extras` ask.
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 /** What the owner's worker says of one library on the device. */
 export type LibraryState = {
@@ -193,6 +194,11 @@ export type DownloadRequest =
 	 * null.
 	 */
 	| { type: 'local'; library: string; track: string; user?: string }
+	/**
+	 * The lyrics and waveform the device holds for `track`, opened: answered with the JSON of
+	 * `{ lyrics, waveform }`, or of null where it holds none or no key opens them.
+	 */
+	| { type: 'extras'; library: string; track: string; user?: string }
 	/**
 	 * Has the file of `track` with `etag` fetched anew, and removed from the device, as one that would
 	 * not play: with `decode` it would not decode, and a second failure of the same file marks the

@@ -2,8 +2,9 @@
 //! what becomes of each fetch ([`begin`], [`recorded`], [`began`], [`complete`], [`fail`],
 //! [`undecodable`]), the copy a row holds ([`held`], [`repair`]), what the start repair checks
 //! ([`done_after`], [`untracked`]), the rows to delete ([`unwanted`], [`forget`]), the extras to
-//! fetch ahead of audio ([`needs_extras`]), a re-key ([`requeue_all`]), the just-created mark
-//! ([`just_created`], [`set_just_created`]) and the totals a status shows ([`summary`]). Each
+//! fetch ahead of audio ([`needs_extras`]) and keep ([`put_extras`], [`extras`], [`lyrics`]), a
+//! re-key ([`requeue_all`]), the just-created mark ([`just_created`], [`set_just_created`]) and
+//! the totals a status shows ([`summary`]). Each
 //! statement reads the rows it touches through an index of `downloads/schema.sql`, never the
 //! table.
 
@@ -290,6 +291,66 @@ pub fn needs_extras(conn: &Connection, n: u32) -> rusqlite::Result<Vec<i64>> {
          WHERE wanted = 1 AND extras_rev IS NULL AND state <> 'unplayable' LIMIT ?1",
     )?
     .query_map([n], |row| row.get(0))?
+    .collect()
+}
+
+/// One track's lyrics and waveform as the engine fetched, sealed and hands over: opaque bytes, empty
+/// where the server had none, with the revision of the answer they came in, or `None` for the
+/// revision the catalog holds for the track now (0 if it has none), where the answer left it out.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ExtrasItem {
+    pub track: i64,
+    pub rev: Option<i64>,
+    pub lyrics: Vec<u8>,
+    pub waveform: Vec<u8>,
+}
+
+/// Stores the bodies of every item in one transaction, each for a row that still exists and is
+/// wanted (any other gets nothing), and sets its `extras_rev` to the item's revision, or leaves it
+/// NULL where the catalog's revision for the track is already ahead, so the row is asked again.
+pub fn put_extras(conn: &Connection, items: &[ExtrasItem]) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for item in items {
+        let kept = tx
+            .prepare_cached(
+                "UPDATE dl.downloads SET extras_rev = iif(?2 IS NULL OR ?2 >= t.rev, \
+                     coalesce(?2, t.rev, 0), NULL) \
+                 FROM (SELECT (SELECT extras_rev FROM main.tracks WHERE id = ?1) AS rev) t \
+                 WHERE track_id = ?1 AND wanted = 1",
+            )?
+            .execute(params![item.track, item.rev])?;
+        if kept == 0 {
+            continue;
+        }
+        for (table, body) in [("lyrics", &item.lyrics), ("waveforms", &item.waveform)] {
+            tx.prepare_cached(&format!(
+                "INSERT INTO dl.{table} (track_id, body) VALUES (?1, ?2) \
+                 ON CONFLICT DO UPDATE SET body = excluded.body"
+            ))?
+            .execute(params![item.track, body])?;
+        }
+    }
+    tx.commit()
+}
+
+/// The lyrics and waveform bodies held for the track, whatever its `extras_rev` says, or nothing
+/// where it holds none.
+pub fn extras(conn: &Connection, track: i64) -> rusqlite::Result<Option<(Vec<u8>, Vec<u8>)>> {
+    conn.prepare_cached(
+        "SELECT l.body, w.body FROM dl.lyrics l JOIN dl.waveforms w USING (track_id) \
+         WHERE track_id = ?1",
+    )?
+    .query_row([track], |row| Ok((row.get(0)?, row.get(1)?)))
+    .optional()
+}
+
+/// Up to `n` lyrics bodies held, empty ones left out, of the tracks after `after`, by track.
+pub fn lyrics(conn: &Connection, after: i64, n: u32) -> rusqlite::Result<Vec<(i64, Vec<u8>)>> {
+    conn.prepare_cached(
+        "SELECT track_id, body FROM dl.lyrics WHERE track_id > ?1 AND length(body) > 0 \
+         ORDER BY track_id LIMIT ?2",
+    )?
+    .query_map(params![after, n], |row| Ok((row.get(0)?, row.get(1)?)))?
     .collect()
 }
 
