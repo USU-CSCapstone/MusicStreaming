@@ -3,6 +3,7 @@
 // `{ id, path, args }` messages answered with `{ id, result }` or `{ id, error }`.
 
 import { AudioFiles, Unverifiable, path, type Begun } from './files';
+import { HEADER_BYTES } from './cipher';
 import type { KeyRecord } from './key';
 
 /** The size of each piece of a fake answer's body, off the cipher's 16-byte blocks. */
@@ -205,8 +206,9 @@ export class Harness {
 	}
 
 	/** The plaintext bytes held of `track` of `library`, or null. */
-	size(track: string, library = '1') {
-		return this.files.size({ user: USER, library, track });
+	async size(track: string, library = '1') {
+		const file = await this.files.file({ user: USER, library, track });
+		return file && Math.max(0, file.size - HEADER_BYTES);
 	}
 
 	/** The bytes of `track`'s file as stored. */

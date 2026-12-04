@@ -68,7 +68,12 @@ describe('the app layout load', () => {
 		'shows %s without asking who is signed in, so an ended session’s files stay',
 		async (route) => {
 			kept.owner = '1';
-			await expect(loadAt(route)).resolves.toEqual({ me: null, library: null, tagTypes: [] });
+			await expect(loadAt(route)).resolves.toEqual({
+				me: null,
+				library: null,
+				libraries: [],
+				tagTypes: []
+			});
 			expect(api.getMe).not.toHaveBeenCalled();
 			expect(catalog.signOut).not.toHaveBeenCalled();
 			expect(kept.claim).not.toHaveBeenCalled();
@@ -112,5 +117,15 @@ describe('the app layout load', () => {
 		await loadAt('/');
 		expect(catalog.signOut).not.toHaveBeenCalled();
 		expect(kept.claim).toHaveBeenCalledWith('1');
+	});
+
+	it('gives every library the account is listed, for the service worker', async () => {
+		api.getMe.mockResolvedValue({ id: '1' });
+		api.listLibraries.mockResolvedValue({ items: [{ id: '7' }, { id: '8' }] });
+		api.listTagTypes.mockResolvedValue([]);
+		await expect(loadAt('/')).resolves.toMatchObject({
+			library: { id: '7' },
+			libraries: ['7', '8']
+		});
 	});
 });

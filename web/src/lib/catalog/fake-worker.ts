@@ -648,7 +648,7 @@ export class Harness {
 	/** Whether the account's `library` has a file of audio for `track`. */
 	async hasAudio(library: string, track: string) {
 		return (
-			(await new AudioFiles(await navigator.storage.getDirectory()).size({
+			(await new AudioFiles(await navigator.storage.getDirectory()).file({
 				user: '1',
 				library,
 				track
