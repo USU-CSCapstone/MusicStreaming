@@ -72,7 +72,9 @@ for (const { name, label, throttled } of runs) {
 				'console',
 				(message) => message.text().startsWith('progress') && console.log(message.text())
 			);
-			await page.goto(`http://localhost:${PORT}/`);
+			// `SCALE_PHASES=import,downloads` runs only those; a later phase needs `import`'s file.
+			const phases = process.env.SCALE_PHASES;
+			await page.goto(`http://localhost:${PORT}/${phases ? `?phases=${phases}` : ''}`);
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			const results = await page.evaluate(() => (window as any).runBench());
 			console.log(`\n=== ${label} ===\n${results}\n`);

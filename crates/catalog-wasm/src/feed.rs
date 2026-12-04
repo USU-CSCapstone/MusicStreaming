@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use jewelcase_catalog::downloads::Touched;
 use jewelcase_catalog::liked;
 use jewelcase_catalog::query::number;
 use jewelcase_catalog::sync::{self, Kind, Row, Rows};
@@ -84,11 +85,13 @@ impl Catalog {
     /// of the changes, so the caller keeps readers off the file until this says it is done.
     /// Throws on a change that does not fit the schema, which leaves that chunk as it was. The last
     /// commit gathers the planner's statistics where the library has grown to need them
-    /// (`jewelcase_catalog::statistics`).
+    /// (`jewelcase_catalog::statistics`). The IDs of the tracks, albums and artists the changes
+    /// upserted or deleted are kept for `reconcile`, in place of those of the commit before.
     pub fn commit(&self, feed: &str, through: i64, limit: u32) -> Result<bool, JsError> {
         self.totals.clear();
         let tx = self.conn.unchecked_transaction()?;
         let mut last = None;
+        let mut touched = Touched::default();
         {
             let mut select = tx.prepare_cached(
                 "SELECT position, change FROM staged_changes WHERE feed = ?1 ORDER BY position LIMIT ?2",
@@ -98,6 +101,15 @@ impl Catalog {
                 last = Some(row.get::<_, i64>(0)?);
                 let text = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
                 let Change { op, kind, id, key, rows, .. } = serde_json::from_str(text)?;
+                let ids = match kind {
+                    Kind::Track => Some(&mut touched.tracks),
+                    Kind::Album => Some(&mut touched.albums),
+                    Kind::Artist => Some(&mut touched.artists),
+                    _ => None,
+                };
+                if let Some(ids) = ids {
+                    ids.push(id.parse().map_err(|_| JsError::new("a staged ID is not an ID"))?);
+                }
                 match (op, rows) {
                     (Op::Upsert, Some(tables)) => {
                         sync::apply(&tx, &Rows { kind, id, key, tables })?;
@@ -138,6 +150,7 @@ impl Catalog {
             )?;
         }
         tx.commit()?;
+        self.touched.replace(touched);
         if done {
             // The planner's statistics follow the file as the feed grows it, by the rule the
             // server's snapshot followed. They only make reads faster, so a failure to gather them

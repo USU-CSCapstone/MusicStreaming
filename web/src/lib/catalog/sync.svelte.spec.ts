@@ -193,6 +193,21 @@ const album = (position: number, id: string, title: string) => ({
 	}
 });
 
+/**
+ * A track's upsert at `position`, as the library feed carries it: the golden library's track `from`
+ * as track `id` on album `albumId`.
+ */
+const track = (position: number, id: string, albumId: string, from = id) => {
+	const golden = library.find((rows) => rows.kind === 'track' && rows.id === from)!;
+	const rows = structuredClone(golden.tables) as unknown as Record<
+		string,
+		Record<string, unknown>[]
+	>;
+	for (const row of Object.values(rows).flat()) if ('track_id' in row) row.track_id = id;
+	rows.tracks[0] = { ...rows.tracks[0], id, album_id: albumId };
+	return { position, op: 'upsert', kind: 'track', id, rows };
+};
+
 const hello = { type: 'hello', deviceId: '1', serverTime: '' };
 /** The realtime hint that `libraryId`'s feed reached `position`. */
 const libraryChanged = (position: number, libraryId = '1') => ({
@@ -2556,5 +2571,322 @@ describe('the sidecar', () => {
 		expect(await files()).toEqual(before);
 		expect(await h.pinless('1')).toBe(false);
 		expect(await h.reported()).toEqual([]);
+	});
+});
+
+describe('downloads through the library feed', () => {
+	/** Has the device pull library 1's feed served as `changes`, up to the last of them. */
+	async function pull(...changes: { position: number; [key: string]: unknown }[]) {
+		const head = changes.at(-1)!.position;
+		await h.api.setFeed('1', changes as never, head);
+		await h.message(libraryChanged(head));
+		await h.idle();
+	}
+	/** The golden album 101's tracks the device wants: the others are missing or hidden. */
+	const ALBUM_101 = ['1001', '1003'];
+
+	it('a feed page that adds a track to a pinned album marks it wanted', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(ALBUM_101);
+
+		await pull(track(BASE + 1, '2001', '101', '1001'));
+		expect((await h.downloadRows('1'))['2001']).toMatchObject({ wanted: 1, state: 'queued' });
+		expect(await h.reported()).toEqual([]);
+	});
+
+	it('a reconcile that fails is reported and the library swept, which wants what it missed', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		const seen = (await h.sidecarWork()).length;
+		await h.failNextReconcile('the sidecar is busy');
+		await pull(track(BASE + 1, '2001', '101', '1001'));
+
+		expect(await h.reported()).toMatchObject([{ message: 'the sidecar is busy' }]);
+		expect((await h.sidecarWork()).slice(seen)).toContain('sweep');
+		expect((await h.downloadRows('1'))['2001']).toMatchObject({ wanted: 1 });
+	});
+
+	it('an album retitled across two slices, re-created under a new ID and its tracks moved in the next, keeps its pin, its rows and what it wants', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0");
+		const fillers = Array.from({ length: 48 }, (_, i) => tag(BASE + 1 + i, `${100 + i}`, `T${i}`));
+		// An apply's first slice is 50 changes: the album goes in it, its tracks in the next.
+		await pull(
+			...fillers,
+			{ position: BASE + 49, op: 'delete', kind: 'album', id: '101' },
+			album(BASE + 50, '105', 'Abbey Road (Remastered)'),
+			...['1001', '1002', '1003', '1004'].map((id, i) => track(BASE + 51 + i, id, '105'))
+		);
+
+		expect(await h.commits()).toEqual(expect.arrayContaining([50]));
+		expect(await h.pins('1')).toEqual({ 'album:105': 0 });
+		const rows = await h.downloadRows('1');
+		expect(Object.keys(rows).sort()).toEqual(ALBUM_101);
+		for (const id of ALBUM_101) expect(rows[id]).toEqual({ wanted: 1, state: 'done', bytes: 10 });
+		expect(await h.gonePins()).toEqual([]);
+	});
+
+	it('an album re-created over two catch-ups keeps the tracks it moved first waiting, then wanted again', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0");
+		// The first catch-up moves one track to the new album; the pin's sample, 1001, stays.
+		await pull(album(BASE + 1, '105', 'Abbey Road (Remastered)'), track(BASE + 2, '1003', '105'));
+
+		expect(await h.pins('1')).toEqual({ 'album:101': 0 });
+		expect((await h.downloadRows('1'))['1003']).toMatchObject({ wanted: 0, state: 'done' });
+		const stamp = (await h.unwantedAt('1'))['1003']!;
+		expect(stamp).toBeGreaterThan(0);
+		expect(stamp).toBeLessThanOrEqual(Date.now());
+
+		// The second moves the rest and deletes the old album: the pin follows its sample.
+		await pull(
+			{ position: BASE + 3, op: 'delete', kind: 'album', id: '101' },
+			...['1001', '1002', '1004'].map((id, i) => track(BASE + 4 + i, id, '105'))
+		);
+		expect(await h.pins('1')).toEqual({ 'album:105': 0 });
+		const rows = await h.downloadRows('1');
+		for (const id of ALBUM_101) expect(rows[id]).toEqual({ wanted: 1, state: 'done', bytes: 10 });
+		expect(await h.unwantedAt('1')).toEqual({ '1001': null, '1003': null });
+		expect(await h.gonePins()).toEqual([]);
+	});
+
+	it('a sweep after a failed reconcile stamps what it un-wants with the time, so it waits', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10");
+		await h.failNextReconcile('busy');
+		await pull(album(BASE + 1, '105', 'Abbey Road (Remastered)'), track(BASE + 2, '1003', '105'));
+
+		expect((await h.downloadRows('1'))['1003']).toMatchObject({ wanted: 0 });
+		expect((await h.unwantedAt('1'))['1003']).toBeGreaterThan(0);
+	});
+
+	it('an unpin’s sweep stamps what it un-wants 0, so it goes at once', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10");
+		await h.unpin('1', 'album', '101');
+
+		expect(await h.downloadRows('1')).toMatchObject({
+			'1001': { wanted: 0 },
+			'1003': { wanted: 0 }
+		});
+		expect(await h.unwantedAt('1')).toEqual({ '1001': 0, '1003': 0 });
+	});
+
+	it('a pin made while a sweep is under way is swept again from the first track', async () => {
+		await started('1');
+		await h.pin('1', 'track', '1001');
+		// Lands once the sweep's only slice has passed the album's tracks.
+		await h.pinDuringSweep('1', 'album', '101');
+		await h.pin('1', 'track', '1001');
+
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(ALBUM_101);
+	});
+
+	it('an album deleted outright has its pin marked gone once the catch-up is over, said once', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '102');
+		await pull(
+			{ position: BASE + 1, op: 'delete', kind: 'track', id: '1005' },
+			{ position: BASE + 2, op: 'delete', kind: 'album', id: '102' }
+		);
+
+		expect(await h.pins('1')).toEqual({ 'album:102': 1 });
+		expect(await h.gonePins()).toEqual([{ library: '1', kind: 'album', id: '102' }]);
+		await pull(tag(BASE + 3, '99', 'Late'));
+		expect(await h.gonePins()).toHaveLength(1);
+	});
+
+	it('a pin found gone while a sweep is pending is marked gone once the sweep is over', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '102');
+		// Asks for a sweep, which waits for the apply.
+		await h.failNextReconcile('busy');
+		await pull(
+			{ position: BASE + 1, op: 'delete', kind: 'track', id: '1005' },
+			{ position: BASE + 2, op: 'delete', kind: 'album', id: '102' }
+		);
+
+		expect(await h.gonePins()).toEqual([{ library: '1', kind: 'album', id: '102' }]);
+	});
+
+	it('an album newly credited to a pinned artist has its tracks wanted', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'artist', '12');
+		const golden = library.find((rows) => rows.kind === 'album' && rows.id === '101')!;
+		const rows = structuredClone(golden.tables) as unknown as Record<
+			string,
+			Record<string, unknown>[]
+		>;
+		rows.album_artists = [{ album_id: '101', artist_id: '12', library_id: '1', position: 0 }];
+		await pull({ position: BASE + 1, op: 'upsert', kind: 'album', id: '101', rows });
+
+		expect(await h.downloadRows('1')).toMatchObject({
+			'1001': { wanted: 1 },
+			'1003': { wanted: 1 }
+		});
+	});
+
+	it('a sweep asked for during an apply sweeps nothing until the apply is over', async () => {
+		await started('1');
+		await grown(100 * LARGE);
+		await h.pin('1', 'album', '101');
+		const seen = (await h.sidecarWork()).length;
+		// The first slice's reconcile fails, which asks for a sweep while the apply goes on.
+		await h.failNextReconcile('busy');
+		await pull(...largeFeed());
+
+		expect((await h.sidecarWork()).slice(seen)).toContain('sweep');
+		expect(await h.sweptMidApply()).toBe(0);
+	});
+
+	it('a new copy of the library is swept, so its downloads follow what it brings', async () => {
+		await started('1');
+		await h.pin('1', 'album', '101');
+		// What the new copy changes stands in for a sidecar the copy held is out of step with.
+		await h.sql('1', 'DELETE FROM dl.downloads');
+		// The server's feed falls behind the device's, so the device downloads the library again.
+		await h.api.setPosition('1', 5);
+		await h.api.setFeed('1', [], 5);
+		await h.message(libraryChanged(POSITION + 1));
+		await h.idle();
+
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(2);
+		expect(Object.keys(await h.downloadRows('1')).sort()).toEqual(ALBUM_101);
+	});
+
+	it('a worker closed between a slice and its reconcile has it reconciled by the next start', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		await h.closeAfterCommit();
+		await pull(track(BASE + 1, '2001', '101', '1001'));
+		await h.start();
+		await h.idle();
+
+		expect(await h.cursor('1', 'library')).toBe(BASE + 1);
+		expect((await h.downloadRows('1'))['2001']).toMatchObject({ wanted: 1 });
+	});
+
+	it('with nothing pinned, a catch-up and a start write nothing to any sidecar', async () => {
+		await started('1', '2');
+		await grown();
+		const before = [await h.sidecarPages('1'), await h.sidecarPages('2')];
+		await h.stop();
+		await h.start();
+		await h.idle();
+		await pull(track(BASE + 1, '2001', '101', '1001'));
+
+		expect((await h.query('1', 'getTrack', { trackId: '2001' })) as object).toMatchObject({
+			id: '2001'
+		});
+		expect([await h.sidecarPages('1'), await h.sidecarPages('2')]).toEqual(before);
+		expect(await h.sidecarWork()).toEqual([]);
+	});
+
+	it('damaged in its pages, found by a reconcile, is replaced, and the library is caught up without a new download', async () => {
+		await started('1');
+		await grown();
+		await h.pin('1', 'album', '101');
+		await h.damagePins('1');
+		const announced = (await h.changes()).length;
+		await pull(tag(BASE + 1, '99', 'Late'));
+
+		expect(await h.downloadsLost()).toEqual(['1']);
+		expect(await tagName('99')).toBe('Late');
+		// The page is told of the tag, which the catch-up after the replacement does not bring again.
+		expect((await h.changes()).slice(announced)).toEqual(['1']);
+		expect(await h.cursor('1', 'library')).toBe(BASE + 1);
+		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
+		expect(await h.pinless('1')).toBe(true);
+		expect(await h.reported()).toEqual([]);
+	});
+
+	describe('the deletion gate', () => {
+		it('is closed through every slice of an apply, its last included, and open once it is over', async () => {
+			await started('1');
+			await grown(100 * LARGE);
+			await h.watchGate('1');
+			await pull(...largeFeed());
+
+			const gates = await h.gate();
+			expect(gates.length).toBeGreaterThan(1);
+			expect(gates).not.toContain(true);
+			expect(await h.deletable('1')).toBe(true);
+		});
+
+		it('is closed while an apply is left part-way, as by a full device, and open once it is finished', async () => {
+			await started('1');
+			await grown(100 * LARGE);
+			// Full once the first chunk is in.
+			await h.failNextCommit('database or disk is full', 1);
+			await pull(...largeFeed());
+			expect(await h.onDevice('1')).toBe(false);
+			expect(await h.deletable('1')).toBe(false);
+
+			await h.message(libraryChanged(BASE + LARGE));
+			await h.idle();
+			expect(await h.onDevice('1')).toBe(true);
+			expect(await h.deletable('1')).toBe(true);
+		});
+
+		it('is closed while an account apply is left part-way, and open once it is finished', async () => {
+			await started('1');
+			const many = Array.from({ length: 80 }, (_, i) => ({
+				position: accountHead + 1 + i,
+				op: 'upsert',
+				kind: 'playlist',
+				id: String(600 + i),
+				rows: {
+					playlists: [{ ...roadTrip.rows.playlists[0], id: String(600 + i), title: 'M' + i }]
+				}
+			}));
+			await h.api.setAccount([...playlists, elsewhere, ...many], accountHead + 80);
+			// Full once the first chunk is in.
+			await h.failNextCommit('database or disk is full', 1);
+			await h.message({ type: 'accountChanged', position: accountHead + 80 });
+			await h.idle();
+			expect(await h.deletable('1')).toBe(false);
+
+			await h.message({ type: 'accountChanged', position: accountHead + 80 });
+			await h.idle();
+			expect(await h.deletable('1')).toBe(true);
+		});
+
+		it('is closed while a sweep is asked for or under way, and open once it is over', async () => {
+			await started('1');
+			await h.pin('1', 'album', '101');
+			await h.stop();
+			const seen = (await h.sidecarWork()).length;
+			await h.watchGate('1');
+			await h.start();
+			await h.idle();
+
+			expect((await h.sidecarWork()).slice(seen)).toContain('sweep');
+			expect(await h.gate()).not.toContain(true);
+			expect(await h.deletable('1')).toBe(true);
+		});
+
+		it('is closed while a write of the device’s own is unanswered, and open once it is answered', async () => {
+			await started('1');
+			const like = { id: 'm1/0', name: 'like', args: { trackId: '1001', likedId: '9001' }, at: 1 };
+			await h.mutate('1', [like]);
+			expect(await h.deletable('1')).toBe(false);
+
+			await h.answered('1', [like]);
+			expect(await h.deletable('1')).toBe(true);
+		});
 	});
 });
