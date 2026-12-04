@@ -5,12 +5,15 @@
 // progress to the server and stops when another device takes over (`progress.ts`), carries out
 // commands from the user's other devices while it plays, and takes playback over when one moves
 // it here (`remote.ts`). It plays in one tab of this browser at a time, since every tab is the
-// same device to the server.
+// same device to the server. Behind the downloads flag, a track the device holds plays from its
+// copy, and only a copy at fault is repaired (`design/web.md`, Player).
 
 import { untrack } from 'svelte';
+import { base } from '$app/paths';
 import {
 	ApiError,
 	audioUrl,
+	getDownloadKey,
 	getPlaybackInfo,
 	getTrack,
 	getWaveform,
@@ -25,7 +28,13 @@ import type {
 	TrackSummary
 } from './api/types';
 import { connectivity } from './connectivity.svelte';
+import { choose } from './downloads/choose';
+import * as downloads from './downloads/downloads.svelte';
+import { downloadsEnabled } from './downloads/flag';
+import { loadKey } from './downloads/key';
+import { REASON_HEADER, localUrl, type Reason } from './downloads/local';
 import { albumTitle, artistName } from './format';
+import { owner } from './last-known';
 import { marks } from './marks.svelte';
 import { playback } from './playback.svelte';
 import { PlayRecorder } from './plays';
@@ -51,6 +60,12 @@ type Status = 'playing' | 'paused' | 'stopped' | 'buffering';
 /** A track and the library its audio is in. */
 type Loaded = { track: TrackSummary; libraryId: string };
 
+/**
+ * The device's copy of the queue's `item` that load `load` plays, of which `held` answered `etag`;
+ * `retried` once it is tried again with the key fetched.
+ */
+type LocalLoad = Loaded & { load: number; item: string; etag: string; retried: boolean };
+
 /** Whether a failure to load a track is the connection's or the server's, so that trying again may work. */
 const isTransient = (error: unknown) =>
 	error instanceof TypeError ||
@@ -59,6 +74,26 @@ const isTransient = (error: unknown) =>
 
 /** A random seed for a shuffle, which fixes its order. */
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
+/** The ETag of the copy of `trackId` the device holds, or null where it holds none or cannot say. */
+const held = (libraryId: string, trackId: string) =>
+	downloads.local(libraryId, trackId).catch(() => null);
+
+/**
+ * Why the device's copy at `url` would not play, from the service worker's answer to a two-byte
+ * read of it: the reason it refused, `'healthy'` for the bytes, or null where the answer says
+ * nothing about the file.
+ */
+async function probe(url: string): Promise<Reason | 'healthy' | null> {
+	try {
+		const response = await fetch(url, { headers: { Range: 'bytes=0-1' } });
+		void response.body?.cancel();
+		if (response.status === 206) return 'healthy';
+		return response.status === 404 ? (response.headers.get(REASON_HEADER) as Reason | null) : null;
+	} catch {
+		return null;
+	}
+}
 
 class Player {
 	/** The library the user browses, which a track picked up from another device must be of. */
@@ -131,6 +166,10 @@ class Player {
 	#audio: HTMLAudioElement | null = null;
 	/** Bumped on every load, so a slow response for an earlier track is ignored. */
 	#load = 0;
+	/** The device's copy of the next row's track, asked for as the track is fetched ahead. */
+	#ahead: { libraryId: string; trackId: string; held: ReturnType<typeof held> } | null = null;
+	/** The device's copy the audio element was given, until a failure of it is handled. */
+	#local: LocalLoad | null = null;
 	#plays = new PlayRecorder(keepPlays);
 	#progress = new Progress((report) => realtime.send({ type: 'progress', report }));
 	/** Waiting for audio to arrive, though not paused. */
@@ -318,13 +357,21 @@ class Player {
 		return track;
 	}
 
-	/** Fetches the summary of the item after the current one, and forgets the rest. */
+	/**
+	 * Fetches the summary of the item after the current one, and asks whether the device holds its
+	 * track, and forgets the rest.
+	 */
 	async #preload() {
 		try {
 			const {
 				rows: [row]
 			} = await queue.rows('upNext', 0, 1);
-			if (row?.status === 'known') await this.#summary(row.libraryId, row.track!);
+			if (row?.status === 'known') {
+				const { libraryId, track: trackId } = row;
+				if (downloadsEnabled())
+					this.#ahead = { libraryId, trackId: trackId!, held: held(libraryId, trackId!) };
+				await this.#summary(libraryId, trackId!);
+			}
 			for (const id of this.#summaries.keys()) {
 				if (id !== this.current?.id && id !== row?.track) this.#summaries.delete(id);
 			}
@@ -729,7 +776,8 @@ class Player {
 	/** Plays `track`, the queue's `item`, from `startAt` seconds in, or holds it there paused unless `play`. */
 	#go(track: TrackSummary, libraryId: string, item: string, startAt = 0, play = true) {
 		clearTimeout(this.#retryTimer);
-		this.#loaded = { track, libraryId };
+		const loaded = { track, libraryId };
+		this.#loaded = loaded;
 		this.#holds = true;
 		this.#moving = false;
 		this.#pausedMove = false;
@@ -749,25 +797,21 @@ class Player {
 		this.#stale = true;
 		this.#report();
 
-		const lib = libraryId;
-		getPlaybackInfo(fetch, lib, track.id)
+		if (downloadsEnabled()) void this.#choose(load, loaded, item);
+		else this.#stream(load, loaded, item);
+		getWaveform(fetch, libraryId, track.id)
+			.then((w) => {
+				if (load === this.#load && w) this.waveform = decodeWaveform(w);
+			})
+			.catch(() => {});
+	}
+
+	/** Plays `loaded`, the queue's `item`, as load `load` from the server's stream. */
+	#stream(load: number, { track, libraryId }: Loaded, item: string) {
+		getPlaybackInfo(fetch, libraryId, track.id)
 			.then((info) => {
 				if (load !== this.#load) return;
-				audio.src = audioUrl(lib, track.id, info.variant);
-				this.#stale = false;
-				// Where it was to start, or was moved to meanwhile.
-				if (this.position > 0) {
-					// Before the audio loads this is where it starts, in most browsers; the rest
-					// are moved to where it is by then, once they know how long it is.
-					audio.currentTime = this.position;
-					const start = () => {
-						const at = this.position;
-						if (load === this.#load && audio.currentTime < at - 1) audio.currentTime = at;
-					};
-					audio.addEventListener('loadedmetadata', start, { once: true });
-				}
-				// Unless paused meanwhile.
-				if (this.#loading) return audio.play();
+				return this.#source(load, audioUrl(libraryId, track.id, info.variant));
 			})
 			.catch((error) => {
 				if (load !== this.#load) return;
@@ -789,11 +833,115 @@ class Player {
 				// A track that cannot play is skipped in place, without a message (`requirements/conventions.md` §6).
 				else this.#skip(item);
 			});
-		getWaveform(fetch, lib, track.id)
-			.then((w) => {
-				if (load === this.#load && w) this.waveform = decodeWaveform(w);
-			})
-			.catch(() => {});
+	}
+
+	/**
+	 * Gives the audio element `src` for load `load`, from where the track is to start or was moved
+	 * to meanwhile, and plays it unless paused meanwhile: settles once it plays, or fails.
+	 */
+	#source(load: number, src: string) {
+		const audio = this.#ensureAudio();
+		audio.src = src;
+		this.#stale = false;
+		if (this.position > 0) {
+			// Before the audio loads this is where it starts, in most browsers; the rest
+			// are moved to where it is by then, once they know how long it is.
+			audio.currentTime = this.position;
+			const start = () => {
+				const at = this.position;
+				if (load === this.#load && audio.currentTime < at - 1) audio.currentTime = at;
+			};
+			audio.addEventListener('loadedmetadata', start, { once: true });
+		}
+		if (this.#loading) return audio.play();
+	}
+
+	/**
+	 * Plays `loaded`, the queue's `item`, as load `load`, from where `choose` says: the device's
+	 * copy, the stream, or nowhere, which passes it over in place rather than asking again. The
+	 * next row's answer, asked for ahead, is taken if it is this track's.
+	 */
+	async #choose(load: number, loaded: Loaded, item: string) {
+		const { track, libraryId } = loaded;
+		const ahead = this.#ahead;
+		this.#ahead = null;
+		// The look-ahead may predate the file's arrival: only a copy it found is taken as it is.
+		const copy =
+			(ahead?.libraryId === libraryId && ahead.trackId === track.id ? await ahead.held : null) ??
+			(await held(libraryId, track.id));
+		if (load !== this.#load) return;
+		const where = choose({
+			local: copy !== null,
+			controlled: !!navigator.serviceWorker?.controller,
+			connectivity
+		});
+		if (where === 'local' && copy)
+			this.#playLocal({ ...loaded, load, item, ...copy, retried: false });
+		else if (where === 'stream') this.#stream(load, loaded, item);
+		else this.#cannot(item);
+	}
+
+	/** Plays the device's copy `local`; a failure to play it goes to `#localFailed`. */
+	#playLocal(local: LocalLoad) {
+		this.#local = local;
+		this.#source(local.load, localUrl(base, local.libraryId, local.track.id))?.catch((error) => {
+			if (local.load !== this.#load) return;
+			// As for the stream: not allowed to play, or paused by the browser or the user.
+			if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+				this.playing = this.#loading = false;
+				this.#report();
+			} else void this.#localFailed(local.load);
+		});
+	}
+
+	/**
+	 * Handles the failure of load `load`'s copy, once, as `design/web.md` (Player) says: asks the
+	 * service worker why, repairs only a file at fault, fetches a missing key and tries once more,
+	 * and otherwise plays the stream from where it got to, or passes the track over offline.
+	 */
+	async #localFailed(load: number) {
+		const local = this.#local;
+		if (local?.load !== load) return;
+		this.#local = null;
+		const { libraryId, track, item, etag } = local;
+		// With no controller the request went to the web server: nothing says the file is at fault.
+		const why = navigator.serviceWorker?.controller
+			? await probe(localUrl(base, libraryId, track.id))
+			: null;
+		if (load !== this.#load) return;
+		const reachable = () => !connectivity.blocked;
+		const repair = (decode: boolean) =>
+			void downloads.repair(libraryId, track.id, etag, decode).catch(() => {});
+		if (why === 'no-file' || why === 'short') repair(false);
+		// The bytes are there, yet would not play: fetched again while it can be, kept offline.
+		else if (why === 'healthy' && connectivity.state === 'online') repair(true);
+		else if (why === 'no-key' && !local.retried && reachable()) {
+			const user = owner();
+			const key =
+				user &&
+				(await loadKey(user, () => getDownloadKey(fetch).then(({ key }) => key)).catch(() => null));
+			if (load !== this.#load) return;
+			if (key) {
+				this.#loading = this.playing;
+				return this.#playLocal({ ...local, retried: true });
+			}
+		}
+		// Its audio is not to be taken as the track's until the stream's is set.
+		this.#stale = true;
+		this.#loading = this.playing;
+		if (reachable()) this.#stream(load, local, item);
+		else this.#cannot(item);
+	}
+
+	/**
+	 * Passes over `item`, which cannot play here, as one that cannot be learned is; one waiting
+	 * paused waits here instead, as for the stream.
+	 */
+	#cannot(item: string) {
+		const plays = this.playing;
+		this.playing = this.#loading = false;
+		if (plays) this.#skip(item);
+		else this.#report();
 	}
 
 	#ensureAudio(): HTMLAudioElement {
@@ -867,7 +1015,13 @@ class Player {
 		addEventListener('pagehide', () => this.#plays.end('stopped', true));
 		audio.addEventListener('error', () => {
 			// One waiting paused waits here, rather than playing the next track.
-			if (audio.src && !audio.paused && this.#item) this.#skip(this.#item);
+			if (audio.paused || !this.#item) {
+				// A copy that failed while waiting paused is loaded afresh once it plays.
+				if (this.#local?.load === this.#load) this.#stale = true;
+				return;
+			}
+			if (this.#local?.load === this.#load) void this.#localFailed(this.#load);
+			else if (audio.src) this.#skip(this.#item);
 		});
 		this.#audio = audio;
 

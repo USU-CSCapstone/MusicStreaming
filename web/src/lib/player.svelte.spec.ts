@@ -8,6 +8,9 @@ import type {
 } from '$lib/api/types';
 import type { FromWorker, RowSection, StartRequest, ToWorker } from '$lib/queue/protocol';
 import { ApiError } from '$lib/api/root';
+import { connectivity } from '$lib/connectivity.svelte';
+import { claim } from '$lib/last-known';
+import { REASON_HEADER } from '$lib/downloads/local';
 import { marks } from '$lib/marks.svelte';
 import { sender } from '$lib/sync/sender';
 import { memoryEnv } from '$lib/sync/store';
@@ -19,6 +22,11 @@ const fake = vi.hoisted(() => ({
 	tracks: new Map<string, Promise<unknown>>(),
 	/** The audio's playback info; by default it never arrives, so nothing plays. */
 	info: null as (() => Promise<unknown>) | null,
+	/** The device's copies, as the catalog's owner answers for them. */
+	local: vi.fn<(library: string, track: string) => Promise<{ etag: string } | null>>(),
+	repair:
+		vi.fn<(library: string, track: string, etag: string, decode: boolean) => Promise<string>>(),
+	loadKey: vi.fn<(user: string, fetchKey: () => Promise<string>) => Promise<unknown>>(),
 	listeners: [] as ((message: RealtimeServerMessage) => void)[],
 	/** Whether messages to the server fail to go. */
 	offline: false,
@@ -47,6 +55,16 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('$lib/realtime.svelte', () => ({ realtime: fake.realtime }));
+vi.mock('$lib/downloads/downloads.svelte', () => ({
+	downloadsLost: () => {},
+	rekeyed: () => {},
+	local: (library: string, track: string) => fake.local(library, track),
+	repair: (library: string, track: string, etag: string, decode: boolean) =>
+		fake.repair(library, track, etag, decode)
+}));
+vi.mock('$lib/downloads/key', () => ({
+	loadKey: (user: string, fetchKey: () => Promise<string>) => fake.loadKey(user, fetchKey)
+}));
 vi.mock('$lib/queue/client.svelte', async (actual) => {
 	const { QueueClient } = await actual<typeof import('$lib/queue/client.svelte')>();
 	const queue = new QueueClient(() => fake.worker());
@@ -365,12 +383,34 @@ beforeEach(async () => {
 	fake.offline = false;
 	fake.tracks.clear();
 	fake.info = null;
+	fake.local.mockReset().mockResolvedValue(null);
+	fake.repair.mockReset().mockResolvedValue('repaired');
+	fake.loadKey.mockReset().mockResolvedValue({});
 	player.libraryId = '11';
 	player.volume = 0.8;
 	player.finished = false;
 });
 
-afterEach(() => sender.stop());
+afterEach(() => {
+	sender.stop();
+	localStorage.removeItem('jewelcase.downloads');
+	delete (navigator.serviceWorker as { controller?: unknown }).controller;
+	connectivity.setWorkOffline(false);
+});
+
+/** Turns the downloads on in this browser, with a service worker controlling the page. */
+function downloadsOn() {
+	localStorage.setItem('jewelcase.downloads', '1');
+	controller(true);
+}
+
+/** Puts a service worker in control of the page, or none. */
+function controller(on: boolean) {
+	Object.defineProperty(navigator.serviceWorker, 'controller', {
+		value: on ? {} : null,
+		configurable: true
+	});
+}
 
 describe('player', () => {
 	it('takes playback over when another device moves it here', async () => {
@@ -580,84 +620,105 @@ describe('player', () => {
 		expect(fake.sent).toEqual([]);
 	});
 
-	it('starts a new play when it plays again after the page was hidden', async () => {
-		fake.info = () => Promise.resolve({ variant: 'original' });
-		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-		player.play([track('58', 60)], 0);
-		await vi.waitFor(() => expect(play).toHaveBeenCalled());
-		const audio = play.mock.contexts[0] as HTMLAudioElement;
-		audio.dispatchEvent(new Event('playing'));
-		dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-		// Back from the back/forward cache.
-		audio.dispatchEvent(new Event('playing'));
-		await sender.idle();
-		const [first, second] = [...new Set(fake.plays.map((p) => p.playId))];
-		expect(fake.plays.filter((p) => p.playId === first).at(-1)?.end).toBe('stopped');
-		expect(fake.plays.filter((p) => p.playId === second).map((p) => p.end)).toEqual([null]);
-		play.mockRestore();
-	});
+	describe.each(['stream', 'local'] as const)('playing from the %s', (source) => {
+		/** What the audio's URL says of where it plays from. */
+		const sourced = source === 'local' ? '/local/11/' : '/audio?';
+		beforeEach(() => {
+			if (source !== 'local') return;
+			downloadsOn();
+			fake.local.mockResolvedValue({ etag: '"e1"' });
+		});
 
-	/** A track of the queue playing, as its audio element says. */
-	async function playingAudio(id: string) {
-		fake.info = () => Promise.resolve({ variant: 'original' });
-		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-		player.play([track(id, 60)], 0);
-		await vi.waitFor(() => expect(play).toHaveBeenCalled());
-		const audio = play.mock.contexts[0] as HTMLAudioElement;
-		audio.dispatchEvent(new Event('playing'));
-		await sender.idle();
-		return { audio, play };
-	}
+		it('starts a new play when it plays again after the page was hidden', async () => {
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			player.play([track('58', 60)], 0);
+			await vi.waitFor(() => expect(play).toHaveBeenCalled());
+			const audio = play.mock.contexts[0] as HTMLAudioElement;
+			expect(audio.src).toContain(sourced);
+			audio.dispatchEvent(new Event('playing'));
+			dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+			// Back from the back/forward cache.
+			audio.dispatchEvent(new Event('playing'));
+			await sender.idle();
+			// The last two: one the run before left under way ends as this one starts.
+			const [first, second] = [...new Set(fake.plays.map((p) => p.playId))].slice(-2);
+			expect(fake.plays.filter((p) => p.playId === first).at(-1)?.end).toBe('stopped');
+			expect(fake.plays.filter((p) => p.playId === second).map((p) => p.end)).toEqual([null]);
+			play.mockRestore();
+		});
 
-	it('checkpoints the play under way when the page goes to the background', async () => {
-		const { play } = await playingAudio('62');
-		const plays = vi.spyOn(sender, 'enqueue');
-		Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-		try {
-			document.dispatchEvent(new Event('visibilitychange'));
-		} finally {
-			delete (document as { visibilityState?: unknown }).visibilityState;
+		/** A track of the queue playing, as its audio element says. */
+		async function playingAudio(id: string) {
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			player.play([track(id, 60)], 0);
+			await vi.waitFor(() => expect(play).toHaveBeenCalled());
+			const audio = play.mock.contexts[0] as HTMLAudioElement;
+			expect(audio.src).toContain(sourced);
+			audio.dispatchEvent(new Event('playing'));
+			await sender.idle();
+			return { audio, play };
 		}
-		expect(plays).toHaveBeenCalledTimes(1);
-		expect(plays.mock.calls[0][1]).toMatchObject({ trackId: '62', end: null });
-		plays.mockRestore();
-		play.mockRestore();
-	});
 
-	it('checkpoints the play every 30 seconds while it plays, and not once it is paused', async () => {
-		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-		try {
-			const { audio, play } = await playingAudio('63');
+		it('checkpoints the play under way when the page goes to the background', async () => {
+			const { play } = await playingAudio('62');
 			const plays = vi.spyOn(sender, 'enqueue');
-			vi.advanceTimersByTime(29_000);
-			expect(plays).not.toHaveBeenCalled();
-			vi.advanceTimersByTime(1000);
+			Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+			try {
+				document.dispatchEvent(new Event('visibilitychange'));
+			} finally {
+				delete (document as { visibilityState?: unknown }).visibilityState;
+			}
 			expect(plays).toHaveBeenCalledTimes(1);
-			expect(plays.mock.calls[0][1]).toMatchObject({ trackId: '63', end: null });
-			plays.mockClear();
-			audio.dispatchEvent(new Event('pause'));
-			plays.mockClear();
-			vi.advanceTimersByTime(90_000);
-			expect(plays).not.toHaveBeenCalled();
+			expect(plays.mock.calls[0][1]).toMatchObject({ trackId: '62', end: null });
 			plays.mockRestore();
 			play.mockRestore();
-		} finally {
-			vi.useRealTimers();
-		}
-	});
+		});
 
-	it('records a play of a Manual Queue item as manual', async () => {
-		fake.info = () => Promise.resolve({ variant: 'original' });
-		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-		queueWorker.playingManual = true;
-		player.play([track('61', 60)], 0);
-		await vi.waitFor(() => expect(play).toHaveBeenCalled());
-		expect(queue.playingManual).toBe(true);
-		const audio = play.mock.contexts[0] as HTMLAudioElement;
-		audio.dispatchEvent(new Event('playing'));
-		await sender.idle();
-		expect(fake.plays.filter((p) => p.trackId === '61').map((p) => p.origin)).toEqual(['manual']);
-		play.mockRestore();
+		it('checkpoints the play every 30 seconds while it plays, and not once it is paused', async () => {
+			vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+			try {
+				const { audio, play } = await playingAudio('63');
+				const plays = vi.spyOn(sender, 'enqueue');
+				vi.advanceTimersByTime(29_000);
+				expect(plays).not.toHaveBeenCalled();
+				vi.advanceTimersByTime(1000);
+				expect(plays).toHaveBeenCalledTimes(1);
+				expect(plays.mock.calls[0][1]).toMatchObject({ trackId: '63', end: null });
+				plays.mockClear();
+				audio.dispatchEvent(new Event('pause'));
+				plays.mockClear();
+				vi.advanceTimersByTime(90_000);
+				expect(plays).not.toHaveBeenCalled();
+				plays.mockRestore();
+				play.mockRestore();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('reports that it plays once its audio does', async () => {
+			const { play } = await playingAudio('64');
+			await settle();
+			expect(fake.sent.at(-1)?.report).toMatchObject({ itemId: own(), status: 'playing' });
+			play.mockRestore();
+		});
+
+		it('records a play of a Manual Queue item as manual', async () => {
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			queueWorker.playingManual = true;
+			player.play([track('61', 60)], 0);
+			await vi.waitFor(() => expect(play).toHaveBeenCalled());
+			expect(queue.playingManual).toBe(true);
+			const audio = play.mock.contexts[0] as HTMLAudioElement;
+			expect(audio.src).toContain(sourced);
+			audio.dispatchEvent(new Event('playing'));
+			await sender.idle();
+			expect(fake.plays.filter((p) => p.trackId === '61').map((p) => p.origin)).toEqual(['manual']);
+			play.mockRestore();
+		});
 	});
 
 	it('leaves the lock screen to the device that took over', async () => {
@@ -1448,5 +1509,423 @@ describe('player and the queue', () => {
 		expect(player.playing).toBe(false);
 		expect(player.current?.id).toBe('61');
 		expect(playback.error).toBe('The server refused this start.');
+	});
+});
+
+describe('player with downloads', () => {
+	const album = { type: 'album', id: '9' } as const;
+	/** The player's reads of a copy, and the service worker's answer to the next. */
+	let probes: { url: string; range: string | null }[];
+	let answer: () => Promise<Response>;
+	let fetches: ReturnType<typeof vi.spyOn>;
+	/** The service worker's refusal of a copy, for `reason`. */
+	const refusal = (reason: string) =>
+		Promise.resolve(new Response(null, { status: 404, headers: { [REASON_HEADER]: reason } }));
+	/** The service worker's two bytes of a copy it can read. */
+	const healthy = () => Promise.resolve(new Response(new Uint8Array(2), { status: 206 }));
+
+	beforeEach(() => {
+		downloadsOn();
+		claim('7');
+		fake.local.mockResolvedValue({ etag: '"e1"' });
+		fake.info = () => Promise.resolve({ variant: 'original' });
+		probes = [];
+		answer = () => refusal('no-file');
+		const real = globalThis.fetch;
+		fetches = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			if (!String(input).includes('/local/')) return real(input, init);
+			probes.push({ url: String(input), range: new Headers(init?.headers).get('range') });
+			return answer();
+		});
+	});
+
+	afterEach(() => fetches.mockRestore());
+
+	/** Starts a queue of `ids` here, playing the first; its audio element is the player's. */
+	async function start(...ids: string[]) {
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play(ids.map((id) => track(id, 60)) as never, 0, album);
+		await settle();
+		return { play, audio: play.mock.contexts[0] as HTMLAudioElement };
+	}
+
+	/** The audio fails as media while it plays, as a copy that will not play does. */
+	async function breaks(audio: HTMLAudioElement) {
+		Object.defineProperty(audio, 'paused', { value: false, configurable: true });
+		audio.dispatchEvent(new Event('error'));
+		delete (audio as { paused?: boolean }).paused;
+		await settle();
+	}
+
+	/** Whether the audio is track 81's stream. */
+	const streams = (audio: HTMLAudioElement) => audio.src.includes('/tracks/81/audio?');
+
+	it('with the flag off asks nothing of the device, and streams', async () => {
+		localStorage.removeItem('jewelcase.downloads');
+		const { audio } = await start('81', '82');
+
+		expect(fake.local).not.toHaveBeenCalled();
+		expect(streams(audio)).toBe(true);
+	});
+
+	it('with the flag off waits offline and asks again, as before', async () => {
+		localStorage.removeItem('jewelcase.downloads');
+		connectivity.setWorkOffline(true);
+		vi.useFakeTimers({ toFake: ['setTimeout'] });
+		try {
+			let asked = 0;
+			fake.info = () => {
+				asked++;
+				return Promise.reject(new TypeError('Work offline is on'));
+			};
+			player.play([track('81', 60), track('82', 60)] as never, 0, album);
+			await vi.advanceTimersByTimeAsync(10_000);
+
+			expect(asked).toBeGreaterThan(1);
+			expect(queueWorker.edits).toEqual([]);
+			expect(fake.local).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('plays a copy the device holds from the device, with no playback request', async () => {
+		const info = vi.fn(() => Promise.resolve({ variant: 'original' }));
+		fake.info = info;
+		const { audio } = await start('81');
+
+		expect(fake.local).toHaveBeenCalledWith('11', '81');
+		expect(new URL(audio.src).pathname).toBe('/local/11/81');
+		expect(info).not.toHaveBeenCalled();
+	});
+
+	it('streams on a page no service worker controls, and repairs nothing', async () => {
+		controller(false);
+		const { audio } = await start('81');
+
+		expect(streams(audio)).toBe(true);
+		await breaks(audio);
+		expect(probes).toEqual([]);
+		expect(fake.repair).not.toHaveBeenCalled();
+	});
+
+	it('repairs nothing for a failure seen once the controller is gone, and streams', async () => {
+		const { audio } = await start('81');
+		controller(false);
+		await breaks(audio);
+
+		expect(probes).toEqual([]);
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(streams(audio)).toBe(true);
+	});
+
+	it('repairs a missing or short file, and streams from where it got to', async () => {
+		for (const reason of ['no-file', 'short']) {
+			fake.repair.mockClear();
+			answer = () => refusal(reason);
+			const { audio, play } = await start('81');
+			audio.dispatchEvent(new Event('playing'));
+			player.seek(20);
+			play.mockClear();
+			await breaks(audio);
+
+			expect(probes.at(-1)).toEqual({ url: '/local/11/81', range: 'bytes=0-1' });
+			expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', false);
+			expect(streams(audio), reason).toBe(true);
+			expect(audio.currentTime).toBe(20);
+			expect(play, 'plays on').toHaveBeenCalledOnce();
+		}
+	});
+
+	it('repairs a missing file offline, and passes the track over', async () => {
+		const { audio } = await start('81', '82');
+		connectivity.setWorkOffline(true);
+		await breaks(audio);
+
+		expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', false);
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('passes over a track whose key is missing offline, deleting nothing', async () => {
+		answer = () => refusal('no-key');
+		const { audio } = await start('81', '82');
+		connectivity.setWorkOffline(true);
+		await breaks(audio);
+
+		expect(fake.loadKey).not.toHaveBeenCalled();
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('fetches a missing key online and tries the copy once more, then streams', async () => {
+		answer = () => refusal('no-key');
+		const { audio, play } = await start('81');
+		audio.dispatchEvent(new Event('playing'));
+		play.mockClear();
+		await breaks(audio);
+
+		expect(fake.loadKey).toHaveBeenCalledExactlyOnceWith('7', expect.any(Function));
+		expect(new URL(audio.src).pathname).toBe('/local/11/81');
+		expect(play, 'tried once more').toHaveBeenCalledOnce();
+
+		// Still no key: it is not fetched again.
+		await breaks(audio);
+		expect(fake.loadKey).toHaveBeenCalledOnce();
+		expect(probes).toHaveLength(2);
+		expect(streams(audio)).toBe(true);
+		expect(fake.repair).not.toHaveBeenCalled();
+	});
+
+	it('streams when the key cannot be fetched', async () => {
+		answer = () => refusal('no-key');
+		fake.loadKey.mockRejectedValue(new TypeError('Failed to fetch'));
+		const { audio } = await start('81');
+		await breaks(audio);
+
+		expect(streams(audio)).toBe(true);
+		expect(fake.repair).not.toHaveBeenCalled();
+	});
+
+	it('repairs nothing for a refusal that is not the file’s, and streams or passes over', async () => {
+		for (const reason of ['no-account', 'no-library', 'wrong-key']) {
+			answer = () => refusal(reason);
+			connectivity.setWorkOffline(false);
+			let { audio } = await start('81', '82');
+			await breaks(audio);
+			expect(streams(audio), reason).toBe(true);
+
+			queueWorker.edits.length = 0;
+			({ audio } = await start('81', '82'));
+			connectivity.setWorkOffline(true);
+			await breaks(audio);
+			expect(queueWorker.edits, reason).toEqual([{ type: 'next' }]);
+		}
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(fake.loadKey).not.toHaveBeenCalled();
+	});
+
+	it('repairs a healthy copy that would not play, of the ETag it played, and streams', async () => {
+		answer = healthy;
+		fake.repair.mockResolvedValueOnce('repaired').mockResolvedValueOnce('unplayable');
+		let { audio } = await start('81');
+		// The row is queued again meanwhile: what is repaired is still the copy that failed.
+		fake.local.mockResolvedValue({ etag: '"e2"' });
+		await breaks(audio);
+		expect(fake.repair).toHaveBeenLastCalledWith('11', '81', '"e1"', true);
+		expect(streams(audio)).toBe(true);
+
+		// Downloaded again with the same ETag, it fails the same way: the owner marks it unplayable.
+		fake.local.mockResolvedValue({ etag: '"e1"' });
+		({ audio } = await start('81'));
+		await breaks(audio);
+		expect(fake.repair).toHaveBeenLastCalledWith('11', '81', '"e1"', true);
+		expect(fake.repair).toHaveBeenCalledTimes(2);
+		expect(streams(audio)).toBe(true);
+	});
+
+	it('streams once more where the owner says the row was queued again meanwhile', async () => {
+		answer = healthy;
+		fake.repair.mockResolvedValue('stale');
+		const { audio } = await start('81');
+		await breaks(audio);
+
+		expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', true);
+		expect(streams(audio)).toBe(true);
+	});
+
+	it('passes over a healthy copy that would not play offline, deleting nothing', async () => {
+		answer = healthy;
+		const { audio } = await start('81', '82');
+		connectivity.setWorkOffline(true);
+		await breaks(audio);
+
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('repairs nothing and streams where the service worker cannot read the copy', async () => {
+		answer = () => Promise.reject(new TypeError('Failed to fetch'));
+		const { audio } = await start('81');
+		await breaks(audio);
+
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(streams(audio)).toBe(true);
+	});
+
+	it('handles a copy that fails as it starts once, though the browser says so twice', async () => {
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+			this: HTMLMediaElement
+		) {
+			return this.src.includes('/local/')
+				? Promise.reject(new DOMException('', 'NotSupportedError'))
+				: Promise.resolve();
+		});
+		player.play([track('81', 60)] as never, 0, album);
+		await settle();
+		await breaks(play.mock.contexts[0] as HTMLAudioElement);
+		play.mockRestore();
+
+		expect(probes).toHaveLength(1);
+		expect(fake.repair).toHaveBeenCalledOnce();
+	});
+
+	it('plays nothing of a copy answered for after another track started', async () => {
+		let reply: (copy: { etag: string }) => void = () => {};
+		fake.local.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+		const { play } = await start('81', '82');
+		player.next();
+		await settle();
+		reply({ etag: '"e1"' });
+		await settle();
+
+		expect(new URL((play.mock.contexts[0] as HTMLAudioElement).src).pathname).toBe('/local/11/82');
+	});
+
+	it('changes nothing when the answer comes after another track started', async () => {
+		let reply: (response: Response) => void = () => {};
+		answer = () => new Promise((resolve) => (reply = resolve));
+		const { audio } = await start('81', '82');
+		await breaks(audio);
+		player.next();
+		await settle();
+		void reply(await refusal('no-file'));
+		await settle();
+
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(new URL(audio.src).pathname).toBe('/local/11/82');
+	});
+
+	it('passes over offline a track the device holds no copy of, and stops after one lap', async () => {
+		fake.local.mockResolvedValue(null);
+		const info = vi.fn(() => Promise.reject(new TypeError('Work offline is on')));
+		fake.info = info;
+		connectivity.setWorkOffline(true);
+		queueWorker.repeat = 'all';
+		player.play([track('81', 60), track('82', 60)] as never, 0, album);
+		await vi.waitFor(() => expect(player.finished).toBe(true));
+		await settle();
+
+		expect(info).not.toHaveBeenCalled();
+		expect(queueWorker.edits).toEqual([{ type: 'next' }, { type: 'next' }]);
+		expect(playback.error).toBe('None of the songs in the queue can play.');
+	});
+
+	it('asks for the next track’s copy as it fetches it ahead', async () => {
+		const { audio } = await start('81', '82');
+		expect(fake.local).toHaveBeenLastCalledWith('11', '82');
+		// Any question asked from here on is never answered.
+		fake.local.mockReturnValue(new Promise(() => {}));
+		player.next();
+		await settle();
+
+		expect(new URL(audio.src).pathname).toBe('/local/11/82');
+	});
+
+	/** Makes playing a copy reject with `name`; a stream plays. */
+	const refusesCopy = (name: string) =>
+		vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+			this: HTMLMediaElement
+		) {
+			return this.src.includes('/local/')
+				? Promise.reject(new DOMException('', name))
+				: Promise.resolve();
+		});
+
+	it('repairs a copy that failed while waiting paused, once play is pressed', async () => {
+		const { audio } = await start('81', '82');
+		player.pause();
+		audio.dispatchEvent(new Event('error'));
+		refusesCopy('NotSupportedError');
+		await player.resume().catch(() => {});
+		await settle();
+
+		expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', false);
+	});
+
+	it('plays a copy that arrived after the look-ahead found none, offline', async () => {
+		fake.local.mockResolvedValue(null);
+		const { audio } = await start('81', '82');
+		fake.local.mockResolvedValue({ etag: '"e1"' });
+		connectivity.setWorkOffline(true);
+		player.next();
+		await settle();
+
+		expect(new URL(audio.src).pathname).toBe('/local/11/82');
+	});
+
+	it.each(['NotAllowedError', 'AbortError'])(
+		'neither probes nor repairs a copy whose play was refused with %s',
+		async (name) => {
+			answer = healthy;
+			refusesCopy(name);
+			player.play([track('81', 60)] as never, 0, album);
+			await settle();
+
+			expect(probes).toEqual([]);
+			expect(fake.repair).not.toHaveBeenCalled();
+			expect(player.playing).toBe(false);
+		}
+	);
+
+	it('keeps a healthy copy that would not play while the server is out of reach', async () => {
+		answer = healthy;
+		const { audio } = await start('81');
+		connectivity.lose();
+		try {
+			await breaks(audio);
+		} finally {
+			connectivity.reach();
+		}
+
+		expect(fake.repair).not.toHaveBeenCalled();
+		expect(streams(audio)).toBe(true);
+	});
+
+	it('sets nothing for a key answered after another track started', async () => {
+		answer = () => refusal('no-key');
+		let reply: (key: unknown) => void = () => {};
+		fake.loadKey.mockReturnValue(new Promise((resolve) => (reply = resolve)));
+		const { audio } = await start('81', '82');
+		await breaks(audio);
+		player.next();
+		await settle();
+		reply({});
+		await settle();
+
+		expect(new URL(audio.src).pathname).toBe('/local/11/82');
+	});
+
+	it('is not stopped by an earlier copy’s play refused after another track started', async () => {
+		let refuse: (error: DOMException) => void = () => {};
+		let first = true;
+		vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => {
+			if (!first) return Promise.resolve();
+			first = false;
+			return new Promise((_, reject) => (refuse = reject));
+		});
+		player.play([track('81', 60), track('82', 60)] as never, 0, album);
+		await settle();
+		player.next();
+		await settle();
+		refuse(new DOMException('', 'AbortError'));
+		await settle();
+
+		expect(player.playing).toBe(true);
+	});
+
+	it('stops a copy of a library the account loses, as a stream does, and plays on offline', async () => {
+		await start('81');
+		fake.info = () => Promise.reject(new TypeError('Work offline is on'));
+		connectivity.setWorkOffline(true);
+		send({ type: 'accessChanged' });
+		await settle();
+		expect(player.playing).toBe(true);
+		expect(player.finished).toBe(false);
+
+		connectivity.setWorkOffline(false);
+		fake.info = () => Promise.reject(new ApiError(404, 'not_found', 'Not found'));
+		send({ type: 'accessChanged' });
+		await vi.waitFor(() => expect(player.finished).toBe(true));
+		expect(player.playing).toBe(false);
 	});
 });
