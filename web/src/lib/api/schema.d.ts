@@ -221,6 +221,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/download-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the account's download key
+         * @description The account's key for the audio, art, lyrics and waveforms a device keeps offline
+         *     (`requirements/offline.md` §9). A device encrypts what it downloads under it, so what it
+         *     keeps after the account signs out is unreadable until the same account signs in again.
+         *     The key is random, made by the account's first request, the same on every call and from
+         *     every device of the account, and never changed: not by a password change, a reset link
+         *     or a suspension. It goes with the account when its deletion finishes. No one else is
+         *     given it. A suspended account, and one being deleted, is answered as signed out.
+         */
+        get: operations["getDownloadKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/password": {
         parameters: {
             query?: never;
@@ -4787,6 +4813,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDownloadKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: byte
+                         * @description The 32 bytes of the key, in standard base64 with padding.
+                         */
+                        key: string;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
