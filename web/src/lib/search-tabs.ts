@@ -7,29 +7,30 @@ import { resolve } from '$app/paths';
 import type { SearchSectionType, TagType } from './api/types';
 import { tagTypePlural } from './tags';
 
-/** A type of result a tab shows: any a search finds. */
-export type SearchTab = SearchSectionType;
-
 /** A tab that shows one section: one type of result, and for tags one type of tag. */
-export type Tab = { type: SearchTab; tagType?: string };
+export type Tab = { type: SearchSectionType; tagType?: string };
 
 /** The query parameters that name the tab; without them, All. */
 export const TAB_PARAM = 'type';
 export const TAG_TYPE_PARAM = 'tagType';
 
 /** Each section's tab but the tags', in the sidebar's order, with the sidebar's name for it. */
-export const SEARCH_TABS: { type: Exclude<SearchTab, 'tags' | 'lyrics'>; label: string }[] = [
-	{ type: 'albums', label: 'Albums' },
-	{ type: 'artists', label: 'Artists' },
-	{ type: 'playlists', label: 'Playlists' },
-	{ type: 'tracks', label: 'Songs' }
-];
+export const SEARCH_TABS: { type: Exclude<SearchSectionType, 'tags' | 'lyrics'>; label: string }[] =
+	[
+		{ type: 'albums', label: 'Albums' },
+		{ type: 'artists', label: 'Artists' },
+		{ type: 'playlists', label: 'Playlists' },
+		{ type: 'tracks', label: 'Songs' }
+	];
 
 /** The tab of lyric matches, after every other. */
-export const LYRICS_TAB = { type: 'lyrics', label: 'Lyrics' } as const;
+const LYRICS_TAB = { type: 'lyrics', label: 'Lyrics' } as const;
 
 /** Each tab of one type, whatever its place, with its name. */
-const NAMED: { type: Exclude<SearchTab, 'tags'>; label: string }[] = [...SEARCH_TABS, LYRICS_TAB];
+const NAMED: { type: Exclude<SearchSectionType, 'tags'>; label: string }[] = [
+	...SEARCH_TABS,
+	LYRICS_TAB
+];
 
 /**
  * Every tab, in order, with its name: All, each section's, then one for each type of tag the

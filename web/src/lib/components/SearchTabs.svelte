@@ -2,7 +2,8 @@
 	// All, then a tab for each type of result and each type of tag, each a link to the same search
 	// on it.
 	import { page } from '$app/state';
-	import { sameTab, searchTabs, tabHref, type SearchTab, type Tab } from '$lib/search-tabs';
+	import type { SearchSectionType } from '$lib/api/types';
+	import { sameTab, searchTabs, tabHref, type Tab } from '$lib/search-tabs';
 
 	let {
 		q,
@@ -15,7 +16,7 @@
 		/** The parameters of the container offered or kept to, which every tab keeps. */
 		scope?: Record<string, string>;
 		/** The types of result there can be, where a container holds only some. */
-		holds?: SearchTab[];
+		holds?: SearchSectionType[];
 	} = $props();
 
 	const tabs = $derived(
