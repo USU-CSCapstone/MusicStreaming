@@ -43,6 +43,7 @@ export type PlaylistOp = Schemas['PlaylistOp'];
 export type Playable = Schemas['Playable'];
 export type Waveform = Schemas['Waveform'];
 export type Lyrics = Schemas['Lyrics'];
+export type TrackExtrasList = Schemas['TrackExtrasList'];
 export type PlaybackInfo = Schemas['PlaybackInfo'];
 export type SearchResult = Schemas['SearchResult'];
 export type SearchResponse = Schemas['SearchResponse'];
