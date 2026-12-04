@@ -3072,12 +3072,19 @@ describe('downloads through the account side', () => {
 		expect(await wanted()).toBe(0);
 	});
 
-	it('an account-feed page that deletes a pinned playlist gives its pin up, said once', async () => {
+	it('an account-feed page that deletes a pinned playlist gives its pin up, said once, not again at the next start, and listed as gone', async () => {
 		await pinned();
 		await account({ op: 'delete', kind: 'playlist', id: '502' });
 		expect(await wanted()).toBe(0);
 		expect(await h.pins('1')).toEqual({ 'playlist:502': 1 });
 		expect(await h.gonePins()).toEqual([{ library: '1', kind: 'playlist', id: '502' }]);
+
+		await h.stop();
+		await h.start();
+		await h.idle();
+		await account(search);
+		expect(await h.gonePins()).toHaveLength(1);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 1 });
 	});
 
 	it('an account-feed page staged by a worker closed before applying it un-wants its track once applied after a restart', async () => {
@@ -3169,7 +3176,7 @@ describe('downloads through the account side', () => {
 		expect(await wanted()).toBe(0);
 	});
 
-	it('a recorded search, a page of searches and a player-state message take no scope, and a like does', async () => {
+	it('a recorded search, a page of searches, a player-state message, a like and a removal take no scope, and a deletion does', async () => {
 		await pinned();
 		const scopes = async () =>
 			(await h.sidecarWork()).filter((name) => name === 'scopeMark' || name === 'scopeReconcile');
@@ -3177,10 +3184,129 @@ describe('downloads through the account side', () => {
 		await h.message({ type: 'player', state: {} });
 		const recorded = { id: 'm9/0', name: 'recordSearch', args: { id: '9101', query: 'Help' }, at };
 		await h.mutate('1', [recorded]);
+		await h.mutate('1', [like]);
+		await h.mutate('1', [removal]);
 		expect(await scopes()).toEqual([]);
 
-		await h.mutate('1', [like]);
+		await h.mutate('1', [deletion('m2/0')]);
 		expect(await scopes()).toEqual(['scopeMark', 'scopeReconcile']);
+	});
+
+	it('an edit beside another write takes the scope, as the write may move the positions it removes', async () => {
+		await pinned();
+		await h.mutate('1', [like, removal]);
+		expect(await wanted()).toBe(0);
+		expect(await h.sidecarWork()).toContain('scopeMark');
+		expect(await h.sidecarWork()).not.toContain('reconcileTracks');
+	});
+
+	it('a track added to a pinned playlist is wanted and one removed by its position un-wanted, each recomputed alone', async () => {
+		await pinned();
+		const seen = (await h.sidecarWork()).length;
+		const append = {
+			id: 'm6/0',
+			name: 'appendToPlaylist',
+			args: { playlistId: '502', items: ['1001'] },
+			at
+		};
+		await h.mutate('1', [append]);
+		expect((await h.downloadRows('1'))['1001']?.wanted).toBe(1);
+		// Quiet holds 1003, then the hidden 1006, then 1001.
+		const removeAdded = {
+			id: 'm7/0',
+			name: 'editPlaylist',
+			args: { playlistId: '502', baseVersion: 2, ops: [{ op: 'remove', positions: [2] }] },
+			at
+		};
+		await h.mutate('1', [removeAdded]);
+		expect(await quiet()).not.toContain('1001');
+		expect((await h.downloadRows('1'))['1001']?.wanted ?? 0).toBe(0);
+		expect(await wanted()).toBe(1);
+		expect((await h.sidecarWork()).slice(seen)).toEqual(['reconcileTracks', 'reconcileTracks']);
+	});
+
+	it('with Liked Songs pinned, a like is wanted before the server hears of it', async () => {
+		await started('1');
+		await h.pin('1', 'playlist', '500');
+		await h.mutate('1', [like]);
+		expect((await h.downloadRows('1'))['1001']?.wanted).toBe(1);
+		expect(await h.deletable('1')).toBe(false);
+		expect(await h.sidecarWork()).not.toContain('scopeMark');
+	});
+
+	it('hiding a downloaded track un-wants it at once and frees it once answered, and unhiding a track of a pinned playlist fetches it', async () => {
+		await pinned();
+		await h.sql('1', `UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0`);
+		await h.putAudio('1', TRACK);
+		const hide = { id: 'm8/0', name: 'hide', args: { trackId: TRACK }, at };
+		await h.mutate('1', [hide]);
+		await h.idle();
+		expect((await h.downloadRows('1'))[TRACK]).toEqual({ wanted: 0, state: 'done', bytes: 10 });
+		expect((await h.unwantedAt('1'))[TRACK]).toBe(0);
+		expect(await h.hasAudio('1', TRACK)).toBe(true);
+
+		await h.answered('1', [hide]);
+		await h.idle();
+		expect(await h.hasAudio('1', TRACK)).toBe(false);
+		expect((await h.downloadRows('1'))[TRACK]).toBeUndefined();
+
+		const unhide = { id: 'm9/1', name: 'unhide', args: { trackId: '1006' }, at };
+		await h.mutate('1', [unhide]);
+		expect((await h.downloadRows('1'))['1006']).toMatchObject({ wanted: 1, state: 'queued' });
+		expect(await h.sidecarWork()).not.toContain('scopeMark');
+	});
+
+	it('an unlike with Liked Songs pinned frees its downloaded track through the deletion gate once answered, and not before', async () => {
+		await started('1');
+		await h.pin('1', 'playlist', '500');
+		await h.mutate('1', [like]);
+		await h.answered('1', [like]);
+		await h.sql('1', `UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0`);
+		await h.putAudio('1', '1001');
+		const unlike = { id: 'm5/0', name: 'unlike', args: { trackId: '1001' }, at };
+
+		await h.mutate('1', [unlike]);
+		await h.idle();
+		expect((await h.downloadRows('1'))['1001']).toEqual({ wanted: 0, state: 'done', bytes: 10 });
+		expect(await h.hasAudio('1', '1001')).toBe(true);
+
+		await h.answered('1', [unlike]);
+		await h.idle();
+		expect(await h.hasAudio('1', '1001')).toBe(false);
+		expect((await h.downloadRows('1'))['1001']).toBeUndefined();
+		expect((await h.downloadRows('1'))['1003']).toMatchObject({ wanted: 1 });
+	});
+
+	/** An append to Quiet of 500 tracks the library lacks, then `track`: two transactions' worth. */
+	const longAppend = (track: string) => ({
+		id: 'm10/0',
+		name: 'appendToPlaylist',
+		args: {
+			playlistId: '502',
+			items: [...Array.from({ length: 500 }, (_, i) => String(800_000 + i)), track]
+		},
+		at
+	});
+
+	it('a write naming more tracks than one transaction takes wants its last ones though a catch-up lands between', async () => {
+		await pinned();
+		await grown();
+		await h.api.setFeed('1', [tag(BASE + 1, '99', 'Late')], BASE + 1);
+		await h.betweenWrittenWants('1', undefined, BASE + 1);
+		await h.mutate('1', [longAppend('1001')]);
+		await h.idle();
+		expect(await h.cursor('1', 'library')).toBe(BASE + 1);
+		expect((await h.sidecarWork()).filter((name) => name === 'reconcileTracks')).toHaveLength(2);
+		expect((await h.downloadRows('1'))['1001']?.wanted).toBe(1);
+	});
+
+	it('a write naming more tracks than one transaction takes wants nothing once the playlist is unpinned between them', async () => {
+		await pinned();
+		await h.betweenWrittenWants('1', { kind: 'playlist', id: '502' });
+		await h.mutate('1', [longAppend('1001')]);
+		await h.idle();
+		expect(await h.pins('1')).toEqual({});
+		expect(await h.downloadRows('1')).toEqual({});
 	});
 
 	it('the device’s own deletion of a pinned playlist keeps the pin while unanswered, an Undo brings the playlist back with its pin, and only its answer and the rebase after give the pin up', async () => {

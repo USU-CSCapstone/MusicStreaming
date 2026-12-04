@@ -210,6 +210,94 @@ fn an_edit_moves_items_by_position_and_renumbers_when_no_key_is_left_between() {
 }
 
 #[test]
+fn an_edit_names_the_tracks_it_puts_in_or_takes_out_before_it_is_made() {
+    let conn = device();
+    conn.execute_batch("ATTACH ':memory:' AS dl").unwrap();
+    crate::downloads::create(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO dl.pins (kind, entity_id, pinned_at) VALUES ('playlist', 10, 0), ('playlist', 50, 0)",
+    )
+    .unwrap();
+    // What `edited_tracks` reads of an edit of playlist 10 (tracks 1, 2, 3) by `ops`.
+    let edited = |ops: serde_json::Value| {
+        edited_tracks(&conn, LIBRARY, &json!({ "playlistId": "10", "ops": ops }).to_string())
+    };
+    assert_eq!(edited(json!([{ "op": "remove", "positions": [1] }])).unwrap(), [2]);
+    // The second remove's positions are those the first left: tracks 1 and 3 go.
+    let twice = json!([{ "op": "remove", "positions": [0] }, { "op": "remove", "positions": [1] }]);
+    assert_eq!(edited(twice).unwrap(), [1, 3]);
+    let swap = json!([{ "op": "remove", "positions": [2] }, { "op": "add", "items": ["3", "4"] }]);
+    assert_eq!(edited(swap).unwrap(), [4]);
+    // Track 9 is not in the library, so the add leaves it out and the remove takes track 1.
+    let lacking =
+        json!([{ "op": "add", "items": ["9"], "at": 0 }, { "op": "remove", "positions": [0] }]);
+    assert_eq!(edited(lacking).unwrap(), [1]);
+    // Nothing removed: the adds as named, the playlist not read.
+    let adds =
+        json!([{ "op": "move", "positions": [0], "at": 2 }, { "op": "add", "items": ["9"] }]);
+    assert_eq!(edited(adds).unwrap(), [9]);
+    assert!(edited(json!(null)).unwrap().is_empty());
+    let beyond = edited(json!([{ "op": "remove", "positions": [3] }]));
+    assert!(matches!(beyond, Err(Error::Invalid(_))));
+    assert_eq!(items(&conn, 10).len(), 3, "read only");
+}
+
+#[test]
+fn an_edit_of_liked_songs_names_what_the_write_gains_and_loses() {
+    let conn = device();
+    conn.execute_batch("ATTACH ':memory:' AS dl").unwrap();
+    crate::downloads::create(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO dl.pins (kind, entity_id, pinned_at) VALUES ('playlist', 50, 0)",
+    )
+    .unwrap();
+    // Liked Songs holds track 1: the add goes to the top and the remove then takes track 1.
+    let ops = json!([{ "op": "add", "items": ["2"] }, { "op": "remove", "positions": [1] }]);
+    let args = json!({ "playlistId": "50", "ops": ops }).to_string();
+    assert_eq!(edited_tracks(&conn, LIBRARY, &args).unwrap(), [1, 2]);
+    let plan = edit::plan_for(
+        &conn,
+        LIBRARY,
+        50,
+        true,
+        vec![Op::Add { at: None, items: vec![2] }, Op::Remove { positions: vec![1] }],
+        0,
+    )
+    .unwrap();
+    let mut written: Vec<i64> = plan.gained.iter().chain(&plan.lost).copied().collect();
+    written.sort();
+    assert_eq!(written, [1, 2]);
+}
+
+#[test]
+fn a_removal_from_a_playlist_with_no_pin_names_nothing_and_reads_nothing() {
+    let conn = device();
+    conn.execute_batch("ATTACH ':memory:' AS dl").unwrap();
+    crate::downloads::create(&conn).unwrap();
+    let args = json!({ "playlistId": "10", "ops": [{ "op": "remove", "positions": [0] }] });
+    assert!(edited_tracks(&conn, LIBRARY, &args.to_string()).unwrap().is_empty());
+    // Out of range would be refused had the playlist been read.
+    let beyond = json!({ "playlistId": "10", "ops": [{ "op": "remove", "positions": [9] }] });
+    assert!(edited_tracks(&conn, LIBRARY, &beyond.to_string()).unwrap().is_empty());
+}
+
+#[test]
+fn a_removal_after_an_item_whose_track_is_gone_names_the_track_it_removes() {
+    let conn = device();
+    conn.execute_batch("ATTACH ':memory:' AS dl").unwrap();
+    crate::downloads::create(&conn).unwrap();
+    conn.execute_batch(
+        "INSERT INTO dl.pins (kind, entity_id, pinned_at) VALUES ('playlist', 10, 0);
+         INSERT INTO playlist_items (playlist_id, key, library_id, track_id, added_at)
+         VALUES (10, 0, 1, 9, 6)",
+    )
+    .unwrap();
+    // Items 9 (no track row), 1, 2, 3: the playlist holds the three, so position 0 is track 1.
+    let args = json!({ "playlistId": "10", "ops": [{ "op": "remove", "positions": [0] }] });
+    assert_eq!(edited_tracks(&conn, LIBRARY, &args.to_string()).unwrap(), [1]);
+}
+
+#[test]
 fn a_playlist_is_created_under_a_free_id_and_an_append_names_no_version() {
     let conn = device();
     run(&conn, "createPlaylist", json!({ "id": "77", "title": "New", "items": ["3", "1"] }))

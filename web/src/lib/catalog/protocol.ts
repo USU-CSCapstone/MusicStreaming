@@ -12,9 +12,15 @@ import type { Kind } from './kinds';
  * message of another version, which an older or newer build of the app left open sends: its
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
  * across versions, so two builds never open the pool together. Raised to 3 for the downloads'
- * asks, and to 4 for the `extras` ask.
+ * asks, to 4 for the `extras` ask, and to 5 for `pinsGone`.
  */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
+
+/** What a pin can be on; a library's pin has the library's own ID. */
+export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
+
+/** A pin whose entity is gone: its kind and the entity's ID. */
+export type GonePin = { kind: PinKind; id: string };
 
 /** What the owner's worker says of one library on the device. */
 export type LibraryState = {
@@ -118,6 +124,11 @@ export type FromWorker =
 	 * missing or damaged (D22).
 	 */
 	| { type: 'downloadsLost'; libraryId: string }
+	/**
+	 * Pins of the library's whose entity is gone with nothing to follow, as a deleted playlist, each
+	 * said once: they keep nothing and are listed until removed.
+	 */
+	| { type: 'pinsGone'; libraryId: string; pins: GonePin[] }
 	/** The worker is about to enter, or has left, a call that holds it for seconds. */
 	| { type: 'heavy'; on: boolean }
 	/** The pool is released. */
@@ -183,7 +194,7 @@ export type DownloadRequest =
 	| {
 			type: 'pin' | 'unpin';
 			library: string;
-			kind: 'track' | 'album' | 'artist' | 'playlist' | 'library';
+			kind: PinKind;
 			id: string;
 			user?: string;
 	  }

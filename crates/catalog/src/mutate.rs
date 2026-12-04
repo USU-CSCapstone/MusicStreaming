@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use jewelcase_core::playlist::Op;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::Id;
@@ -327,6 +327,48 @@ fn parse<T: serde::de::DeserializeOwned>(args: &str) -> Result<T, Error> {
     serde_json::from_str(args).map_err(|error| Error::Invalid(error.to_string()))
 }
 
+impl From<OpArgs> for Op<i64> {
+    /// The op as [`plan`] takes it.
+    fn from(op: OpArgs) -> Self {
+        match op {
+            OpArgs::Add { items, at } => {
+                Op::Add { at, items: items.into_iter().map(|Id(id)| id).collect() }
+            }
+            OpArgs::Remove { positions } => Op::Remove { positions },
+            OpArgs::Move { positions, at } => Op::Move { positions, at },
+        }
+    }
+}
+
+/// The tracks the `editPlaylist` with JSON `args` would put into or take out of its playlist in
+/// `library`, read before the edit is made, as [`edit::plan_for`] finds them (its `gained` and
+/// `lost`): a removed item leaves no row saying which track it held. An edit that removes nothing
+/// is not read: its adds' tracks are the answer. A playlist with no pin in `dl` can change no
+/// track's wants, so an edit that removes from one names nothing, and reads nothing.
+pub fn edited_tracks(conn: &Connection, library: i64, args: &str) -> Result<Vec<i64>, Error> {
+    let EditArgs { playlist_id: Id(id), ops, .. } = parse(args)?;
+    let ops: Vec<Op<i64>> = ops.unwrap_or_default().into_iter().map(Op::from).collect();
+    if !ops.iter().any(|op| matches!(op, Op::Remove { .. })) {
+        return Ok(ops
+            .into_iter()
+            .flat_map(|op| match op {
+                Op::Add { items, .. } => items,
+                _ => Vec::new(),
+            })
+            .collect());
+    }
+    let pinned: bool = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM dl.pins WHERE kind = 'playlist' AND entity_id = ?1)",
+        )?
+        .query_row([id], |row| row.get(0))?;
+    if !pinned {
+        return Ok(Vec::new());
+    }
+    let liked = crate::liked::is_liked(conn, id).optional()?.unwrap_or(false);
+    edit::edited(conn, library, id, liked, ops)
+}
+
 /// Applies the write `name` with JSON `args` for `user` in `library` of the device database
 /// `conn`, in one transaction, at time `now` (milliseconds), and returns what [`revert`] needs to
 /// undo it. The writes are `like` and `unlike` (`trackId`, and for a like `likedId`, the ID to
@@ -434,17 +476,7 @@ impl Writer<'_> {
         let title = check_edit(title.as_deref(), other, sizes.as_deref())?;
         let names = title.is_some() || description.is_some();
         let liked = check(self.conn, self.user, self.library, id, base_version, names)?;
-        let ops = ops
-            .unwrap_or_default()
-            .into_iter()
-            .map(|op| match op {
-                OpArgs::Add { items, at } => {
-                    Op::Add { at, items: items.into_iter().map(|Id(id)| id).collect() }
-                }
-                OpArgs::Remove { positions } => Op::Remove { positions },
-                OpArgs::Move { positions, at } => Op::Move { positions, at },
-            })
-            .collect();
+        let ops = ops.unwrap_or_default().into_iter().map(Op::from).collect();
         let plan = plan_for(self.conn, self.library, id, liked, ops, self.now)?;
         write_edit(self, id, base_version, &plan, &Details { title, description, pinned }, liked)
     }

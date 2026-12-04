@@ -318,6 +318,49 @@ pub fn plan(
     })
 }
 
+/// The tracks `ops` would put into playlist `id` of `library` that it does not hold, and take out
+/// of it that it holds no more, each once and in track order: [`plan`]'s `gained` and `lost`, read
+/// with the tracks alone, as an add leaves out a track `library` no longer has. Of a Liked Songs
+/// (`liked`), the ops are those [`plan_for`] makes of them.
+pub(super) fn edited(
+    conn: &Connection,
+    library: i64,
+    id: i64,
+    liked: bool,
+    ops: Vec<Op<i64>>,
+) -> Result<Vec<i64>, Error> {
+    let ops = if liked { only_new(conn, library, id, ops)? } else { ops };
+    let mut exists = conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM tracks WHERE library_id = ?1 AND id = ?2)")?;
+    let mut kept = Vec::with_capacity(ops.len());
+    for op in ops {
+        kept.push(match op {
+            Op::Add { at, items } => {
+                let mut held = Vec::with_capacity(items.len());
+                for track in items {
+                    if exists.query_row(params![library, track], |row| row.get(0))? {
+                        held.push(track);
+                    }
+                }
+                Op::Add { at, items: held }
+            }
+            op => op,
+        });
+    }
+    let before: Vec<i64> = conn
+        .prepare_cached(
+            "SELECT i.track_id FROM playlist_items i \
+             JOIN tracks t ON t.library_id = i.library_id AND t.id = i.track_id \
+             WHERE i.playlist_id = ?1 ORDER BY i.key",
+        )?
+        .query_map([id], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    let after = apply_ops(before.clone(), kept).map_err(|e| Error::Invalid(e.to_string()))?;
+    let (before, after): (BTreeSet<i64>, BTreeSet<i64>) =
+        (before.into_iter().collect(), after.into_iter().collect());
+    Ok(after.symmetric_difference(&before).copied().collect())
+}
+
 /// Whether every track `plan` adds is still in `library`, which a plan made off the writer must
 /// ask in the writer before it is written: one purged since is `false`, and the plan is to be
 /// made again. A plan made in the writer itself needs no such check.
