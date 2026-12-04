@@ -52,23 +52,29 @@ export const load: PageLoad = async ({ fetch, parent, url }) => {
 		return { tab, results, section: null };
 	};
 
-	// The container the search was started from, offered or kept to, by its name; one gone, or
-	// out of the caller's reach, is no longer offered (`requirements/search.md` §5). Kept to it,
-	// the search goes out as it is read, not after: the server finds it out of reach as well.
+	// The container the search was started from, offered or kept to, by its name, read as the
+	// search goes out, not before. One gone, or out of the caller's reach, is no longer offered,
+	// and a search kept to it is everywhere, as though it had never been: whatever the kept search
+	// met there, a device refuses it too (`requirements/search.md` §5).
 	const from = params.get(FROM_PARAM);
 	const asked = from && kindOf(from) && params.get(WITHIN_PARAM) === from ? from : null;
-	const [container, kept] = await Promise.all([
+	const [named, searched] = await Promise.allSettled([
 		from ? readContainer(fetch, lib, from) : null,
-		asked ? find(asked).catch(gone) : null
+		find(asked)
 	]);
-	// Gone, the search is everywhere, as though it had never been kept to it.
-	const within = container !== null && kept !== null;
-	const found = within ? kept : await find(null);
-	return { lib, q, container, within, since, ...found };
+	// Kept to it, a search fails as its container's read does. Only offered, one that cannot be
+	// read is not offered, and the search stands as it is.
+	if (asked && named.status === 'rejected') throw named.reason;
+	const container = named.status === 'fulfilled' ? named.value : null;
+	if (asked && (container === null || outOfReach(searched))) {
+		return { lib, q, container, within: false, since, ...(await find(null)) };
+	}
+	if (searched.status === 'rejected') throw searched.reason;
+	return { lib, q, container, within: asked !== null, since, ...searched.value };
 };
 
-/** Null where `error` is the container a search was kept to found gone or out of reach. */
-function gone(error: unknown): null {
-	if (error instanceof ApiError && error.status === 404) return null;
-	throw error;
+/** Whether `searched` is a search refused for the container it was kept to, gone or out of reach. */
+function outOfReach(searched: PromiseSettledResult<unknown>): boolean {
+	if (searched.status !== 'rejected') return false;
+	return searched.reason instanceof ApiError && searched.reason.status === 404;
 }
