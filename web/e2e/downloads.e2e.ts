@@ -613,6 +613,16 @@ async function countExtras(context: BrowserContext) {
 	return asked;
 }
 
+/** Counts the image requests of `context` from now on. */
+async function countImages(context: BrowserContext) {
+	const asked = { count: 0 };
+	await context.route('**/images/*', (route) => {
+		asked.count++;
+		return route.continue();
+	});
+	return asked;
+}
+
 /** The server's ends of a session that keep the device's downloads, by how the test makes them. */
 const ENDS = {
 	'a password change on another device': async (
@@ -706,6 +716,7 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		// The same account signs in again, as the same device.
 		const audio = await countAudio(context);
 		const extras = await countExtras(context);
+		const images = await countImages(context);
 		await logIn(page, user.username, password);
 		await expect(page).not.toHaveURL(/\/login(\?|$)/);
 		await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
@@ -730,6 +741,7 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		await expect(player.getByRole('slider', { name: 'Seek' }).locator('svg')).toBeVisible();
 		expect(audio.count).toBe(0);
 		expect(extras.count).toBe(0);
+		expect(images.count).toBe(0);
 	});
 }
 

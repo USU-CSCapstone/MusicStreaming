@@ -165,10 +165,13 @@ let listening = false;
 
 /**
  * Posts `told` to the active service worker, if there is one. A tab whose account no longer owns
- * the device, signed out in another tab, tells it no one is signed in.
+ * the device, signed out in another tab, tells it no one is signed in, and tells it nothing once
+ * another account owns the device, whose own tabs tell it.
  */
 async function sendUser() {
-	if (told.user !== null && told.user !== owner()) told = { user: null };
+	const user = owner();
+	if (user && told.user !== user) return;
+	if (!user) told = { user: null };
 	(await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'user', ...told });
 }
 
