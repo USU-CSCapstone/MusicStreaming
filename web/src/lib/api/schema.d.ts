@@ -1086,7 +1086,10 @@ export interface paths {
          *     (`requirements/search.md` §4): in the same ranking, or by `sort` as the section's own
          *     list sorts it. A ranked page continues after the last match of the one before, so a
          *     library that changes between pages neither repeats a match nor passes over one still
-         *     there. What the caller hid is left out as `search` leaves it out. The `tags` section is
+         *     there. `lyrics` promises less: which tracks lead for holding the query as a phrase
+         *     depends on which come first of those the search keeps, so a track hidden or added
+         *     between pages can move a match not yet shown ahead of the page, which then passes over
+         *     it. What the caller hid is left out as `search` leaves it out. The `tags` section is
          *     one type of tag, which `tagType` names; without it, `422`. The `playlists` section is the
          *     caller's own playlists. Under `tagAll` or `tagAny` both are empty, as neither a tag nor a
          *     playlist carries tags. `lyrics` comes in the search's ranking only, so `sort` and `order`

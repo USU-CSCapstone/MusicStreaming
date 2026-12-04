@@ -239,6 +239,23 @@ async fn a_search_matches_its_words_once_while_the_index_stands() {
     assert_eq!(anew.len(), 1, "matched anew in the index rebuilt");
 }
 
+#[tokio::test]
+async fn a_match_whose_track_or_line_is_gone_is_left_out() {
+    let (_temp, db, _app) = app_with_lyrics().await;
+    // An index built before Her Majesty (1003) lost lines and a track (9999) was removed.
+    let index = LyricIndex::build([
+        (1003, vec!["lights off", "one", "two", "other side"]),
+        (1004, vec!["over to the other side we go"]),
+        (9999, vec!["other side"]),
+    ]);
+    let hits = index.search("other side", |_| true);
+    assert_eq!(hits.len(), 3);
+    let found = db.read(move |conn| matches(conn, 1, 1, &hits)).await.unwrap();
+    let found = serde_json::to_value(found).unwrap();
+    let found: Vec<_> = found.as_array().unwrap().iter().map(matched).collect();
+    assert_eq!(found, [line("1004", "Over to the other side we go")]);
+}
+
 #[test]
 fn stored_lyrics_are_lines_in_either_form() {
     let synced = |start_ms, text: &str| SyncedLine { start_ms, text: text.to_owned() };

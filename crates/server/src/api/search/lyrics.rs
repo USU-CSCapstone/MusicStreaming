@@ -167,7 +167,8 @@ pub fn stored(
 }
 
 /// The matches `hits` as `user` sees their tracks, each with its line and one line of lyrics on
-/// either side. A track or line gone since the index was built is left out.
+/// either side. A track or line gone since the index was built is left out, though the search
+/// still counts it, in its total and as its first match, so a page can hold fewer than asked.
 pub fn matches(
     conn: &Connection,
     user: i64,
