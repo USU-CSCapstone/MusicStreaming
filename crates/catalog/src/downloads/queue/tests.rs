@@ -402,3 +402,67 @@ fn a_row_unwanted_by_a_library_change_waits_until_its_stamp_or_a_clock_set_back(
     // A clock set back before the stamp
     assert_eq!(unwanted(&conn, 10, -GRACE_MS, 0).unwrap(), [1]);
 }
+
+#[test]
+fn a_copy_is_held_only_by_a_done_row_and_gives_its_etag() {
+    let conn = device();
+    assert_eq!(held(&conn, 1).unwrap(), None, "no row");
+    add(&conn, 1, true, "queued");
+    assert_eq!(held(&conn, 1).unwrap(), None);
+    begin(&conn, 1).unwrap();
+    assert_eq!(held(&conn, 1).unwrap(), None);
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    assert_eq!(held(&conn, 1).unwrap().as_deref(), Some("e1"));
+    assert_eq!(held(&conn, 2).unwrap(), None, "another row");
+
+    fail(&conn, 1, "http 503", 0).unwrap();
+    assert_eq!(held(&conn, 1).unwrap(), None);
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    undecodable(&conn, 1, "e1").unwrap();
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    undecodable(&conn, 1, "e1").unwrap();
+    assert_eq!(column(&conn, 1, "state"), "unplayable");
+    assert_eq!(held(&conn, 1).unwrap(), None);
+}
+
+#[test]
+fn a_repair_queues_a_done_row_of_that_etag_and_nothing_else() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 2, true, "queued");
+    complete(&conn, 1, 100, "e1", 3).unwrap();
+    complete(&conn, 2, 100, "e1", 3).unwrap();
+    assert!(!repair(&conn, 1, "other").unwrap());
+    assert_eq!(column(&conn, 1, "state"), "done");
+    assert!(!repair(&conn, 9, "e1").unwrap(), "no row");
+
+    assert!(repair(&conn, 1, "e1").unwrap());
+    assert_eq!(
+        [column(&conn, 1, "state"), column(&conn, 1, "bytes"), column(&conn, 1, "etag")],
+        ["queued", "0", "e1"]
+    );
+    assert_eq!(column(&conn, 2, "state"), "done", "another row is left");
+    assert_eq!(column(&conn, 2, "bytes"), "100");
+    // Its revision, attempts and error stay as they were.
+    assert_eq!(
+        [column(&conn, 1, "audio_rev"), column(&conn, 1, "attempts"), column(&conn, 1, "error")],
+        ["3", "0", "NULL"]
+    );
+    assert_totals(&conn);
+
+    // Now queued, it is no longer done with that ETag.
+    assert!(!repair(&conn, 1, "e1").unwrap());
+    fail(&conn, 1, "http 503", 0).unwrap();
+    assert!(!repair(&conn, 1, "e1").unwrap());
+}
+
+#[test]
+fn a_repair_keeps_a_decode_error_for_the_next_failure_to_find() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    undecodable(&conn, 1, "e1").unwrap();
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    assert!(repair(&conn, 1, "e1").unwrap());
+    assert_eq!(column(&conn, 1, "error"), "decode");
+}

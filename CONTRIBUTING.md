@@ -81,6 +81,10 @@ you start while offline reach the server the same way
 of it. Start the server again, on the same address and data folder, to come back online if you
 have not closed the tab.
 
+The downloads interface is hidden until it is done. To see what exists of it, set the flag in the
+browser's console on the app's origin, and reload: `localStorage['jewelcase.downloads'] = '1'`.
+Anything but empty, `0` or `false` turns it on, and removing the key turns it off.
+
 ### Plugins
 
 Some Rust tests run the example plugins, so build them before `cargo test`:

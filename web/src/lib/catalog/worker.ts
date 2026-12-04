@@ -105,6 +105,31 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 						if (!pausing) post({ type: 'answer', id, error: describe(error).message });
 					}
 				);
+			} else if (data.type === 'download') {
+				const { id, request } = data;
+				// The sync answers between slices, so the worker goes on to the next message.
+				const answer = (async () => {
+					switch (request.type) {
+						case 'pin':
+						case 'unpin':
+							await sync.pin(request.library, request.kind, request.id, request.type === 'unpin');
+							return '';
+						case 'downloadsSummary':
+							return sync.downloadsSummary(request.library);
+						case 'local':
+							return JSON.stringify(await sync.local(request.library, request.track));
+						case 'repair':
+							return JSON.stringify(
+								await sync.repair(request.library, request.track, request.etag, request.decode)
+							);
+					}
+				})();
+				answer.then(
+					(result) => post({ type: 'answer', id, result }),
+					(error) => {
+						if (!pausing) post({ type: 'answer', id, error: describe(error).message });
+					}
+				);
 			} else if (data.type === 'mutate' || data.type === 'rebase' || data.type === 'confirmed') {
 				const { id } = data;
 				const done =
