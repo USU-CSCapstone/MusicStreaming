@@ -206,7 +206,7 @@ fn benchmark_lyrics_full_scale() {
     // of four.
     let common = &vocabulary[0];
     let second = &vocabulary[1];
-    // The rare word is one the lyrics have, on a single line, as many of the 300,000 never occur.
+    // The rare word is one the lyrics have, on a single line, as some of the 300,000 never occur.
     let rare = (0..index.size())
         .filter(|&w| index.word_at(w).len() >= 6)
         .min_by_key(|&w| index.lines_of(w as u32).count())
