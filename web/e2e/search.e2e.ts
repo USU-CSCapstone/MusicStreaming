@@ -220,21 +220,17 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 	await expect(page).toHaveURL(new RegExp(`q=signal\\+part&from=${ambient}&within=${ambient}$`));
 
 	// Played, it is the search within the tag, as the server resolves it.
-	const starts: { context: unknown; source: { recipe: unknown } }[] = [];
-	page.on('request', (request) => {
-		const path = new URL(request.url()).pathname;
-		if (request.method() === 'POST' && path.endsWith('/me/queue'))
-			starts.push(request.postDataJSON());
-	});
+	const sent = observe(page);
 	await main(page).getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 	await expect(player(page).getByText('Signal Part 2')).toBeVisible();
-	await expect.poll(() => starts.length).toBe(1);
-	expect(starts[0].source.recipe).toEqual({
+	await expect.poll(() => distinctStarts(sent).length).toBe(1);
+	const [kept] = distinctStarts(sent);
+	expect(kept.source.recipe).toEqual({
 		type: 'search',
 		q: 'signal part',
 		within: `tag:${tags.Ambient}`
 	});
-	expect(starts[0].context).toEqual({
+	expect(kept.context).toEqual({
 		type: 'search',
 		query: 'signal part',
 		section: 'tracks',
@@ -254,8 +250,10 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 	);
 	await expect(songTitles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
 	await main(page).getByRole('button', { name: 'Signal Part 1', exact: true }).click();
-	await expect.poll(() => starts.length).toBe(2);
-	expect(starts[1].context).toEqual({
+	// The first start may be sent again by the page loaded before it heard it was taken.
+	await expect.poll(() => distinctStarts(sent).length).toBe(2);
+	const sorted = distinctStarts(sent).find((start) => start.queueId !== kept.queueId);
+	expect(sorted?.context).toEqual({
 		type: 'search',
 		query: 'signal part',
 		section: 'tracks',
