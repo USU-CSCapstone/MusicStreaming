@@ -45,7 +45,7 @@ async fn accounts() -> (tempfile::TempDir, AppState, Router) {
     add_device(&conn, 3, 3, "admin3-token");
     add_device(&conn, 4, 4, "user-token");
     add_device(&conn, 4, 7, "phone-token");
-    add_signed_out_device(&conn, 4, 8, "old-token", "credentials_changed");
+    add_signed_out_device(&conn, 4, 8, "old-token", "logged_out");
     add_device(&conn, 5, 5, "other-token");
     access(&conn, 4, 1).unwrap();
     mark_deleting(&conn, 6).unwrap();
@@ -111,7 +111,7 @@ async fn suspending_signs_out_every_device_closes_its_sockets_and_stops_playback
     assert_eq!((&account["id"], &account["status"]), (&json!("4"), &json!("suspended")));
     assert_eq!(account["libraryIds"], json!(["1"]));
 
-    let revoked = json!({ "type": "sessionRevoked", "reason": "logged_out" });
+    let revoked = json!({ "type": "sessionRevoked", "reason": "credentials_changed" });
     assert_eq!(next_of(&mut playing, "sessionRevoked").await, revoked);
     assert_eq!(next_of(&mut phone, "sessionRevoked").await, revoked);
     stays_signed_in(&mut other).await;
@@ -119,9 +119,9 @@ async fn suspending_signs_out_every_device_closes_its_sockets_and_stops_playback
     assert_eq!(
         devices(&conn, 4),
         [
-            (4, Some("logged_out".into())),
-            (7, Some("logged_out".into())),
-            (8, Some("credentials_changed".into()))
+            (4, Some("credentials_changed".into())),
+            (7, Some("credentials_changed".into())),
+            (8, Some("logged_out".into()))
         ],
         "a device already signed out keeps its reason"
     );
@@ -161,9 +161,50 @@ async fn a_suspended_account_answers_as_an_unknown_one_and_restoring_needs_a_new
         assert_eq!(answered, StatusCode::UNAUTHORIZED, "{token}");
         assert_eq!(
             (&problem["code"], &problem["reason"]),
-            (&json!("session_revoked"), &json!("logged_out"))
+            // The restored account's old tokens carry the credentials-changed reason.
+            (&json!("session_revoked"), &json!("credentials_changed"))
         );
     }
+}
+
+/// Logs in as `username` with `password` on device `device_id`.
+async fn login_device(
+    app: &Router,
+    username: &str,
+    password: &str,
+    device_id: &str,
+) -> (StatusCode, Value) {
+    let body = json!({
+        "username": username,
+        "password": password,
+        "device": { "name": "Firefox on Linux", "type": "desktop" },
+        "deviceId": device_id
+    });
+    let (status, _, body) = send_json(app.clone(), "POST", "/api/v1/auth/login", &body).await;
+    (status, body)
+}
+
+#[tokio::test]
+async fn a_suspended_accounts_device_cannot_log_back_in_until_restored_and_then_returns_as_itself()
+{
+    let (temp, _state, app) = accounts().await;
+    assert_eq!(set(&app, TOKEN, 4, "suspended").await.0, StatusCode::OK);
+
+    let (status, refused) = login_device(&app, "user4", PASSWORD, "4").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
+    assert_eq!(refused["code"], "invalid_credentials");
+    // The whole Problem, `detail` included, is an unknown account's.
+    assert_eq!(login_device(&app, "nobody", PASSWORD, "4").await, (status, refused));
+    assert_eq!(devices(&conn(&temp), 4)[0], (4, Some("credentials_changed".into())));
+
+    assert_eq!(set(&app, TOKEN, 4, "active").await.0, StatusCode::OK);
+    let (status, session) = login_device(&app, "user4", PASSWORD, "4").await;
+    assert_eq!(status, StatusCode::OK, "{session}");
+    assert_eq!(session["device"]["id"], "4");
+    let token = session["token"].as_str().unwrap();
+    assert_eq!(call(&app, token, "GET", "/api/v1/me", None).await.0, StatusCode::OK);
+    assert_eq!(devices(&conn(&temp), 4)[0], (4, None));
+    assert_eq!(devices(&conn(&temp), 4).len(), 3, "no new device");
 }
 
 #[tokio::test]
@@ -346,7 +387,7 @@ async fn a_suspension_whose_request_is_dropped_mid_write_still_closes_the_socket
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
     drop(release);
-    let revoked = json!({ "type": "sessionRevoked", "reason": "logged_out" });
+    let revoked = json!({ "type": "sessionRevoked", "reason": "credentials_changed" });
     assert_eq!(next_of(&mut phone, "sessionRevoked").await, revoked);
 }
 

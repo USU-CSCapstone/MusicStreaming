@@ -1842,16 +1842,17 @@ export interface paths {
          * Suspend or restore an account
          * @description Suspends (`suspended`) or restores (`active`) the account, and answers it. A suspended
          *     account cannot sign in, and its token and password answer exactly as an unknown
-         *     account's would. Suspending signs out every device of the account (each later request
-         *     with its token is `401 session_revoked` with `logged_out` once it is restored), clears
-         *     its password reset link and revokes the invites it made that are still pending, all at
-         *     once; then its realtime connections are sent `sessionRevoked` and closed, which stops
-         *     its playback. Its playlists, plays and everything else it owns are kept. Restoring lets
-         *     it sign in again and changes nothing else, so no device signed out by the suspension
-         *     returns. An admin suspends or restores a user; the owner an admin or a user. No one
-         *     suspends the owner or themselves: `403`. An account that does not exist or is being
-         *     deleted is `404`. Each change is recorded in the audit log; setting the status the
-         *     account already has changes nothing and records nothing.
+         *     account's would. Suspending signs out every device of the account (once it is restored,
+         *     each later request with its token is `401 session_revoked` with `credentials_changed`,
+         *     as after a password change, so the device keeps its downloads), clears its password
+         *     reset link and revokes the invites it made that are still pending, all at once; then its
+         *     realtime connections are sent `sessionRevoked` and closed, which stops its playback. Its
+         *     playlists, plays and everything else it owns are kept. Restoring lets it sign in again
+         *     and changes nothing else, so every device signed out by the suspension must sign in
+         *     again (with its `deviceId` to return as itself). An admin suspends or restores a user;
+         *     the owner an admin or a user. No one suspends the owner or themselves: `403`. An account
+         *     that does not exist or is being deleted is `404`. Each change is recorded in the audit
+         *     log; setting the status the account already has changes nothing and records nothing.
          */
         put: operations["adminSetUserStatus"];
         post?: never;
@@ -2343,8 +2344,9 @@ export interface components {
             code: "unauthenticated" | "session_revoked" | "invalid_credentials" | "rate_limited" | "forbidden" | "not_found" | "method_not_allowed" | "validation_failed" | "weak_password" | "wrong_password" | "plugin_invalid" | "plugin_exists" | "permissions_required" | "queue_changed" | "queue_active" | "anchor_gone" | "play_gone" | "duplicate_key" | "version_conflict" | "id_taken" | "username_taken" | "cursor_expired" | "setup_required" | "catalog_building" | "unsupported_media" | "device_unavailable" | "plugin_settings_invalid" | "internal";
             /**
              * @description With `session_revoked`. `credentials_changed` — the device keeps its downloads and
-             *     logs in again with its `deviceId`; `logged_out` — the device removes them
-             *     (`requirements/offline.md` §9).
+             *     logs in again with its `deviceId` (a password change, a redeemed reset link, or a
+             *     suspension of the account; the reason does not say which); `logged_out` — the device
+             *     removes them (`requirements/offline.md` §9).
              * @enum {string}
              */
             reason?: "credentials_changed" | "logged_out";
