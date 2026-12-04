@@ -42,11 +42,17 @@ const watchAudio = (context: BrowserContext) =>
 		};
 	});
 
-/** Where the audio element last reached playing from, once it has, and its time then. */
+/**
+ * Where the audio element last reached playing from, once it has, and its time then, or null while
+ * it has an error: a browser that cannot output the sound moves its clock a little before failing.
+ */
 const playing = (page: Page) =>
 	page.evaluate(() => {
 		const seen = window as unknown as { audio?: HTMLMediaElement; playedFrom?: string };
-		return { from: seen.playedFrom, time: seen.audio?.currentTime ?? 0 };
+		return {
+			from: seen.playedFrom,
+			time: seen.audio?.error ? null : (seen.audio?.currentTime ?? 0)
+		};
 	});
 
 /** Plays the album shown and waits until its audio, from the URL `from` matches, moves on. */
@@ -54,7 +60,9 @@ async function plays(page: Page, from: RegExp) {
 	await page.locator('main').getByRole('button', { name: 'Play', exact: true }).click();
 	await expect.poll(async () => (await playing(page)).from, { timeout: 15_000 }).toMatch(from);
 	const { time } = await playing(page);
-	await expect.poll(async () => (await playing(page)).time).toBeGreaterThan(time + 0.5);
+	await expect
+		.poll(async () => (await playing(page)).time ?? -1)
+		.toBeGreaterThan((time ?? Infinity) + 0.5);
 }
 
 /**
