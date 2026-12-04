@@ -308,6 +308,21 @@ fn forget_removes_the_row_and_its_bodies_alone() {
 }
 
 #[test]
+fn forget_leaves_a_row_wanted_again_with_its_bodies() {
+    let conn = device();
+    add(&conn, 1, true, "done");
+    conn.execute_batch(
+        "INSERT INTO dl.lyrics VALUES (1, x'01'); INSERT INTO dl.waveforms VALUES (1, x'01');",
+    )
+    .unwrap();
+    forget(&conn, 1).unwrap();
+    assert_eq!(column(&conn, 1, "state"), "done");
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.lyrics"), [1]);
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.waveforms"), [1]);
+    assert_totals(&conn);
+}
+
+#[test]
 fn a_re_key_queues_everything_again_and_keeps_the_pins() {
     let conn = device();
     pin(&conn, Kind::Album, 10, 5).unwrap();
@@ -387,6 +402,24 @@ fn a_re_key_queues_everything_again_and_keeps_the_pins() {
 }
 
 #[test]
+fn the_just_created_mark_stays_until_lifted_and_leaves_the_key_check() {
+    let conn = device();
+    set_key_check(&conn, b"key!").unwrap();
+    assert!(!just_created(&conn).unwrap());
+    set_just_created(&conn, true).unwrap();
+    set_just_created(&conn, true).unwrap();
+    assert!(just_created(&conn).unwrap());
+    assert_eq!(requeue_all(&conn, 2).unwrap(), 0);
+    assert!(just_created(&conn).unwrap(), "a re-key leaves the mark");
+    set_just_created(&conn, false).unwrap();
+    assert!(!just_created(&conn).unwrap());
+    set_key_check(&conn, b"key!").unwrap();
+    set_just_created(&conn, true).unwrap();
+    set_just_created(&conn, false).unwrap();
+    assert_eq!(key_check(&conn).unwrap().as_deref(), Some(&b"key!"[..]));
+}
+
+#[test]
 fn the_statements_read_through_their_indexes() {
     let conn = device();
     let plan = |sql: &str| {
@@ -427,6 +460,13 @@ fn the_statements_read_through_their_indexes() {
             "downloads_unwanted",
         ),
         (&held, "downloads_held"),
+        (
+            "SELECT track_id, ifnull(size, 0), etag FROM dl.downloads INDEXED BY downloads_held \
+             WHERE (state IN ('done', 'failed') OR audio_rev IS NOT NULL \
+                 OR extras_rev IS NOT NULL OR bytes <> 0) \
+             AND state = 'done' AND etag IS NOT NULL AND track_id > 1 ORDER BY track_id LIMIT 5",
+            "downloads_held",
+        ),
         (
             "UPDATE dl.downloads SET state = 'queued' \
              WHERE track_id IN (SELECT value FROM json_each('[1]'))",
@@ -573,4 +613,32 @@ fn an_unwanted_row_whose_file_began_stays_for_the_deletion_pass() {
         assert_eq!(unwanted(&conn, 10, i64::MAX, i64::MAX).unwrap(), [3]);
         assert_totals(&conn);
     }
+}
+
+#[test]
+fn the_start_repair_reads_the_done_rows_by_track_a_page_at_a_time() {
+    let conn = device();
+    for track in 1..=5 {
+        add(&conn, track, track != 4, "queued");
+        complete(&conn, track, 100 * track, &format!("e{track}"), 0).unwrap();
+    }
+    fail(&conn, 2, "http 404", 0).unwrap();
+    add(&conn, 6, true, "queued");
+    // Done with no ETag: `held` answers nothing for it, so neither does the repair.
+    conn.execute("UPDATE dl.downloads SET state = 'done' WHERE track_id = 6", []).unwrap();
+    let done = |track: i64| Done { track, etag: format!("e{track}") };
+
+    assert_eq!(done_after(&conn, 0, 2).unwrap(), [done(1), done(3)]);
+    // Unwanted rows are checked too: their files are on disk until the deletion pass.
+    assert_eq!(done_after(&conn, 3, 2).unwrap(), [done(4), done(5)]);
+    assert_eq!(done_after(&conn, 5, 2).unwrap(), []);
+}
+
+#[test]
+fn the_start_repair_finds_the_files_without_a_row() {
+    let conn = device();
+    add(&conn, 1, true, "done");
+    add(&conn, 2, false, "queued");
+    assert_eq!(untracked(&conn, &[3, 1, 2, 4]).unwrap(), [3, 4]);
+    assert_eq!(untracked(&conn, &[]).unwrap(), Vec::<i64>::new());
 }

@@ -79,7 +79,8 @@ window.runBench = async () => {
 		{ phase: 'index' },
 		{ phase: 'recipe' },
 		{ phase: 'catchUp' },
-		{ phase: 'downloads' }
+		{ phase: 'downloads' },
+		{ phase: 'repair' }
 	].filter(({ phase }) => !only || only.includes(phase))) {
 		rows.push(...(await phase({ ...message, library })));
 	}

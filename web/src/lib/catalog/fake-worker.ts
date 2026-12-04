@@ -93,8 +93,25 @@ export class Harness {
 	closeAfterRequeue = false;
 	/** The engine's calls to `requeueOnStart` and `requeueAll`, in order. */
 	requeueLog: string[] = [];
-	/** When audio files' handles were closed and when `stop` resolved, in order. */
+	/**
+	 * When audio files' handles were closed, the rows the engine forgot and when `stop` resolved,
+	 * in order.
+	 */
 	eventLog: string[] = [];
+	/** When the sync said it started, and the audio directories listed, in order. */
+	listings: string[] = [];
+	/** How many rows the engine forgot, and how many reads of unwanted rows it made. */
+	forgets = 0;
+	deleteReads = 0;
+	/** What the next removal of an audio file does once it is done, awaited before it resolves. */
+	afterRemoval?: () => unknown;
+	/** Whether the next `repair` of a row throws, as a tab closed just before it does. */
+	stopBeforeRepair = false;
+	/** What each listing of a shard directory waits for before its first name, if anything. */
+	listingHeld?: Promise<void>;
+	#releaseListings?: () => void;
+	/** How far the worker's `Date.now` is set ahead of the real time, in ms. */
+	skew = 0;
 	#sync: CatalogSync | undefined;
 	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
@@ -144,15 +161,22 @@ export class Harness {
 		this.closeAfterRequeue = false;
 		this.requeueLog = [];
 		this.eventLog = [];
+		this.listings = [];
+		this.forgets = 0;
+		this.deleteReads = 0;
+		this.afterRemoval = undefined;
+		this.stopBeforeRepair = false;
+		this.listingHeld = undefined;
+		this.skew = 0;
 		await forgetKeys();
 	}
 
 	/**
 	 * Starts a new sync for `user` as a restarted worker does, closing the old one, and has it sweep
-	 * as the worker does once it has said it started. Resolves with the libraries the sync says had
-	 * a database file at its start.
+	 * as the worker does once it has said it started, unless not to `sweep`. Resolves with the
+	 * libraries the sync says had a database file at its start.
 	 */
-	async start(user = '1') {
+	async start(user = '1', sweep = true) {
 		await this.#sync?.close();
 		this.#sync = new CatalogSync({
 			api: '/api/v1',
@@ -175,8 +199,123 @@ export class Harness {
 			pending: async (library) => this.log.get(library) ?? []
 		});
 		const found = await this.#sync.start();
-		void this.#sync.sweep();
+		this.listings.push('started');
+		if (sweep) void this.#sync.sweep();
 		return found;
+	}
+
+	/** Asks the sync for the sweep a start asks for once it has said it started. */
+	sweep() {
+		void this.#sync!.sweep();
+	}
+
+	/** Sets the worker's `Date.now` `ms` ahead of the real time, or behind it if negative. */
+	setClock(ms: number) {
+		this.skew = ms;
+	}
+
+	/**
+	 * Gives the library `n` more rows held whole and no longer wanted, as an unpin leaves them
+	 * (stamped 0), each with a file, from track 100001 on.
+	 */
+	async unwantedFiles(library: string, n: number) {
+		this.sql(
+			library,
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${n})
+			 INSERT INTO dl.downloads (track_id, wanted, state, size, bytes, etag, unwanted_at)
+			 SELECT 100000 + i, 0, 'done', 36, 36, 'e', 0 FROM n`
+		);
+		for (let i = 1; i <= n; i++) await this.putAudio(library, String(100000 + i));
+	}
+
+	/** How many of `tracks` of the library have a file. */
+	async audioCount(library: string, tracks: string[]) {
+		let held = 0;
+		for (const track of tracks) if (await this.hasAudio(library, track)) held++;
+		return held;
+	}
+
+	/** Cuts the file of `track` of the library to its header and `bytes` bytes, or deletes it. */
+	async cutAudioFile(library: string, track: string, bytes?: number) {
+		const names = path('1', library, track);
+		let dir = await navigator.storage.getDirectory();
+		for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+		if (bytes === undefined) return dir.removeEntry(names.at(-1)!);
+		const writable = await (
+			await dir.getFileHandle(names.at(-1)!)
+		).createWritable({
+			keepExistingData: true
+		});
+		await writable.truncate(HEADER_BYTES + bytes);
+		await writable.close();
+	}
+
+	/**
+	 * Pauses the sync, as a hand-over does, once the engine has forgotten `rows` rows, and answers
+	 * how long that took, in ms.
+	 */
+	async pauseAfterForgets(rows: number) {
+		while (this.forgets < rows) await new Promise((resolve) => setTimeout(resolve));
+		return this.timedPause();
+	}
+
+	/** Closes the sync once the next file removal is done, as a closed tab does. */
+	closeAfterNextRemoval() {
+		this.afterRemoval = () => void this.#sync!.close();
+	}
+
+	/** Has the device make `calls`, writes to `library`, once the next file removal is done. */
+	writeAfterNextRemoval(library: string, calls: Call[]) {
+		this.afterRemoval = () => void this.#sync!.mutate(library, calls);
+	}
+
+	/**
+	 * Pins the entity `id` of `kind` once the next file removal is done, and holds the removal until
+	 * the sweep that pin asks for is over, the library's deletion gate open again.
+	 */
+	pinAfterNextRemoval(library: string, kind: string, id: string) {
+		this.afterRemoval = async () => {
+			await this.#sync!.pin(library, kind, id);
+			const swept = () =>
+				this.#sync!.deletable(library) &&
+				this.#sync!.catalogs
+					.get(library)!
+					.value('SELECT count(*) FROM dl.downloads WHERE wanted = 0') === '0';
+			while (!swept()) await new Promise((resolve) => setTimeout(resolve, 10));
+		};
+	}
+
+	/** Has the next `repair` of a row throw, as a tab closed after its file went does. */
+	stopBeforeNextRepair() {
+		this.stopBeforeRepair = true;
+	}
+
+	/** Holds every listing of a shard directory from now until [`releaseListings`](#releaseListings). */
+	holdListings() {
+		this.listingHeld = new Promise((resolve) => (this.#releaseListings = resolve));
+	}
+
+	/** Lets the held listings of shard directories go on. */
+	releaseListings() {
+		this.#releaseListings?.();
+		this.listingHeld = undefined;
+	}
+
+	/** Called once an audio file or directory is removed: does what a test asked. */
+	async removed() {
+		const after = this.afterRemoval;
+		this.afterRemoval = undefined;
+		await after?.();
+	}
+
+	/** How many rows the engine forgot, and how many reads of unwanted rows it made. */
+	deletions() {
+		return { forgets: this.forgets, reads: this.deleteReads };
+	}
+
+	/** When the sync said it started, and the audio directories listed, in order. */
+	listed() {
+		return this.listings;
 	}
 
 	/** Notes `library`'s deletion gate after each commit and before each sweep slice from now on. */
@@ -687,7 +826,7 @@ export class Harness {
 		return this.requeueLog;
 	}
 
-	/** When audio files' handles were closed and when `stop` resolved, in order. */
+	/** When audio files' handles were closed, the rows forgotten and `stop` resolved, in order. */
 	events() {
 		return this.eventLog;
 	}
@@ -1163,4 +1302,50 @@ Catalog.prototype.requeueAll = function (limit) {
 Catalog.prototype.requeueOnStart = function () {
 	harness.requeueLog.push('requeueOnStart');
 	return requeueOnStart.call(this);
+};
+
+// The harness counts the deletion pass's reads, notes the rows it forgets, and can stop a repair.
+const { unwanted, forget, repair } = Catalog.prototype;
+Catalog.prototype.unwanted = function (n, before, now) {
+	harness.deleteReads++;
+	return unwanted.call(this, n, before, now);
+};
+Catalog.prototype.forget = function (track) {
+	harness.forgets++;
+	harness.eventLog.push(`forgot ${track}`);
+	return forget.call(this, track);
+};
+Catalog.prototype.repair = function (track, etag) {
+	if (harness.stopBeforeRepair) {
+		harness.stopBeforeRepair = false;
+		throw new Error('stopped');
+	}
+	return repair.call(this, track, etag);
+};
+
+// The harness can set the worker's clock, and notes each listing of an audio directory (named by an
+// ID or a shard, unlike the OPFS root and the pool's) and each removal of an audio file.
+const realNow = Date.now.bind(Date);
+Date.now = () => realNow() + harness.skew;
+const directory = FileSystemDirectoryHandle.prototype;
+const { keys, values, removeEntry } = directory;
+directory.keys = function () {
+	if (/^[\da-f]+$/.test(this.name)) harness.listings.push(`listed ${this.name}`);
+	const names = keys.call(this);
+	const held = harness.listingHeld;
+	if (!held || !/^[\da-f]{2}$/.test(this.name)) return names;
+	const next = names.next.bind(names);
+	names.next = async () => {
+		await held;
+		return next();
+	};
+	return names;
+};
+directory.values = function () {
+	if (/^[\da-f]+$/.test(this.name)) harness.listings.push(`listed ${this.name}`);
+	return values.call(this);
+};
+directory.removeEntry = async function (name, options) {
+	await removeEntry.call(this, name, options);
+	if (/^\d+$/.test(name)) await harness.removed();
 };

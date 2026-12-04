@@ -299,6 +299,53 @@ impl Catalog {
         Ok(downloads::set_key_check(&self.conn, value)?)
     }
 
+    /// Whether the attached sidecar is marked just created, as [`downloads::just_created`] reads.
+    #[wasm_bindgen(js_name = justCreated)]
+    pub fn just_created(&self) -> Result<bool, JsError> {
+        Ok(downloads::just_created(&self.conn)?)
+    }
+
+    /// Marks the attached sidecar just created, or with `created` false lifts the mark.
+    #[wasm_bindgen(js_name = setJustCreated)]
+    pub fn set_just_created(&self, created: bool) -> Result<(), JsError> {
+        Ok(downloads::set_just_created(&self.conn, created)?)
+    }
+
+    /// The tracks of up to `n` rows no longer wanted whose files are to be deleted, as
+    /// [`downloads::unwanted`] reads them: those un-wanted at or before `before` and those stamped
+    /// later than `now`, both milliseconds since the epoch.
+    pub fn unwanted(&self, n: u32, before: f64, now: f64) -> Result<Vec<String>, JsError> {
+        let tracks = downloads::unwanted(&self.conn, n, before as i64, now as i64)?;
+        Ok(tracks.into_iter().map(|track| track.to_string()).collect())
+    }
+
+    /// Removes the track's row and its lyrics and waveform, as [`downloads::forget`] does.
+    pub fn forget(&self, track: &str) -> Result<(), JsError> {
+        Ok(downloads::forget(&self.conn, number(track, "track")?)?)
+    }
+
+    /// Up to `n` of the rows held whole whose track is after `after` (a decimal ID), by track, as
+    /// [`downloads::done_after`] reads them, as JSON text: `[{"track", "etag"}]`.
+    #[wasm_bindgen(js_name = doneAfter)]
+    pub fn done_after(&self, after: &str, n: u32) -> Result<String, JsError> {
+        let rows: Vec<_> = downloads::done_after(&self.conn, number(after, "after")?, n)?
+            .into_iter()
+            .map(|row| {
+                let track = row.track.to_string();
+                serde_json::json!({ "track": track, "etag": row.etag })
+            })
+            .collect();
+        Ok(serde_json::to_string(&rows)?)
+    }
+
+    /// Those of `tracks` (decimal IDs) that have no row, as [`downloads::untracked`] finds them.
+    pub fn untracked(&self, tracks: Vec<String>) -> Result<Vec<String>, JsError> {
+        let ids =
+            tracks.iter().map(|track| number(track, "track")).collect::<Result<Vec<_>, _>>()?;
+        let found = downloads::untracked(&self.conn, &ids)?;
+        Ok(found.into_iter().map(|track| track.to_string()).collect())
+    }
+
     /// Queues at most `limit` of the library's downloads again after a re-key, as
     /// [`downloads::requeue_all`] does, and answers how many are still to do.
     #[wasm_bindgen(js_name = requeueAll)]

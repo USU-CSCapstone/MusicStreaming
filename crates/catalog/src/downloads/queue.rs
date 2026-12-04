@@ -1,9 +1,11 @@
 //! The work the download engine takes from the sidecar: the rows to fetch ([`next`], [`next_due`]),
 //! what becomes of each fetch ([`begin`], [`recorded`], [`began`], [`complete`], [`fail`],
-//! [`undecodable`]), the copy a row holds ([`held`], [`repair`]), the rows to
-//! delete ([`unwanted`], [`forget`]), the extras to fetch ahead of audio ([`needs_extras`]), a
-//! re-key ([`requeue_all`]) and the totals a status shows ([`summary`]). Each statement reads the
-//! rows it touches through an index of `downloads/schema.sql`, never the table.
+//! [`undecodable`]), the copy a row holds ([`held`], [`repair`]), what the start repair checks
+//! ([`done_after`], [`untracked`]), the rows to delete ([`unwanted`], [`forget`]), the extras to
+//! fetch ahead of audio ([`needs_extras`]), a re-key ([`requeue_all`]), the just-created mark
+//! ([`just_created`], [`set_just_created`]) and the totals a status shows ([`summary`]). Each
+//! statement reads the rows it touches through an index of `downloads/schema.sql`, never the
+//! table.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -233,12 +235,49 @@ pub fn unwanted(conn: &Connection, n: u32, before: i64, now: i64) -> rusqlite::R
     .collect()
 }
 
-/// Removes the track's row and its lyrics and waveform.
+/// A row [`held`] answers for: its track and the ETag of its whole file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Done {
+    pub track: i64,
+    pub etag: String,
+}
+
+/// Up to `n` of the rows [`held`] answers for whose track is after `after`, by track, for the start
+/// repair to check against the files on disk.
+pub fn done_after(conn: &Connection, after: i64, n: u32) -> rusqlite::Result<Vec<Done>> {
+    // The index's predicate restated, so the planner may read the rows through it.
+    conn.prepare_cached(
+        "SELECT track_id, etag FROM dl.downloads INDEXED BY downloads_held \
+         WHERE (state IN ('done', 'failed') OR audio_rev IS NOT NULL OR extras_rev IS NOT NULL \
+             OR bytes <> 0) \
+         AND state = 'done' AND etag IS NOT NULL AND track_id > ?1 ORDER BY track_id LIMIT ?2",
+    )?
+    .query_map(params![after, n], |row| Ok(Done { track: row.get(0)?, etag: row.get(1)? }))?
+    .collect()
+}
+
+/// Those of `tracks` that have no row, whose files the start repair deletes.
+pub fn untracked(conn: &Connection, tracks: &[i64]) -> rusqlite::Result<Vec<i64>> {
+    conn.prepare_cached(
+        "SELECT value FROM json_each(?1) \
+         WHERE NOT EXISTS (SELECT 1 FROM dl.downloads WHERE track_id = value)",
+    )?
+    .query_map([Json(tracks)], |row| row.get(0))?
+    .collect()
+}
+
+/// Removes the track's row and its lyrics and waveform, unless the row is wanted again: then it
+/// stays as it is, for the start repair or the player to find its file gone.
 pub fn forget(conn: &Connection, track: i64) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
-    for table in ["lyrics", "waveforms", "downloads"] {
-        tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
-            .execute([track])?;
+    let gone = tx
+        .prepare_cached("DELETE FROM dl.downloads WHERE track_id = ?1 AND wanted = 0")?
+        .execute([track])?;
+    if gone == 1 {
+        for table in ["lyrics", "waveforms"] {
+            tx.prepare_cached(&format!("DELETE FROM dl.{table} WHERE track_id = ?1"))?
+                .execute([track])?;
+        }
     }
     tx.commit()
 }
@@ -271,6 +310,25 @@ pub fn set_key_check(conn: &Connection, value: &[u8]) -> rusqlite::Result<()> {
          ON CONFLICT DO UPDATE SET value = excluded.value",
         [value],
     )?;
+    Ok(())
+}
+
+/// Whether the sidecar is marked just created, the pins of any audio directory beside it lost
+/// (D53).
+pub fn just_created(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM dl.state WHERE name = 'created')", [], |row| {
+        row.get(0)
+    })
+}
+
+/// Marks the sidecar just created, or with `created` false lifts the mark.
+pub fn set_just_created(conn: &Connection, created: bool) -> rusqlite::Result<()> {
+    let sql = if created {
+        "INSERT INTO dl.state (name) VALUES ('created') ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM dl.state WHERE name = 'created'"
+    };
+    conn.execute(sql, [])?;
     Ok(())
 }
 

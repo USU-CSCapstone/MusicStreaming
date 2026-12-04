@@ -208,6 +208,16 @@ export class AudioFiles {
 		}
 	}
 
+	/**
+	 * The tracks `user`'s `library` has a file for, from their names alone, one shard directory at
+	 * a time, so the caller can stop between them.
+	 */
+	async *held(user: string, library: string) {
+		for (const shard of await this.#names([AUDIO, user, library])) {
+			yield await this.#names([AUDIO, user, library, shard]);
+		}
+	}
+
 	/** Deletes `file`, if there is one. */
 	async remove(file: TrackFile) {
 		const names = path(file.user, file.library, file.track);

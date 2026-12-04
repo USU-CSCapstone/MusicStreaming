@@ -62,6 +62,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 					heavy: (on) => post({ type: 'heavy', on }),
 					progress: (progress) => post({ type: 'progress', ...progress }),
 					rekeyed: (libraryId) => post({ type: 'rekeyed', libraryId }),
+					downloadsLost: (libraryId) => post({ type: 'downloadsLost', libraryId }),
 					lost: async (libraryId) => {
 						await dropLibraryImages(data.user, libraryId, data.api);
 						await dropLibraryLists(data.user, libraryId);

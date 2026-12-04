@@ -66,3 +66,10 @@ export const progress = {
  */
 export const rekeyed = () =>
 	toast('Downloads of a music library could no longer be read and are being downloaded again.');
+
+/**
+ * Tells the user that a library's downloads were removed because the record of what to keep was
+ * lost or damaged on this device, so they must be chosen again; once for each library.
+ */
+export const downloadsLost = () =>
+	toast('Downloads of a music library were lost on this device: download them again to keep them.');

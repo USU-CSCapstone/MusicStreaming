@@ -15,7 +15,7 @@ import wasmUrl from '$lib/catalog-wasm/jewelcase_catalog_wasm_bg.wasm?url';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Realtime, Revoked } from '$lib/realtime.svelte';
 import { toast } from '$lib/toast.svelte';
-import { rekeyed } from '$lib/downloads/downloads.svelte';
+import { downloadsLost, rekeyed } from '$lib/downloads/downloads.svelte';
 import type { Kind } from './kinds';
 import {
 	PROTOCOL,
@@ -772,7 +772,7 @@ export class CatalogClient {
 	/**
 	 * Handles a message from the worker: logs an error, with a toast if the device is full, passes on
 	 * what a library stands at or how the downloads are going, tells of downloads fetched again
-	 * under the account's key, or answers who waits.
+	 * under the account's key or lost with their sidecar, or answers who waits.
 	 */
 	#heard(message: FromWorker) {
 		if (message.type === 'error') {
@@ -785,6 +785,8 @@ export class CatalogClient {
 			this.#route().publishProgress({ active, done, total, bytes, paused });
 		} else if (message.type === 'rekeyed') {
 			rekeyed();
+		} else if (message.type === 'downloadsLost') {
+			downloadsLost();
 		} else if (message.type === 'heavy') {
 			this.#heavy = message.on;
 			if (this.#serving) this.#publish();

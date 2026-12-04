@@ -2402,11 +2402,15 @@ describe('the sidecar', () => {
 		await h.pin('2', 'album', '101');
 		// The download engine a pin starts is over before the damage, so the read finds it first.
 		await h.idle();
+		await h.putAudio('1', '1001');
+		await h.putAudio('2', '1001');
 		await h.damageSidecar('1');
 		await expect(h.query('1', 'listTracks', {})).rejects.toThrow(/malformed/);
 		await h.idle();
 
 		expect(await h.downloadsLost()).toEqual(['1']);
+		expect(await h.hasAudio('1', '1001')).toBe(false);
+		expect(await h.hasAudio('2', '1001')).toBe(true);
 		expect(await h.api.asked('/libraries/1/catalog')).toHaveLength(1);
 		expect(await h.sidecars()).toEqual({ '1': 'ok', '2': 'ok' });
 		expect(await h.pinless('1')).toBe(true);
@@ -2417,6 +2421,7 @@ describe('the sidecar', () => {
 
 	it('damaged, found by a pull, is replaced and both feeds caught up', async () => {
 		await started('1');
+		await h.putAudio('1', '1001');
 		await h.damageSidecar('1');
 		await h.api.setFeed('1', [tag(BASE, '99', 'Late')], BASE);
 		const renamed = { ...roadTrip.rows.playlists[0], title: 'Long Drive' };
@@ -2468,6 +2473,7 @@ describe('the sidecar', () => {
 	it('of garbage bytes is replaced with an empty one and reported once, and its library is not downloaded again', async () => {
 		await started('1');
 		await h.pin('1', 'album', '101');
+		await h.putAudio('1', '1001');
 		await h.stop();
 		await h.garbleSidecar(SIDECAR);
 		await h.start();
@@ -2679,17 +2685,107 @@ describe('downloads through the library feed', () => {
 		expect((await h.unwantedAt('1'))['1003']).toBeGreaterThan(0);
 	});
 
-	it('an unpin’s sweep stamps what it un-wants 0, so it goes at once', async () => {
+	it('an unpin’s sweep stamps what it un-wants 0, so the deletion pass takes it at once', async () => {
 		await started('1');
 		await h.pin('1', 'album', '101');
 		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10");
 		await h.unpin('1', 'album', '101');
+		await h.idle();
 
-		expect(await h.downloadRows('1')).toMatchObject({
-			'1001': { wanted: 0 },
-			'1003': { wanted: 0 }
+		expect(await h.downloadRows('1')).toEqual({});
+	});
+
+	describe('the deletion pass', () => {
+		/** The account's download key, base64 of 32 bytes. */
+		const KEY = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i + 1)));
+		/** A day, the grace a row a library change un-wanted keeps its file for. */
+		const GRACE_MS = 86_400_000;
+		/** Library 1 grown, album 101 pinned and its tracks downloaded. */
+		async function downloaded() {
+			await started('1');
+			await grown();
+			await h.api.setKey(KEY);
+			await h.pin('1', 'album', '101');
+			await expect
+				.poll(async () => Object.values(await h.downloadRows('1')).map((row) => row.state), {
+					timeout: 8000
+				})
+				.toEqual(['done', 'done']);
+		}
+		/** The first catch-up of a re-created album: one track moved, the pin's sample left. */
+		const firstHalf = () =>
+			pull(album(BASE + 1, '105', 'Abbey Road (Remastered)'), track(BASE + 2, '1003', '105'));
+
+		it('a pinned album re-created over two catch-ups, a pass between them, keeps its files and fetches nothing again', async () => {
+			await downloaded();
+			const fetched = (await h.api.audioRanges()).length;
+			const reads = (await h.deletions()).reads;
+			await firstHalf();
+			expect((await h.deletions()).reads).toBeGreaterThan(reads);
+			expect((await h.downloadRows('1'))['1003']).toMatchObject({ wanted: 0, state: 'done' });
+			expect(await h.hasAudio('1', '1003')).toBe(true);
+
+			await pull(
+				{ position: BASE + 3, op: 'delete', kind: 'album', id: '101' },
+				track(BASE + 4, '1001', '105')
+			);
+			expect(await h.pins('1')).toEqual({ 'album:105': 0 });
+			const rows = await h.downloadRows('1');
+			for (const id of ALBUM_101) {
+				expect(rows[id]).toMatchObject({ wanted: 1, state: 'done' });
+				expect(await h.hasAudio('1', id)).toBe(true);
+			}
+			expect(await h.api.audioRanges()).toHaveLength(fetched);
+			expect(await h.reported()).toEqual([]);
 		});
-		expect(await h.unwantedAt('1')).toEqual({ '1001': 0, '1003': 0 });
+
+		it('takes a track a library change un-wanted once GRACE_MS has passed', async () => {
+			await downloaded();
+			await firstHalf();
+			await h.setClock(GRACE_MS - 60_000);
+			await h.message(hello);
+			await h.idle();
+			expect(await h.hasAudio('1', '1003')).toBe(true);
+
+			await h.setClock(GRACE_MS + 1000);
+			await h.message(hello);
+			await h.idle();
+			expect(await h.hasAudio('1', '1003')).toBe(false);
+			expect(Object.keys(await h.downloadRows('1'))).toEqual(['1001']);
+			expect(await h.hasAudio('1', '1001')).toBe(true);
+		});
+
+		it('takes it at once when the clock is set back before it was un-wanted', async () => {
+			await downloaded();
+			await firstHalf();
+			await h.setClock(-3_600_000);
+			await h.message(hello);
+			await h.idle();
+			expect(await h.hasAudio('1', '1003')).toBe(false);
+			expect(Object.keys(await h.downloadRows('1'))).toEqual(['1001']);
+		});
+
+		it('is held while a catch-up is part-way, an unpin’s files too, and runs once it is over', async () => {
+			await started('1');
+			await grown(100 * LARGE);
+			await h.pin('1', 'album', '101');
+			await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0");
+			await h.putAudio('1', '1001');
+			// Full once the first chunk is in.
+			await h.failNextCommit('database or disk is full', 1);
+			await pull(...largeFeed());
+			expect(await h.deletable('1')).toBe(false);
+
+			await h.unpinAsk('1', 'album', '101');
+			await h.idle();
+			expect(await h.hasAudio('1', '1001')).toBe(true);
+			expect(Object.keys(await h.downloadRows('1'))).toContain('1001');
+
+			await h.message(libraryChanged(BASE + LARGE));
+			await h.idle();
+			expect(await h.hasAudio('1', '1001')).toBe(false);
+			expect(await h.downloadRows('1')).toEqual({});
+		});
 	});
 
 	it('a pin made while a sweep is under way is swept again from the first track', async () => {
@@ -2814,6 +2910,7 @@ describe('downloads through the library feed', () => {
 		await grown();
 		await h.pin('1', 'album', '101');
 		await h.idle();
+		await h.putAudio('1', '1001');
 		await h.damagePins('1');
 		const announced = (await h.changes()).length;
 		await pull(tag(BASE + 1, '99', 'Late'));
@@ -3172,20 +3269,18 @@ describe('download asks', () => {
 		expect(await h.reported()).toEqual([]);
 	});
 
-	it('an unpin removes the pin row, and its sweep stamps what it un-wants 0', async () => {
+	it('an unpin removes the pin row, and its sweep stamps what it un-wants 0, so the deletion pass takes it at once', async () => {
 		await started('1');
 		await h.pinAsk('1', 'album', '101');
 		await h.idle();
 		await h.sql('1', "UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0");
+		await h.putAudio('1', '1001');
 
 		await h.unpinAsk('1', 'album', '101');
 		expect(await h.pins('1')).toEqual({});
 		await h.idle();
-		expect(await h.downloadRows('1')).toEqual({
-			'1001': { wanted: 0, state: 'done', bytes: 10 },
-			'1003': { wanted: 0, state: 'done', bytes: 10 }
-		});
-		expect(await h.unwantedAt('1')).toEqual({ '1001': 0, '1003': 0 });
+		expect(await h.downloadRows('1')).toEqual({});
+		expect(await h.hasAudio('1', '1001')).toBe(false);
 	});
 
 	it('refuses an ask of a library that is not on the device, or whose downloads are unavailable', async () => {
