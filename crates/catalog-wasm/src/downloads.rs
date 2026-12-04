@@ -299,7 +299,8 @@ impl Catalog {
     }
 
     /// What a fetch of the track's file goes on from, as [`downloads::recorded`] reads it, as JSON
-    /// text: `{"etag", "total", "audioRev"}`, or `null` where the row or the track is gone.
+    /// text: `{"etag", "total", "audioRev", "fileSize"}`, or `null` where the row or the track is
+    /// gone.
     pub fn recorded(&self, track: &str) -> Result<String, JsError> {
         Ok(serde_json::to_string(&downloads::recorded(&self.conn, number(track, "track")?)?)?)
     }
@@ -366,9 +367,12 @@ impl Catalog {
         Ok(tracks.into_iter().map(|track| track.to_string()).collect())
     }
 
-    /// Removes the track's row and its lyrics and waveform, as [`downloads::forget`] does.
-    pub fn forget(&self, track: &str) -> Result<(), JsError> {
-        Ok(downloads::forget(&self.conn, number(track, "track")?)?)
+    /// Removes the rows of `tracks` (decimal IDs) and their lyrics and waveforms in one
+    /// transaction, as [`downloads::forget`] does.
+    pub fn forget(&self, tracks: Vec<String>) -> Result<(), JsError> {
+        let tracks =
+            tracks.iter().map(|track| number(track, "track")).collect::<Result<Vec<_>, _>>()?;
+        Ok(downloads::forget(&self.conn, &tracks)?)
     }
 
     /// Up to `n` of the rows held whole whose track is after `after` (a decimal ID), by track, as

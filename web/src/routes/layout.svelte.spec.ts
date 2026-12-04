@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createRawSnippet } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 
@@ -8,6 +8,7 @@ const catalog = vi.hoisted(() => ({
 	connect: vi.fn(),
 	disconnect: vi.fn(),
 	setWorkingOffline: vi.fn(),
+	setBudget: vi.fn(),
 	prepareIndex: vi.fn()
 }));
 const queue = vi.hoisted(() => ({
@@ -67,6 +68,7 @@ vi.mock('$app/state', () => ({
 }));
 
 import { connectivity } from '$lib/connectivity.svelte';
+import { deviceBudget } from '$lib/downloads/device-budget.svelte';
 import { playback } from '$lib/playback.svelte';
 import Layout from './+layout.svelte';
 
@@ -116,6 +118,19 @@ describe('the app layout', () => {
 		connectivity.setWorkOffline(false);
 		await vi.waitFor(() => expect(catalog.setWorkingOffline).toHaveBeenLastCalledWith(false));
 		expect(queue.setWorkingOffline).toHaveBeenLastCalledWith(false);
+	});
+
+	it('tells the catalog’s worker the budget for the downloads as it changes', async () => {
+		route.id = '/login';
+		await render(Layout, {
+			data: { me: null, library: null, libraries: [], tagTypes: [] },
+			children
+		} as never);
+		await vi.waitFor(() => expect(catalog.setBudget).toHaveBeenLastCalledWith(null));
+
+		deviceBudget.set(1_000_000);
+		onTestFinished(() => deviceBudget.set(null));
+		await vi.waitFor(() => expect(catalog.setBudget).toHaveBeenLastCalledWith(1_000_000));
 	});
 
 	it('keeps the workers running when Work offline is turned on and off, though connecting reads it', async () => {

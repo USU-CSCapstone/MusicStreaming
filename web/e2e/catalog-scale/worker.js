@@ -724,6 +724,93 @@ async function repairPhase(rows, library) {
 	catalog.free();
 }
 
+/** The files the unpin phase frees, the first of them one transaction a file as before (D60). */
+const UNPIN_FILES = 50_000;
+const UNPIN_ONE_BY_ONE = 2000;
+/** The files the deletion pass removes between two downloads, as `engine.ts` has it. */
+const DELETE_SLICE = 10;
+
+/**
+ * Measures an unpin of `UNPIN_FILES` done files freed as the deletion pass frees them (D60): the
+ * unwanted rows read before each file, the file removed, and each slice's rows forgotten in one
+ * transaction, a yield between slices. The first `UNPIN_ONE_BY_ONE` are freed one transaction a
+ * file, as before, for a figure from the same machine.
+ */
+async function unpinPhase(rows, library) {
+	const section = 'an unpin frees its files';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	catalog.attachDownloads('dl-unpin.db');
+	catalog.sql(
+		`DELETE FROM dl.downloads;
+		 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${UNPIN_FILES})
+		 INSERT INTO dl.downloads (track_id, wanted, state, size, bytes, etag, unwanted_at)
+		 SELECT i, 0, 'done', 1000, 1000, 'e', 0 FROM n`
+	);
+	let dir = await navigator.storage.getDirectory();
+	for (const name of ['audio', '1', library])
+		dir = await dir.getDirectoryHandle(name, { create: true });
+	const shards = new Map();
+	/** The shard directory of `track`'s file, created on first use. */
+	const shard = (track) => {
+		const name = shardOf(track);
+		if (!shards.has(name)) shards.set(name, dir.getDirectoryHandle(name, { create: true }));
+		return shards.get(name);
+	};
+	for (let made = 1; made <= UNPIN_FILES; made += 1000) {
+		await Promise.all(
+			Array.from({ length: Math.min(1000, UNPIN_FILES - made + 1) }, async (_, i) =>
+				(await shard(String(made + i))).getFileHandle(String(made + i), { create: true })
+			)
+		);
+	}
+	const yieldNow = () => new Promise((resolve) => setTimeout(resolve));
+	/** The unwanted rows the pass reads, `n` at most. */
+	const unwanted = (n) => catalog.unwanted(n, Date.now() - 86_400_000, Date.now());
+
+	const oneStart = now();
+	for (let i = 0; i < UNPIN_ONE_BY_ONE; i++) {
+		const [track] = unwanted(1);
+		await (await shard(track)).removeEntry(track);
+		catalog.forget([track]);
+		if (i % DELETE_SLICE === DELETE_SLICE - 1) await yieldNow();
+	}
+	const oneByOne = now() - oneStart;
+
+	const start = now();
+	const holds = [];
+	let freed = 0;
+	for (;;) {
+		const before = now();
+		const removed = [];
+		while (removed.length < DELETE_SLICE) {
+			const track = unwanted(DELETE_SLICE).find((track) => !removed.includes(track));
+			if (track === undefined) break;
+			await (await shard(track)).removeEntry(track);
+			removed.push(track);
+		}
+		if (removed.length === 0) break;
+		catalog.forget(removed);
+		freed += removed.length;
+		holds.push(now() - before);
+		await yieldNow();
+	}
+	const sliced = now() - start;
+	const minutes = (took, files) => `${(((took / files) * UNPIN_FILES) / 60_000).toFixed(1)} min`;
+	rows.push(
+		[section, `${UNPIN_ONE_BY_ONE} files, a transaction each`, ms(oneByOne)],
+		[section, `so ${UNPIN_FILES} files, a transaction each`, minutes(oneByOne, UNPIN_ONE_BY_ONE)],
+		[section, `${freed} files, a transaction a slice of ${DELETE_SLICE}`, ms(sliced)],
+		[section, `so ${UNPIN_FILES} files, a transaction a slice`, minutes(sliced, freed)],
+		[section, 'a slice', holdsRow(holds)]
+	);
+	if (catalog.value('SELECT count(*) FROM dl.downloads') !== '0')
+		throw new Error('the unpin left rows');
+	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
+	catalog.free();
+}
+
 /** The lyrics bodies the extras phase opens, a page of them at a time as `heldLyrics` does. */
 const EXTRAS_BODIES = 10_000;
 const EXTRAS_PAGE = 100;
@@ -863,6 +950,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await downloadsPhase(rows, library);
 		} else if (phase === 'repair') {
 			await repairPhase(rows, library);
+		} else if (phase === 'unpin') {
+			await unpinPhase(rows, library);
 		} else if (phase === 'extras') {
 			await extrasPhase(rows);
 		} else if (phase === 'art') {
