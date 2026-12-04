@@ -8,7 +8,15 @@ import { API } from '$lib/api/root';
 import { connectivity } from '$lib/connectivity.svelte';
 import { clearImageCache, tellServiceWorker } from '$lib/image-cache';
 import { clearQueueLists } from '$lib/queue/lists';
-import { deviceLibraries, forget, lastPlayback, owner, rememberDevice } from '$lib/last-known';
+import {
+	deviceLibraries,
+	forget,
+	lastPlayback,
+	owner,
+	rememberDevice,
+	setWipeOwed,
+	wipeOwed
+} from '$lib/last-known';
 import type { Local } from '$lib/sync/mutation';
 import { DISCARDED, IdbPort, unsent, wipeDatabases } from '$lib/sync/store';
 import wasmUrl from '$lib/catalog-wasm/jewelcase_catalog_wasm_bg.wasm?url';
@@ -100,7 +108,7 @@ export class CatalogClient {
 	/** This tab is in the election, or about to be: it will own the catalog or another tab will. */
 	#wants = false;
 	/** The sign-out under way, which this tab's next election waits for. */
-	#signingOut: Promise<unknown> = Promise.resolve();
+	#signingOut: Promise<boolean> = Promise.resolve(true);
 	/** This tab holds the lock, whether or not its worker has started. */
 	#holding = false;
 	/** The page is about to freeze: the owner stops its worker without waiting for it. */
@@ -470,58 +478,83 @@ export class CatalogClient {
 	 * its database before it is deleted. A tab that owns the catalog does it; if none does, this
 	 * tab starts a worker for it. Where the server ended the session (not `chosen`, as a logout
 	 * or a sign-in as someone else is), the unsent plays and changes the wipe deletes are counted
-	 * first and told once on the login page.
+	 * first and told once on the login page. A session still recorded is marked as owed a wipe
+	 * before it is forgotten, and the mark is taken down only once every part says it is done, so a
+	 * wipe cut short is finished by [`finishWipe`](#finishWipe). Resolves whether it is whole.
 	 */
-	signOut(chosen = false, reason?: Revoked) {
+	signOut(chosen = false, reason?: Revoked): Promise<boolean> {
 		// A tab owning the catalog lets go of it first, or the wipe would wait on its own lock.
 		this.disconnect();
 		const user = owner();
+		if (user) setWipeOwed('all');
 		// A device signed out for a changed password comes back as itself when it logs in.
 		forget(reason === 'credentials_changed' && user ? lastPlayback(user).deviceId : undefined);
 		const wiped = (async () => {
 			if (user && !chosen) await discarded(user);
-			await wipeDatabases(user ? [user] : []);
+			return wipeDatabases(user ? [user] : []);
 		})();
-		return (this.#signingOut = Promise.all([
+		// What the service worker keeps is the image cache this page deletes itself, so telling it
+		// is a courtesy no part waits on.
+		void tellServiceWorker(null);
+		return (this.#signingOut = Promise.allSettled([
 			wiped,
 			clearImageCache(),
 			clearQueueLists(),
-			tellServiceWorker(null),
 			this.#signOut()
-		]));
+		]).then((parts) => {
+			const whole = parts.every((part) => part.status === 'fulfilled' && part.value);
+			if (whole) setWipeOwed(null);
+			else console.error('the wipe did not finish; the next load finishes it');
+			return whole;
+		}));
+	}
+
+	/**
+	 * Runs the wipe owed on this device again, once any sign-out under way is over, and resolves
+	 * whether none is owed any more.
+	 */
+	async finishWipe() {
+		await this.#signingOut;
+		if (!wipeOwed()) return true;
+		return this.signOut(true);
 	}
 
 	/**
 	 * Does the wipe of [`signOut`](#signOut): runs it here if no tab owns the catalog, else asks the
-	 * owner, trying a few times.
+	 * owner, trying a few times. Resolves whether the worker that did it said it was done.
 	 */
 	async #signOut() {
-		if (!available()) return;
+		if (!available()) return true;
 		await this.#held;
 		for (let attempt = 0; attempt < SIGN_OUT_TRIES; attempt++) {
 			const done = await navigator.locks.request(
 				this.#name,
 				{ ifAvailable: true },
 				async (lock) => {
+					// Another tab's owner that does not answer is asked again.
 					if (!lock)
 						return this.#route()
 							.ask({ type: 'signOut' }, SIGN_OUT_MS)
 							.then(
 								() => true,
-								() => false
+								() => undefined
 							);
 					this.#launch('');
-					await Promise.race([
-						this.#call({ type: 'signOut' }).catch((error) => console.error(error)),
-						this.#after(TIMEOUT_MS)
+					const answered = await Promise.race([
+						this.#call({ type: 'signOut' }).then(
+							() => true,
+							(error) => (console.error(error), false)
+						),
+						this.#after(TIMEOUT_MS).then(() => false)
 					]);
 					this.#stop();
-					return true;
+					return answered;
 				}
 			);
-			if (done) return;
+			if (done !== undefined) return done;
 		}
 		console.error('another tab did not answer the sign-out; the device keeps its files');
+		return false;
 	}
 
 	/** Takes part in the election again, in a tab that gave the catalog up and is back. */
