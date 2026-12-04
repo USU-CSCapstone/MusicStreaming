@@ -153,9 +153,10 @@ with a pinned 10,000-track playlist (likes, hides and playlist edits, beside the
 nothing pinned), the start repair, sealing and reading back lyrics and waveforms, working out the
 wanted artwork, and an unpin freeing 50,000 files, with how long each slice of the catch-up, of
 the index build and of the downloads' work holds the worker. It is not part of `pnpm test` and
-takes about 9 minutes unthrottled and 15 throttled. It reads files that an ignored test in the server crate writes into `target/catalog-scale` (about half an hour): the
-snapshot as the server builds it (`device.db.gz`, its ETag in `sha256`, `device.db` inflated), the
-library's ID (`library`), and gzipped feed pages (`changes/`):
+takes about 9 minutes unthrottled and 15 throttled. It reads files that an ignored test in the
+server crate writes into `target/catalog-scale` (about half an hour): the snapshot as the server
+builds it (`device.db.gz`, its ETag in `sha256`, `device.db` inflated), the library's ID
+(`library`), and gzipped feed pages (`changes/`):
 
 ```sh
 cargo test --release -p jewelcase-server write_device_scale_files -- --ignored --nocapture
