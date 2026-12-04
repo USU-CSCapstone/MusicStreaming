@@ -4,7 +4,7 @@
 
 import type { Lyrics, Waveform } from '$lib/api/types';
 import { catalog } from '$lib/catalog/client.svelte';
-import type { PinKind } from '$lib/catalog/protocol';
+import type { PinKind, Streaming } from '$lib/catalog/protocol';
 import { toast } from '$lib/toast.svelte';
 
 /** A count of downloads and the bytes they hold. */
@@ -70,6 +70,12 @@ export const extras = async (library: string, track: string) =>
  */
 export const repair = async (library: string, track: string, etag: string, decode: boolean) =>
 	JSON.parse(await catalog.download({ type: 'repair', library, track, etag, decode })) as Repair;
+
+/**
+ * Tells the catalog's owner what this tab's player is doing with a stream: the downloads pause
+ * while any tab's waits on one (A11).
+ */
+export const streaming = (value: Streaming) => catalog.setStreaming(value);
 
 /** How the downloads are going, as the owner last said; `value` is null while it has not said. */
 export const progress = {

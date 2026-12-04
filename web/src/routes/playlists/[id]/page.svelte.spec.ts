@@ -13,7 +13,8 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 		changes: 0,
 		changedSince: () => false,
 		query: async () => '{}',
-		waitForDevice: async () => true
+		waitForDevice: async () => true,
+		setStreaming: () => {}
 	}
 }));
 

@@ -26,20 +26,23 @@ let workingOffline = false;
 /** The user's budget for the downloads on this device, in bytes, or null for none. */
 let budget: number | null = null;
 
+/** A tab's player waits on a stream, which the downloads pause for (A11). */
+let waiting = false;
+
 /** The sync is pausing or paused, so a read that fails now was cut short by it. */
 let pausing = false;
 
 /**
- * Handles a message from the page: `offline` and `budget` take effect at once, `init` loads the
- * module and makes the sync, `busy` is answered from the sync's state ahead of queued work, and
- * every other message waits, then goes to the sync in order. A read goes to the sync in its turn but is
- * answered whenever it settles, so one waiting for an index build or an apply holds up neither
- * other reads nor a pause; one the pause cuts short is left unanswered, and the asking tab sends
- * it to the next owner. The sync tells the page what each library stands at whenever that
- * changes, so no one asks. The answer to `busy` comes between the worker's synchronous wasm
- * calls, so it waits only on the call under way, but one call can outlast an asker's wait: an
- * apply chunk, an index build or a snapshot install each measured seconds on a phone at 4×
- * throttling.
+ * Handles a message from the page: `offline`, `budget` and `streaming` take effect at once,
+ * `init` loads the module and makes the sync, `busy` is answered from the sync's state ahead of
+ * queued work, and every other message waits, then goes to the sync in order. A read goes to the
+ * sync in its turn but is answered whenever it settles, so one waiting for an index build or an
+ * apply holds up neither other reads nor a pause; one the pause cuts short is left unanswered, and
+ * the asking tab sends it to the next owner. The sync tells the page what each library stands at
+ * whenever that changes, so no one asks. The answer to `busy` comes between the worker's
+ * synchronous wasm calls, so it waits only on the call under way, but one call can outlast an
+ * asker's wait: an apply chunk, an index build or a snapshot install each measured seconds on a
+ * phone at 4× throttling.
  */
 onmessage = ({ data }: MessageEvent<ToWorker>) => {
 	// At once, ahead of the work already queued: a switch must stop what comes next.
@@ -51,6 +54,13 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 	if (data.type === 'budget') {
 		budget = data.value;
 		current?.budgetChanged();
+		return;
+	}
+	// At once too: a stream waiting must stop the download under way.
+	if (data.type === 'streaming') {
+		const was = waiting;
+		waiting = data.value === 'waiting';
+		if (waiting !== was) current?.streamingChanged();
 		return;
 	}
 	if (current && data.type === 'busy') {
@@ -66,6 +76,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 					fetch: gated(() => workingOffline),
 					online: () => navigator.onLine && !workingOffline,
 					budget: () => budget,
+					waiting: () => waiting,
 					report: (r) => post({ type: 'error', ...r }),
 					changed: (libraryId, kinds) => post({ type: 'changed', libraryId, kinds }),
 					state: (libraries) => post({ type: 'state', libraries }),

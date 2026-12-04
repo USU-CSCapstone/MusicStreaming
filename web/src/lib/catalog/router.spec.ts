@@ -248,3 +248,71 @@ it('tells every tab how the downloads are going, and a tab that joins later when
 	other.who();
 	await vi.waitFor(() => expect(heardThere).toHaveBeenCalledWith(progress, false));
 });
+
+it('tells a listener what the tabs’ streams come to, once for each change, a repeat sent to no one', async () => {
+	const name = channel();
+	const owner = new CatalogRouter(name);
+	const tab = new CatalogRouter(name);
+	const heard = vi.fn();
+	owner.onStreams(heard);
+	const sent = vi.fn();
+	const probe = new BroadcastChannel(name);
+	probe.onmessage = ({ data }) => data.type === 'streaming' && sent(data.value);
+
+	tab.stream('playing');
+	tab.stream('playing');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('playing'));
+	tab.stream('waiting');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('waiting'));
+	tab.stream('waiting');
+	owner.stream('playing');
+	tab.stream('playing');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('playing'));
+	owner.stream('none');
+	tab.stream('none');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('none'));
+
+	expect(heard.mock.calls.flat()).toEqual(['playing', 'waiting', 'playing', 'none']);
+	expect(sent.mock.calls.flat()).toEqual([
+		'playing',
+		'waiting',
+		'playing',
+		'playing',
+		'none',
+		'none'
+	]);
+	expect(owner.streams).toBe('none');
+	probe.close();
+});
+
+it('lets its lock go when a wait ends, so the same tab’s next wait is heard', async () => {
+	const name = channel();
+	const owner = new CatalogRouter(name);
+	const tab = new CatalogRouter(name);
+	const heard = vi.fn();
+	owner.onStreams(heard);
+
+	tab.stream('waiting');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('waiting'));
+	tab.stream('playing');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('playing'));
+	heard.mockClear();
+	tab.stream('waiting');
+	await vi.waitFor(() => expect(heard).toHaveBeenLastCalledWith('waiting'));
+	expect(owner.streams).toBe('waiting');
+});
+
+it('tells a new owner of a stream that waits, which it did not hear', async () => {
+	const name = channel();
+	const tab = new CatalogRouter(name);
+	const said = hear(name, (data) => data.type === 'streaming');
+	tab.stream('waiting');
+	await said;
+
+	const owner = new CatalogRouter(name);
+	const heard = vi.fn();
+	owner.onStreams(heard);
+	owner.serve(async () => '');
+	await vi.waitFor(() => expect(heard).toHaveBeenCalledWith('waiting'));
+	expect(owner.streams).toBe('waiting');
+});

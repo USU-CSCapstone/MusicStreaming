@@ -27,6 +27,7 @@ import type {
 	PlayReport,
 	TrackSummary
 } from './api/types';
+import type { Streaming } from './catalog/protocol';
 import { connectivity } from './connectivity.svelte';
 import { choose } from './downloads/choose';
 import * as downloads from './downloads/downloads.svelte';
@@ -165,7 +166,9 @@ class Player {
 	#takeovers = 0;
 	#audio: HTMLAudioElement | null = null;
 	/** Bumped on every load, so a slow response for an earlier track is ignored. */
-	#load = 0;
+	#load = $state(0);
+	/** The load the server's stream was chosen for, rather than the device's copy. */
+	#streamed = $state(0);
 	/** The device's copy of the next row's track, asked for as the track is fetched ahead. */
 	#ahead: { libraryId: string; trackId: string; held: ReturnType<typeof held> } | null = null;
 	/** The device's copy the audio element was given, until a failure of it is handled. */
@@ -173,9 +176,20 @@ class Player {
 	#plays = new PlayRecorder(keepPlays);
 	#progress = new Progress((report) => realtime.send({ type: 'progress', report }));
 	/** Waiting for audio to arrive, though not paused. */
-	#buffering = false;
+	#buffering = $state(false);
 	/** Between choosing a track and its audio starting to play. */
-	#loading = false;
+	#loading = $state(false);
+	/**
+	 * What this player is doing with the server's stream, which the downloads pause for while it
+	 * waits (A11); a play of the device's copy needs no network, so it is `none`.
+	 */
+	#streaming: Streaming = $derived(
+		!this.playing || this.#streamed !== this.#load
+			? 'none'
+			: this.#loading || this.#buffering
+				? 'waiting'
+				: 'playing'
+	);
 	/** The audio is not of the current track: it is on its way, or a takeover cut that short. */
 	#stale = false;
 	#volumeReport: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +226,10 @@ class Player {
 				// A start the server refused: the queue is the old one again, and the track chosen
 				// stays where it is, paused, rather than the audio switching to another queue's.
 				if (refusal && refusal.edit === null) untrack(() => this.#refused(refusal.message));
+			});
+			$effect(() => {
+				const value = this.#streaming;
+				untrack(() => downloads.streaming(value));
 			});
 		});
 	}
@@ -808,6 +826,7 @@ class Player {
 
 	/** Plays `loaded`, the queue's `item`, as load `load` from the server's stream. */
 	#stream(load: number, { track, libraryId }: Loaded, item: string) {
+		this.#streamed = load;
 		getPlaybackInfo(fetch, libraryId, track.id)
 			.then((info) => {
 				if (load !== this.#load) return;
