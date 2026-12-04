@@ -1403,7 +1403,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TrackExtrasPage' }
+              schema: { $ref: '#/components/schemas/TrackExtrasList' }
         default: { $ref: '#/components/responses/Problem' }
 
   /libraries/{libraryId}/tracks/{trackId}/playback:
@@ -4243,25 +4243,27 @@ components:
           type: [string, 'null']
           description: With `plain`.
 
-    TrackExtrasPage:
+    TrackExtrasList:
       type: object
       required: [items]
       properties:
         items:
           type: array
-          items:
-            type: object
-            required: [trackId, extrasRev, lyrics, waveform]
-            properties:
-              trackId: { type: string }
-              extrasRev:
-                type: integer
-                description: The track's extras revision, which describes the bodies beside it.
-              lyrics: { $ref: '#/components/schemas/Lyrics' }
-              waveform:
-                oneOf:
-                  - { $ref: '#/components/schemas/Waveform' }
-                  - { type: 'null' }
+          items: { $ref: '#/components/schemas/TrackExtras' }
+
+    TrackExtras:
+      type: object
+      required: [trackId, extrasRev, lyrics, waveform]
+      properties:
+        trackId: { type: string }
+        extrasRev:
+          type: integer
+          description: The track's extras revision, which describes the bodies beside it.
+        lyrics: { $ref: '#/components/schemas/Lyrics' }
+        waveform:
+          oneOf:
+            - { $ref: '#/components/schemas/Waveform' }
+            - { type: 'null' }
 
     Waveform:
       type: object

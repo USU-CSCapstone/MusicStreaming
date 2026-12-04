@@ -2958,14 +2958,15 @@ export interface components {
             /** @description With `plain`. */
             plain: string | null;
         };
-        TrackExtrasPage: {
-            items: {
-                trackId: string;
-                /** @description The track's extras revision, which describes the bodies beside it. */
-                extrasRev: number;
-                lyrics: components["schemas"]["Lyrics"];
-                waveform: components["schemas"]["Waveform"] | null;
-            }[];
+        TrackExtrasList: {
+            items: components["schemas"]["TrackExtras"][];
+        };
+        TrackExtras: {
+            trackId: string;
+            /** @description The track's extras revision, which describes the bodies beside it. */
+            extrasRev: number;
+            lyrics: components["schemas"]["Lyrics"];
+            waveform: components["schemas"]["Waveform"] | null;
         };
         /** @description Derived from the original file (`requirements/playback.md` §3). */
         Waveform: {
@@ -5983,7 +5984,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TrackExtrasPage"];
+                    "application/json": components["schemas"]["TrackExtrasList"];
                 };
             };
             default: components["responses"]["Problem"];
