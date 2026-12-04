@@ -37,6 +37,7 @@ vi.mock('$lib/api/client', async (original) => ({
 vi.mock('$lib/catalog/client.svelte', () => ({
 	catalog: {
 		signOut: async () => void fake.calls.push('wipe'),
+		setStreaming: () => {},
 		get libraries() {
 			return fake.libraries;
 		}

@@ -13,6 +13,8 @@ const work = vi.hoisted(() => ({
 	heavy: undefined as unknown as (on: boolean) => void,
 	budget: undefined as unknown as () => number | null,
 	budgetChanged: 0,
+	waiting: undefined as unknown as () => boolean,
+	streamingChanged: 0,
 	rekeyed: undefined as unknown as (libraryId: string) => void,
 	downloadsLost: undefined as unknown as (libraryId: string) => void,
 	pinsGone: undefined as unknown as (
@@ -29,6 +31,7 @@ vi.mock('./sync', () => ({
 			lost: (libraryId: string) => Promise<void>;
 			heavy: (on: boolean) => void;
 			budget: () => number | null;
+			waiting: () => boolean;
 			rekeyed: (libraryId: string) => void;
 			downloadsLost: (libraryId: string) => void;
 			pinsGone: (libraryId: string, pins: { kind: string; id: string }[]) => void;
@@ -37,6 +40,7 @@ vi.mock('./sync', () => ({
 			work.lost = options.lost;
 			work.heavy = options.heavy;
 			work.budget = options.budget;
+			work.waiting = options.waiting;
 			work.rekeyed = options.rekeyed;
 			work.downloadsLost = options.downloadsLost;
 			work.pinsGone = options.pinsGone;
@@ -48,6 +52,7 @@ vi.mock('./sync', () => ({
 			});
 		busy = () => true;
 		budgetChanged = () => work.budgetChanged++;
+		streamingChanged = () => work.streamingChanged++;
 		sweep = () => work.swept.push('sweep');
 		signOut = async () => {
 			work.signedOut = true;
@@ -150,5 +155,28 @@ it('gives the sync the budget the page sends, and tells it when it changes', asy
 
 	expect(work.budget()).toBe(5);
 	expect(work.budgetChanged).toBe(1);
+	work.finish();
+});
+
+it('tells the sync when a stream starts and stops waiting, and answers whether one waits', async () => {
+	vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+	await import('./worker');
+	const send = (message: ToWorker) =>
+		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
+
+	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'start' });
+	await vi.waitFor(() => expect(work.running).toBe(true));
+	work.streamingChanged = 0;
+	send({ type: 'streaming', value: 'waiting' });
+	expect(work.waiting()).toBe(true);
+	expect(work.streamingChanged).toBe(1);
+
+	send({ type: 'streaming', value: 'waiting' });
+	expect(work.streamingChanged).toBe(1);
+
+	send({ type: 'streaming', value: 'playing' });
+	expect(work.waiting()).toBe(false);
+	expect(work.streamingChanged).toBe(2);
 	work.finish();
 });

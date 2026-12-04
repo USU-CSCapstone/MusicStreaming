@@ -197,6 +197,8 @@ export type Options = {
 	online?: () => boolean;
 	/** The user's budget for the downloads on this device, in bytes, or null for none (the default). */
 	budget?: () => number | null;
+	/** Whether a tab's player waits on a stream, which pauses the downloads (A11); by default not. */
+	waiting?: () => boolean;
 	/**
 	 * Told of each library whose rows on the device just changed, and of what kinds: a catch-up, or a
 	 * new snapshot (all kinds).
@@ -310,6 +312,7 @@ export class CatalogSync {
 	#fetch: typeof fetch;
 	#report: (report: Report) => void;
 	#online: () => boolean;
+	#waiting: () => boolean;
 	#changed: (libraryId: string, kinds: readonly Kind[]) => void;
 	#lost: (libraryId: string) => Promise<void> | void;
 	#downloadsLost: (libraryId: string) => void;
@@ -383,6 +386,7 @@ export class CatalogSync {
 		report = (report) => console.error(report.message),
 		online = () => navigator.onLine,
 		budget = () => null,
+		waiting = () => false,
 		changed = () => {},
 		state = () => {},
 		heavy = () => {},
@@ -398,6 +402,7 @@ export class CatalogSync {
 		this.#fetch = fetcher;
 		this.#report = report;
 		this.#online = online;
+		this.#waiting = waiting;
 		this.#changed = changed;
 		this.#state = state;
 		this.#heavy = heavy;
@@ -414,10 +419,12 @@ export class CatalogSync {
 				return this.catalogs.get(id);
 			},
 			deletable: (id, unpinned) => this.deletable(id, unpinned),
-			get: (path, headers) => this.#get(path, headers),
+			// Behind whatever the player streams, where the browser orders requests (A11).
+			get: (path, headers, signal) => this.#get(path, headers, 'GET', { signal, priority: 'low' }),
 			unreachable: (error) => error instanceof Offline,
 			signal: this.#abort.signal,
 			online: () => this.#online(),
+			waiting: () => this.#waiting(),
 			budget,
 			sleep: (ms) => this.#sleep(ms),
 			yield: async () => {
@@ -547,6 +554,15 @@ export class CatalogSync {
 	/** Runs the download engine again, as when the user's budget changed, which may resume it. */
 	budgetChanged() {
 		this.#download();
+	}
+
+	/**
+	 * Stops the downloads' requests under way once a tab's player waits on a stream, and runs the
+	 * engine again once none does (A11).
+	 */
+	streamingChanged() {
+		this.#engine.streamingChanged();
+		if (!this.#waiting()) this.#download();
 	}
 
 	/** The device's downloaded audio, opened on first use. */
@@ -2152,19 +2168,26 @@ export class CatalogSync {
 	}
 
 	/**
-	 * Fetches `path` of the API with `method`, and any `headers`. Throws on an answer that names
+	 * Fetches `path` of the API with `method`, any `headers`, and `init` over the sync's own: a
+	 * `signal` given must abort when the sync closes. Throws on an answer that names
 	 * another account in `X-Jewelcase-User`, as a session signed in elsewhere since this worker
 	 * started gets, so nothing of it is pulled, applied or deleted, a `404` included. An answer that
 	 * names no account (a `401`) is the caller's to handle.
 	 */
-	async #get(path: string, headers?: Record<string, string>, method = 'GET') {
+	async #get(
+		path: string,
+		headers?: Record<string, string>,
+		method = 'GET',
+		init: RequestInit = {}
+	) {
 		if (this.#closed) throw new Closed();
 		let response: Response;
 		try {
 			response = await this.#fetch(`${this.#api}${path}`, {
 				method,
 				signal: this.#abort.signal,
-				headers
+				headers,
+				...init
 			});
 		} catch {
 			throw this.#closed ? new Closed() : new Offline();

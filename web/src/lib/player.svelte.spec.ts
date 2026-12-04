@@ -27,6 +27,8 @@ const fake = vi.hoisted(() => ({
 	repair:
 		vi.fn<(library: string, track: string, etag: string, decode: boolean) => Promise<string>>(),
 	loadKey: vi.fn<(user: string, fetchKey: () => Promise<string>) => Promise<unknown>>(),
+	/** What the player told the catalog's owner of its stream, in order. */
+	streams: [] as string[],
 	listeners: [] as ((message: RealtimeServerMessage) => void)[],
 	/** Whether messages to the server fail to go. */
 	offline: false,
@@ -61,7 +63,8 @@ vi.mock('$lib/downloads/downloads.svelte', () => ({
 	rekeyed: () => {},
 	local: (library: string, track: string) => fake.local(library, track),
 	repair: (library: string, track: string, etag: string, decode: boolean) =>
-		fake.repair(library, track, etag, decode)
+		fake.repair(library, track, etag, decode),
+	streaming: (value: string) => fake.streams.push(value)
 }));
 vi.mock('$lib/downloads/key', () => ({
 	loadKey: (user: string, fetchKey: () => Promise<string>) => fake.loadKey(user, fetchKey),
@@ -158,10 +161,15 @@ class FakeQueue {
 		setTimeout(() => this.onmessage?.({ data: message } as MessageEvent<FromWorker>));
 	}
 
+	/** The item the queue is at now, which the page hears of a moment later. */
+	get current() {
+		return this.slots.length ? (this.copy ?? `${this.key}.${this.at}`) : null;
+	}
+
 	/** Tells the page what the queue is now. */
 	#state() {
 		this.revision++;
-		const current = this.slots.length ? (this.copy ?? `${this.key}.${this.at}`) : null;
+		const current = this.current;
 		if (!this.holdEdits) this.#heldItem = current;
 		this.#say({
 			type: 'state',
@@ -1541,12 +1549,19 @@ describe('player with downloads', () => {
 		});
 	});
 
-	afterEach(() => fetches.mockRestore());
+	afterEach(async () => {
+		// The player outlives the test: a move still on its way lands here, not in the next test.
+		player.pause();
+		await vi.waitFor(() => expect(player.item).toBe(queueWorker.current));
+		await settle();
+		fetches.mockRestore();
+	});
 
 	/** Starts a queue of `ids` here, playing the first; its audio element is the player's. */
 	async function start(...ids: string[]) {
 		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
 		player.play(ids.map((id) => track(id, 60)) as never, 0, album);
+		await vi.waitFor(() => expect(play).toHaveBeenCalled());
 		await settle();
 		return { play, audio: play.mock.contexts[0] as HTMLAudioElement };
 	}
@@ -1657,6 +1672,43 @@ describe('player with downloads', () => {
 		expect(fake.loadKey).not.toHaveBeenCalled();
 		expect(fake.repair).not.toHaveBeenCalled();
 		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	describe('what it tells the downloads of its stream', () => {
+		beforeEach(async () => {
+			player.pause();
+			await settle();
+			fake.streams.length = 0;
+		});
+
+		it('waits while a stream loads or buffers, plays while it plays, and is none once paused', async () => {
+			fake.local.mockResolvedValue(null);
+			const { audio } = await start('81');
+			expect(streams(audio)).toBe(true);
+			expect(fake.streams).toEqual(['waiting']);
+			audio.dispatchEvent(new Event('playing'));
+			await settle();
+			audio.dispatchEvent(new Event('waiting'));
+			await settle();
+			audio.dispatchEvent(new Event('playing'));
+			await settle();
+			player.pause();
+			await settle();
+
+			expect(fake.streams).toEqual(['waiting', 'playing', 'waiting', 'playing', 'none']);
+		});
+
+		it('says nothing while the device’s copy loads, buffers or plays', async () => {
+			answer = healthy;
+			const { audio } = await start('81');
+			expect(new URL(audio.src).pathname).toBe('/local/11/81');
+			audio.dispatchEvent(new Event('waiting'));
+			await settle();
+			audio.dispatchEvent(new Event('playing'));
+			await settle();
+
+			expect(fake.streams).toEqual([]);
+		});
 	});
 
 	it('fetches a missing key online and tries the copy once more, then streams', async () => {
@@ -1791,7 +1843,10 @@ describe('player with downloads', () => {
 	it('plays nothing of a copy answered for after another track started', async () => {
 		let reply: (copy: { etag: string }) => void = () => {};
 		fake.local.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
-		const { play } = await start('81', '82');
+		// Not `start`: nothing plays until the copy is answered for.
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play([track('81', 60), track('82', 60)] as never, 0, album);
+		await settle();
 		player.next();
 		await settle();
 		reply({ etag: '"e1"' });
@@ -1831,13 +1886,12 @@ describe('player with downloads', () => {
 
 	it('asks for the next track’s copy as it fetches it ahead', async () => {
 		const { audio } = await start('81', '82');
-		expect(fake.local).toHaveBeenLastCalledWith('11', '82');
+		await vi.waitFor(() => expect(fake.local).toHaveBeenLastCalledWith('11', '82'));
 		// Any question asked from here on is never answered.
 		fake.local.mockReturnValue(new Promise(() => {}));
 		player.next();
-		await settle();
 
-		expect(new URL(audio.src).pathname).toBe('/local/11/82');
+		await vi.waitFor(() => expect(new URL(audio.src).pathname).toBe('/local/11/82'));
 	});
 
 	/** Makes playing a copy reject with `name`; a stream plays. */
@@ -1856,8 +1910,8 @@ describe('player with downloads', () => {
 		audio.dispatchEvent(new Event('error'));
 		refusesCopy('NotSupportedError');
 		await player.resume().catch(() => {});
-		await settle();
 
+		await vi.waitFor(() => expect(fake.repair).toHaveBeenCalled());
 		expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', false);
 	});
 

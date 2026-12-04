@@ -1,7 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import snapshotUrl from '../../../../crates/catalog/parity/library.db?url';
 import library from '../../../../crates/catalog/parity/library.json';
+import { CatalogClient } from '$lib/catalog/client.svelte';
 import type { Harness } from '$lib/catalog/fake-worker';
+import type { FromWorker, ToWorker } from '$lib/catalog/protocol';
+import { claim } from '$lib/last-known';
 
 /** What a test asks of the worker, each call answered when the worker is done. */
 type Remote<T> = {
@@ -1961,6 +1964,45 @@ describe('the room the downloads may take', () => {
 		);
 	});
 
+	describe('keeps every row in its grace while the queue stops for no want of room', () => {
+		/** Pauses album 101's second file for the budget, then adds 20 rows in their grace. */
+		async function heldForRoom() {
+			await sized();
+			await h.setBudget(AUDIO_BYTES);
+			await pinned();
+			expect((await lastProgress())?.paused?.reason).toBe('budget');
+			for (let i = 1; i <= 20; i++) await inGrace(String(100000 + i), 10_000);
+		}
+
+		it('a stream waiting, then a slice at a time once it plays', async () => {
+			await heldForRoom();
+			await h.setStreaming('waiting');
+			// Both files fit once ten rows have gone.
+			await h.setBudget(2 * AUDIO_BYTES + 100_000);
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(20);
+
+			await h.setStreaming('playing');
+			await until(all('done'));
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(10);
+		});
+
+		it('offline, then a slice at a time once back', async () => {
+			await heldForRoom();
+			await h.setOnline(false);
+			await h.setBudget(2 * AUDIO_BYTES + 100_000);
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(20);
+
+			await h.setOnline(true);
+			await h.message(hello);
+			await until(all('done'));
+			await h.idle();
+			expect(await h.audioCount('1', extra(20))).toBe(10);
+		});
+	});
+
 	it('fetches the extras again once the queued rows of a budget pause are unpinned', async () => {
 		await sized();
 		await h.pinAsk('1', 'track', '1003');
@@ -2006,4 +2048,280 @@ describe('the room the downloads may take', () => {
 		expect((await h.gateCount()) - gates).toBeGreaterThanOrEqual(500);
 		expect(await h.audioCount('1', extra(500))).toBe(0);
 	}, 90_000);
+});
+
+describe('what the engine asks of the network', () => {
+	const hello = { type: 'hello', deviceId: '1', serverTime: '' };
+	/** The engine's own paths: the key, the lyrics and waveforms, the art and the audio. */
+	const ENGINE = ['/me/download-key', '/track-extras', '/images/', '/audio'];
+	/** The requests each of the engine's paths has had. */
+	const counts = async () => Promise.all(ENGINE.map((path) => h.api.asked(path)));
+	/** Whether each of the engine's paths has been asked since `before`. */
+	const askedEach = (before: string[][]) => async () =>
+		(await counts()).every((asked, i) => asked.length > before[i].length);
+	/** Whether library 1 has art rows and holds every one. */
+	const artHeld = async () => {
+		const rows = Object.values(await h.artRows('1'));
+		return rows.length > 0 && rows.every((row) => row.done === 1);
+	};
+	/** Lets whatever the engine would do now come about. */
+	const settle = async () => {
+		await h.idle();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		await h.idle();
+	};
+
+	/**
+	 * Album 101 downloaded with its art, then left with every path due at the next start: the key
+	 * gone, the extras of both tracks, the art of image 41 and the audio of track 1003.
+	 */
+	async function allDue() {
+		await started();
+		await h.sql('1', 'UPDATE albums SET image_id = 41 WHERE id = 101');
+		await pinned();
+		await until(all('done'));
+		await until(artHeld);
+		await h.idle();
+		await h.sql(
+			'1',
+			"DELETE FROM dl.art WHERE image_key = '41'; UPDATE dl.downloads SET extras_rev = NULL"
+		);
+		await h.cutAudioFile('1', '1003');
+		await h.forgetKey();
+		await h.stop();
+	}
+
+	it('makes no request working offline, though the key, extras, art and audio are all due, and makes each once back', async () => {
+		await allDue();
+		const before = await counts();
+		await h.setOnline(false);
+		await h.start();
+		await settle();
+		expect(await counts()).toEqual(before);
+		expect((await lastProgress())?.paused).toEqual({ reason: 'offline' });
+
+		await h.setOnline(true);
+		await h.message(hello);
+		await until(askedEach(before));
+		await until(all('done'));
+		await until(artHeld);
+	});
+
+	it('asks for the key, extras, art and audio at low priority, and pulls the catalog as before', async () => {
+		await allDue();
+		await h.start();
+		await until(all('done'));
+		await until(artHeld);
+		for (const path of ENGINE) {
+			const asked = await h.api.asked(path);
+			expect(asked.length, path).toBeGreaterThan(0);
+			expect(await h.api.askedLow(path)).toEqual(asked);
+		}
+		expect(await h.api.asked('changes')).not.toEqual([]);
+		expect(await h.api.askedLow('changes')).toEqual([]);
+	});
+
+	describe('while a player waits on a stream', () => {
+		it('cuts the file under way, failing nothing, and goes on from its bytes once the stream plays', async () => {
+			await started();
+			await h.api.holdAudio(HELD_AT);
+			await h.pinAsk('1', 'album', '101');
+			await until(() => h.api.audioHeld());
+			await h.setStreaming('waiting');
+			await until(async () => (await h.fullRows('1'))['1001'].state === 'queued');
+			await settle();
+
+			const rows = await h.fullRows('1');
+			for (const track of ALBUM_101)
+				expect(rows[track]).toMatchObject({ state: 'queued', attempts: 0, error: null });
+			const held = (await h.audioFile('1', '1001'))!.held;
+			expect(held).toBeGreaterThan(0);
+			expect(await h.api.audioRanges()).toHaveLength(1);
+			// Nothing the page is told of: the wait is over in moments.
+			expect(await lastProgress()).toMatchObject({ active: 0 });
+			expect((await lastProgress())?.paused).toBeUndefined();
+
+			await h.setStreaming('playing');
+			await until(all('done'));
+			expect((await h.api.audioRanges())[1]).toEqual({ track: '1001', range: from(held) });
+			expect(await h.audioFile('1', '1001')).toMatchObject({ whole: true });
+			expect(await h.reported()).toEqual([]);
+		});
+
+		it('asks for nothing, though the key, extras, art and audio are all due, and for each once none waits', async () => {
+			await allDue();
+			const before = await counts();
+			await h.setStreaming('waiting');
+			await h.start();
+			await settle();
+			expect(await counts()).toEqual(before);
+
+			await h.setStreaming('none');
+			await until(askedEach(before));
+			await until(all('done'));
+			await until(artHeld);
+		});
+
+		/** Has album 101 pinned with an image of its own, the key to fetch, and `path` held. */
+		async function pinnedHolding(path: string) {
+			await started();
+			await h.sql('1', 'UPDATE albums SET image_id = 41 WHERE id = 101');
+			await h.forgetKey();
+			await h.api.hold(path);
+			await h.pinAsk('1', 'album', '101');
+		}
+
+		for (const [name, path, due] of [
+			['the key', '/me/download-key', pinnedHolding],
+			['the extras', '/track-extras', pinnedHolding],
+			['an image', '/images/', pinnedHolding],
+			[
+				'the extras, with art and audio due after them,',
+				'/track-extras',
+				async (path: string) => {
+					await allDue();
+					await h.api.hold(path);
+					await h.start();
+				}
+			],
+			[
+				'the extras, with art due after them and no audio,',
+				'/track-extras',
+				async (path: string) => {
+					await started();
+					await h.sql('1', 'UPDATE albums SET image_id = 41 WHERE id = 101');
+					await pinned();
+					await until(all('done'));
+					await until(artHeld);
+					await h.idle();
+					await h.sql(
+						'1',
+						"DELETE FROM dl.art WHERE image_key = '41'; UPDATE dl.downloads SET extras_rev = NULL"
+					);
+					await h.stop();
+					await h.api.hold(path);
+					await h.start();
+				}
+			]
+		] as const) {
+			it(`cuts ${name} under way and asks again once the stream plays, backing nothing off`, async () => {
+				await due(path);
+				await until(() => h.api.holding());
+				const before = await counts();
+				const cut = Date.now();
+				await h.setStreaming('waiting');
+				await h.idle();
+				// Let go at once, not when the held answer would come, ten seconds on.
+				expect(Date.now() - cut).toBeLessThan(5000);
+				await settle();
+				expect(await counts()).toEqual(before);
+				const asked = (await h.api.asked(path)).length;
+				expect((await lastProgress())?.paused).toBeUndefined();
+
+				await h.setStreaming('playing');
+				// Well inside the backoff after a failed request.
+				await until(async () => (await h.api.asked(path)).length > asked, 5000);
+				await until(all('done'));
+				await until(artHeld);
+				expect(await h.reported()).toEqual([]);
+			});
+		}
+
+		it('goes on while a stream plays', async () => {
+			await started();
+			await h.setStreaming('playing');
+			await pinned();
+			await until(all('done'));
+			expect(await h.api.audioRanges()).toHaveLength(ALBUM_101.length);
+		});
+	});
+});
+
+describe('a stream another tab waits on', () => {
+	/**
+	 * Opens the tab that owns the catalog on the channel `name`, its worker standing in for the
+	 * harness's sync: it starts and pauses at once and tells the sync what the tabs' streams come to.
+	 */
+	async function owner(name: string) {
+		let started = false;
+		const worker = {
+			onmessage: null as ((event: MessageEvent<FromWorker>) => void) | null,
+			onerror: null,
+			postMessage(message: ToWorker) {
+				const say = (data: FromWorker) =>
+					queueMicrotask(() => worker.onmessage?.({ data } as MessageEvent<FromWorker>));
+				if (message.type === 'start') {
+					started = true;
+					say({ type: 'started' });
+				} else if (message.type === 'pause') say({ type: 'paused' });
+				else if (message.type === 'streaming') void h.setStreaming(message.value);
+			},
+			terminate() {}
+		};
+		claim('1');
+		const client = new CatalogClient(
+			() => worker as unknown as Worker,
+			name,
+			() => false
+		);
+		client.connect({ on: () => () => {} }, '1');
+		onTestFinished(() => {
+			client.disconnect();
+			localStorage.clear();
+		});
+		await until(async () => started);
+	}
+
+	/** Album 101 pinned, its first file part-way and held there. */
+	async function midFile() {
+		await started();
+		await h.api.holdAudio(HELD_AT);
+		await h.pinAsk('1', 'album', '101');
+		await until(() => h.api.audioHeld());
+	}
+
+	/** Whether the file under way was cut, its row queued again with nothing failed. */
+	const cut = async () => {
+		const row = (await h.fullRows('1'))['1001'];
+		return row.state === 'queued' && row.attempts === 0 && row.error === null;
+	};
+
+	it('pauses the owner’s downloads while a tab that does not own the catalog waits, until it plays', async () => {
+		const name = `engine-stream-${Math.random()}`;
+		await owner(name);
+		const other = new CatalogClient(
+			() => {
+				throw new Error('this tab never owns the catalog');
+			},
+			name,
+			() => false
+		);
+		onTestFinished(() => other.disconnect());
+		await midFile();
+
+		// As the player says it, through the catalog client's router to the owner.
+		other.setStreaming('waiting');
+		await until(cut);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await h.api.audioRanges()).toHaveLength(1);
+
+		other.setStreaming('playing');
+		await until(all('done'));
+	});
+
+	it('goes on once a tab closes while it waits, though it never said so', async () => {
+		const name = `engine-stream-${Math.random()}`;
+		await owner(name);
+		const tab = new Worker(new URL('../catalog/fake-tab-worker.ts', import.meta.url), {
+			type: 'module'
+		});
+		await midFile();
+		tab.postMessage({ name, value: 'waiting' });
+		await until(cut);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(await h.api.audioRanges()).toHaveLength(1);
+
+		tab.terminate();
+		await until(all('done'));
+	});
 });
