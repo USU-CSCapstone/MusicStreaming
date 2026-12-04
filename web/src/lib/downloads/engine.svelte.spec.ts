@@ -233,6 +233,21 @@ describe('the download engine', () => {
 		expect(await h.reported()).toEqual([]);
 	});
 
+	it('deletes a library the account lost mid-file once its file is written, telling no one of the wait', async () => {
+		await started();
+		await h.api.holdAudio(HELD_AT);
+		await h.pinAsk('1', 'album', '101');
+		await until(() => h.api.audioHeld());
+		await h.api.setLibraries([]);
+		await h.message({ type: 'accessChanged' });
+		await until(async () => (await h.lost()).length > 0);
+
+		expect(await h.lost()).toEqual(['1']);
+		await h.api.releaseAudio();
+		await until(async () => (await h.opfs()).length === 0);
+		expect(await h.reported()).toEqual([]);
+	});
+
 	it('goes on after a restart between the begin and the end of a file, against the ETag and total recorded at its begin', async () => {
 		await started();
 		await h.api.holdAudio(HELD_AT);

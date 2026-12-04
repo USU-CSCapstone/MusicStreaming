@@ -574,6 +574,75 @@ describe('catalog sync', () => {
 		expect(await dbs()).toHaveLength(2);
 	});
 
+	it('a library the account no longer lists loses its sidecar, audio and art, and another library keeps its own', async () => {
+		await started('1', '2');
+		await h.putAudio('1', '81');
+		await h.putAudio('2', '82');
+		await h.putFile(artPath('1', '1', 'k', 256));
+		await h.putFile(artPath('1', '2', 'k', 256));
+		await h.api.setLibraries(['1']);
+		await h.message({ type: 'accessChanged' });
+		await h.idle();
+
+		expect(await h.lost()).toEqual(['2']);
+		expect((await h.files()).filter((name) => name.startsWith('dl-1-2'))).toEqual([]);
+		expect(await h.files()).toContain('dl-1-1.db');
+		expect(await h.opfs()).toEqual(
+			[artPath('1', '1', 'k', 256), path('1', '1', '81')].map((names) => names.join('/')).sort()
+		);
+	});
+
+	it('a kept-downloads sign-out followed by a sign-in that no longer lists a library leaves nothing of it', async () => {
+		await started('1', '2');
+		await h.putAudio('1', '81');
+		await h.putAudio('2', '82');
+		await h.putFile(artPath('1', '1', 'k', 256));
+		await h.putFile(artPath('1', '2', 'k', 256));
+		await h.signOut(true);
+		expect(await h.files()).toContain('dl-1-2.db');
+		// Library 3 held only by a sidecar, library 4 only by art.
+		await h.run('dl-1-3.db', ['CREATE TABLE t (a)']);
+		await h.putFile(artPath('1', '4', 'k', 256));
+
+		await serve('1');
+		await h.start('1', false);
+		await h.idle();
+		expect((await h.lost()).sort()).toEqual(['2', '3', '4']);
+		expect((await h.files()).filter((name) => /^dl-1-[234]\b/.test(name))).toEqual([]);
+		expect(await h.files()).toContain('dl-1-1.db');
+		expect(await h.opfs()).toEqual(
+			[artPath('1', '1', 'k', 256), path('1', '1', '81')].map((names) => names.join('/')).sort()
+		);
+	});
+
+	it('an account pull deleting the libraries it does not list stops once another pull is asked for, whose list names one of them again', async () => {
+		await started('1', '2');
+		await h.api.setLibraries(['1', '2', '3']);
+		await h.api.setPosition('3', POSITION);
+		await h.api.setFeed('3', [], POSITION);
+		await h.message({ type: 'accessChanged' });
+		await h.idle();
+		await h.putAudio('2', '82');
+		await h.putAudio('3', '83');
+		await h.putFile(artPath('1', '3', 'k', 256));
+
+		// Library 3 is granted again while library 2, lost with it, is being deleted.
+		await h.listAfterNextRemoval(['1', '3']);
+		await h.api.setLibraries(['1']);
+		await h.message({ type: 'accessChanged' });
+		await h.idle();
+
+		expect(await h.lost()).toEqual(['2']);
+		expect(await h.libraries()).toEqual(['1', '3']);
+		const sidecars = (await h.files()).filter(
+			(name) => name.endsWith('.db') && name.startsWith('dl-')
+		);
+		expect(sidecars.sort()).toEqual(['dl-1-1.db', 'dl-1-3.db']);
+		expect(await h.opfs()).toEqual(
+			[artPath('1', '3', 'k', 256), path('1', '3', '83')].map((names) => names.join('/')).sort()
+		);
+	});
+
 	it('a file runs with the journalling the pool needs: a kept lock and journal, memory for temporaries, FULL syncs', async () => {
 		await started('1');
 		expect(await h.pragmas('1')).toEqual({
@@ -2664,12 +2733,18 @@ describe('the sidecar', () => {
 	});
 
 	it('has that room too beside the sidecars a sign-out kept of libraries it does not hold', async () => {
-		const kept = ['4', '5', '6', '7', '8', '9'].map((id) => `dl-1-${id}.db`);
+		const ids = ['40', '41', '42', '43', '44', '45'];
+		const kept = ids.map((id) => `dl-1-${id}.db`);
 		for (const name of kept) await h.run(name, ['CREATE TABLE t (a)']);
-		await started('1', '2', '3');
+		// Listed, so their sidecars stay, but not downloaded: their snapshots cannot be reached.
+		await serve('1', '2', '3', ...ids);
+		await h.api.unreachable('/libraries/4');
+		await h.start();
+		await h.idle();
 		await expire();
 
 		expect(await h.reported()).toEqual([]);
+		expect(await h.libraries()).toEqual(['1', '2', '3']);
 		expect(await files()).toEqual(expect.arrayContaining(kept));
 		// Each kept sidecar with its journal.
 		expect(await files()).toHaveLength(12 + 2 * kept.length);

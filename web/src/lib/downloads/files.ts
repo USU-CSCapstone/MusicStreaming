@@ -246,9 +246,11 @@ export class AudioFiles {
 		return [...new Set([...(await this.#names([AUDIO])), ...(await this.#names([ART]))])];
 	}
 
-	/** The libraries `user` has a directory of files for. */
-	libraries(user: string) {
-		return this.#names([AUDIO, user]);
+	/** The libraries `user` has a directory of audio or of art for. */
+	async libraries(user: string) {
+		return [
+			...new Set([...(await this.#names([AUDIO, user])), ...(await this.#names([ART, user]))])
+		];
 	}
 
 	/** Deletes the entry `name` of the directory `names` lead to, recursively; none is no error. */

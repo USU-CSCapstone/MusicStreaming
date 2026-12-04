@@ -271,9 +271,9 @@ export class Engine {
 	/**
 	 * Deletes library `id`'s audio and art directories, a call each, queues any rows again, since a
 	 * run may have fetched files for the new sidecar's pins into them, and lifts the sidecar's
-	 * just-created mark; then, if there was an audio directory, tells the user: the pins its files
-	 * were for went with the old sidecar and cannot be rebuilt (D22). A worker closed part-way leaves
-	 * the mark, so the next run does it again.
+	 * just-created mark; then, if there was a directory of audio or art, tells the user: the pins
+	 * its files were for went with the old sidecar and cannot be rebuilt (D22). A worker closed
+	 * part-way leaves the mark, so the next run does it again.
 	 */
 	async #lost(id: string) {
 		const host = this.#host;

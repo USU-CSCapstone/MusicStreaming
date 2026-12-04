@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { artPath } from '../src/lib/downloads/art';
 import { path } from '../src/lib/downloads/files';
@@ -957,3 +958,153 @@ for (const offline of [false, true]) {
 		);
 	});
 }
+
+/** A link for `account` to set its password, as an admin's reset makes it, as a path of the app. */
+async function resetLink(server: Server, account: { id: string }) {
+	const { code } = await server.api(`/admin/users/${account.id}/password-reset`, {
+		method: 'POST',
+		body: { password: server.password }
+	});
+	return `/reset#${code}`;
+}
+
+test('a reset link opened on the device signed in as its own account is redeemed there and keeps the downloads, and another account’s link asks for a sign-out', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	const { page, context, server } = device;
+	const user = await asUser(device);
+	await watchAudio(context);
+	await pin(device, 'album', server.ids.albums.Hearth);
+	await downloaded(page, 1);
+	const files = await audioFiles(page);
+	expect(files).toHaveLength(1);
+
+	const other = await createUser(server, [server.ids.library]);
+	await page.goto(await resetLink(server, other));
+	await expect(page.getByText(/Sign out first to use this link\./)).toBeVisible();
+	await expect(page.getByLabel('New password again')).toHaveCount(0);
+
+	await page.goto('/account');
+	await page.goto(await resetLink(server, user));
+	const password = `e2e-${randomUUID()}`;
+	await page.getByLabel('New password', { exact: true }).fill(password);
+	await page.getByLabel('New password again').fill(password);
+	await page.getByRole('button', { name: 'Change password' }).click();
+	await expect(page).toHaveURL(/\/login\?reset=1/);
+	await expect(page.getByText('Your password was changed')).toBeVisible();
+	expect(await audioFiles(page)).toEqual(files);
+	expect(await keyUsers(page)).toEqual([]);
+
+	const audio = await countAudio(context);
+	await logIn(page, user.username, password);
+	await expect(page).not.toHaveURL(/\/login(\?|$)/);
+	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
+	await go(page, `/albums/${server.ids.albums.Hearth}`);
+	await plays(page, /\/local\//);
+	expect(audio.count).toBe(0);
+});
+
+/**
+ * Gives the server a second library holding one song, and answers its ID and its album's. The API
+ * makes no library, so it is written into the database while the server is down, and the server
+ * scans it as it starts again.
+ */
+async function secondLibrary(server: Server) {
+	const music = join(server.home, 'music2');
+	mkdirSync(music);
+	execFileSync('ffmpeg', [
+		...['-v', 'error', ...song('Far Song', 'Far Album', 'Far Artist')],
+		join(music, 'far.flac')
+	]);
+	const id = '777000000001';
+	await server.halt();
+	const db = new DatabaseSync(join(server.home, 'data/state/jewelcase.db'));
+	try {
+		db.prepare("INSERT INTO libraries (id, name, created_at) VALUES (?, 'Far', ?)").run(
+			BigInt(id),
+			Date.now()
+		);
+		db.prepare(
+			'INSERT INTO library_roots (id, library_id, path, created_at) VALUES (?, ?, ?, ?)'
+		).run(777000000002n, BigInt(id), realpathSync(music), Date.now());
+	} finally {
+		db.close();
+	}
+	await server.restart();
+	const session = await fetch(`${server.url}/api/v1/auth/login`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			username: server.username,
+			password: server.password,
+			device: { name: 'E2E harness', type: 'desktop' }
+		})
+	});
+	const { token } = (await session.json()) as { token: string };
+	// The server builds the library's device catalog at its first request, answering `503` until
+	// then, which a device waits out for 30 s.
+	await expect
+		.poll(
+			async () => {
+				const res = await fetch(`${server.url}/api/v1/libraries/${id}/catalog`, {
+					headers: { Authorization: `Bearer ${token}` }
+				});
+				await res.body?.cancel();
+				return res.status;
+			},
+			{ timeout: 60_000 }
+		)
+		.toBe(200);
+	let album = '';
+	await expect
+		.poll(async () => (album = (await server.api(`/libraries/${id}/albums`)).items[0]?.id ?? ''), {
+			timeout: 30_000
+		})
+		.not.toBe('');
+	return { id, album };
+}
+
+test('a library an admin revokes while the app is open loses its sidecar, audio and art without a reload, and the other library keeps its downloads', async ({
+	device
+}) => {
+	test.setTimeout(180_000);
+	const { page, server } = device;
+	const { library, albums } = server.ids;
+	const far = await secondLibrary(server);
+	addToLibrary(server, { 'Birch Hollow/Hearth/cover.jpg': picture('green', 300) });
+	const cover = await imageOf(device, `/albums/${albums.Hearth}`);
+	const user = await asUser(device);
+	await server.api(`/admin/users/${user.id}/libraries`, {
+		method: 'PUT',
+		body: { libraryIds: [library, far.id] }
+	});
+	await pin(device, 'album', albums.Hearth);
+	await expect.poll(() => onDevice(page, far.id), { timeout: 30_000 }).toBe(true);
+	await ask(page, { type: 'pin', library: far.id, kind: 'album', id: far.album });
+	await downloaded(page, 2);
+	await artHeld(device, [cover], user.id);
+	const of = (id: string) =>
+		audioFiles(page).then((files) => files.filter((f) => f.startsWith(`audio/${user.id}/${id}/`)));
+	expect(await of(library)).toHaveLength(1);
+	const kept = await of(far.id);
+	expect(kept).toHaveLength(1);
+	await page.evaluate(() => ((window as { stayed?: boolean }).stayed = true));
+
+	await server.api(`/admin/users/${user.id}/libraries`, {
+		method: 'PUT',
+		body: { libraryIds: [far.id] }
+	});
+	await expect.poll(() => of(library), { timeout: 15_000 }).toEqual([]);
+	for (const size of [256, 1024])
+		await expect
+			.poll(() => opfsFile(page, artPath(user.id, library, cover, size)), { timeout: 15_000 })
+			.toBeNull();
+	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
+	expect(await of(far.id)).toEqual(kept);
+
+	// A page the service worker leaves to the server, so no app holds the catalog's pool.
+	await page.goto('/api/v1/server');
+	expect(await holding(page, [utf8(`dl-${user.id}-${library}.`)])).toEqual([]);
+	expect(await holding(page, [utf8(`dl-${user.id}-${far.id}.`)])).not.toEqual([]);
+});
