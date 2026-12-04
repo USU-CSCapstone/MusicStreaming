@@ -608,6 +608,78 @@ const keyUsers = (page: Page) =>
 		});
 	});
 
+/** What [`trace`](#trace) has noted, read out once the test is over; null when nothing is traced. */
+let traced: (() => Promise<string[]>) | null = null;
+
+/**
+ * Notes, from now on, what the pages of `device` log and where they go, every answer about a key or
+ * a local track (with its reason) and every `401`; at the end, the audio element's state, the key
+ * records and what local storage holds. Printed only if the test fails, by the `afterEach` below.
+ */
+function trace({ context }: Device) {
+	const start = Date.now();
+	const lines: string[] = [];
+	const note = (line: string) => lines.push(`${String(Date.now() - start).padStart(6)} ${line}`);
+	const watch = (page: Page) => {
+		page.on('console', (message) => note(`console.${message.type()} ${message.text()}`));
+		page.on('pageerror', (error) => note(`pageerror ${error.message}`));
+		page.on('framenavigated', (frame) => {
+			if (frame === page.mainFrame()) note(`navigated ${frame.url()}`);
+		});
+	};
+	context.pages().forEach(watch);
+	context.on('page', watch);
+	context.on('response', (response) => {
+		const url = response.url();
+		if (!/\/local\/|download-key|track-extras|\/lyrics/.test(url) && response.status() !== 401)
+			return;
+		const headers = response.headers();
+		const range = response.request().headers()['range'] ?? '-';
+		note(
+			`${response.request().method()} ${url} ${response.status()} reason=${headers['x-jewelcase-reason'] ?? '-'} range=${range} sw=${response.fromServiceWorker()}`
+		);
+	});
+	context.on('requestfailed', (request) => {
+		if (/\/local\/|download-key/.test(request.url()))
+			note(`failed ${request.url()} ${request.failure()?.errorText}`);
+	});
+	traced = async () => {
+		const page = context.pages().at(-1);
+		if (!page) return lines;
+		const audio = await page
+			.evaluate(() => {
+				const audio = (window as unknown as { audio?: HTMLMediaElement }).audio;
+				return (
+					audio && {
+						src: audio.currentSrc,
+						time: audio.currentTime,
+						paused: audio.paused,
+						readyState: audio.readyState,
+						networkState: audio.networkState,
+						error: audio.error && { code: audio.error.code, message: audio.error.message }
+					}
+				);
+			})
+			.catch(String);
+		note(`audio ${JSON.stringify(audio)}`);
+		note(`keys ${JSON.stringify(await keyUsers(page).catch(String))}`);
+		const stored = await page
+			.evaluate(() =>
+				Object.entries(localStorage).map(([key, value]) => `${key}=${value.slice(0, 120)}`)
+			)
+			.catch(String);
+		note(`localStorage ${JSON.stringify(stored)}`);
+		return lines;
+	};
+}
+
+test.afterEach(async ({ browserName }, testInfo) => {
+	const lines = await traced?.();
+	traced = null;
+	if (lines && testInfo.status !== testInfo.expectedStatus)
+		console.log(`[${browserName}] ${testInfo.title}\n${lines.join('\n')}`);
+});
+
 /** The bytes of `text` as UTF-8. */
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
@@ -680,6 +752,7 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		browserName
 	}) => {
 		test.setTimeout(180_000);
+		trace(device);
 		const { page, context, server } = device;
 		const { library, albums, tracks } = server.ids;
 		// Noise, so a run of its bytes is found nowhere else by chance.
@@ -768,6 +841,7 @@ for (const open of [true, false]) {
 		browserName
 	}) => {
 		test.setTimeout(120_000);
+		trace(device);
 		const { context, server } = device;
 		let { page } = device;
 		const user = await asUser(device);
@@ -777,10 +851,13 @@ for (const open of [true, false]) {
 		const files = await audioFiles(page);
 		expect(files).toHaveLength(1);
 
+		// A blank page is opened before the app's closes: WebKit's browser crashed opening one in a
+		// context left with no page.
+		const next = open ? page : await context.newPage();
 		if (!open) await page.close();
 		await setStatus(server, user, 'suspended');
 		if (!open) {
-			page = await context.newPage();
+			page = next;
 			await page.goto(`/albums/${server.ids.albums.Hearth}`);
 		}
 		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
@@ -888,6 +965,7 @@ test('a reset link opened on the device signed in as its own account is redeemed
 	browserName
 }) => {
 	test.setTimeout(120_000);
+	trace(device);
 	const { page, context, server } = device;
 	const user = await asUser(device);
 	await watchAudio(context);
