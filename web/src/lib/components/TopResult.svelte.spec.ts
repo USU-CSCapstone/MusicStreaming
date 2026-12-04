@@ -72,6 +72,7 @@ const context: PlayContext = { type: 'search', query: 'say it', section: 'tracks
 const from = { recipe: { type: 'search' as const, q: 'say it' }, total: 4 };
 
 beforeEach(() => {
+	marks.clear();
 	fake.plays.length = 0;
 	fake.listed.length = 0;
 	fake.tracks = async () => ({ items: [], nextCursor: null, total: 0 });
@@ -191,7 +192,6 @@ describe('TopResult.svelte', () => {
 	});
 
 	it('is gone once its song is hidden, and back with Undo', async () => {
-		marks.clear();
 		sender.start('1', { env: memoryEnv() });
 		try {
 			render(TopResult, {
@@ -229,12 +229,14 @@ describe('TopResult.svelte', () => {
 	it('plays a playlist from its first song, leaving out what was hidden, and keeps the search', async () => {
 		const acted = vi.fn();
 		const [one, gone, two] = [track('7', 'One'), track('8', 'Gone'), track('9', 'Two')];
-		// The caller's hide is on the playlist's item, not its track.
+		const later = track('10', 'Later');
+		// The caller's hide is on the playlist's item, not its track; `later` was hidden since.
 		fake.items = async () => ({
-			items: [{ track: one }, { track: gone, hidden: true }, { track: two }],
+			items: [{ track: one }, { track: gone, hidden: true }, { track: two }, { track: later }],
 			nextCursor: null,
-			total: 3
+			total: 4
 		});
+		await marks.receive({ type: 'trackHidden', libraryId: '1', trackId: '10', hidden: true });
 		render(TopResult, {
 			props: { result: { type: 'playlist', playlist }, context, from, onact: acted }
 		});
@@ -245,7 +247,7 @@ describe('TopResult.svelte', () => {
 		await vi.waitFor(() => expect(fake.plays).toHaveLength(1));
 		const [tracks, index, played, by] = fake.plays[0];
 		expect([tracks, index, played]).toEqual([[one, two], 0, { type: 'playlist', id: '61' }]);
-		expect(by).toEqual({ recipe: { type: 'playlist', playlistId: '61' }, total: 3 });
+		expect(by).toEqual({ recipe: { type: 'playlist', playlistId: '61' }, total: 4 });
 		// A recent search names a song, an album or an artist, so it is kept with none.
 		expect(acted).toHaveBeenCalledWith(undefined);
 	});
