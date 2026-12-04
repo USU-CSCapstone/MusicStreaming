@@ -8,7 +8,7 @@
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { PauseReason, Progress } from '$lib/catalog/protocol';
-import type { TrackExtrasPage } from '$lib/api/types';
+import type { TrackExtrasList } from '$lib/api/types';
 import { storeExtras } from './extras';
 import { AudioFiles, Unverifiable } from './files';
 import { loadKey, type KeyRecord } from './key';
@@ -280,7 +280,7 @@ export class Engine {
 		// Before the first sealed body, so a later start can tell which key the bodies are under.
 		if (!catalog.keyCheck()) catalog.setKeyCheck(key.check);
 		let wait = EXTRAS_BACKOFF_MS;
-		let items: TrackExtrasPage['items'];
+		let items: TrackExtrasList['items'];
 		try {
 			const response = await host.get(`/libraries/${id}/track-extras?ids=${tracks.join(',')}`);
 			if (response.status !== 200) {
@@ -288,7 +288,7 @@ export class Engine {
 				if (response.status >= 500) wait = retryAfterMs(response, wait) || wait;
 				throw new Error(`the server answered ${response.status}`);
 			}
-			({ items } = (await response.json()) as TrackExtrasPage);
+			({ items } = (await response.json()) as TrackExtrasList);
 			if (!Array.isArray(items)) throw new Error('the answer is not a page of extras');
 		} catch {
 			if (!host.signal.aborted) this.#extrasAt.set(id, Date.now() + wait);
