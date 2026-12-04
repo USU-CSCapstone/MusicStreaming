@@ -296,10 +296,13 @@ describe('CatalogClient', () => {
 		await vi.waitFor(() =>
 			expect(workers[0].sent.at(-1)).toEqual({ type: 'streaming', value: 'playing' })
 		);
+		// The worker may hear `none` on the way, as the other tab lets its lock go before its word comes.
+		const streamed = () => workers[0].sent.filter((m) => m.type === 'streaming').length;
+		const before = streamed();
 		other.setStreaming('playing');
 		client.setStreaming('playing');
 		await flush(b.name);
-		expect(workers[0].sent.filter((m) => m.type === 'streaming')).toHaveLength(2);
+		expect(streamed()).toBe(before);
 		client.disconnect();
 	});
 
