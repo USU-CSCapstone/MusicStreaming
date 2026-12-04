@@ -16,8 +16,11 @@ import type { Kind } from './kinds';
  */
 export const PROTOCOL = 5;
 
-/** A pin whose entity is gone: its kind (`PinKind`) and the entity's ID. */
-export type GonePin = { kind: string; id: string };
+/** What a pin can be on; a library's pin has the library's own ID. */
+export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
+
+/** A pin whose entity is gone: its kind and the entity's ID. */
+export type GonePin = { kind: PinKind; id: string };
 
 /** What the owner's worker says of one library on the device. */
 export type LibraryState = {
@@ -191,7 +194,7 @@ export type DownloadRequest =
 	| {
 			type: 'pin' | 'unpin';
 			library: string;
-			kind: 'track' | 'album' | 'artist' | 'playlist' | 'library';
+			kind: PinKind;
 			id: string;
 			user?: string;
 	  }

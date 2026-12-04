@@ -148,8 +148,11 @@ UPDATE_PARITY=1 cargo test -p jewelcase-server parity
 An opt-in Playwright run measures a 500,000-track library on the device: downloading and importing
 the snapshot as the sync does, cold start (compile, pool, open, first query), page queries and
 totals, the offline search index's build and memory, recipe reads, catching up 1%, 5%, 10% and
-25% of the library from feed pages, and the downloads' sweeps and reconciles, with how long each
-slice of the catch-up, of the index build and of the downloads' work holds the worker. It is not
+25% of the library from feed pages, the downloads' sweeps and reconciles, the device's own writes
+with a pinned 10,000-track playlist (likes, hides and playlist edits, beside the same edits with
+nothing pinned), the start repair, sealing and reading back lyrics and waveforms, and working out
+the wanted artwork, with how long each slice of the catch-up, of the index build and of the
+downloads' work holds the worker. It is not
 part of `pnpm test` and takes about 9 minutes unthrottled and 15 throttled. It reads files that an
 ignored test in the server crate writes into `target/catalog-scale` (about half an hour): the
 snapshot as the server builds it (`device.db.gz`, its ETag in `sha256`, `device.db` inflated), the
@@ -160,7 +163,8 @@ cargo test --release -p jewelcase-server write_device_scale_files -- --ignored -
 cd web && pnpm wasm && pnpm exec playwright test catalog-scale
 ```
 
-`SCALE_PHASES` runs only the phases it names, such as `SCALE_PHASES=import,downloads`; every
+`SCALE_PHASES` runs only the phases it names (`import`, `query`, `index`, `recipe`, `catchUp`,
+`downloads`, `repair`, `extras`, `art`), such as `SCALE_PHASES=import,downloads`; every
 phase after `import` reads the file it imports. `-g "a quarter"` runs only the throttled browser.
 
 The same files feed a native benchmark of the shared queries' costs: tag-filtered pages, counted
