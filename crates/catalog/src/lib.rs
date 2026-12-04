@@ -41,7 +41,7 @@ pub struct Invalid(pub String);
 /// the feeds beside it, or what the feeds' positions mean, or which rows a snapshot holds: a
 /// device whose database carries another version deletes it and syncs again, since it is only a
 /// copy of the server's, and the server never serves a snapshot file named for another version.
-pub const SCHEMA_VERSION: i32 = 9;
+pub const SCHEMA_VERSION: i32 = 10;
 
 /// The device schema's DDL: a subset of the server's catalog tables with the same table and
 /// column names and types, minus what never leaves the server.

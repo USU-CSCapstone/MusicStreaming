@@ -569,7 +569,7 @@ describe('catalog sync', () => {
 		const next = spawn();
 		try {
 			const other = remote<Harness>(() => next);
-			expect(await other.inspect(file)).toMatchObject({ version: 9, position: BASE });
+			expect(await other.inspect(file)).toMatchObject({ version: 10, position: BASE });
 			await other.remove(journal);
 			await other.remove(file);
 			expect(await other.files()).toEqual([]);

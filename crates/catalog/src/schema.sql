@@ -128,7 +128,9 @@ CREATE TABLE tracks (
     loudness_lufs   REAL,
     peak_dbtp       REAL,
     image_id        INTEGER,
-    added_at        INTEGER NOT NULL
+    added_at        INTEGER NOT NULL,
+    audio_rev       INTEGER NOT NULL DEFAULT 0,
+    extras_rev      INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 CREATE INDEX tracks_by_name ON tracks (library_id, sort_key);
