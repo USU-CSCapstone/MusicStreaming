@@ -13,9 +13,16 @@ import type { Kind } from './kinds';
  * owner is then no owner to this tab, and the other way round. The lock's name stays the same
  * across versions, so two builds never open the pool together. Raised to 3 for the downloads'
  * asks, to 4 for the `extras` ask, to 5 for `pinsGone`, to 6 for the budget and the shape of
- * `paused`, and to 7 for the sign-out's `keep`.
+ * `paused`, to 7 for the sign-out's `keep`, and to 8 for `streaming`.
  */
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
+
+/**
+ * What a tab's player is doing with a stream from the server: `waiting` for it to load or buffer,
+ * which the owner's downloads pause for (A11), `playing` it, or `none` (paused, stopped, or playing
+ * the device's own copy).
+ */
+export type Streaming = 'waiting' | 'playing' | 'none';
 
 /** What a pin can be on; a library's pin has the library's own ID. */
 export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
@@ -92,6 +99,8 @@ export type ToWorker =
 	| { type: 'offline'; value: boolean }
 	/** The user's budget for this device's downloads, in bytes, or null for none; none until said. */
 	| { type: 'budget'; value: number | null }
+	/** What the tabs' players come to: `waiting` if any waits on a stream; `none` until said. */
+	| { type: 'streaming'; value: Streaming }
 	/** Closes the files and releases the pool to the next owner; answered with `paused`. */
 	| { type: 'pause' }
 	/** A request for the owner to answer, such as a query; answered with `answer` of `id`. */

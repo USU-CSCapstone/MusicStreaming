@@ -277,6 +277,32 @@ describe('CatalogClient', () => {
 		client.disconnect();
 	});
 
+	it('tells the owner’s worker what the tabs’ streams come to, as it starts and when another tab’s changes', async () => {
+		const b = browser();
+		const { client, workers } = b.tab('a');
+		const other = b.tab('b').client;
+		// Heard before this tab owns the catalog.
+		client.setStreaming('none');
+		other.setStreaming('waiting');
+		await flush(b.name);
+		client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		expect(workers[0].sent.slice(0, 3)).toMatchObject([
+			{ type: 'init' },
+			{ type: 'streaming', value: 'waiting' },
+			{ type: 'start' }
+		]);
+		other.setStreaming('playing');
+		await vi.waitFor(() =>
+			expect(workers[0].sent.at(-1)).toEqual({ type: 'streaming', value: 'playing' })
+		);
+		other.setStreaming('playing');
+		client.setStreaming('playing');
+		await flush(b.name);
+		expect(workers[0].sent.filter((m) => m.type === 'streaming')).toHaveLength(2);
+		client.disconnect();
+	});
+
 	it('a tab that joined the election early answers a read once its owner is up, and connect keeps that owner', async () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');

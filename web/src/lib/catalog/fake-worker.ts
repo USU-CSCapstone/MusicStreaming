@@ -11,7 +11,7 @@ import init, {
 import type { Call } from '$lib/sync/mutation';
 import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
-import type { LibraryState, Progress } from './protocol';
+import type { LibraryState, Progress, Streaming } from './protocol';
 import { FakeApi, imageOf } from './fake-api';
 import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
@@ -84,8 +84,12 @@ export class Harness {
 	/** What the engine has said of the downloads, and the libraries it said it re-keyed, in order. */
 	private progresses: Progress[] = [];
 	private rekeys: string[] = [];
-	/** Whether the network may be there, as the sync is told. */
+	/**
+	 * Whether the network may be there, and whether a player waits on a stream, as the sync is
+	 * told.
+	 */
 	private onlineNow = true;
+	private waitingNow = false;
 	/**
 	 * What opening an audio file's handle does: refused as held for `busyMs` from the first try, and
 	 * whether writes through it find the device full. `refused` counts the refusals.
@@ -184,6 +188,7 @@ export class Harness {
 		this.progresses = [];
 		this.rekeys = [];
 		this.onlineNow = true;
+		this.waitingNow = false;
 		this.audioHandles = { busyMs: 0, refused: 0, full: false };
 		this.requeueMs = 0;
 		this.closeAfterRequeue = false;
@@ -232,6 +237,7 @@ export class Harness {
 			progress: (progress) => this.progresses.push(progress),
 			rekeyed: (library) => void this.rekeys.push(library),
 			online: () => this.onlineNow,
+			waiting: () => this.waitingNow,
 			budget: () => this.budget,
 			pending: async (library) => this.log.get(library) ?? []
 		});
@@ -592,6 +598,13 @@ export class Harness {
 	setBudget(bytes: number | null) {
 		this.budget = bytes;
 		this.#sync?.budgetChanged();
+	}
+
+	/** Says what the tabs' players come to, and tells the sync of a change, as the worker does. */
+	setStreaming(value: Streaming) {
+		const was = this.waitingNow;
+		this.waitingNow = value === 'waiting';
+		if (this.waitingNow !== was) this.#sync?.streamingChanged();
 	}
 
 	/**

@@ -5,7 +5,13 @@
 // again. Plain browser APIs, so it runs in a page and in a worker alike.
 
 import type { Kind } from './kinds';
-import { PROTOCOL, type CatalogState, type Progress, type Request } from './protocol';
+import {
+	PROTOCOL,
+	type CatalogState,
+	type Progress,
+	type Request,
+	type Streaming
+} from './protocol';
 
 /** The channel every tab and worker of the origin talks on. */
 export const CHANNEL = 'jewelcase-catalog';
@@ -51,7 +57,12 @@ type Wire =
 	 * A tab's word on who should own the catalog: `hidden` an owner that left the screen, `want` a
 	 * tab in view that waits for it.
 	 */
-	| { type: 'turn'; kind: Turn };
+	| { type: 'turn'; kind: Turn }
+	/**
+	 * What the player of the tab whose lock is named `tab` is doing with a stream, sent when that
+	 * changes and again to a new owner.
+	 */
+	| { type: 'streaming'; tab: string; value: Streaming };
 
 /** What tabs say to each other about handing the catalog over. */
 export type Turn = 'hidden' | 'want';
@@ -102,6 +113,18 @@ export class CatalogRouter {
 	#turns?: (kind: Turn) => void;
 	#states?: (state: CatalogState, own: boolean) => void;
 	#progresses?: (progress: Progress, own: boolean) => void;
+	/** The lock this end holds while its player waits on a stream, which names it to the others. */
+	#tab: string;
+	/** What this end's player is doing with a stream, and what lets go of its lock while it waits. */
+	#streaming: Streaming = 'none';
+	#unhold: (() => void) | null = null;
+	/**
+	 * What each end's player is doing with a stream, by its lock, while a listener is set; and what
+	 * they come to, which the listener hears when it changes.
+	 */
+	#streams = new Map<string, { value: Streaming }>();
+	#streamsValue: Streaming = 'none';
+	#streamsListener?: (value: Streaming) => void;
 
 	/**
 	 * Joins the channel `name`; tests use their own name, a short timeout and a clock they run by
@@ -121,6 +144,7 @@ export class CatalogRouter {
 		this.#reply = `${name}-reply-${crypto.randomUUID()}`;
 		this.#replies = new BroadcastChannel(this.#reply);
 		this.#replies.onmessage = ({ data }: MessageEvent<Wire>) => this.#heard(data);
+		this.#tab = `${name}-stream-${crypto.randomUUID()}`;
 	}
 
 	/**
@@ -213,6 +237,75 @@ export class CatalogRouter {
 	listen(listener: (library: string, kinds: readonly Kind[]) => void): () => void {
 		this.#listeners.add(listener);
 		return () => this.#listeners.delete(listener);
+	}
+
+	/**
+	 * Tells every end, this one included, what this end's player is doing with a stream, if that
+	 * changed. While it waits this end holds a lock of its own, and says so only once it holds it:
+	 * the others wait for that lock, so a `waiting` ends when this end says otherwise, and also when
+	 * it closes without a word, which lets the lock go.
+	 */
+	stream(value: Streaming) {
+		if (value === this.#streaming) return;
+		this.#streaming = value;
+		this.#unhold?.();
+		this.#unhold = null;
+		if (value !== 'waiting') return this.#say(this.#tab, value);
+		void navigator.locks.request(this.#tab, () => {
+			if (this.#streaming !== 'waiting') return;
+			this.#say(this.#tab, 'waiting');
+			return new Promise<void>((resolve) => (this.#unhold = resolve));
+		});
+	}
+
+	/**
+	 * Calls `listener` with what every end's player comes to, `waiting` if any waits on a stream,
+	 * else `playing` if any plays one, each time that changes; ends heard only from then on count.
+	 */
+	onStreams(listener: (value: Streaming) => void) {
+		this.#streamsListener = listener;
+	}
+
+	/** What every end's player comes to now, as [`onStreams`](#onStreams) says. */
+	get streams() {
+		return this.#streamsValue;
+	}
+
+	/** Posts this end's word on its stream to every end, and hears it here too. */
+	#say(tab: string, value: Streaming) {
+		this.#post(this.#channel, { type: 'streaming', tab, value });
+		this.#streamed(tab, value);
+	}
+
+	/**
+	 * Keeps what the end `tab` said of its stream. A `waiting` is kept until that end's lock is let
+	 * go: then it has said something else, or closed.
+	 */
+	#streamed(tab: string, value: Streaming) {
+		if (!this.#streamsListener) return;
+		const said = { value };
+		if (value === 'none') this.#streams.delete(tab);
+		else this.#streams.set(tab, said);
+		if (value === 'waiting')
+			void navigator.locks.request(tab, () => {
+				if (this.#streams.get(tab) !== said) return;
+				this.#streams.delete(tab);
+				this.#tellStreams();
+			});
+		this.#tellStreams();
+	}
+
+	/** Tells the listener what every end's player comes to, if that changed. */
+	#tellStreams() {
+		const values = [...this.#streams.values()].map((said) => said.value);
+		const value = values.includes('waiting')
+			? 'waiting'
+			: values.includes('playing')
+				? 'playing'
+				: 'none';
+		if (value === this.#streamsValue) return;
+		this.#streamsValue = value;
+		this.#streamsListener?.(value);
 	}
 
 	/** Posts `message` on `channel`, with the protocol. */
@@ -309,8 +402,13 @@ export class CatalogRouter {
 			for (const listener of this.#listeners) listener(wire.library, wire.kinds);
 		} else if (wire.type === 'turn') {
 			this.#turns?.(wire.kind);
+		} else if (wire.type === 'streaming') {
+			this.#streamed(wire.tab, wire.value);
 		} else if (wire.type === 'owner' && !this.#handler) {
 			for (const id of this.#pending.keys()) this.#send(id);
+			// A new owner may not have heard this end's stream: it is told again.
+			if (this.#streaming !== 'none')
+				this.#post(this.#channel, { type: 'streaming', tab: this.#tab, value: this.#streaming });
 		}
 	}
 }

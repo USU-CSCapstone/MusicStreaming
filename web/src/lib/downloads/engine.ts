@@ -5,6 +5,8 @@
 // it; it looks each library's file up again at every call, so a snapshot swapped in mid-file
 // finishes the row on the new connection. Only a row's own failure backs that row off: anything a
 // proxy, the network or the device can cause pauses the whole queue and leaves the row as it was.
+// Its requests go at low priority, and none is made while a tab's player waits on a stream (A11):
+// a download never costs a listener their stream.
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { Pause, PauseReason, Progress } from '$lib/catalog/protocol';
@@ -123,14 +125,23 @@ export type Host = {
 	 * answered does not close it (D52).
 	 */
 	deletable(id: string, unpinned: boolean): boolean;
-	/** Fetches an API path as the sync does, refusing an answer that names another account. */
-	get(path: string, headers?: Record<string, string>): Promise<Response>;
+	/**
+	 * Fetches an API path as the sync does, at low priority, refusing an answer that names another
+	 * account; `signal` replaces the sync's own, so it must abort when the sync closes.
+	 */
+	get(
+		path: string,
+		headers: Record<string, string> | undefined,
+		signal: AbortSignal
+	): Promise<Response>;
 	/** Whether `error` is the sync's finding that the server could not be reached. */
 	unreachable(error: unknown): boolean;
 	/** Aborted when the sync closes. */
 	signal: AbortSignal;
 	/** Whether the network may be there and the device is not working offline. */
 	online(): boolean;
+	/** Whether a tab's player waits on a stream, which the queue pauses for (A11). */
+	waiting(): boolean;
 	/** The user's budget for the downloads on this device, in bytes, or null for none. */
 	budget(): number | null;
 	/** Waits `ms`, or less if closed. */
@@ -190,10 +201,35 @@ export class Engine {
 	#artAt = new Map<string, number>();
 	/** When progress was last told, in ms of `performance.now()`. */
 	#told = -Infinity;
+	/**
+	 * What every request goes out under: aborted when the sync closes and when a player starts to
+	 * wait on a stream (A11), then made anew once none waits.
+	 */
+	#requests = new AbortController();
 
 	/** An engine over what `host` gives it; it does nothing until [`run`](#run). */
 	constructor(host: Host) {
 		this.#host = host;
+		host.signal.addEventListener('abort', () => this.#requests.abort(), { once: true });
+	}
+
+	/**
+	 * Cuts the requests under way once a player waits on a stream, a file's bytes kept for later,
+	 * and lets requests go again once none waits; the sync then runs the queue again (A11).
+	 */
+	streaming() {
+		const host = this.#host;
+		if (host.waiting()) this.#requests.abort();
+		else if (this.#requests.signal.aborted && !host.signal.aborted)
+			this.#requests = new AbortController();
+	}
+
+	/**
+	 * Whether the queue stops before its next request: the sync closed, or a player waits on a
+	 * stream, which the next run after it plays goes on from (A11).
+	 */
+	#yielding() {
+		return this.#host.signal.aborted || this.#host.waiting();
 	}
 
 	/** Notes that an unpin was asked of library `id`, whose files then go with writes unanswered. */
@@ -320,10 +356,14 @@ export class Engine {
 	async #fetch(): Promise<Stop | undefined> {
 		const host = this.#host;
 		if (!host.online()) return { reason: 'offline' };
+		// Nothing the page is told of: the wait for a stream is over in moments.
+		if (this.#yielding()) return {};
+		const signal = this.#requests.signal;
 		let key: KeyRecord;
 		try {
-			key = (await loadKey(host.user, () => this.#fetchKey()))!;
+			key = (await loadKey(host.user, () => this.#fetchKey(signal)))!;
 		} catch (error) {
+			if (signal.aborted) return {};
 			if (host.unreachable(error)) return { reason: 'offline' };
 			if (error instanceof KeyRefused) return { reason: 'server' };
 			throw error;
@@ -349,6 +389,8 @@ export class Engine {
 				const art = await this.#art(id, key);
 				if (typeof art === 'object') return art;
 				if (host.signal.aborted) return undefined;
+				// A stream's wait cut the art: give the worker back, or the pass spins until it ends.
+				if (host.waiting()) return {};
 				fetched = art || fetched;
 				const track = (await host.catalog(id))?.next(now, 1)[0];
 				if (track !== undefined) {
@@ -397,8 +439,13 @@ export class Engine {
 		if (!catalog.keyCheck()) catalog.setKeyCheck(key.check);
 		let wait = EXTRAS_BACKOFF_MS;
 		let items: TrackExtrasList['items'];
+		const signal = this.#requests.signal;
 		try {
-			const response = await host.get(`/libraries/${id}/track-extras?ids=${tracks.join(',')}`);
+			const response = await host.get(
+				`/libraries/${id}/track-extras?ids=${tracks.join(',')}`,
+				undefined,
+				signal
+			);
 			if (response.status !== 200) {
 				void response.body?.cancel();
 				if (response.status >= 500) wait = retryAfterMs(response, wait) || wait;
@@ -407,7 +454,8 @@ export class Engine {
 			({ items } = (await response.json()) as TrackExtrasList);
 			if (!Array.isArray(items)) throw new Error('the answer is not a page of extras');
 		} catch {
-			if (!host.signal.aborted) this.#extrasAt.set(id, Date.now() + wait);
+			// One cut short by a close or a stream waiting is asked for again at once after it.
+			if (!signal.aborted) this.#extrasAt.set(id, Date.now() + wait);
 			return false;
 		}
 		const answered = new Map(items.map((item) => [item.trackId, item]));
@@ -467,7 +515,7 @@ export class Engine {
 		if (due.length && !catalog.keyCheck()) catalog.setKeyCheck(key.check);
 		let stored = false;
 		for (const image of due) {
-			if (backedOff()) break;
+			if (backedOff() || this.#yielding()) break;
 			const full = await this.#room(ART_ROOM);
 			if (full) return full;
 			pending.delete(image);
@@ -498,6 +546,7 @@ export class Engine {
 	async #image(library: string, image: string, key: KeyRecord): Promise<boolean | Stop> {
 		const host = this.#host;
 		const root = (await host.audio()).root;
+		const signal = this.#requests.signal;
 		/** Backs off the image alone where `missing`, else the library's art for `wait` ms. */
 		const failed = async (missing: boolean, wait = ART_BACKOFF_MS) => {
 			await removeArt(root, host.user, library, image).catch(() => {});
@@ -516,10 +565,13 @@ export class Engine {
 			let response: Response;
 			try {
 				response = await host.get(
-					`/libraries/${library}/images/${encodeURIComponent(image)}?size=${size}`
+					`/libraries/${library}/images/${encodeURIComponent(image)}?size=${size}`,
+					undefined,
+					signal
 				);
 			} catch (error) {
-				if (host.signal.aborted) return false;
+				// Cut short: the image is due again, and nothing backs off.
+				if (signal.aborted) return {};
 				if (host.unreachable(error)) return { reason: 'offline' };
 				throw error;
 			}
@@ -541,7 +593,7 @@ export class Engine {
 					key
 				);
 			} catch (error) {
-				if (host.signal.aborted) return false;
+				if (signal.aborted) return {};
 				return failed(error instanceof RangeError);
 			}
 			if (wrote === 'full') {
@@ -602,9 +654,12 @@ export class Engine {
 		return true;
 	}
 
-	/** The account's key from the server, base64; throws `KeyRefused` for any answer but `200`. */
-	async #fetchKey() {
-		const response = await this.#host.get('/me/download-key');
+	/**
+	 * The account's key from the server, base64, fetched under `signal`; throws `KeyRefused` for any
+	 * answer but `200`.
+	 */
+	async #fetchKey(signal: AbortSignal) {
+		const response = await this.#host.get('/me/download-key', undefined, signal);
 		if (response.status !== 200) {
 			void response.body?.cancel();
 			throw new KeyRefused(`the server answered ${response.status}`);
@@ -857,6 +912,9 @@ export class Engine {
 	 */
 	async #file(library: string, track: string, key: KeyRecord): Promise<Stop | undefined> {
 		const host = this.#host;
+		// A player began to wait while the room was checked.
+		if (this.#yielding()) return {};
+		const signal = this.#requests.signal;
 		const catalog = await host.catalog(library);
 		if (!catalog) return undefined;
 		const recorded = this.#recorded(catalog, track);
@@ -888,8 +946,8 @@ export class Engine {
 						etag: etag ?? undefined,
 						total: total ?? undefined,
 						key,
-						signal: host.signal,
-						get: async (url, headers) => (answered = await host.get(url, headers)),
+						signal,
+						get: async (url, headers) => (answered = await host.get(url, headers, signal)),
 						onBegin: async (begun) =>
 							(await host.catalog(library))?.began(track, begun.etag, begun.total),
 						onProgress: (held) => {
@@ -900,6 +958,8 @@ export class Engine {
 				);
 			} catch (error) {
 				if (host.signal.aborted) return undefined;
+				// Cut short for a stream that waits: the bytes held go on at the next run.
+				if (signal.aborted) return this.#requeue(library, {});
 				return this.#failed(library, track, error, answered);
 			}
 			if (result === 'restarted') {
