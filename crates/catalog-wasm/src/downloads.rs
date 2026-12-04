@@ -71,55 +71,24 @@ impl Catalog {
 }
 
 /// The lyrics and waveform bodies a track holds, sealed as they were stored.
-#[wasm_bindgen]
+#[wasm_bindgen(getter_with_clone)]
 pub struct HeldExtras {
-    lyrics: Vec<u8>,
-    waveform: Vec<u8>,
-}
-
-#[wasm_bindgen]
-impl HeldExtras {
     /// The sealed lyrics body, empty where the server had none.
-    #[wasm_bindgen(getter)]
-    pub fn lyrics(&self) -> Vec<u8> {
-        self.lyrics.clone()
-    }
-
+    pub lyrics: Vec<u8>,
     /// The sealed waveform body, empty where the server had none.
-    #[wasm_bindgen(getter)]
-    pub fn waveform(&self) -> Vec<u8> {
-        self.waveform.clone()
-    }
+    pub waveform: Vec<u8>,
 }
 
 /// A page of held lyrics bodies: the tracks, the length of each body, and the bodies one after
 /// another.
-#[wasm_bindgen]
+#[wasm_bindgen(getter_with_clone)]
 pub struct LyricsPage {
-    tracks: Vec<String>,
-    lengths: Vec<u32>,
-    bodies: Vec<u8>,
-}
-
-#[wasm_bindgen]
-impl LyricsPage {
     /// The tracks, as decimal IDs.
-    #[wasm_bindgen(getter)]
-    pub fn tracks(&self) -> Vec<String> {
-        self.tracks.clone()
-    }
-
+    pub tracks: Vec<String>,
     /// The length of each body, in bytes.
-    #[wasm_bindgen(getter)]
-    pub fn lengths(&self) -> Vec<u32> {
-        self.lengths.clone()
-    }
-
+    pub lengths: Vec<u32>,
     /// The bodies, one after another.
-    #[wasm_bindgen(getter)]
-    pub fn bodies(&self) -> Vec<u8> {
-        self.bodies.clone()
-    }
+    pub bodies: Vec<u8>,
 }
 
 #[wasm_bindgen]
