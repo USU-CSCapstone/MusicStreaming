@@ -566,7 +566,7 @@ export class CatalogSync {
 	 * engine again once none does (A11).
 	 */
 	streamingChanged() {
-		this.#engine.streaming();
+		this.#engine.streamingChanged();
 		if (!this.#waiting()) this.#download();
 	}
 
