@@ -17,12 +17,13 @@ import {
 } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
-import { Engine, retryAfterMs, slice } from '$lib/downloads/engine';
+import { Engine, retryAfterMs } from '$lib/downloads/engine';
 import { readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { ALL, collect, told, type Kind } from './kinds';
 import type { LibraryState, Progress } from './protocol';
+import { slice } from './slice';
 
 /** The page size asked of both feeds: the API's largest. */
 const PAGE = 1000;
