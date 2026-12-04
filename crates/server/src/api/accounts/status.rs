@@ -25,9 +25,11 @@ pub struct StatusChange {
 }
 
 /// `adminSetUserStatus`: suspends or restores the account and answers it. Suspending signs out
-/// every device, clears its reset link and revokes its pending invites in the same write, then
-/// closes its realtime connections; restoring only lets it sign in again, so no earlier session
-/// returns. Each is recorded; setting the status it already has changes nothing.
+/// every device as a password change does (`credentials_changed`, so a device keeps its
+/// downloads and nothing tells it of a suspension), clears its reset link and revokes its
+/// pending invites in the same write, then closes its realtime connections; restoring only lets
+/// it sign in again, so no earlier session returns. Each is recorded; setting the status it
+/// already has changes nothing.
 pub async fn set(
     State(db): State<Arc<Database>>,
     State(hub): State<Arc<Hub>>,
@@ -51,7 +53,7 @@ pub async fn set(
                             tx,
                             target,
                             Which::All { keep: None },
-                            Revoked::LoggedOut,
+                            Revoked::CredentialsChanged,
                         )?;
                         invites::revoke_pending_of(tx, target, now_ms())?;
                         audit::record(tx, Action::Suspended, Some(actor), target)?;
@@ -69,7 +71,7 @@ pub async fn set(
             })
             .await?;
         if suspended {
-            hub.revoke_all(target, Revoked::LoggedOut);
+            hub.revoke_all(target, Revoked::CredentialsChanged);
         }
         Ok(account)
     })

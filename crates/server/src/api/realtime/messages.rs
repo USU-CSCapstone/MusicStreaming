@@ -104,7 +104,8 @@ pub enum ServerMessage {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Revoked {
-    /// The account's credentials changed: the device keeps its downloads.
+    /// The account's credentials changed, or it was suspended (a device cannot tell which): the
+    /// device keeps its downloads.
     CredentialsChanged,
     /// Signed out: the device removes its downloads.
     LoggedOut,
