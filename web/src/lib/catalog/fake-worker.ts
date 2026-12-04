@@ -46,7 +46,7 @@ export class Harness {
 	private log = new Map<string, Call[]>();
 	/** How many calls each `applyCalls` since the last reset was given. */
 	applyBatches: number[] = [];
-	/** The calls to a sidecar's `sweep`, `reconcile` and `followPins` since the last reset. */
+	/** The calls to a sidecar's `sweep`, `reconcile`, `followPins` and `scope*` since the last reset. */
 	sidecarCalls: string[] = [];
 	/** How many sweep slices since the last reset ran on a file part-way through a library apply. */
 	sweptApplying = 0;
@@ -165,7 +165,7 @@ export class Harness {
 		void this.#sync!.close();
 	}
 
-	/** The calls to a sidecar's `sweep`, `reconcile` and `followPins`, in order. */
+	/** The calls to a sidecar's `sweep`, `reconcile`, `followPins` and `scope*`, in order. */
 	sidecarWork() {
 		return this.sidecarCalls;
 	}
@@ -844,8 +844,9 @@ Catalog.prototype.attachDownloads = function (name) {
 	}
 };
 
-// The harness notes the calls that recompute a sidecar's downloads, and the gate at each sweep.
-const { sweep, reconcile, followPins } = Catalog.prototype;
+// The harness notes the calls that recompute a sidecar's downloads or mark their scope, and the gate
+// at each sweep.
+const { sweep, reconcile, followPins, scopeMark, scopeReconcile } = Catalog.prototype;
 Catalog.prototype.sweep = function (library, from, limit, unwantedAt) {
 	harness.sidecarCalls.push('sweep');
 	harness.noteGate();
@@ -863,6 +864,14 @@ Catalog.prototype.reconcile = function (limit, now) {
 Catalog.prototype.followPins = function (settled, now) {
 	harness.sidecarCalls.push('followPins');
 	return followPins.call(this, settled, now);
+};
+Catalog.prototype.scopeMark = function () {
+	harness.sidecarCalls.push('scopeMark');
+	return scopeMark.call(this);
+};
+Catalog.prototype.scopeReconcile = function (limit) {
+	harness.sidecarCalls.push('scopeReconcile');
+	return scopeReconcile.call(this, limit);
 };
 
 // The harness notes how many of the device's own writes each transaction makes.

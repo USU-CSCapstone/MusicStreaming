@@ -2890,3 +2890,234 @@ describe('downloads through the library feed', () => {
 		});
 	});
 });
+
+describe('downloads through the account side', () => {
+	/** When the writes were made, which a replay makes them at again. */
+	const at = 1_700_000_000_000;
+	/** A removal of Quiet's first item, track 1003, made on its version 1. */
+	const removal = {
+		id: 'm1/0',
+		name: 'editPlaylist',
+		args: { playlistId: '502', baseVersion: 1, ops: [{ op: 'remove', positions: [0] }] },
+		at
+	};
+	/** A deletion of Quiet, named `id`. */
+	const deletion = (id: string) => ({
+		id,
+		name: 'deletePlaylist',
+		args: { playlistId: '502' },
+		at
+	});
+	/** A like of track 1001, which is not in Quiet. */
+	const like = { id: 'm3/0', name: 'like', args: { trackId: '1001', likedId: '9001' }, at };
+	/** The account's recent search 601 again, a change to no playlist and no hide. */
+	const search = playlists.find((change) => change.kind === 'recentSearch')!;
+	/** Quiet's one track the account sees, which pinning Quiet wants: the other is hidden. */
+	const TRACK = '1003';
+	/** Whether the device wants `TRACK`: 0 too where an unwanted row holding nothing is gone. */
+	const wanted = async () => (await h.downloadRows('1'))[TRACK]?.wanted ?? 0;
+	/** The IDs of Quiet's tracks as the device lists them. */
+	const quiet = async () =>
+		(
+			(await h.query('1', 'listPlaylistItems', { playlistId: '502', limit: 100 })) as {
+				items: { track?: { id: string } }[];
+			}
+		).items.map((item) => item.track?.id);
+
+	/** Serves `changes` after the account feed's head, moving it on, and has the device pull them. */
+	let head = accountHead;
+	async function account(...changes: Record<string, unknown>[]) {
+		const stamped = changes.map((change, i) => ({ ...change, position: head + 1 + i }));
+		head += changes.length;
+		await h.api.setAccount(stamped as typeof playlists, head);
+		await h.message({ type: 'accountChanged', position: head });
+		await h.idle();
+	}
+	/** Starts library 1 with Quiet pinned. */
+	async function pinned() {
+		head = accountHead;
+		await started('1');
+		await h.pin('1', 'playlist', '502');
+		expect(await wanted()).toBe(1);
+	}
+
+	it('an account-feed page that removes an item from a pinned playlist un-wants its track', async () => {
+		await pinned();
+		await account({ op: 'delete', kind: 'playlistItem', id: '502', key: 100 });
+		expect(await quiet()).not.toContain(TRACK);
+		expect(await wanted()).toBe(0);
+	});
+
+	it('an account-feed page that hides a track of a pinned playlist un-wants it', async () => {
+		await pinned();
+		await account({
+			op: 'upsert',
+			kind: 'hiddenTrack',
+			id: TRACK,
+			rows: {
+				hidden_tracks: [{ hidden_at: 30, library_id: '1', track_id: TRACK, user_id: '1' }]
+			}
+		});
+		expect(await wanted()).toBe(0);
+	});
+
+	it('an account-feed page that deletes a pinned playlist gives its pin up, said once', async () => {
+		await pinned();
+		await account({ op: 'delete', kind: 'playlist', id: '502' });
+		expect(await wanted()).toBe(0);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 1 });
+		expect(await h.gonePins()).toEqual([{ library: '1', kind: 'playlist', id: '502' }]);
+	});
+
+	it('an account-feed page staged by a worker closed before applying it un-wants its track once applied after a restart', async () => {
+		await pinned();
+		// One change a page, so the removal is staged while the page after it is still asked for.
+		await h.api.setPageSize(1);
+		await h.api.hold(`/me/changes?after=${accountHead + 1}&`);
+		const pulled = account({ op: 'delete', kind: 'playlistItem', id: '502', key: 100 }, search);
+		while (!(await h.api.holding())) await new Promise((resolve) => setTimeout(resolve));
+		await h.stop();
+		await pulled;
+		const asked = (await h.api.asked('/me/changes')).length;
+
+		await h.start();
+		await h.idle();
+		// The removal was staged: the next worker asks only after it.
+		expect((await h.api.asked('/me/changes')).slice(asked)).toEqual([
+			`/me/changes?after=${accountHead + 1}&epoch=1&limit=1000`
+		]);
+		expect(await h.cursor('1', 'account')).toBe(accountHead + 2);
+		expect(await quiet()).not.toContain(TRACK);
+		expect(await wanted()).toBe(0);
+	});
+
+	it('an account-feed page un-wants the track it removes through the rewind and replay of a write of the device’s own', async () => {
+		await pinned();
+		await h.setLog('1', [like]);
+		await h.mutate('1', [like]);
+		await account({ op: 'delete', kind: 'playlistItem', id: '502', key: 100 });
+
+		expect(await wanted()).toBe(0);
+		expect(
+			((await h.query('1', 'getTrack', { trackId: '1001' })) as { liked: boolean }).liked
+		).toBe(true);
+		expect(await h.applied('1')).toBe(1);
+	});
+
+	it('an account-feed page of no playlist wants again the track of a removal it takes back, which left the log unsent', async () => {
+		await pinned();
+		await h.setLog('1', [removal]);
+		await h.mutate('1', [removal]);
+		expect(await wanted()).toBe(0);
+		// Refused: it leaves the log, and the page comes before the rebase.
+		await h.setLog('1', []);
+		await account(search);
+
+		expect(await quiet()).toContain(TRACK);
+		expect(await wanted()).toBe(1);
+	});
+
+	it('an account-feed page of no playlist un-wants the track of a removal the log holds and the file did not', async () => {
+		await pinned();
+		// Made in a tab with no worker.
+		await h.setLog('1', [removal]);
+		await account(search);
+
+		expect(await quiet()).not.toContain(TRACK);
+		expect(await wanted()).toBe(0);
+	});
+
+	it('a write that removes an item un-wants its track and closes the gate, and the rebase that takes it back wants it again and opens it', async () => {
+		await pinned();
+		await h.setLog('1', [removal]);
+		await h.mutate('1', [removal]);
+		expect(await wanted()).toBe(0);
+		expect(await h.deletable('1')).toBe(false);
+
+		await h.setLog('1', []);
+		await h.rebase('1');
+		expect(await quiet()).toContain(TRACK);
+		expect(await wanted()).toBe(1);
+		expect(await h.deletable('1')).toBe(true);
+	});
+
+	it('a write that removes an item un-wants its track when a rebase posted beside it rewinds across slices', async () => {
+		await pinned();
+		const searches = Array.from({ length: 60 }, (_, i) => ({
+			id: `s${i}/0`,
+			name: 'recordSearch',
+			args: { id: String(9200 + i), query: `q${i}` },
+			at
+		}));
+		const calls = [...searches, removal];
+		await h.setLog('1', calls);
+		await Promise.all([h.mutate('1', calls), h.rebase('1')]);
+		await h.idle();
+		expect(await h.applied('1')).toBe(61);
+		expect(await quiet()).not.toContain(TRACK);
+		expect(await wanted()).toBe(0);
+	});
+
+	it('a recorded search, a page of searches and a player-state message take no scope, and a like does', async () => {
+		await pinned();
+		const scopes = async () =>
+			(await h.sidecarWork()).filter((name) => name === 'scopeMark' || name === 'scopeReconcile');
+		await account(search);
+		await h.message({ type: 'player', state: {} });
+		const recorded = { id: 'm9/0', name: 'recordSearch', args: { id: '9101', query: 'Help' }, at };
+		await h.mutate('1', [recorded]);
+		expect(await scopes()).toEqual([]);
+
+		await h.mutate('1', [like]);
+		expect(await scopes()).toEqual(['scopeMark', 'scopeReconcile']);
+	});
+
+	it('the device’s own deletion of a pinned playlist keeps the pin while unanswered, an Undo brings the playlist back with its pin, and only its answer and the rebase after give the pin up', async () => {
+		await pinned();
+		const first = deletion('m2/0');
+		await h.setLog('1', [first]);
+		await h.mutate('1', [first]);
+		await expect(quiet()).rejects.toThrow('no such playlist');
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 0 });
+		expect(await h.deletable('1')).toBe(false);
+
+		// Undone: it leaves the log unsent.
+		await h.setLog('1', []);
+		await h.rebase('1');
+		expect(await quiet()).toContain(TRACK);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 0 });
+		expect(await wanted()).toBe(1);
+
+		const second = deletion('m4/0');
+		await h.setLog('1', [second]);
+		await h.mutate('1', [second]);
+		await h.answered('1', [second]);
+		await h.setLog('1', []);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 0 });
+		expect(await h.gonePins()).toEqual([]);
+		await h.rebase('1');
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 1 });
+		expect(await h.gonePins()).toEqual([{ library: '1', kind: 'playlist', id: '502' }]);
+	});
+
+	it('keeps the gate closed after a refused deletion leaves the log, through a catch-up, until the rebase that takes it back, which costs nothing', async () => {
+		await pinned();
+		await h.sql('1', `UPDATE dl.downloads SET state = 'done', bytes = 10, audio_rev = 0`);
+		const refused = deletion('m2/0');
+		await h.setLog('1', [refused]);
+		await h.mutate('1', [refused]);
+		// Refused: it leaves the log, and the rebase is held while a library catch-up runs.
+		await h.setLog('1', []);
+		expect(await h.deletable('1')).toBe(false);
+		await grown();
+		expect(await h.deletable('1')).toBe(false);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 0 });
+		expect(await h.gonePins()).toEqual([]);
+
+		await h.rebase('1');
+		expect(await h.deletable('1')).toBe(true);
+		expect(await h.pins('1')).toEqual({ 'playlist:502': 0 });
+		expect(await h.gonePins()).toEqual([]);
+		expect((await h.downloadRows('1'))[TRACK]).toEqual({ wanted: 1, state: 'done', bytes: 10 });
+	});
+});
