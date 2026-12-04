@@ -486,11 +486,19 @@ export class CatalogClient {
 	 * changed credentials (a password change, a reset, a suspension), the downloads stay for the
 	 * account to come back to, unreadable without the key, with the device's ID for its next login.
 	 * Otherwise they go too. A second sign-out of a session already ended removes nothing the first
-	 * kept. See [`#wipe`](#wipe). Resolves whether it is whole.
+	 * kept. A tab that hears the end of its own account's session once another account owns the
+	 * device only leaves the catalog: that account took the device, and what was left of this one's
+	 * went with it. See [`#wipe`](#wipe). Resolves whether it is whole.
 	 */
 	signOut(chosen = false, reason?: Revoked): Promise<boolean> {
+		const user = owner();
+		// A tab with no account of its own, as the login page's, heard the owner's session end.
+		if (!chosen && user && this.#user && user !== this.#user) {
+			this.disconnect();
+			return Promise.resolve(true);
+		}
 		const kept = !chosen && (reason === undefined || reason === 'credentials_changed');
-		if (owner()) return this.#wipe(kept ? 'keep' : 'all', chosen);
+		if (user) return this.#wipe(kept ? 'keep' : 'all', chosen);
 		return this.#wipe(chosen ? 'all' : (wipeOwed() ?? 'keep'), chosen);
 	}
 

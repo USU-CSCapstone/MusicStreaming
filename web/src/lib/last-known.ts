@@ -53,8 +53,6 @@ export const WIPE_OWED = 'jewelcase-wipe-owed';
  * audio, art and sidecars of a sign-out that keeps the downloads, unreadable once the key is gone.
  */
 export type WipeMode = 'all' | 'keep';
-/** Every mode a marker may hold. */
-const WIPE_MODES: readonly string[] = ['all', 'keep'] satisfies WipeMode[];
 
 /**
  * The JSON kept under `key`; nothing, where there is none or the browser has no storage to read.
@@ -204,7 +202,7 @@ export function wipeOwed(): WipeMode | null {
 	try {
 		const mode = localStorage.getItem(WIPE_OWED);
 		if (mode === null) return null;
-		return WIPE_MODES.includes(mode) ? (mode as WipeMode) : 'keep';
+		return mode === 'all' ? 'all' : 'keep';
 	} catch {
 		return null;
 	}

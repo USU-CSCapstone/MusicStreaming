@@ -2245,6 +2245,90 @@ describe('a wipe owed', () => {
 		expect(await harness('files')).toEqual([]);
 		expect(await harness('opfs')).toEqual([]);
 	});
+
+	it.each(['logged_out', 'credentials_changed'] as const)(
+		'heard by a tab of an account the device no longer belongs to, ended as %s, deletes nothing of the account that owns it and marks nothing',
+		async (reason) => {
+			await harness('run', 'lib-2-1.db', ['CREATE TABLE t (a)']);
+			await harness('run', 'dl-2-1.db', ['CREATE TABLE t (a)']);
+			await harness('putFile', path('2', '1', '81'));
+			await harness('putFile', artPath('2', '1', 'k', 256));
+			const files = await harness('files');
+			const held = await harness('opfs');
+			expect(held).toHaveLength(2);
+			await leave('2');
+			await loadKey('2', async () => btoa(String.fromCharCode(...new Uint8Array(32))));
+			claim('2');
+			// A logout after takes account 2's files away, for the specs that follow.
+			onTestFinished(async () => {
+				claim('2');
+				await new CatalogClient(undefined, `catalog-test-real-${Math.random()}`).signOut(true);
+			});
+
+			// A tab of account 1 that missed its sign-out, as a frozen page does, hears it late.
+			const stale = new CatalogClient(undefined, `catalog-test-real-${Math.random()}`);
+			stale.preconnect('1');
+			expect(await stale.signOut(false, reason)).toBe(true);
+			expect(await harness('files')).toEqual(files);
+			expect(await harness('opfs')).toEqual(held);
+			expect(await left('2')).toEqual({ log: true, images: true, lists: true });
+			expect(await loadKey('2')).not.toBeNull();
+			expect(owed()).toBeNull();
+			expect(localStorage.getItem('jewelcase-owner')).toBe('2');
+		}
+	);
+
+	it('heard by a tab of an account the device no longer belongs to leaves the owner’s worker and lock alone', async () => {
+		claim('2');
+		const b = browser();
+		const owner = b.tab('owner');
+		owner.client.connect(b.realtime, '2');
+		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		const stale = b.tab('stale');
+		stale.client.preconnect('1');
+		for (const reason of ['logged_out', 'credentials_changed'] as const)
+			expect(await stale.client.signOut(false, reason)).toBe(true);
+		await flush(b.name);
+		expect(types(owner.workers[0])).not.toContain('signOut');
+		expect(owner.workers[0].terminated).toBe(false);
+		expect(stale.workers).toHaveLength(0);
+		const held = (await navigator.locks.query()).held?.filter((lock) => lock.name === b.name);
+		expect(held).toHaveLength(1);
+		owner.client.disconnect();
+	});
+
+	it('chosen in a tab of another account wipes the account that owns the device, as signing in as someone else does', async () => {
+		claim('2');
+		await leave('2');
+		const { client, workers } = browser().tab('a');
+		client.preconnect('1');
+		expect(await client.signOut(true)).toBe(true);
+		expect(types(workers[0])).toContain('signOut');
+		expect(await left('2')).toEqual(nothing);
+		expect(localStorage.getItem('jewelcase-owner')).toBeNull();
+	});
+
+	it('heard by a tab when no account owns the device wipes it', async () => {
+		await leave('1');
+		const { client, workers } = browser().tab('a');
+		client.preconnect('1');
+		expect(await client.signOut(false, 'logged_out')).toBe(true);
+		expect(types(workers[0])).toContain('signOut');
+		expect(await left('1')).toEqual(nothing);
+	});
+
+	it('heard by a tab of the account that owns the device wipes it', async () => {
+		claim('1');
+		await leave('1');
+		const { client, workers } = browser().tab('a');
+		client.preconnect('1');
+		const out = client.signOut(false, 'logged_out');
+		expect(owed()).toBe('all');
+		expect(await out).toBe(true);
+		expect(types(workers.at(-1)!)).toContain('signOut');
+		expect(await left('1')).toEqual(nothing);
+		expect(localStorage.getItem('jewelcase-owner')).toBeNull();
+	});
 });
 
 describe('the downloads at a sign-out', () => {
@@ -2434,6 +2518,26 @@ describe('the downloads at a sign-out', () => {
 		navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
 		await vi.waitFor(() => expect(postMessage).toHaveBeenCalled());
 		expect(postMessage).toHaveBeenCalledWith({ type: 'user', user: null });
+	});
+
+	it('leaves a tab that missed the sign-out telling the service worker nothing once another account owns the device', async () => {
+		const postMessage = vi.fn();
+		const spy = vi
+			.spyOn(navigator.serviceWorker, 'getRegistration')
+			.mockResolvedValue({ active: { postMessage } } as never);
+		onTestFinished(() => spy.mockRestore());
+		claim('1');
+		await tellServiceWorker('1', ['5']);
+		// Another tab signs out, which this one does not hear, and another account signs in.
+		forget();
+		claim('2');
+		onTestFinished(() => forget());
+		postMessage.mockClear();
+		navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+		// A message sent would be posted after this registration is read.
+		await navigator.serviceWorker.getRegistration();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(postMessage).not.toHaveBeenCalled();
 	});
 
 	afterEach(() => forgetKeys());
