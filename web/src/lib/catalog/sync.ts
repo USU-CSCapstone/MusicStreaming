@@ -143,8 +143,8 @@ const FILE = /^lib-(\d+)-(\d+)\.db(-journal)?$/;
  * downloads and outlives every generation of the library's file; its journal adds `-journal`.
  */
 const SIDECAR = (user: string, library: string) => `dl-${user}-${library}.db`;
-/** Matches a `SIDECAR` name or its journal's, giving its user. */
-const SIDECARS = /^dl-(\d+)-\d+\.db(-journal)?$/;
+/** Matches a `SIDECAR` name or its journal's, giving its user and its library. */
+const SIDECARS = /^dl-(\d+)-(\d+)\.db(-journal)?$/;
 /** The name a sweep of library `id`'s downloads runs under ([`#run`](#run)). */
 const SWEEP = (id: string) => `dl:${id}`;
 /** The name the download engine runs under. */
@@ -995,14 +995,27 @@ export class CatalogSync {
 	/**
 	 * The account's pull: the library list, then each file's playlists. A library the account
 	 * gained is bootstrapped in the background, so the others' catch-ups do not wait for it.
-	 * Nothing is read while the session is another account's, as in a tab thawed after a
-	 * sign-in elsewhere ([`#get`](#get)).
+	 * Whatever the device holds of a library the list leaves out is deleted, unless another pull
+	 * is asked for first, whose list decides instead. Nothing is read while the session is another
+	 * account's, as in a tab thawed after a sign-in elsewhere ([`#get`](#get)).
 	 */
 	async #pullAccount() {
 		const listed = new Set(
 			(await this.#json<{ items: { id: string }[] }>('/libraries')).items.map(({ id }) => id)
 		);
-		for (const id of [...this.catalogs.keys()]) if (!listed.has(id)) await this.#lose(id);
+		// Each library the device holds anything of, a sidecar and files a sign-out kept without the
+		// library's file included.
+		const held = new Set(this.catalogs.keys());
+		for (const name of await this.#names()) {
+			const sidecar = SIDECARS.exec(name);
+			if (sidecar?.[1] === this.#user) held.add(sidecar[2]);
+		}
+		for (const id of await (await this.#files()).libraries(this.#user)) held.add(id);
+		for (const id of held) {
+			// A pull asked for meanwhile reads the list again, which may name the library again.
+			if (this.#runs.get(ACCOUNT)?.again) break;
+			if (!listed.has(id)) await this.#lose(id);
+		}
 		// One still being written cannot be deleted; its next request is refused and deletes it.
 		await this.#clearDownloads((id) => listed.has(id)).catch(() => {});
 		// What was said of the room of a library the account no longer reaches goes too, file or not.
@@ -1779,14 +1792,24 @@ export class CatalogSync {
 	}
 
 	/**
-	 * Deletes a library the account no longer reaches, its sidecar with it, and tells `lost` so what
-	 * else is kept for it goes too.
+	 * Deletes a library the account no longer reaches, its sidecar, audio and art with it, and tells
+	 * `lost` so what else is kept for it goes too.
 	 */
 	async #lose(id: string) {
 		await this.#discard(id);
 		const sidecar = SIDECAR(this.#user, id);
 		await this.#remove(sidecar);
 		await this.#remove(`${sidecar}-journal`);
+		const files = await this.#files();
+		await files.removeLibrary(this.#user, id).catch(() => {
+			// A file the engine is still writing cannot be deleted: the library's files go once the
+			// engine's run is over, unless the library is back by then.
+			void (this.#runs.get(ENGINE)?.done ?? Promise.resolve())
+				.then(async () => {
+					if (!this.#closed && !this.catalogs.has(id)) await files.removeLibrary(this.#user, id);
+				})
+				.catch(() => {});
+		});
 		await this.#lost(id);
 	}
 
