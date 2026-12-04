@@ -610,6 +610,31 @@ fn a_deletion_cut_short_is_finished_by_the_next_sweep() {
     assert_eq!(rows(&db, GONE), others);
 }
 
+/// A suspended account, whose devices a suspension signed out and kept, that is then deleted
+/// leaves no device row once the whole sweep has run.
+#[test]
+fn a_suspended_then_deleted_account_leaves_no_device_row() {
+    let (_temp, db) = open();
+    db.write_blocking(|tx| {
+        tx.execute("UPDATE users SET status = 'suspended' WHERE id = ?1", [GONE])?;
+        tx.execute(
+            "UPDATE devices SET revoked_reason = 'credentials_changed' WHERE user_id = ?1",
+            [GONE],
+        )
+    })
+    .unwrap();
+    let devices = "SELECT count(*) FROM devices WHERE user_id = 2";
+    assert_eq!(value(&db, devices), 3);
+    testing::sweep(&db, NOW);
+    assert_eq!(value(&db, devices), 3, "a suspended account is not swept");
+
+    mark(&db, GONE);
+    testing::sweep(&db, NOW);
+
+    assert_eq!(value(&db, devices), 0);
+    assert_eq!(value(&db, "SELECT count(*) FROM devices WHERE user_id = 3"), 3);
+}
+
 /// The task changes nothing of an account that is active or suspended, or of one that does not
 /// exist.
 #[test]
