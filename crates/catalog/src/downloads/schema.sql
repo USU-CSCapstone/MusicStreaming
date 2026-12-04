@@ -49,6 +49,14 @@ CREATE INDEX dl.downloads_queue ON downloads (retry_at)
 -- The extras queue: the wanted rows whose lyrics and waveform are to fetch
 CREATE INDEX dl.downloads_extras ON downloads (track_id)
     WHERE wanted = 1 AND extras_rev IS NULL AND state <> 'unplayable';
+-- The rows no longer wanted, whose files the deletion pass is to remove, by when they went
+CREATE INDEX dl.downloads_unwanted ON downloads (unwanted_at) WHERE wanted = 0;
+-- The rows left downloading, which the next start queues again
+CREATE INDEX dl.downloads_active ON downloads (track_id) WHERE state = 'downloading';
+-- The rows holding a file, a revision or bytes, which a re-key queues again in slices
+CREATE INDEX dl.downloads_held ON downloads (track_id)
+    WHERE state IN ('done', 'failed') OR audio_rev IS NOT NULL OR extras_rev IS NOT NULL
+        OR bytes <> 0;
 
 -- Each track's lyrics and waveform as fetched, opaque bytes; an empty body says the server had none
 CREATE TABLE dl.lyrics (
@@ -74,6 +82,9 @@ CREATE TABLE dl.art (
     done      INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
     bytes     INTEGER NOT NULL DEFAULT 0
 ) STRICT, WITHOUT ROWID;
+
+-- The art held, which a re-key marks not held in slices
+CREATE INDEX dl.art_held ON art (image_key) WHERE done = 1 OR bytes <> 0;
 
 -- The rows of `downloads` (`kind` 'track', by state) and of `art` (`kind` 'art', state 'done' or
 -- 'queued'), counted with their bytes by whether they are wanted, so a summary reads no row of

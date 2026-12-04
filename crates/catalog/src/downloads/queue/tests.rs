@@ -1,0 +1,404 @@
+use super::*;
+use crate::downloads::tests::{assert_totals, device, ids, pinned, unpinned};
+use crate::downloads::{Kind, Touched, pin, reconcile, scope_mark, scope_reconcile};
+
+/// The deletion pass's grace for a library change, as step 15 will hold it (D51).
+const GRACE_MS: i64 = 86_400_000;
+
+/// Adds a row for `track`, wanted or not (stamped 0), in `state`.
+fn add(conn: &Connection, track: i64, wanted: bool, state: &str) {
+    conn.execute(
+        "INSERT INTO dl.downloads (track_id, wanted, state, unwanted_at) \
+         VALUES (?1, ?2, ?3, iif(?2, NULL, 0))",
+        params![track, wanted, state],
+    )
+    .unwrap();
+}
+
+/// The row's `column` as text, `NULL` when it is.
+fn column(conn: &Connection, track: i64, column: &str) -> String {
+    conn.query_row(
+        &format!(
+            "SELECT coalesce(CAST({column} AS TEXT), 'NULL') FROM dl.downloads WHERE track_id = ?1"
+        ),
+        [track],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_failing_row_backs_off_and_the_next_one_is_taken() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 2, true, "queued");
+    begin(&conn, 1).unwrap();
+    assert_eq!(column(&conn, 1, "state"), "downloading");
+    fail(&conn, 1, "http 404", 1_000).unwrap();
+    assert_eq!(next(&conn, 1_000, 10).unwrap(), [2]);
+    assert_eq!(column(&conn, 1, "retry_at"), "6000");
+    assert_eq!(next(&conn, 5_999, 10).unwrap(), [2]);
+    assert_eq!(next(&conn, 6_000, 10).unwrap(), [2, 1]);
+    assert_eq!(next(&conn, 6_000, 1).unwrap(), [2]);
+
+    fail(&conn, 1, "http 404", 10_000).unwrap();
+    assert_eq!(column(&conn, 1, "retry_at"), "20000");
+    for _ in 0..10 {
+        fail(&conn, 1, "http 404", 0).unwrap();
+    }
+    assert_eq!(column(&conn, 1, "retry_at"), "300000");
+    assert_eq!(column(&conn, 1, "attempts"), "12");
+
+    complete(&conn, 1, 500, "e1", 0).unwrap();
+    assert_eq!(
+        [column(&conn, 1, "attempts"), column(&conn, 1, "error"), column(&conn, 1, "bytes")],
+        ["0", "NULL", "500"]
+    );
+    assert_totals(&conn);
+}
+
+#[test]
+fn rows_left_downloading_are_queued_again_at_start() {
+    let conn = device();
+    add(&conn, 1, true, "downloading");
+    add(&conn, 2, true, "done");
+    conn.execute("UPDATE dl.downloads SET bytes = 40 WHERE track_id = 1", []).unwrap();
+    requeue_on_start(&conn).unwrap();
+    assert_eq!(column(&conn, 1, "state"), "queued");
+    assert_eq!(column(&conn, 1, "bytes"), "40");
+    assert_eq!(column(&conn, 2, "state"), "done");
+    assert_totals(&conn);
+}
+
+#[test]
+fn next_leaves_out_missing_unwanted_and_unplayable_and_a_new_revision_queues_the_last_again() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 2, false, "queued");
+    add(&conn, 3, true, "unplayable");
+    add(&conn, 6, true, "queued");
+    add(&conn, 4, true, "failed");
+    assert_eq!(ids(&conn, "SELECT id FROM tracks WHERE missing_since IS NOT NULL"), [6]);
+    let mut due = next(&conn, 0, 10).unwrap();
+    due.sort();
+    assert_eq!(due, [1, 4]);
+
+    // An unplayable row, made so by two failures with one ETag, is queued by a new revision.
+    pin(&conn, Kind::Track, 5, 0).unwrap();
+    add(&conn, 7, true, "done");
+    pin(&conn, Kind::Track, 7, 0).unwrap();
+    complete(&conn, 7, 9, "e", 0).unwrap();
+    assert_eq!(undecodable(&conn, 7, "e").unwrap(), Undecodable::Repair);
+    complete(&conn, 7, 9, "e", 0).unwrap();
+    assert_eq!(undecodable(&conn, 7, "e").unwrap(), Undecodable::Unplayable);
+    assert!(!next(&conn, 0, 10).unwrap().contains(&7));
+    conn.execute("UPDATE tracks SET audio_rev = 1 WHERE id = 7", []).unwrap();
+    reconcile(&conn, &Touched { tracks: vec![7], ..Touched::default() }, 0).unwrap();
+    assert!(next(&conn, 0, 10).unwrap().contains(&7));
+    assert_eq!(column(&conn, 7, "error"), "NULL");
+}
+
+#[test]
+fn undecodable_repairs_once_then_gives_up_on_the_same_file() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    assert_eq!(undecodable(&conn, 1, "e1").unwrap(), Undecodable::Stale);
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    assert_eq!(undecodable(&conn, 1, "other").unwrap(), Undecodable::Stale);
+    assert_eq!(column(&conn, 1, "state"), "done");
+
+    assert_eq!(undecodable(&conn, 1, "e1").unwrap(), Undecodable::Repair);
+    assert_eq!(
+        [column(&conn, 1, "state"), column(&conn, 1, "bytes"), column(&conn, 1, "error")],
+        ["queued", "0", "decode"]
+    );
+    assert_eq!(undecodable(&conn, 1, "e1").unwrap(), Undecodable::Stale);
+
+    // The file came again with another ETag: the error is forgotten, so the next failure repairs.
+    complete(&conn, 1, 100, "e2", 0).unwrap();
+    assert_eq!(column(&conn, 1, "error"), "NULL");
+    assert_eq!(undecodable(&conn, 1, "e2").unwrap(), Undecodable::Repair);
+
+    // With the same ETag the error stays, and the second failure is final.
+    complete(&conn, 1, 100, "e2", 0).unwrap();
+    assert_eq!(column(&conn, 1, "error"), "decode");
+    assert_eq!(undecodable(&conn, 1, "e1").unwrap(), Undecodable::Stale);
+    assert_eq!(undecodable(&conn, 1, "e2").unwrap(), Undecodable::Unplayable);
+    assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "bytes")], ["unplayable", "0"]);
+    assert_eq!(undecodable(&conn, 1, "e2").unwrap(), Undecodable::Stale);
+
+    // A row that failed since is not done, and is left as it is.
+    complete(&conn, 1, 100, "e3", 0).unwrap();
+    fail(&conn, 1, "http 503", 0).unwrap();
+    assert_eq!(undecodable(&conn, 1, "e3").unwrap(), Undecodable::Stale);
+    assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "error")], ["failed", "http 503"]);
+    assert_totals(&conn);
+}
+
+#[test]
+fn the_summary_equals_a_count_after_transitions() {
+    let conn = device();
+    for track in 1..=5 {
+        add(&conn, track, track != 5, "queued");
+    }
+    conn.execute_batch(
+        "INSERT INTO dl.art (image_key, wanted, done, bytes) VALUES ('a', 1, 1, 70), ('b', 1, 0, 0);",
+    )
+    .unwrap();
+    begin(&conn, 1).unwrap();
+    complete(&conn, 1, 100, "e", 0).unwrap();
+    begin(&conn, 2).unwrap();
+    fail(&conn, 2, "x", 0).unwrap();
+    complete(&conn, 3, 30, "e", 0).unwrap();
+    undecodable(&conn, 3, "e").unwrap();
+    complete(&conn, 3, 30, "e", 0).unwrap();
+    undecodable(&conn, 3, "e").unwrap();
+    begin(&conn, 4).unwrap();
+    forget(&conn, 5).unwrap();
+    conn.execute("UPDATE dl.downloads SET wanted = 0 WHERE track_id = 1", []).unwrap();
+    assert_totals(&conn);
+
+    let count = |state: &str| Count {
+        items: conn
+            .query_row("SELECT count(*) FROM dl.downloads WHERE state = ?1", [state], |r| r.get(0))
+            .unwrap(),
+        bytes: conn
+            .query_row(
+                "SELECT coalesce(sum(bytes), 0) FROM dl.downloads WHERE state = ?1",
+                [state],
+                |r| r.get(0),
+            )
+            .unwrap(),
+    };
+    let wanted = conn
+        .query_row("SELECT count(*) FROM dl.downloads WHERE wanted = 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        summary(&conn).unwrap(),
+        Summary {
+            queued: count("queued"),
+            downloading: count("downloading"),
+            done: count("done"),
+            failed: count("failed"),
+            unplayable: count("unplayable"),
+            wanted,
+            art: Count { items: 1, bytes: 70 },
+        }
+    );
+    assert_eq!(summary(&conn).unwrap().done, Count { items: 1, bytes: 100 });
+}
+
+#[test]
+fn needs_extras_names_only_wanted_playable_rows_without_extras() {
+    let conn = device();
+    add(&conn, 1, true, "queued");
+    add(&conn, 2, true, "done");
+    add(&conn, 3, false, "done");
+    add(&conn, 4, true, "unplayable");
+    add(&conn, 5, true, "done");
+    conn.execute("UPDATE dl.downloads SET extras_rev = 0 WHERE track_id IN (2, 5)", []).unwrap();
+    assert_eq!(needs_extras(&conn, 10).unwrap(), [1]);
+    add(&conn, 6, true, "failed");
+    assert_eq!(needs_extras(&conn, 10).unwrap(), [1, 6]);
+    assert_eq!(needs_extras(&conn, 1).unwrap(), [1]);
+}
+
+#[test]
+fn forget_removes_the_row_and_its_bodies_alone() {
+    let conn = device();
+    add(&conn, 1, false, "done");
+    add(&conn, 2, false, "done");
+    conn.execute_batch(
+        "INSERT INTO dl.lyrics VALUES (1, x'01'), (2, x'02');
+         INSERT INTO dl.waveforms VALUES (1, x'01'), (2, x'02');",
+    )
+    .unwrap();
+    assert_eq!(unwanted(&conn, 10, 0, 0).unwrap(), [1, 2]);
+    assert_eq!(unwanted(&conn, 1, 0, 0).unwrap(), [1]);
+    forget(&conn, 1).unwrap();
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.downloads"), [2]);
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.lyrics"), [2]);
+    assert_eq!(ids(&conn, "SELECT track_id FROM dl.waveforms"), [2]);
+    assert_totals(&conn);
+}
+
+#[test]
+fn a_re_key_queues_everything_again_and_keeps_the_pins() {
+    let conn = device();
+    pin(&conn, Kind::Album, 10, 5).unwrap();
+    pin(&conn, Kind::Track, 3, 5).unwrap();
+    for (track, state, extras) in [
+        (1, "done", Some(0)),
+        (2, "queued", Some(0)),
+        (3, "failed", None),
+        (4, "done", None),
+        (5, "unplayable", Some(0)),
+    ] {
+        conn.execute(
+            "INSERT INTO dl.downloads (track_id, wanted, state) VALUES (?1, ?2, 'queued')
+             ON CONFLICT DO NOTHING",
+            params![track, track != 4],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE dl.downloads SET state = ?2, audio_rev = 0, extras_rev = ?3, size = 9,
+                 bytes = 9, etag = 'e', attempts = 2, retry_at = 77, error = 'x'
+             WHERE track_id = ?1",
+            params![track, state, extras],
+        )
+        .unwrap();
+    }
+    conn.execute_batch(
+        "UPDATE dl.downloads SET audio_rev = NULL, bytes = 0 WHERE track_id = 2;
+         INSERT INTO dl.downloads (track_id, wanted) VALUES (6, 0);
+         INSERT INTO dl.downloads (track_id, wanted, bytes) VALUES (7, 1, 40);
+         INSERT INTO dl.downloads (track_id, wanted, state, error) VALUES (9, 1, 'failed', 'x');
+         INSERT INTO dl.downloads (track_id, wanted, audio_rev, etag, error)
+             VALUES (10, 1, 3, 'e', 'decode');
+         INSERT INTO dl.lyrics VALUES (1, x'01'), (3, x'03'), (6, x'06');
+         INSERT INTO dl.waveforms VALUES (2, x'02'), (8, x'08');
+         INSERT INTO dl.art (image_key, wanted, done, bytes)
+             VALUES ('a', 1, 1, 70), ('b', 1, 0, 0), ('c', 0, 1, 5), ('d', 1, 1, 1);",
+    )
+    .unwrap();
+    set_key_check(&conn, b"old!").unwrap();
+    assert_eq!(key_check(&conn).unwrap().as_deref(), Some(&b"old!"[..]));
+    let before = ids(&conn, "SELECT wanted FROM dl.downloads ORDER BY track_id");
+    let pins = ids(&conn, "SELECT entity_id FROM dl.pins ORDER BY 1");
+
+    let mut calls = 0;
+    loop {
+        let remaining = requeue_all(&conn, 2).unwrap();
+        calls += 1;
+        assert!(remaining <= 4, "the count stops at the limit for rows and for art");
+        if remaining == 0 {
+            break;
+        }
+        assert!(key_check(&conn).unwrap().is_some(), "a call cut short keeps the key check");
+        assert!(calls < 20);
+    }
+    assert!(calls > 1);
+    assert_eq!(key_check(&conn).unwrap(), None);
+    assert_eq!(ids(&conn, "SELECT wanted FROM dl.downloads ORDER BY track_id"), before);
+    assert_eq!(ids(&conn, "SELECT entity_id FROM dl.pins ORDER BY 1"), pins);
+    assert_eq!(
+        ids(
+            &conn,
+            "SELECT count(*) FROM dl.downloads WHERE state <> 'queued' OR audio_rev IS NOT NULL
+                 OR extras_rev IS NOT NULL OR bytes <> 0 OR size IS NOT NULL OR etag IS NOT NULL
+                 OR attempts <> 0 OR retry_at <> 0 OR error IS NOT NULL"
+        ),
+        [0]
+    );
+    assert_eq!(ids(&conn, "SELECT count(*) FROM dl.lyrics"), [0]);
+    assert_eq!(ids(&conn, "SELECT count(*) FROM dl.waveforms"), [0]);
+    assert_eq!(ids(&conn, "SELECT count(*) FROM dl.art WHERE done = 1 OR bytes <> 0"), [0]);
+    assert_eq!(ids(&conn, "SELECT count(*) FROM dl.art"), [4]);
+    assert_totals(&conn);
+    let totals = summary(&conn).unwrap();
+    assert_eq!((totals.queued.bytes, totals.art), (0, Count { items: 0, bytes: 0 }));
+
+    assert_eq!(requeue_all(&conn, 2).unwrap(), 0, "nothing is left to do");
+}
+
+#[test]
+fn the_statements_read_through_their_indexes() {
+    let conn = device();
+    let plan = |sql: &str| {
+        let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows: Vec<String> = statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows.join(" | ")
+    };
+    let held = HELD.replace("?1", "5");
+    for (sql, index) in [
+        (
+            "SELECT d.track_id FROM dl.downloads d INDEXED BY downloads_queue \
+             WHERE d.wanted = 1 AND d.state IN ('queued', 'failed') AND d.retry_at <= 1 \
+             AND NOT EXISTS (SELECT 1 FROM main.tracks t WHERE t.id = d.track_id \
+                 AND t.missing_since IS NOT NULL) ORDER BY d.retry_at LIMIT 5",
+            "downloads_queue",
+        ),
+        (
+            "SELECT track_id FROM dl.downloads INDEXED BY downloads_extras \
+             WHERE wanted = 1 AND extras_rev IS NULL AND state <> 'unplayable' LIMIT 5",
+            "downloads_extras",
+        ),
+        (
+            "SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted \
+             WHERE wanted = 0 AND unwanted_at <= 1 \
+             UNION ALL SELECT track_id FROM dl.downloads INDEXED BY downloads_unwanted \
+             WHERE wanted = 0 AND unwanted_at > 1 LIMIT 5",
+            "downloads_unwanted",
+        ),
+        (&held, "downloads_held"),
+        (
+            "UPDATE dl.downloads SET state = 'queued' \
+             WHERE track_id IN (SELECT value FROM json_each('[1]'))",
+            "INTEGER PRIMARY KEY",
+        ),
+        (
+            "UPDATE dl.art SET done = 0, bytes = 0 WHERE image_key IN \
+             (SELECT image_key FROM dl.art INDEXED BY art_held WHERE done = 1 OR bytes <> 0 \
+              LIMIT 5)",
+            "art_held",
+        ),
+        (
+            "UPDATE dl.downloads INDEXED BY downloads_active SET state = 'queued' \
+             WHERE state = 'downloading'",
+            "downloads_active",
+        ),
+        (
+            "SELECT image_key FROM dl.art INDEXED BY art_held WHERE done = 1 OR bytes <> 0 LIMIT 5",
+            "art_held",
+        ),
+    ] {
+        let shown = plan(sql);
+        println!("{index}: {shown}");
+        assert!(shown.contains(index), "{shown}");
+        // A scan of a partial index reads only the rows it holds, and `LIMIT` stops it. Only the
+        // union of slices sorts, at most as many rows as it takes.
+        assert!(index == "downloads_held" || !shown.contains("TEMP B-TREE"), "{shown}");
+        // Rows still in their grace are outside both ranges, never read.
+        assert!(index != "downloads_unwanted" || !shown.contains("SCAN"), "{shown}");
+    }
+}
+
+#[test]
+fn rows_unwanted_by_an_unpin_a_playlist_removal_or_a_hide_go_at_once() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Playlist, 31);
+    pinned(&conn, Kind::Track, 3);
+    conn.execute("UPDATE dl.downloads SET state = 'done', bytes = 9", []).unwrap();
+    unpinned(&conn, Kind::Album, 10);
+    for change in [
+        "DELETE FROM playlist_items WHERE playlist_id = 31",
+        "INSERT INTO hidden_tracks VALUES (7, 1, 3, 0)",
+    ] {
+        scope_mark(&conn).unwrap();
+        conn.execute_batch(change).unwrap();
+        while scope_reconcile(&conn, 500).unwrap() > 0 {}
+    }
+    let now = 10 * GRACE_MS;
+    assert_eq!(unwanted(&conn, 10, now - GRACE_MS, now).unwrap(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn a_row_unwanted_by_a_library_change_waits_until_its_stamp_or_a_clock_set_back() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    conn.execute_batch(
+        "UPDATE dl.downloads SET state = 'done', bytes = 9; UPDATE tracks SET album_id = 11 WHERE id = 1;",
+    )
+    .unwrap();
+    reconcile(&conn, &Touched { tracks: vec![1], ..Touched::default() }, GRACE_MS).unwrap();
+    assert!(unwanted(&conn, 10, 0, GRACE_MS).unwrap().is_empty(), "in its grace");
+    assert!(unwanted(&conn, 10, GRACE_MS - 1, 2 * GRACE_MS - 1).unwrap().is_empty());
+    assert_eq!(unwanted(&conn, 10, GRACE_MS, 2 * GRACE_MS).unwrap(), [1], "its grace passed");
+    // A clock set back before the stamp
+    assert_eq!(unwanted(&conn, 10, -GRACE_MS, 0).unwrap(), [1]);
+}
