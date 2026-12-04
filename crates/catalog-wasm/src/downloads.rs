@@ -93,25 +93,12 @@ pub struct LyricsPage {
 
 /// A bounded read of the art keys: those found, and the last key read, for the next read to go on
 /// after, or nothing once it reached the end.
-#[wasm_bindgen]
+#[wasm_bindgen(getter_with_clone)]
 pub struct ArtPage {
-    keys: Vec<String>,
-    next: Option<String>,
-}
-
-#[wasm_bindgen]
-impl ArtPage {
     /// The keys found.
-    #[wasm_bindgen(getter)]
-    pub fn keys(&self) -> Vec<String> {
-        self.keys.clone()
-    }
-
+    pub keys: Vec<String>,
     /// The last key read, or nothing once the read reached the end.
-    #[wasm_bindgen(getter)]
-    pub fn next(&self) -> Option<String> {
-        self.next.clone()
-    }
+    pub next: Option<String>,
 }
 
 impl From<downloads::ArtPage> for ArtPage {
@@ -492,10 +479,11 @@ impl Catalog {
         Ok(downloads::art_unwanted(&self.conn, after, n, scan)?.into())
     }
 
-    /// Records that the files of `key` are gone, as [`downloads::forget_art`] does.
+    /// Records that the files of `keys` are gone, in one transaction, as
+    /// [`downloads::forget_art`] does.
     #[wasm_bindgen(js_name = forgetArt)]
-    pub fn forget_art(&self, key: &str) -> Result<(), JsError> {
-        Ok(downloads::forget_art(&self.conn, key)?)
+    pub fn forget_art(&self, keys: Vec<String>) -> Result<(), JsError> {
+        Ok(downloads::forget_art(&self.conn, &keys)?)
     }
 
     /// The bodies held for the track, as [`downloads::extras`] reads them, or nothing.

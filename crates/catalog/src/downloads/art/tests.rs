@@ -182,14 +182,14 @@ fn a_fetch_is_held_only_while_its_key_is_wanted_and_its_bytes_are_in_the_summary
 }
 
 #[test]
-fn forgetting_art_removes_an_unwanted_row_and_marks_one_wanted_again_not_held() {
+fn forgetting_art_removes_the_unwanted_rows_and_marks_one_wanted_again_not_held() {
     let conn = device_with_art();
     conn.execute_batch(
-        "INSERT INTO dl.art (image_key, wanted, done, bytes) VALUES ('1', 0, 1, 30), ('2', 1, 1, 30)",
+        "INSERT INTO dl.art (image_key, wanted, done, bytes) \
+         VALUES ('1', 0, 1, 30), ('2', 1, 1, 30), ('3', 0, 1, 30)",
     )
     .unwrap();
-    forget_art(&conn, "1").unwrap();
-    forget_art(&conn, "2").unwrap();
+    forget_art(&conn, &["1".into(), "2".into(), "3".into()]).unwrap();
     assert_eq!(art(&conn), [("2".into(), true, false, 0)]);
     assert_eq!(summary(&conn).unwrap().art, Count::default());
     assert_totals(&conn);

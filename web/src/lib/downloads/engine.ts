@@ -1,16 +1,17 @@
 // The download engine (`design/web.md`, Downloads): the owner tab's catalog worker fetches the
 // lyrics and waveforms of every wanted track, a hundred to a request, their artwork, a few images
 // at a time, and their audio, one file at a time across all libraries, sealed under the account's
-// key. `CatalogSync` runs it as one of its
-// runs, so a close waits for it and a hand-over aborts it; it looks each library's file up again at
-// every call, so a snapshot swapped in mid-file finishes the row on the new connection. Only a
-// row's own failure backs that row off: anything a proxy, the network or the device can cause
-// pauses the whole queue and leaves the row as it was.
+// key. `CatalogSync` runs it as one of its runs, so a close waits for it and a hand-over aborts
+// it; it looks each library's file up again at every call, so a snapshot swapped in mid-file
+// finishes the row on the new connection. Only a row's own failure backs that row off: anything a
+// proxy, the network or the device can cause pauses the whole queue and leaves the row as it was.
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 import type { PauseReason, Progress } from '$lib/catalog/protocol';
+import { slice } from '$lib/catalog/slice';
 import type { TrackExtrasList } from '$lib/api/types';
 import { ART_SIZES, removeArt, writeArt } from './art';
+import { same } from './cipher';
 import { storeExtras } from './extras';
 import { AudioFiles, Unverifiable } from './files';
 import { loadKey, type KeyRecord } from './key';
@@ -59,20 +60,6 @@ const DELETE_SLICE = 10;
 const GRACE_MS = 24 * 60 * 60 * 1000;
 /** The rows the start repair reads, and the files it looks up, at a time. */
 const REPAIR_SLICE = 2000;
-/**
- * How long one slice of an apply or of an index build should hold the worker, in milliseconds. A
- * read of another library waits for at most the slice under way, and a slice that overshoots is
- * followed by a smaller one.
- */
-const SLICE_MS = 50;
-
-/**
- * The size of the slice after one of `limit` that took `took` ms: the size that would take
- * `SLICE_MS`, at most twice `limit` and at most `max`, and at least 1.
- */
-export const slice = (limit: number, took: number, max: number) =>
-	Math.max(1, Math.min(max, limit * 2, took > 0 ? Math.floor((limit * SLICE_MS) / took) : max));
-
 /** The header only the server's own answers carry. */
 const USER = 'x-jewelcase-user';
 /** The answers a download goes on from. */
@@ -135,10 +122,6 @@ export type Host = {
 
 /** The server would not give the key. */
 class KeyRefused extends Error {}
-
-/** Whether two check values are the same bytes. */
-const same = (a: Uint8Array, b: Uint8Array) =>
-	a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 /** The download engine of one worker. */
 export class Engine {
@@ -273,17 +256,15 @@ export class Engine {
 	/**
 	 * Fetches what it can, then deletes what is no longer wanted whatever stopped the queue, so an
 	 * unpin frees its space offline too: the audio first, then the art that audio alone wanted, once
-	 * the library's wanted art is worked out again. What that recompute wants anew is fetched unless
-	 * the queue stopped.
+	 * the library's wanted art is worked out again ([`#delete`](#delete) says when). What that
+	 * recompute wants anew is fetched unless the queue stopped.
 	 */
 	async #download() {
 		const host = this.#host;
 		let stop = await this.#fetch();
 		for (;;) {
-			while (!host.signal.aborted && (await this.#delete())) await host.yield();
-			const stale = [...this.#artStale].find(
-				(id) => !this.#audioGone.has(id) && host.deletable(id, false)
-			);
+			while (!host.signal.aborted && (await this.#delete(stop?.reason))) await host.yield();
+			const stale = [...this.#artStale].find((id) => this.#recomputable(id));
 			if (host.signal.aborted || stale === undefined || !(await this.#recomputeArt(stale)))
 				return stop;
 			if (!stop) stop = await this.#fetch();
@@ -402,17 +383,10 @@ export class Engine {
 	 */
 	async #art(id: string, key: KeyRecord): Promise<boolean | Stop> {
 		const host = this.#host;
-		if (
-			this.#artStale.has(id) &&
-			!this.#audioGone.has(id) &&
-			host.deletable(id, false) &&
-			!(await this.#recomputeArt(id))
-		)
-			return false;
+		if (this.#recomputable(id) && !(await this.#recomputeArt(id))) return false;
 		const catalog = await host.catalog(id);
 		if (!catalog) return false;
-		const pending = this.#artPending.get(id) ?? new Set<string>();
-		this.#artPending.set(id, pending);
+		const pending = this.#pending(id);
 		for (const image of catalog.wantArt()) pending.add(image);
 		/** Whether a failed fetch has backed off the library's art. */
 		const backedOff = () => (this.#artAt.get(id) ?? 0) > Date.now();
@@ -521,6 +495,21 @@ export class Engine {
 		if ((await host.catalog(library))?.artDone(image, bytes)) return true;
 		await removeArt(root, host.user, library, image);
 		return false;
+	}
+
+	/**
+	 * Whether library `id`'s wanted art is to be worked out again and may be now: no audio file of
+	 * its is left for the deletion pass to remove first, and its deletion gate is open.
+	 */
+	#recomputable(id: string) {
+		return this.#artStale.has(id) && !this.#audioGone.has(id) && this.#host.deletable(id, false);
+	}
+
+	/** Library `id`'s art keys known to be due, kept from now on if it had none. */
+	#pending(id: string) {
+		let pending = this.#artPending.get(id);
+		if (!pending) this.#artPending.set(id, (pending = new Set()));
+		return pending;
 	}
 
 	/**
@@ -674,10 +663,12 @@ export class Engine {
 	 * wanted, and answers whether it found any. Each row is read just before its file goes, so one
 	 * wanted again meanwhile keeps its file. A row a library change un-wanted waits out `GRACE_MS`
 	 * first. A library an unpin was asked of is noted no longer once none is left to delete, and
-	 * one whose audio files went has its wanted art worked out again then.
+	 * one whose audio files went for an unpin, or while the queue waits for room (`stopped` this
+	 * run, else paused), has its wanted art worked out again then.
 	 */
-	async #delete() {
+	async #delete(stopped?: PauseReason) {
 		const host = this.#host;
+		const room = (stopped ?? this.#paused) === 'device';
 		const audio = await host.audio();
 		for (const id of host.libraries()) {
 			let catalog = await host.catalog(id);
@@ -686,8 +677,11 @@ export class Engine {
 				const now = Date.now();
 				const [track] = catalog.unwanted(1, now - GRACE_MS, now);
 				if (track === undefined) {
+					// A hide, an unlike, a playlist removal or a grace expiry leaves its few images to
+					// the recompute every start runs.
+					if (this.#audioGone.delete(id) && (room || this.#unpinned.has(id)))
+						this.#artStale.add(id);
 					if (removed === 0) this.#unpinned.delete(id);
-					if (this.#audioGone.delete(id)) this.#artStale.add(id);
 					break;
 				}
 				await audio.remove({ user: host.user, library: id, track });
@@ -709,9 +703,10 @@ export class Engine {
 	}
 
 	/**
-	 * Deletes the files of a slice of library `id`'s art no longer wanted, both renditions of each
-	 * before its row, while its deletion gate is open, going on after a recompute from where the
-	 * last slice stopped. Answers whether it deleted any or has more to look through.
+	 * Deletes the files of a slice of library `id`'s art no longer wanted, both renditions of each,
+	 * then their rows in one transaction, while its deletion gate is open, going on after a
+	 * recompute from where the last slice stopped. Answers whether it deleted any or has more to
+	 * look through.
 	 */
 	async #deleteArt(id: string) {
 		const host = this.#host;
@@ -723,16 +718,21 @@ export class Engine {
 		const [keys, next] = [page.keys, page.next];
 		page.free();
 		const root = (await host.audio()).root;
+		const removed: string[] = [];
 		for (const image of keys) {
-			if (host.signal.aborted || !host.deletable(id, this.#unpinned.has(id))) return true;
+			if (host.signal.aborted || !host.deletable(id, this.#unpinned.has(id))) break;
 			await removeArt(root, host.user, id, image);
-			// The files are gone whatever the gate says now: the row says so.
-			(await host.catalog(id))?.forgetArt(image);
-			this.#artGone.set(id, image);
+			removed.push(image);
 		}
+		if (removed.length) {
+			// The files are gone whatever the gate says now: the rows say so.
+			(await host.catalog(id))?.forgetArt(removed);
+			host.changed(id);
+		}
+		// A slice cut short is read again from the same key: the rows it forgot are gone from it.
+		if (removed.length < keys.length) return true;
 		if (next === undefined) this.#artGone.delete(id);
 		else this.#artGone.set(id, next);
-		if (keys.length) host.changed(id);
 		return keys.length > 0 || next !== undefined;
 	}
 
@@ -807,9 +807,8 @@ export class Engine {
 			if (result === 'full') return this.#requeue(library, { reason: 'device' });
 			const done = await host.catalog(library);
 			done?.complete(track, result.size, result.etag, recorded.audioRev);
-			const pending = this.#artPending.get(library) ?? new Set<string>();
+			const pending = this.#pending(library);
 			for (const image of done?.wantArt(track) ?? []) pending.add(image);
-			this.#artPending.set(library, pending);
 			host.changed(library);
 			this.#active = false;
 			this.#bytes = 0;

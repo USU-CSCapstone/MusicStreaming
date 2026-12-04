@@ -63,6 +63,13 @@ export function path(user: string, library: string, track: string) {
 	return [AUDIO, user, library, shard(track), track];
 }
 
+/** The directory `names` lead to from `root`, created if `create`; rejects `NotFoundError`. */
+export async function directory(root: FileSystemDirectoryHandle, names: string[], create = false) {
+	let dir = root;
+	for (const name of names) dir = await dir.getDirectoryHandle(name, { create });
+	return dir;
+}
+
 /** Whether `error` is a DOMException named one of `names`. */
 export const named = (error: unknown, ...names: string[]) =>
 	names.includes((error as { name?: string })?.name ?? '');
@@ -86,13 +93,6 @@ export class AudioFiles {
 	/** The store over the directory `root`, where the art of the same accounts is kept too. */
 	constructor(readonly root: FileSystemDirectoryHandle) {}
 
-	/** The directory `names` lead to from the root, created if `create`; rejects `NotFoundError`. */
-	async #dir(names: string[], create = false) {
-		let dir = this.root;
-		for (const name of names) dir = await dir.getDirectoryHandle(name, { create });
-		return dir;
-	}
-
 	/**
 	 * Downloads `file` from `url` into its file, going on from the bytes held when the caller's
 	 * `etag` and `total` say what they are. Answers the plaintext size and ETag once whole;
@@ -104,7 +104,7 @@ export class AudioFiles {
 	async fetchInto(file: TrackFile, options: FetchOptions) {
 		const { url, etag, total, key, signal, get, onBegin, onProgress } = options;
 		const names = path(file.user, file.library, file.track);
-		const dir = await this.#dir(names.slice(0, -1), true);
+		const dir = await directory(this.root, names.slice(0, -1), true);
 		const handle = (await dir.getFileHandle(names.at(-1)!, { create: true })) as WorkerFile;
 		let access;
 		try {
@@ -203,7 +203,7 @@ export class AudioFiles {
 	async file(file: TrackFile): Promise<File | null> {
 		const names = path(file.user, file.library, file.track);
 		try {
-			const dir = await this.#dir(names.slice(0, -1));
+			const dir = await directory(this.root, names.slice(0, -1));
 			return await (await dir.getFileHandle(names.at(-1)!)).getFile();
 		} catch (error) {
 			if (named(error, 'NotFoundError')) return null;
@@ -252,7 +252,7 @@ export class AudioFiles {
 	/** Deletes the entry `name` of the directory `names` lead to, recursively; none is no error. */
 	async #removeEntry(names: string[], name: string) {
 		try {
-			await (await this.#dir(names)).removeEntry(name, { recursive: true });
+			await (await directory(this.root, names)).removeEntry(name, { recursive: true });
 		} catch (error) {
 			if (!named(error, 'NotFoundError')) throw error;
 		}
@@ -262,7 +262,7 @@ export class AudioFiles {
 	async #names(names: string[]) {
 		const found: string[] = [];
 		try {
-			for await (const name of (await this.#dir(names)).keys()) found.push(name);
+			for await (const name of (await directory(this.root, names)).keys()) found.push(name);
 		} catch (error) {
 			if (!named(error, 'NotFoundError')) throw error;
 		}
