@@ -1,24 +1,28 @@
 import { page } from 'vitest/browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { LyricMatch, PlayContext, TrackSummary } from '$lib/api/types';
 
-const fake = vi.hoisted(() => ({ plays: [] as unknown[][] }));
-vi.mock('$lib/player.svelte', () => ({
-	player: { play: (...args: unknown[]) => void fake.plays.push(args) }
-}));
+import { player } from '$lib/player.svelte';
+import LyricMatches from './LyricMatches.svelte';
 
-const { default: LyricMatches } = await import('./LyricMatches.svelte');
-
-const track = (id: string, title: string) =>
+const track = (id: string, title: string, availability = 'available'): TrackSummary =>
 	({
 		id,
 		title,
 		artists: [{ id: '21', name: 'Weezer' }],
 		album: { id: '31', title: 'Blue Album', artists: [], image: null },
-		availability: 'available',
+		discNumber: 1,
+		trackNumber: Number(id),
+		durationUs: 200_000_000,
+		releaseDate: '1994',
+		tags: {},
+		explicit: false,
+		audio: { codec: 'flac', lossless: true },
+		availability,
+		sortKeys: { title: title.toLowerCase(), artist: 'weezer', album: 'blue album' },
 		liked: false
-	}) as unknown as TrackSummary;
+	}) as TrackSummary;
 
 const matches: LyricMatch[] = [
 	{
@@ -36,23 +40,27 @@ const matches: LyricMatch[] = [
 ];
 const context: PlayContext = { type: 'search', query: 'say it', section: 'lyrics' };
 
+let play: MockInstance<typeof player.play>;
 beforeEach(() => {
-	fake.plays.length = 0;
+	play = vi.spyOn(player, 'play').mockImplementation(() => {});
+});
+afterEach(() => {
+	play.mockRestore();
 });
 
 describe('LyricMatches.svelte', () => {
-	it('shows each song with its line between the lines around it', async () => {
+	it('shows each song’s row with its line between the lines around it', async () => {
 		render(LyricMatches, { props: { matches, context } });
 
 		const items = page.getByRole('listitem');
 		await expect
 			.element(items.nth(0))
 			.toHaveTextContent(
-				/Say It Ain't So\s*Weezer\s*Flip on the telly\s*Say it ain't so\s*Your drug is a heartbreaker/
+				/Say It Ain't So\s*Weezer[\s\S]*Flip on the telly\s*Say it ain't so\s*Your drug is a heartbreaker/
 			);
 		await expect
 			.element(items.nth(1))
-			.toHaveTextContent(/^\s*My Name Is Jonas\s*Weezer\s*My name is Jonas\s*$/);
+			.toHaveTextContent(/My Name Is Jonas\s*Weezer[\s\S]*My name is Jonas\s*$/);
 		await expect.element(page.getByRole('link', { name: 'Weezer' }).first()).toBeVisible();
 	});
 
@@ -60,9 +68,22 @@ describe('LyricMatches.svelte', () => {
 		const played = vi.fn();
 		render(LyricMatches, { props: { matches, context, onplay: played } });
 
-		await page.getByRole('button', { name: 'Play My Name Is Jonas' }).click();
+		await page.getByRole('button', { name: 'My Name Is Jonas', exact: true }).click();
 
-		expect(fake.plays).toEqual([[matches.map((match) => match.track), 1, context]]);
+		const tracks = matches.map((match) => match.track);
+		expect(play.mock.calls).toEqual([[tracks, 1, context, undefined]]);
 		expect(played).toHaveBeenCalledWith(matches[1].track);
+	});
+
+	it('offers what a song’s row does, and a missing song does not play', async () => {
+		const missing = { ...matches[1], track: track('9', 'Holiday', 'missing') };
+		render(LyricMatches, { props: { matches: [matches[0], missing], context } });
+
+		await expect
+			.element(page.getByRole('button', { name: "Actions for Say It Ain't So" }))
+			.toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Holiday', exact: true })).toBeDisabled();
+		await page.getByText('My name is Jonas').click();
+		expect(play).not.toHaveBeenCalled();
 	});
 });
