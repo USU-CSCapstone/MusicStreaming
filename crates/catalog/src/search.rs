@@ -209,7 +209,7 @@ fn label(kind: Kind) -> String {
     format!("search.{}", section_type(kind))
 }
 
-pub use jewelcase_core::LyricPlace;
+use jewelcase_core::LyricPlace;
 
 /// The label of the lyrics section's cursors.
 const LYRICS_LABEL: &str = "search.lyrics";
@@ -326,7 +326,7 @@ pub fn section(
     };
     // Found nothing, what was nearly found, of this section alone (`requirements/search.md` §8).
     let near_misses = if total == 0 && library_number(conn, library, "track_count")? > 0 {
-        near_names(conn, library, &near(index, &q, &[kind], group, &keep))?
+        near_names(conn, library, &misses(index, &q, &[kind], group, &keep))?
     } else {
         Vec::new()
     };
@@ -870,27 +870,12 @@ const NEAR_MISSES: usize = 3;
 /// was built is left out.
 const NEAR_MISSES_READ: usize = 10;
 
-/// What a search for `q` of `kinds` in `both` that found `found` nearly found, of what `keep`
-/// keeps, so as narrowed and without what the caller hid, and of tags only those of `tag_type`
-/// if it names one: a few more than are offered, nearest first, for [`response`] to name. None
-/// where it found anything, since they are offered only when nothing was. Matching the whole
-/// vocabulary again takes a while, so a caller that can runs it off its async threads.
+/// What a search for `q` of `kinds` in `both` nearly found, of what `keep` keeps, so as narrowed
+/// and without what the caller hid, and of tags only those of `tag_type` if it names one: a few
+/// more than are offered, nearest first, for [`response`] to name. They are offered only when the
+/// search found nothing, which its caller checks first. Matching the whole vocabulary again takes
+/// a while, so a caller that can runs it off its async threads.
 pub fn misses(
-    both: &Union,
-    q: &str,
-    kinds: &[Kind],
-    tag_type: Option<&str>,
-    found: &[Found],
-    keep: &Keep,
-) -> Vec<(Kind, i64)> {
-    if !found.is_empty() {
-        return Vec::new();
-    }
-    near(both, q, kinds, tag_type, keep)
-}
-
-/// What a search for `q` of `kinds` in `both` nearly found, as [`misses`] reads it.
-fn near(
     both: &Union,
     q: &str,
     kinds: &[Kind],

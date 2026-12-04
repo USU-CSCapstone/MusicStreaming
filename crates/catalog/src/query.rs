@@ -353,7 +353,11 @@ pub fn answer(
             let tag_type = p.tag_type.as_deref();
             let found = search::of_tag_type(found, tag_type);
             // Found nothing, what was nearly found (`requirements/search.md` §8).
-            let misses = search::misses(&both, &p.q, &kinds, tag_type, &found, &keep);
+            let misses = if found.is_empty() {
+                search::misses(&both, &p.q, &kinds, tag_type, &keep)
+            } else {
+                Vec::new()
+            };
             let search = search::Search { user, library, q: p.q, keep };
             json(search::response(conn, search, found, &misses, None)?)
         }
