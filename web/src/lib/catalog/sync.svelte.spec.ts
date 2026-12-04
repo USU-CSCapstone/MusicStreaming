@@ -1720,6 +1720,18 @@ describe('catalog sync', () => {
 		expect(await h.indexed('1')).toBe(true);
 	});
 
+	it('a lyrics section, which a device answers empty, builds no index for it', async () => {
+		await started('1');
+		const [golden] = searchCases.filter(
+			(c) =>
+				c.query === 'searchSection' &&
+				(c.params as { section?: string }).section === 'lyrics' &&
+				!('error' in c.answer)
+		);
+		expect(await answer('1', golden.query, golden.params)).toEqual(golden.answer);
+		expect(await h.indexed('1')).toBe(false);
+	});
+
 	it('a read of another library during an index build waits at most one slice, and the worker says it is busy throughout', async () => {
 		await started('1', '2');
 		await h.sliceIndexBy(1);

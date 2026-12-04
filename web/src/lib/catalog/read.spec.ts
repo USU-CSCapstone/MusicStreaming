@@ -398,6 +398,24 @@ describe('readSearch', () => {
 			expect(device.query).not.toHaveBeenCalled();
 		});
 
+		it('with a lyrics section, which a device answers empty, it keeps waiting for the server, and the device answers once it is found unreachable', async () => {
+			const params = { section: 'lyrics', q: 'other side' };
+			const { server, answer } = hanging();
+			const result = readSearch('searchSection', '1', params, server);
+			await vi.advanceTimersByTimeAsync(SLOW_MS * 4);
+			answer(ON_SERVER);
+			expect(await result).toEqual(ON_SERVER);
+			expect(device.query).not.toHaveBeenCalled();
+
+			const lost = hanging();
+			const offline = readSearch('searchSection', '1', params, lost.server);
+			await vi.advanceTimersByTimeAsync(SLOW_MS * 4);
+			expect(device.query).not.toHaveBeenCalled();
+			link.offline = true;
+			await vi.advanceTimersByTimeAsync(SLOW_MS);
+			expect(await offline).toEqual(ON_DEVICE);
+		});
+
 		it('with the index not built, a server that stops answering is the device’s to answer once it is found unreachable', async () => {
 			device.indexed.mockReturnValue(false);
 			const { server } = hanging();

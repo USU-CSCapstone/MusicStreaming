@@ -15,6 +15,7 @@
 import { ApiError, UNAVAILABLE_OFFLINE } from '$lib/api/root';
 import { connectivity } from '$lib/connectivity.svelte';
 import { catalog } from './client.svelte';
+import { onlyOnServer } from './server-only';
 
 /**
  * How long a server search may take before the device answers instead, where its search index
@@ -133,8 +134,8 @@ export const unreachable = (error: unknown) =>
 /**
  * The answer to the API operation `name` of `library` with `params`, for a read the server
  * answers whenever it can be reached: the device answers when this one is offline, the server
- * fails, or the server is slow (`SLOW_MS`) and the device's search index is built, and only if
- * the library is on it. A refusal by the server (a request it finds invalid) is never the
+ * fails, or the server is slow (`SLOW_MS`) and the device's search index is built, for what the
+ * device finds as the server does, and only if the library is on it. A refusal by the server (a request it finds invalid) is never the
  * device's to second-guess.
  */
 export async function readSearch<T>(
@@ -158,9 +159,10 @@ export async function readSearch<T>(
 			// Nothing on the device ready to hand off to: the server is all there is. A device
 			// without the index would build it first, holding up every tab's reads and keeping its
 			// memory, for a server that is only slow; one the server answers before is not waited for.
-			// A server that has stopped answering, which the device then is no longer online for,
-			// is the device's to answer for, as offline.
-			if (!catalog.indexed(library)) {
+			// Nor is a device that would find nothing the server finds, as in lyrics. A server that
+			// has stopped answering, which the device then is no longer online for, is the device's to
+			// answer for, as offline.
+			if (!catalog.indexed(library) || onlyOnServer(name, params)) {
 				const after = await Promise.race([asked, lost(asked)]);
 				if (after !== LOST) return after;
 			}
