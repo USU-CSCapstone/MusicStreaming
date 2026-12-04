@@ -1702,6 +1702,19 @@ describe('catalog sync', () => {
 			);
 	});
 
+	it('a section searched first, on a device with no index yet, builds it and answers as the server does', async () => {
+		await started('1');
+		expect(await h.indexed('1')).toBe(false);
+		// A tab's first page, ranked, as a tab opened offline after a reload asks for it.
+		const [golden] = searchCases.filter(
+			(c) => c.query === 'searchSection' && !('error' in c.answer) && !('sort' in c.params)
+		);
+		expect(await answer('1', golden.query, golden.params), JSON.stringify(golden.params)).toEqual(
+			golden.answer
+		);
+		expect(await h.indexed('1')).toBe(true);
+	});
+
 	it('a read of another library during an index build waits at most one slice, and the worker says it is busy throughout', async () => {
 		await started('1', '2');
 		await h.sliceIndexBy(1);

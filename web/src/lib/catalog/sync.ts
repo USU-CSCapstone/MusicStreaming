@@ -163,9 +163,13 @@ export type Options = {
 /** A rebuild of a search index waits this many times as long as the last build took. */
 const INDEX_SPACING = 10;
 
-/** Whether the query `name` reads the search index: a search, or a recipe that starts from one. */
+/**
+ * Whether the query `name` reads the search index: a search, a section of one, or a recipe that
+ * starts from one.
+ */
 const usesIndex = (name: string, params: object) =>
 	name === 'search' ||
+	name === 'searchSection' ||
 	(name === 'resolveRecipe' &&
 		(params as { recipe?: { type?: string } }).recipe?.type === 'search');
 
