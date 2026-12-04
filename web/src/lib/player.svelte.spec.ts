@@ -27,6 +27,8 @@ const fake = vi.hoisted(() => ({
 	repair:
 		vi.fn<(library: string, track: string, etag: string, decode: boolean) => Promise<string>>(),
 	loadKey: vi.fn<(user: string, fetchKey: () => Promise<string>) => Promise<unknown>>(),
+	/** What the player told the catalog's owner of its stream, in order. */
+	streams: [] as string[],
 	listeners: [] as ((message: RealtimeServerMessage) => void)[],
 	/** Whether messages to the server fail to go. */
 	offline: false,
@@ -61,7 +63,8 @@ vi.mock('$lib/downloads/downloads.svelte', () => ({
 	rekeyed: () => {},
 	local: (library: string, track: string) => fake.local(library, track),
 	repair: (library: string, track: string, etag: string, decode: boolean) =>
-		fake.repair(library, track, etag, decode)
+		fake.repair(library, track, etag, decode),
+	streaming: (value: string) => fake.streams.push(value)
 }));
 vi.mock('$lib/downloads/key', () => ({
 	loadKey: (user: string, fetchKey: () => Promise<string>) => fake.loadKey(user, fetchKey),
@@ -1657,6 +1660,43 @@ describe('player with downloads', () => {
 		expect(fake.loadKey).not.toHaveBeenCalled();
 		expect(fake.repair).not.toHaveBeenCalled();
 		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	describe('what it tells the downloads of its stream', () => {
+		beforeEach(async () => {
+			player.pause();
+			await settle();
+			fake.streams.length = 0;
+		});
+
+		it('waits while a stream loads or buffers, plays while it plays, and is none once paused', async () => {
+			fake.local.mockResolvedValue(null);
+			const { audio } = await start('81');
+			expect(streams(audio)).toBe(true);
+			expect(fake.streams).toEqual(['waiting']);
+			audio.dispatchEvent(new Event('playing'));
+			await settle();
+			audio.dispatchEvent(new Event('waiting'));
+			await settle();
+			audio.dispatchEvent(new Event('playing'));
+			await settle();
+			player.pause();
+			await settle();
+
+			expect(fake.streams).toEqual(['waiting', 'playing', 'waiting', 'playing', 'none']);
+		});
+
+		it('says nothing while the device’s copy loads, buffers or plays', async () => {
+			answer = healthy;
+			const { audio } = await start('81');
+			expect(new URL(audio.src).pathname).toBe('/local/11/81');
+			audio.dispatchEvent(new Event('waiting'));
+			await settle();
+			audio.dispatchEvent(new Event('playing'));
+			await settle();
+
+			expect(fake.streams).toEqual([]);
+		});
 	});
 
 	it('fetches a missing key online and tries the copy once more, then streams', async () => {

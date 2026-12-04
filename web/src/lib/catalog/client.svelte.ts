@@ -36,6 +36,7 @@ import {
 	type FromWorker,
 	type Progress,
 	type Request,
+	type Streaming,
 	type ToWorker,
 	type WithoutUser
 } from './protocol';
@@ -249,6 +250,14 @@ export class CatalogClient {
 	 */
 	setBudget(value: number | null) {
 		this.#send({ type: 'budget', value });
+	}
+
+	/**
+	 * Tells the owner, from whichever tab this is, what this tab's player is doing with a stream; the
+	 * downloads pause while any tab's waits (A11). Only a change is sent.
+	 */
+	setStreaming(value: Streaming) {
+		if (available()) this.#route().stream(value);
 	}
 
 	/**
@@ -661,6 +670,7 @@ export class CatalogClient {
 		router.onProgress((progress, own) => {
 			if (!(this.#serving && !own)) this.#progress = progress;
 		});
+		router.onStreams((value) => this.#send({ type: 'streaming', value }));
 		router.who();
 		return router;
 	}
@@ -830,6 +840,8 @@ export class CatalogClient {
 		this.#send({ type: 'init', api: API, wasm: wasmUrl, user });
 		if (connectivity.workOffline) this.#send({ type: 'offline', value: true });
 		if (deviceBudget.value !== null) this.#send({ type: 'budget', value: deviceBudget.value });
+		const streaming = this.#router?.streams ?? 'none';
+		if (streaming !== 'none') this.#send({ type: 'streaming', value: streaming });
 	}
 
 	/** Terminates the worker. Requests it had not answered are left for the next owner. */
