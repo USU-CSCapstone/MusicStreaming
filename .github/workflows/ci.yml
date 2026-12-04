@@ -124,9 +124,12 @@ jobs:
       # The downloads' end-to-end tests also run in Firefox and WebKit (`web/playwright.config.ts`).
       - if: matrix.browsers
         run: pnpm exec playwright install --with-deps ${{ matrix.browsers }}
-      # The end-to-end tests run the real server, which needs ffmpeg, as does making their music.
+      # The end-to-end tests run the real server, which needs ffmpeg, as does making their music;
+      # Firefox plays nothing without a sound server, which PulseAudio's null sink stands in for.
       - if: matrix.server
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg pulseaudio
+      - if: matrix.server
+        run: pulseaudio --start --exit-idle-time=-1
       - run: ${{ matrix.run }}
 
   api-lint:
