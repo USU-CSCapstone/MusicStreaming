@@ -122,7 +122,7 @@ pub async fn search(
         tokio::task::spawn_blocking(move || {
             let both = Union(&[&index, &mine]);
             let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
-            search::misses(&both, &q, &kinds, tag_type.as_deref(), &[], &keep)
+            search::misses(&both, &q, &kinds, tag_type.as_deref(), &keep)
         })
         .await
         .map_err(|_| Problem::new(Code::Internal))?

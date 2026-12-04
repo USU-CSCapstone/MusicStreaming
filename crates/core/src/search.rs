@@ -43,8 +43,8 @@ mod words;
 
 pub use build::{Finishing, IndexBuilder};
 pub use lyric_query::{
-    LyricHit, LyricPlace, LyricScore, MIN_LYRIC_QUERY_CHARS, PHRASE_TRACKS, RankedLyrics,
-    lift_phrases, lyrics_place, searches_lyrics, wants_phrases,
+    LyricHit, LyricPlace, LyricScore, PHRASE_TRACKS, RankedLyrics, lift_phrases, lyrics_place,
+    searches_lyrics, wants_phrases,
 };
 pub use lyrics::{LyricIndex, LyricIndexBuilder, is_lyric_line, plain_lines};
 pub use query::Score;

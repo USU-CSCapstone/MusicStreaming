@@ -196,9 +196,10 @@ pub fn lyrics_place(sections: &[Section], first: &LyricHit) -> usize {
 /// A query whose words hold fewer characters searches no lyrics (`design/search.md` §2.2): its
 /// first letters are in about half of a large library's lines, and match none that a word more
 /// would not.
-pub const MIN_LYRIC_QUERY_CHARS: usize = 3;
+const MIN_LYRIC_QUERY_CHARS: usize = 3;
 
-/// Whether `query` searches lyrics: [`MIN_LYRIC_QUERY_CHARS`] or more in its words.
+/// Whether `query` searches lyrics: three characters or more in its words, since fewer are in
+/// about half of a large library's lines (`design/search.md` §2.2).
 pub fn searches_lyrics(query: &str) -> bool {
     words(query).iter().map(|word| word.chars().count()).sum::<usize>() >= MIN_LYRIC_QUERY_CHARS
 }
