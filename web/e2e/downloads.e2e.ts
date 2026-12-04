@@ -691,6 +691,8 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		const password = `e2e-${randomUUID()}`;
 		await signOut(server, user, password);
 		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		// The form shows only once the wipe's reload has come: read the device after it.
+		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 
 		// Ciphertext, and no key: no file holds a run of the track, the cover or a lyric line.
 		const names = path(user.id, library, tracks['Signal Part 2']);
@@ -764,6 +766,8 @@ for (const open of [true, false]) {
 			await page.goto(`/albums/${server.ids.albums.Hearth}`);
 		}
 		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		// The form shows only once the wipe's reload has come: read the device after it.
+		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 		expect(await audioFiles(page)).toEqual(files);
 		expect(await keyUsers(page)).toEqual([]);
 
@@ -792,6 +796,8 @@ test('another account signing in on a device holding kept downloads finds no fil
 	await artHeld(device, [cover], user.id);
 	await setStatus(server, user, 'suspended');
 	await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+	// The form shows only once the wipe's reload has come: read the device after it.
+	await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 	expect(await holding(page, [utf8(`dl-${user.id}-`)])).not.toEqual([]);
 
 	await logIn(page, server.username, server.password);
@@ -838,6 +844,8 @@ for (const offline of [false, true]) {
 		else if (offline) await page.getByRole('switch', { name: 'Work offline' }).check();
 		await page.getByRole('button', { name: 'Log out', exact: true }).click();
 		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		// The form shows only once the wipe's reload has come: read the device after it.
+		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 
 		expect(await audioFiles(page)).toEqual([]);
 		expect(await keyUsers(page)).toEqual([]);
