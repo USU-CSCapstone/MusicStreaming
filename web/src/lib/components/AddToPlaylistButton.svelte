@@ -1,18 +1,23 @@
 <script lang="ts">
 	// ⋯ beside a detail page's Play, on a card, and on a search's top result, which opens the actions
-	// for what it stands for: queue it, or add it to a playlist, and for one song like or hide it.
+	// for what it stands for: queue it, add it to a playlist, or download it as `pin` says, and for
+	// one song like or hide it.
 	import type { Adding } from '$lib/adding.svelte';
 	import type { TrackSummary } from '$lib/api/types';
+	import type { PinKind } from '$lib/catalog/protocol';
 	import AddToPlaylistMenu from './AddToPlaylistMenu.svelte';
 	import Icon from './Icon.svelte';
 
 	let {
 		what,
-		song
+		song,
+		pin
 	}: {
 		what: Adding;
 		/** The one song `what` is, which the menu also offers to like and hide. */
 		song?: TrackSummary;
+		/** The album, artist or playlist `what` is, which the menu also offers to download. */
+		pin?: { kind: PinKind; id: string };
 	} = $props();
 
 	let button = $state<HTMLButtonElement>();
@@ -38,7 +43,7 @@
 	<Icon name="more" size={18} />
 </button>
 {#if open && button}
-	<AddToPlaylistMenu {what} {song} anchor={button} onclose={close} />
+	<AddToPlaylistMenu {what} {song} {pin} anchor={button} onclose={close} />
 {/if}
 
 <style>

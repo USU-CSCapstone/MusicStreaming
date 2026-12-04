@@ -99,6 +99,7 @@
 
 	.buttons {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
 		margin-top: var(--space-2);
@@ -118,6 +119,10 @@
 
 		.text {
 			align-items: center;
+		}
+
+		.buttons {
+			justify-content: center;
 		}
 
 		h1 {

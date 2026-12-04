@@ -11,6 +11,8 @@
 	import type { Playlist, TrackSummary } from '$lib/api/types';
 	import { type Adding, addTo, alreadyIn, newPlaylist } from '$lib/adding.svelte';
 	import { catalog } from '$lib/catalog/client.svelte';
+	import type { PinKind } from '$lib/catalog/protocol';
+	import { downloadsEnabled } from '$lib/downloads/flag';
 	import { deleted } from '$lib/deletions.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { plural } from '$lib/format';
@@ -18,18 +20,22 @@
 	import { DEPENDS } from '$lib/live.svelte';
 	import { addToQueue, startPlacing } from '$lib/queueing.svelte';
 	import { toast } from '$lib/toast.svelte';
+	import DownloadButton from './DownloadButton.svelte';
 	import Icon from './Icon.svelte';
 	import PlaylistDetailsDialog, { type PlaylistDetails } from './PlaylistDetailsDialog.svelte';
 
 	let {
 		what,
 		song,
+		pin,
 		anchor,
 		onclose
 	}: {
 		what: Adding;
 		/** The one song `what` is, which can be liked and hidden; none for more than one. */
 		song?: TrackSummary;
+		/** The entity `what` is, which can be downloaded; none for a view or a selection. A song is its own. */
+		pin?: { kind: PinKind; id: string };
 		/** What opened it, which it sits beside. */
 		anchor: Element;
 		onclose: () => void;
@@ -47,6 +53,7 @@
 	let place = $state({ top: 0, left: 0 });
 	let confirm = $state<HTMLDialogElement>();
 	const libraryId = $derived(page.data.library?.id ?? '');
+	const entity = $derived(song ? { kind: 'track' as const, id: song.id } : pin);
 	const uid = $props.id();
 	const confirmId = `already-${uid}`;
 	const shown = $derived(playlists?.items.filter((p) => !deleted.has(p.id)) ?? []);
@@ -233,6 +240,16 @@
 				<Icon name="hide" size={16} /> Hide song
 			</button>
 		{/if}
+		{#if entity && downloadsEnabled()}
+			<hr />
+			<DownloadButton
+				as="item"
+				{...entity}
+				library={libraryId}
+				label={what.label}
+				onact={onclose}
+			/>
+		{/if}
 		{#if what.refs.length}
 			<hr />
 			<p class="heading muted" aria-hidden="true">Add to playlist</p>
@@ -320,7 +337,7 @@
 		overscroll-behavior: contain;
 	}
 
-	.menu button {
+	.menu :global(button) {
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
@@ -334,8 +351,8 @@
 		cursor: pointer;
 	}
 
-	.menu button:hover,
-	.menu button:focus-visible {
+	.menu :global(button:hover),
+	.menu :global(button:focus-visible) {
 		background: var(--surface-hover);
 		outline: none;
 	}
