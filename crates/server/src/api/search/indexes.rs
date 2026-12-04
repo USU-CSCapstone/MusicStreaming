@@ -90,6 +90,22 @@ impl Indexes {
     ) -> Result<Arc<LyricIndex>, DbError> {
         self.lyrics.get(db, library).await
     }
+
+    /// The lyric index of `library` if one is built, as [`Libraries::built`] gives it.
+    pub async fn built_lyrics(
+        &self,
+        db: &Arc<Database>,
+        library: i64,
+    ) -> Result<Option<Arc<LyricIndex>>, DbError> {
+        self.lyrics.built(db, library).await
+    }
+
+    /// Holds `library`'s lyric index as though it were being built, until the guard drops.
+    #[cfg(test)]
+    pub(super) fn building_lyrics(&self, library: i64) -> tokio::sync::OwnedMutexGuard<()> {
+        let slot = self.lyrics.libraries.lock().recover().entry(library).or_default().clone();
+        slot.building.clone().try_lock_owned().expect("no build under way")
+    }
 }
 
 /// An index each library keeps in memory, read from the database and built again when the
@@ -164,32 +180,11 @@ impl<T: LibraryIndex> Libraries<T> {
     /// built. Waits only while the library's first index is built. A library deleted since the
     /// request was let in has an empty index, and the indexes of deleted libraries are dropped.
     async fn get(&self, db: &Arc<Database>, library: i64) -> Result<Arc<T>, DbError> {
-        let versions = db.read(|conn| versions(conn, T::VERSION)).await?;
-        let (slot, version) = {
-            let mut libraries = self.libraries.lock().recover();
-            libraries.retain(|id, _| versions.contains_key(id));
-            let Some(&version) = versions.get(&library) else {
-                return Ok(Arc::default());
-            };
-            (libraries.entry(library).or_default().clone(), version)
+        let Some((slot, version)) = self.slot(db, library).await? else {
+            return Ok(Arc::default());
         };
-        let built = slot.built.read().recover().clone();
-        if let Some(built) = built {
-            if built.due(version)
-                && let Ok(guard) = slot.building.clone().try_lock_owned()
-            {
-                let (db, slot) = (db.clone(), slot.clone());
-                tokio::spawn(async move {
-                    match build::<T>(db, library).await {
-                        Ok(built) => *slot.built.write().recover() = Some(built),
-                        Err(error) => {
-                            tracing::warn!(%error, library, kind = T::VERSION, "cannot rebuild a search index")
-                        }
-                    }
-                    drop(guard);
-                });
-            }
-            return Ok(built.index);
+        if let Some(index) = current(&slot, db, library, version) {
+            return Ok(index);
         }
         // The first search waits for the index, and so does any that arrives meanwhile.
         let _guard = slot.building.lock().await;
@@ -201,6 +196,79 @@ impl<T: LibraryIndex> Libraries<T> {
         *slot.built.write().recover() = Some(built);
         Ok(index)
     }
+
+    /// The index of `library` as [`get`](Self::get) gives it, but none while the library's first
+    /// index is built, rather than waiting for it: that build is started in the background if it
+    /// has not been.
+    async fn built(&self, db: &Arc<Database>, library: i64) -> Result<Option<Arc<T>>, DbError> {
+        let Some((slot, version)) = self.slot(db, library).await? else {
+            return Ok(Some(Arc::default()));
+        };
+        if let Some(index) = current(&slot, db, library, version) {
+            return Ok(Some(index));
+        }
+        if let Ok(guard) = slot.building.clone().try_lock_owned() {
+            // Built since it was looked at, by a build that has just finished.
+            if let Some(built) = slot.built.read().recover().clone() {
+                return Ok(Some(built.index));
+            }
+            in_the_background(slot, db, library, guard);
+        }
+        Ok(None)
+    }
+
+    /// The slot of `library`, and the library's version of what this indexes; none for a library
+    /// deleted since the request was let in. The indexes of deleted libraries are dropped.
+    async fn slot(
+        &self,
+        db: &Arc<Database>,
+        library: i64,
+    ) -> Result<Option<(Arc<Slot<T>>, i64)>, DbError> {
+        let versions = db.read(|conn| versions(conn, T::VERSION)).await?;
+        let mut libraries = self.libraries.lock().recover();
+        libraries.retain(|id, _| versions.contains_key(id));
+        let Some(&version) = versions.get(&library) else {
+            return Ok(None);
+        };
+        Ok(Some((libraries.entry(library).or_default().clone(), version)))
+    }
+}
+
+/// The index `slot` has built, if any, starting a rebuild if `library`'s `version` has moved past
+/// it and one is due.
+fn current<T: LibraryIndex>(
+    slot: &Arc<Slot<T>>,
+    db: &Arc<Database>,
+    library: i64,
+    version: i64,
+) -> Option<Arc<T>> {
+    let built = slot.built.read().recover().clone()?;
+    if built.due(version)
+        && let Ok(guard) = slot.building.clone().try_lock_owned()
+    {
+        in_the_background(slot.clone(), db, library, guard);
+    }
+    Some(built.index)
+}
+
+/// Builds `library`'s index into `slot` off the request, holding `guard`, its build lock, until
+/// it is done.
+fn in_the_background<T: LibraryIndex>(
+    slot: Arc<Slot<T>>,
+    db: &Arc<Database>,
+    library: i64,
+    guard: tokio::sync::OwnedMutexGuard<()>,
+) {
+    let db = db.clone();
+    tokio::spawn(async move {
+        match build::<T>(db, library).await {
+            Ok(built) => *slot.built.write().recover() = Some(built),
+            Err(error) => {
+                tracing::warn!(%error, library, kind = T::VERSION, "cannot build a search index")
+            }
+        }
+        drop(guard);
+    });
 }
 
 /// Every library's version in `column`, by library.
