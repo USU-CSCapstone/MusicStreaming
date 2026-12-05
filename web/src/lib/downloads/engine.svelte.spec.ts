@@ -163,6 +163,20 @@ describe('the download engine', () => {
 		expect(await h.reported()).toEqual([]);
 	});
 
+	it('leaves a track this browser cannot play out of what progress counts, so what remains reaches none', async () => {
+		await started();
+		await pinned();
+		await until(all('done'));
+		await h.sql(
+			'1',
+			"UPDATE dl.downloads SET state = 'unplayable', bytes = 0 WHERE track_id = 1003"
+		);
+		const told = (await h.progress()).length;
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await until(async () => (await h.progress()).length > told);
+		expect(await lastProgress()).toEqual({ active: 0, done: 1, total: 1, bytes: 0 });
+	});
+
 	it('goes on from the bytes held after a hand-over mid-file, in the next owner, with the same nonce', async () => {
 		await started();
 		await h.api.holdAudio(HELD_AT);
@@ -882,6 +896,109 @@ describe('the download engine', () => {
 			await h.start('1', false);
 			expect(await h.downloadRows('1')).toMatchObject({ '1001': { state: 'done' } });
 			expect(await h.hasAudio('1', '1002')).toBe(true);
+		});
+
+		describe('while the owner checks what it holds at a start (D68)', () => {
+			/**
+			 * Starts the owner offline, so its queue says it paused, then back online with the start
+			 * repair's listing held, and waits until it says it is checking.
+			 */
+			async function checking() {
+				await h.setOnline(false);
+				await h.start();
+				await h.idle();
+				expect((await lastProgress())?.paused).toEqual({ reason: 'offline' });
+				await h.holdListings();
+				await h.setOnline(true);
+				await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+				await until(async () => !!(await lastProgress())?.checking);
+				expect(await lastProgress()).toEqual({
+					active: 0,
+					done: 2,
+					total: 2,
+					bytes: 0,
+					checking: true
+				});
+			}
+
+			it('says so with no pause, through the art recompute, and stops once the queue fetches', async () => {
+				await downloaded();
+				await h.cutAudioFile('1', '1001');
+				const asked = (await h.api.audioRanges()).length;
+				const told = (await h.progress()).length;
+				const recomputed = (await h.checkingAtRecomputes()).length;
+				await checking();
+
+				await h.releaseListings();
+				await until(async () => (await h.api.audioRanges()).length === asked + 1);
+				await until(all('done'));
+				await h.idle();
+				const since = (await h.progress()).slice(told);
+				// Said once, at once, and over before the file the repair queued began.
+				expect(since.filter((progress) => progress.checking)).toHaveLength(1);
+				const begun = since.findIndex((progress) => progress.active === 1);
+				expect(begun).toBeGreaterThan(since.findIndex((progress) => progress.checking));
+				expect(since.slice(begun).some((progress) => progress.checking)).toBe(false);
+				expect((await h.checkingAtRecomputes()).slice(recomputed)).toEqual([true]);
+				expect(await lastProgress()).toEqual({ active: 0, done: 2, total: 2, bytes: 0 });
+			});
+
+			it('stops once the queue finds nothing to do', async () => {
+				await downloaded();
+				const asked = (await h.api.audioRanges()).length;
+				const recomputed = (await h.checkingAtRecomputes()).length;
+				await checking();
+
+				await h.releaseListings();
+				await until(async () => !(await lastProgress())?.checking);
+				await h.idle();
+				expect(await h.api.audioRanges()).toHaveLength(asked);
+				expect((await h.checkingAtRecomputes()).slice(recomputed)).toEqual([true]);
+				expect(await lastProgress()).toEqual({ active: 0, done: 2, total: 2, bytes: 0 });
+			});
+
+			it('stops once the library it checks is lost', async () => {
+				await downloaded();
+				await checking();
+				await h.api.setLibraries([]);
+				await h.message({ type: 'accessChanged' });
+				await until(async () => (await h.lost()).length > 0);
+
+				await h.releaseListings();
+				await until(async () => !(await lastProgress())?.checking);
+				expect(await lastProgress()).toEqual({ active: 0, done: 0, total: 0, bytes: 0 });
+			});
+
+			it('stops when the start repair fails', async () => {
+				await downloaded();
+				await h.cutAudioFile('1', '1001');
+				await h.stopBeforeNextRepair();
+				await checking();
+
+				await h.releaseListings();
+				await until(async () => (await h.reported()).length > 0);
+				await h.idle();
+				expect((await lastProgress())?.checking).toBeUndefined();
+			});
+
+			it('stops when the sidecar it checks is found damaged and replaced', async () => {
+				await downloaded();
+				await checking();
+				await h.damageSidecar('1');
+
+				await h.releaseListings();
+				await until(async () => (await h.downloadsLost()).length > 0);
+				await h.idle();
+				expect((await lastProgress())?.checking).toBeUndefined();
+			});
+
+			it('is not said by an owner holding no download', async () => {
+				await started();
+				await h.stop();
+				await h.start();
+				await h.idle();
+				expect((await h.progress()).some((progress) => progress.checking)).toBe(false);
+			});
 		});
 
 		it('deletes the audio directory beside a sidecar just created, and tells the user once', async () => {

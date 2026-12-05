@@ -30,7 +30,7 @@ pub use queue::{
     summary, undecodable, untracked, unwanted,
 };
 pub use reconcile::{Touched, follow_pins, reconcile, scope_mark, scope_reconcile};
-pub use status::{Status, status};
+pub use status::{Status, Usage, status, usage};
 
 /// The sidecar schema's version, stamped as `dl.user_version`.
 pub const VERSION: i32 = 1;

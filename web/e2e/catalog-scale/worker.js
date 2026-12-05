@@ -1002,7 +1002,8 @@ const DOWNLOADING_MS = 3000;
  * cards asked `ARTIST_IDS` at a time as the store asks, that artist alone and the library, with
  * nothing wanted and then with a download running (the library pinned, a tenth of the rows done,
  * one being fetched); and the share of the worker's time the store's refreshes of that screen
- * take, at one each `DOWNLOADING_MS`. Leaves `import.db` reshaped, so it runs last.
+ * take, at one each `DOWNLOADING_MS`. Then the usage of every pin there (`usageCases`). Leaves
+ * `import.db` reshaped, so it runs last.
  */
 async function ordinaryStatus(rows, catalog, library) {
 	const section = 'download status on import.db in an ordinary shape';
@@ -1064,6 +1065,46 @@ async function ordinaryStatus(rows, catalog, library) {
 				]);
 		}
 	}
+	usageCases(rows, catalog, library);
+}
+
+/** The albums pinned for the usage cases, as the native bench pins them. */
+const USAGE_ALBUMS = 2000;
+
+/**
+ * Measures the usage of every pin, a single call as the worker answers one, with the library pinned
+ * and a download running: the library alone, `USAGE_ALBUMS` albums pinned beside it, those albums
+ * alone (the library unpinned and swept), and the artist of 20,004 tracks pinned too.
+ */
+function usageCases(rows, catalog, library) {
+	const section = 'download usage on import.db in an ordinary shape';
+	const read = (what) => {
+		const times = [];
+		for (let i = 0; i < 15; i++) {
+			const start = now();
+			catalog.usage();
+			times.push(now() - start);
+		}
+		rows.push([section, `${what}, median`, ms(median(times))]);
+		rows.push([section, `${what}, slowest`, ms(Math.max(...times))]);
+	};
+	const sweep = () => {
+		for (let from = 0n; from !== undefined;) from = catalog.sweep(library, from, 50_000, 0);
+	};
+	read('the library pinned');
+	const albums = catalog
+		.value(
+			`SELECT group_concat(id) FROM (SELECT id FROM albums ORDER BY library_id, sort_key LIMIT ${USAGE_ALBUMS})`
+		)
+		.split(',');
+	for (const album of albums) catalog.pin('album', album, 1);
+	read(`the library and ${albums.length} albums pinned`);
+	catalog.unpin('library', library);
+	sweep();
+	read(`${albums.length} albums pinned`);
+	catalog.pin('artist', '1', 2);
+	sweep();
+	read(`${albums.length} albums and the artist of 20,004 tracks pinned`);
 }
 
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */

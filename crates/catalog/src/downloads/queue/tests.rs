@@ -183,6 +183,7 @@ fn the_summary_equals_a_count_after_transitions() {
             unplayable: count("unplayable"),
             wanted,
             wanted_done: 0,
+            wanted_unplayable: 1,
             art: Count { items: 1, bytes: 70 },
         }
     );
@@ -192,6 +193,10 @@ fn the_summary_equals_a_count_after_transitions() {
     complete(&conn, 4, 40, "e", 0).unwrap();
     assert_eq!(summary(&conn).unwrap().wanted_done, 1);
     assert_eq!(summary(&conn).unwrap().done.items, 2);
+    // Only an unplayable row that is wanted counts as wanted and unplayable.
+    conn.execute("UPDATE dl.downloads SET wanted = 0 WHERE track_id = 3", []).unwrap();
+    assert_eq!(summary(&conn).unwrap().wanted_unplayable, 0);
+    assert_eq!(summary(&conn).unwrap().unplayable.items, 1);
 }
 
 #[test]

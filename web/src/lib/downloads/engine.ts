@@ -93,6 +93,7 @@ type Count = { bytes: number };
 type Totals = {
 	wanted: number;
 	wantedDone: number;
+	wantedUnplayable: number;
 	queued: Count;
 	downloading: Count;
 	done: Count;
@@ -178,6 +179,11 @@ export class Engine {
 	/** Why the queue is paused, if it is. */
 	#paused?: Pause;
 	/**
+	 * Whether a library's start repair, and the art recompute it asks for, hold the queue up, which
+	 * the page is told (D68).
+	 */
+	#checking = false;
+	/**
 	 * Whether the last check of the room, or a write, found none: the extras then wait with the
 	 * queue, though they are not counted against the budget.
 	 */
@@ -253,7 +259,11 @@ export class Engine {
 			if ((await host.catalog(id))?.justCreated()) await this.#lost(id);
 			held ||= (await host.catalog(id))?.idle() === false;
 		}
-		if (!held) return undefined;
+		if (!held) {
+			// A check that found the device holding nothing, as after a damaged sidecar, is over.
+			await this.#check(false);
+			return undefined;
+		}
 		let stop: Stop | undefined;
 		try {
 			stop = await this.#download();
@@ -261,11 +271,13 @@ export class Engine {
 			if (host.signal.aborted) return undefined;
 			// A row left `downloading` is queued again, and the key checked again, by the next run.
 			this.#prepared.clear();
+			await this.#check(false).catch(() => {});
 			throw error;
 		}
 		if (host.signal.aborted) return undefined;
 		const { after, ...pause } = stop ?? {};
 		this.#paused = pause.reason && (pause as Pause);
+		this.#checking = false;
 		this.#active = false;
 		await this.#publish(true);
 		let wake = after;
@@ -390,8 +402,9 @@ export class Engine {
 				// A sidecar marked meanwhile has its directory deleted at the head of the next run.
 				if ((await host.catalog(id))?.justCreated()) continue;
 				if (!this.#prepared.has(id)) {
-					if ((await host.catalog(id))?.idle() !== false || !(await this.#prepare(id, key)))
-						continue;
+					if ((await host.catalog(id))?.idle() !== false) continue;
+					await this.#check(true);
+					if (!(await this.#prepare(id, key))) continue;
 					this.#prepared.add(id);
 				}
 				// The extras sit outside the budget but wait with the queue while it has no room.
@@ -503,7 +516,10 @@ export class Engine {
 	 */
 	async #art(id: string, key: KeyRecord): Promise<boolean | Stop> {
 		const host = this.#host;
-		if (this.#recomputable(id) && !(await this.#recomputeArt(id))) return false;
+		const recomputed = !this.#recomputable(id) || (await this.#recomputeArt(id));
+		// A start repair holds the queue up no longer, its recompute over or cut short.
+		await this.#check(false);
+		if (!recomputed) return false;
 		const catalog = await host.catalog(id);
 		if (!catalog) return false;
 		const pending = this.#pending(id);
@@ -1059,9 +1075,26 @@ export class Engine {
 	}
 
 	/**
+	 * Tells the page at once whether a start repair holds the queue up, when that changes; a pause
+	 * said before is over while it does. A change the page could not be told of is not kept, so the
+	 * next call tells it again.
+	 */
+	async #check(checking: boolean) {
+		if (this.#checking === checking) return;
+		this.#checking = checking;
+		if (checking) this.#paused = undefined;
+		try {
+			await this.#publish(true);
+		} catch (error) {
+			this.#checking = !checking;
+			throw error;
+		}
+	}
+
+	/**
 	 * Tells the page how the downloads are going, at most every `PROGRESS_MS` unless `now`: the
-	 * wanted rows done of all wanted, the bytes of the file being fetched, and why the queue is
-	 * paused.
+	 * wanted rows done of all wanted that this browser can play, the bytes of the file being fetched,
+	 * and why the queue is paused or that a start repair holds it up.
 	 */
 	async #publish(now = false) {
 		const at = performance.now();
@@ -1075,14 +1108,15 @@ export class Engine {
 			if (!catalog) continue;
 			const totals = JSON.parse(catalog.summary()) as Totals;
 			done += totals.wantedDone;
-			total += totals.wanted;
+			total += totals.wanted - totals.wantedUnplayable;
 		}
 		host.progress({
 			active: this.#active ? 1 : 0,
 			done,
 			total,
 			bytes: this.#active ? this.#bytes : 0,
-			...(this.#paused && { paused: this.#paused })
+			...(this.#paused && { paused: this.#paused }),
+			...(this.#checking && { checking: true })
 		});
 	}
 }

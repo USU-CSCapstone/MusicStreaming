@@ -1665,6 +1665,8 @@ describe('the downloads asks', () => {
 		{ type: 'pin', library: '1', kind: 'album', id: '101' },
 		{ type: 'unpin', library: '1', kind: 'album', id: '101' },
 		{ type: 'downloadsSummary', library: '1' },
+		{ type: 'downloadsUsage', library: '1' },
+		{ type: 'downloadStatus', library: '1', kind: 'album', ids: ['101'] },
 		{ type: 'local', library: '1', track: '1001' },
 		{ type: 'repair', library: '1', track: '1001', etag: 'e', decode: true }
 	];

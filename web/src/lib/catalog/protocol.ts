@@ -14,7 +14,7 @@ import type { Kind } from './kinds';
  * across versions, so two builds never open the pool together. Raised by one whenever an ask
  * or a message between tabs is added or changes shape.
  */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 
 /**
  * What a tab's player is doing with a stream from the server: `waiting` for it to load or buffer,
@@ -44,6 +44,13 @@ export type DownloadStatus = {
 	active: number;
 	unplayable: number;
 };
+
+/**
+ * What the device holds for one pin: of the tracks it reaches that the device should hold, those
+ * held whole or being fetched, and the bytes held of their files, a file paused part-way included.
+ * A track under two pins counts in both; a `gone` pin holds nothing.
+ */
+export type PinUsage = { kind: PinKind; id: string; tracks: number; bytes: number; gone: boolean };
 
 /** A pin whose entity is gone: its kind and the entity's ID. */
 export type GonePin = { kind: PinKind; id: string };
@@ -79,8 +86,10 @@ export type Pause = { reason: PauseReason; need?: number; free?: number };
 
 /**
  * How the downloads are going, as the engine last said: the files being fetched now, the wanted
- * ones done of the wanted in all, and `bytes`, the plaintext held so far of the file being
- * fetched (not the bytes the downloads hold). `paused` says why nothing is fetched, if that is so.
+ * ones done of the wanted in all, those this browser cannot play left out, and `bytes`, the
+ * plaintext held so far of the file being fetched (not the bytes the downloads hold). `paused`
+ * says why nothing is fetched, if that is so. `checking` says the owner is checking what it holds
+ * at a start before the queue goes on (D68); no pause is said meanwhile.
  */
 export type Progress = {
 	active: number;
@@ -88,6 +97,7 @@ export type Progress = {
 	total: number;
 	bytes: number;
 	paused?: Pause;
+	checking?: boolean;
 };
 
 /** What the owner tells every tab of the catalog, and every tab holds. */
@@ -245,6 +255,8 @@ export type DownloadRequest =
 	 * JSON of one `DownloadStatus` per ID, in the order asked.
 	 */
 	| { type: 'downloadStatus'; library: string; kind: PinKind; ids: string[]; user?: string }
+	/** What the device holds for each of the library's pins: answered with the JSON of `PinUsage[]`. */
+	| { type: 'downloadsUsage'; library: string; user?: string }
 	/**
 	 * Whether the device holds the whole file of `track`: answered with the JSON of `{ etag }`, or of
 	 * null.

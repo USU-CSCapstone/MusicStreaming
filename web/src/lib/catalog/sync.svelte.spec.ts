@@ -3619,11 +3619,49 @@ describe('download asks', () => {
 		expect(await h.sidecarPages('1')).toBe(pages);
 	});
 
+	it('reads what each pin holds through the sync: a track under two pins counts in both, a gone pin holds nothing', async () => {
+		await started('1');
+		await grown();
+		await h.api.setFeed('1', [track(BASE + 1, '2001', '104', '1001')], BASE + 1);
+		await h.message(libraryChanged(BASE + 1));
+		await h.idle();
+		// Two albums sharing no track, a track of the first, and a playlist marked gone.
+		for (const [kind, id] of [
+			['album', '101'],
+			['album', '104'],
+			['track', '1001'],
+			['playlist', '500']
+		] as const) {
+			await h.pinAsk('1', kind, id);
+			await h.idle();
+		}
+		await h.sql('1', "UPDATE dl.pins SET gone = 1 WHERE kind = 'playlist'");
+		expect(await h.usage('1')).toEqual([
+			{ kind: 'album', id: '101', tracks: 0, bytes: 0, gone: false },
+			{ kind: 'album', id: '104', tracks: 0, bytes: 0, gone: false },
+			{ kind: 'playlist', id: '500', tracks: 0, bytes: 0, gone: true },
+			{ kind: 'track', id: '1001', tracks: 0, bytes: 0, gone: false }
+		]);
+
+		await h.complete('1', '1001');
+		await h.complete('1', '2001');
+		const pages = await h.sidecarPages('1');
+		expect(await h.usage('1')).toEqual([
+			{ kind: 'album', id: '101', tracks: 1, bytes: 10, gone: false },
+			{ kind: 'album', id: '104', tracks: 1, bytes: 10, gone: false },
+			{ kind: 'playlist', id: '500', tracks: 0, bytes: 0, gone: true },
+			{ kind: 'track', id: '1001', tracks: 1, bytes: 10, gone: false }
+		]);
+		// Reading writes nothing.
+		expect(await h.sidecarPages('1')).toBe(pages);
+	});
+
 	it('refuses an ask of a library that is not on the device, or whose downloads are unavailable', async () => {
 		await started('1');
 		await expect(h.pinAsk('2', 'album', '101')).rejects.toThrow(/no downloads/);
 		await expect(h.summary('2')).rejects.toThrow(/no downloads/);
 		await expect(h.status('2', 'album', ['101'])).rejects.toThrow(/no downloads/);
+		await expect(h.usage('2')).rejects.toThrow(/no downloads/);
 		await expect(h.local('2', '1001')).rejects.toThrow(/no downloads/);
 		await expect(h.repair('2', '1001', 'e', false)).rejects.toThrow(/no downloads/);
 

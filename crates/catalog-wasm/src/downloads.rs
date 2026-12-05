@@ -277,6 +277,24 @@ impl Catalog {
         Ok(serde_json::to_string(&found)?)
     }
 
+    /// What the device holds for each pin, as [`downloads::usage`] reads it, as JSON text:
+    /// `[{"kind", "id", "tracks", "bytes", "gone"}]`, each ID a decimal string.
+    pub fn usage(&self) -> Result<String, JsError> {
+        let found: Vec<_> = downloads::usage(&self.conn)?
+            .into_iter()
+            .map(|usage| {
+                serde_json::json!({
+                    "kind": usage.kind.name(),
+                    "id": usage.id.to_string(),
+                    "tracks": usage.tracks,
+                    "bytes": usage.bytes,
+                    "gone": usage.gone,
+                })
+            })
+            .collect();
+        Ok(serde_json::to_string(&found)?)
+    }
+
     /// The ETag of the file the track's row holds whole, as [`downloads::held`] reads it, or
     /// nothing if the row is not `done`.
     pub fn held(&self, track: &str) -> Result<Option<String>, JsError> {
