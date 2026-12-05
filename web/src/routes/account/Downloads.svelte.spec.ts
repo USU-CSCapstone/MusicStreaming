@@ -282,19 +282,35 @@ it('lists the limits of this browser, and no heading where there are none', asyn
 });
 
 it('reads on opening, reads nothing for an announcement it cannot be seen for, and reads once it is seen', async () => {
-	const spacer = document.createElement('div');
-	spacer.style.height = '5000px';
-	document.body.prepend(spacer);
-	render(Downloads, { libraries: mine });
-	await vi.waitFor(() => expect(fake.usage).toHaveBeenCalledTimes(1));
+	// The section's view is told by hand: a page the suite runs in the background draws no frames,
+	// so a real scroll there may never reach the observer.
+	let view: (entries: { isIntersecting: boolean }[]) => void = () => {};
+	vi.stubGlobal(
+		'IntersectionObserver',
+		class {
+			constructor(callback: typeof view) {
+				view = callback;
+			}
+			observe() {}
+			disconnect() {}
+		}
+	);
+	try {
+		render(Downloads, { libraries: mine });
+		view([{ isIntersecting: false }]);
+		await vi.waitFor(() => expect(fake.usage).toHaveBeenCalledTimes(1));
 
-	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-	announce();
-	await vi.advanceTimersByTimeAsync(30_000);
-	expect(fake.usage).toHaveBeenCalledTimes(1);
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		announce();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(fake.usage).toHaveBeenCalledTimes(1);
 
-	document.querySelector('section')!.scrollIntoView();
-	await vi.waitFor(() => expect(fake.usage).toHaveBeenCalledTimes(2), { timeout: 15_000 });
+		view([{ isIntersecting: true }]);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(fake.usage).toHaveBeenCalledTimes(2);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });
 
 it('reads nothing for an announcement while the tab is hidden', async () => {

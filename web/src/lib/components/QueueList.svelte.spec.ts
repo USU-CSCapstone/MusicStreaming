@@ -2,6 +2,8 @@ import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { SentEdit, TrackSummary } from '$lib/api/types';
+import type { DownloadStatus } from '$lib/catalog/protocol';
+import { connectivity } from '$lib/connectivity.svelte';
 import type { QueueRow } from '$lib/queue/protocol';
 import { realtime } from '$lib/realtime.svelte';
 
@@ -35,6 +37,20 @@ const fake = vi.hoisted(() => ({
 	failing: false
 }));
 
+/** What the device says of each track, by ID, for the downloads' states. */
+const said = vi.hoisted(() => ({}) as Record<string, DownloadStatus>);
+vi.mock('$lib/catalog/client.svelte', () => ({
+	catalog: {
+		libraries: {},
+		changes: 0,
+		progress: null,
+		onChanged: () => () => {},
+		changedSince: () => false,
+		setStreaming: () => {},
+		download: async (ask: { ids: string[] }) =>
+			JSON.stringify(ask.ids.filter((id) => said[id]).map((id) => said[id]))
+	}
+}));
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 vi.mock('$lib/player.svelte', () => ({ player: fake.player }));
 vi.mock('$lib/queue/summaries', async (original) => ({
@@ -774,5 +790,122 @@ describe('QueueList History', () => {
 
 		await expect.poll(() => document.activeElement).toBe(tab);
 		await expect.element(page.getByText('Nothing has played yet.')).toBeVisible();
+	});
+});
+
+describe('QueueList on a device', () => {
+	/** What the device says of a track it holds whole, and of one it holds none of. */
+	const held = (id: string): DownloadStatus => ({
+		id,
+		pinned: false,
+		total: 1,
+		wanted: 1,
+		done: 1,
+		active: 0,
+		unplayable: 0
+	});
+	const lacking = (id: string): DownloadStatus => ({ ...held(id), wanted: 0, done: 0 });
+	/** A known row of item `k.<id>` whose track is `id`. */
+	const of = (id: string): QueueRow => ({
+		item: `k.${id}`,
+		libraryId: '11',
+		status: 'known',
+		track: id
+	});
+	/** Tracks `ids` in Up Next, the device saying `states` of them, all drawn. */
+	async function shows(states: Record<string, DownloadStatus>, lost: string[] = []) {
+		Object.assign(said, states);
+		for (const id of Object.keys(states)) {
+			const availability = lost.includes(id) ? 'missing' : 'available';
+			fake.tracks.set(id, { ...summary(id, `Song ${id}`), availability });
+		}
+		setUpNext(Object.keys(states).map(of));
+		mount();
+		await expect
+			.poll(() => document.querySelector(`[data-item="k.${Object.keys(states).at(-1)}"]`))
+			.not.toBeNull();
+	}
+	/** The state and words of the row of track `id`, read afresh as they change. */
+	const at = (id: string) => document.querySelector(`[data-item="k.${id}"]`);
+	const state = (id: string) => at(id)?.getAttribute('data-state');
+	const words = (id: string) => at(id)?.textContent ?? '';
+
+	beforeEach(() => {
+		localStorage.setItem('jewelcase.downloads', '1');
+		connectivity.setWorkOffline(true);
+		return () => {
+			connectivity.setWorkOffline(false);
+			connectivity.reach();
+			localStorage.clear();
+			for (const id of Object.keys(said)) delete said[id];
+		};
+	});
+
+	it('says offline that a track is not on this device, and that one the server lost is no longer in the library, and plays neither', async () => {
+		await shows({ h1: held('h1'), n1: lacking('n1'), g1: lacking('g1') }, ['g1']);
+		await expect.poll(() => state('n1')).toBe('absent');
+		await expect.poll(() => state('g1')).toBe('unavailable');
+		await expect.poll(() => state('h1')).toBe('ready');
+		await expect.poll(() => words('n1')).toContain('Not on this device');
+		await expect.poll(() => words('g1')).toContain('No longer in the library');
+		await expect.poll(() => words('h1')).not.toMatch(/Not on this device|No longer/);
+
+		const jump = vi.spyOn(fake.player, 'jump');
+		// aria-disabled buttons cannot be clicked as a user would; the handler is still called.
+		(page.getByRole('button', { name: 'Song n1', exact: true }).element() as HTMLElement).click();
+		(
+			page.getByRole('button', { name: 'Unavailable track', exact: true }).element() as HTMLElement
+		).click();
+		expect(jump).not.toHaveBeenCalled();
+		await page.getByRole('button', { name: 'Song h1', exact: true }).click();
+		expect(jump).toHaveBeenCalledExactlyOnceWith('k.h1');
+	});
+
+	it('keeps playable a track the server lost whose file the device holds, and says so', async () => {
+		await shows({ g2: held('g2') }, ['g2']);
+		await expect.poll(() => state('g2')).toBe('ready');
+		await expect.poll(() => words('g2')).toContain('No longer in the library');
+		const jump = vi.spyOn(fake.player, 'jump');
+		await page.getByRole('button', { name: 'Song g2', exact: true }).click();
+		expect(jump).toHaveBeenCalledExactlyOnceWith('k.g2');
+	});
+
+	it('plays an absent row again once Work offline is turned off, with no reload', async () => {
+		await shows({ n3: lacking('n3') });
+		await expect.poll(() => state('n3')).toBe('absent');
+
+		connectivity.setWorkOffline(false);
+		await expect.poll(() => state('n3')).toBe('ready');
+		await expect.poll(() => words('n3')).not.toContain('Not on this device');
+		const jump = vi.spyOn(fake.player, 'jump');
+		await page.getByRole('button', { name: 'Song n3', exact: true }).click();
+		expect(jump).toHaveBeenCalledExactlyOnceWith('k.n3');
+	});
+
+	it('does not say a track is not on this device while the server is unreachable and the browser is online', async () => {
+		connectivity.setWorkOffline(false);
+		connectivity.lose();
+		await shows({ n4: lacking('n4') });
+		await expect.poll(() => state('n4')).toBe('ready');
+		await expect.poll(() => words('n4')).not.toContain('Not on this device');
+	});
+
+	it('calls a row it cannot read unavailable, not lost from the library, as its cause is unknown', async () => {
+		Object.assign(said, { u6: lacking('u6') });
+		setUpNext([{ ...of('u6'), status: 'unavailable' }]);
+		mount();
+		await expect.poll(() => state('u6')).toBe('unavailable');
+		await expect.poll(() => words('u6')).toContain('Unavailable');
+		expect(words('u6')).not.toContain('No longer in the library');
+	});
+
+	it('says nothing of the device with the downloads off, and calls a lost track unavailable', async () => {
+		localStorage.removeItem('jewelcase.downloads');
+		await shows({ n5: lacking('n5'), g5: lacking('g5') }, ['g5']);
+		await expect.poll(() => state('n5')).toBe('ready');
+		await expect.poll(() => state('g5')).toBe('unavailable');
+		await expect.poll(() => words('g5')).toContain('Unavailable');
+		await expect.poll(() => words('g5')).not.toContain('No longer in the library');
+		await expect.poll(() => words('n5')).not.toContain('Not on this device');
 	});
 });

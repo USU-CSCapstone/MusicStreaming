@@ -283,10 +283,17 @@ class Player {
 					throw error;
 				});
 				if (open !== this.#opens) return;
+				// One the server lost still plays from a copy the device holds.
+				const kept =
+					track?.availability === 'missing' &&
+					downloadsEnabled() &&
+					(await held(row.libraryId, track.id)) !== null;
+				if (open !== this.#opens) return;
 				// A track the user hid since it was queued is passed over as an unavailable one is
 				// (`requirements/conventions.md` §8).
 				const plays =
-					track?.availability === 'available' &&
+					track != null &&
+					(track.availability === 'available' || kept) &&
 					!marks.hidden(row.libraryId, track.id, track.hidden ?? false);
 				found = plays ? { track, libraryId: row.libraryId } : 'skip';
 			}
@@ -489,15 +496,17 @@ class Player {
 	 * track plays at once; the queue is started here and sent to the server in the background.
 	 * A view that pages through a list of `total` tracks passes its `from`, a recipe for the
 	 * server to resolve, and its `tracks` are the rows it loaded; one with no recipe sends its
-	 * tracks.
+	 * tracks. A track the server lost plays only where the caller says the device holds it
+	 * (`holdsIndex`); otherwise the first from there that is available does.
 	 */
 	play(
 		tracks: TrackSummary[],
 		index: number,
 		context: PlayContext = { type: 'library' },
-		from?: PlayFrom
+		from?: PlayFrom,
+		holdsIndex = false
 	) {
-		const at = firstPlayable(tracks, index);
+		const at = holdsIndex ? index : firstPlayable(tracks, index);
 		if (at === null) return;
 		const libraryId = this.libraryId;
 		const track = tracks[at];
