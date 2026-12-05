@@ -11,7 +11,7 @@ import init, {
 import type { Call } from '$lib/sync/mutation';
 import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
-import type { LibraryState, Progress, Streaming } from './protocol';
+import type { LibraryState, PinKind, Progress, Streaming } from './protocol';
 import { FakeApi, imageOf } from './fake-api';
 import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
@@ -799,6 +799,14 @@ export class Harness {
 	/** What the sync answers to the downloads asks. */
 	summary(library: string) {
 		return this.#sync!.downloadsSummary(library).then(JSON.parse);
+	}
+	status(library: string, kind: PinKind, ids: string[]) {
+		return this.#sync!.downloadStatus(library, kind, ids).then(JSON.parse);
+	}
+
+	/** Marks the row of `track` of the library's sidecar done with a whole file, as the engine does. */
+	complete(library: string, track: string) {
+		this.#sync!.catalogs.get(library)!.complete(track, 10, 'e', 0);
 	}
 	local(library: string, track: string) {
 		return this.#sync!.local(library, track);

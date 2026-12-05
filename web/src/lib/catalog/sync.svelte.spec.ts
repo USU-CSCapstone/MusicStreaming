@@ -3592,10 +3592,38 @@ describe('download asks', () => {
 		expect(await h.hasAudio('1', '1001')).toBe(false);
 	});
 
+	it('reads an album’s status through the sync from its pin, its sweep and a completed row', async () => {
+		await started('1');
+		const asked = () => h.status('1', 'album', ['101', '999']);
+		const zero = {
+			id: '999',
+			pinned: false,
+			total: 0,
+			wanted: 0,
+			done: 0,
+			active: 0,
+			unplayable: 0
+		};
+		// With nothing wanted on the device, an entity not pinned counts nothing.
+		expect(await asked()).toEqual([{ ...zero, id: '101' }, zero]);
+
+		await h.pinAsk('1', 'album', '101');
+		await h.idle();
+		const counts = { id: '101', pinned: true, total: 2, active: 0, unplayable: 0 };
+		expect(await asked()).toEqual([{ ...counts, wanted: 2, done: 0 }, zero]);
+
+		await h.complete('1', '1001');
+		const pages = await h.sidecarPages('1');
+		expect(await asked()).toEqual([{ ...counts, wanted: 2, done: 1 }, zero]);
+		// Reading writes nothing.
+		expect(await h.sidecarPages('1')).toBe(pages);
+	});
+
 	it('refuses an ask of a library that is not on the device, or whose downloads are unavailable', async () => {
 		await started('1');
 		await expect(h.pinAsk('2', 'album', '101')).rejects.toThrow(/no downloads/);
 		await expect(h.summary('2')).rejects.toThrow(/no downloads/);
+		await expect(h.status('2', 'album', ['101'])).rejects.toThrow(/no downloads/);
 		await expect(h.local('2', '1001')).rejects.toThrow(/no downloads/);
 		await expect(h.repair('2', '1001', 'e', false)).rejects.toThrow(/no downloads/);
 

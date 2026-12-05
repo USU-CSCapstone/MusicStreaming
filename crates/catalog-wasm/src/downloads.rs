@@ -255,6 +255,28 @@ impl Catalog {
         Ok(serde_json::to_string(&downloads::summary(&self.conn)?)?)
     }
 
+    /// The download state of each of `ids` (decimal IDs, a few hundred at most) of `kind`, as
+    /// [`downloads::status`] reads it, as JSON text: `[{"id", "pinned", "total", "wanted", "done",
+    /// "active", "unplayable"}]`, one per ID in the order asked, each ID a decimal string.
+    pub fn status(&self, kind: &str, ids: Vec<String>) -> Result<String, JsError> {
+        let ids = ids.iter().map(|id| number(id, "id")).collect::<Result<Vec<_>, _>>()?;
+        let found: Vec<_> = downloads::status(&self.conn, pin_kind(kind)?, &ids)?
+            .into_iter()
+            .map(|status| {
+                serde_json::json!({
+                    "id": status.id.to_string(),
+                    "pinned": status.pinned,
+                    "total": status.total,
+                    "wanted": status.wanted,
+                    "done": status.done,
+                    "active": status.active,
+                    "unplayable": status.unplayable,
+                })
+            })
+            .collect();
+        Ok(serde_json::to_string(&found)?)
+    }
+
     /// The ETag of the file the track's row holds whole, as [`downloads::held`] reads it, or
     /// nothing if the row is not `done`.
     pub fn held(&self, track: &str) -> Result<Option<String>, JsError> {

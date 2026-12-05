@@ -14,7 +14,7 @@ import type { Kind } from './kinds';
  * across versions, so two builds never open the pool together. Raised by one whenever an ask
  * or a message between tabs is added or changes shape.
  */
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 
 /**
  * What a tab's player is doing with a stream from the server: `waiting` for it to load or buffer,
@@ -25,6 +25,25 @@ export type Streaming = 'waiting' | 'playing' | 'none';
 
 /** What a pin can be on; a library's pin has the library's own ID. */
 export type PinKind = 'track' | 'album' | 'artist' | 'playlist' | 'library';
+
+/** The most IDs one `downloadStatus` ask may name; a page asks for more in several. */
+export const STATUS_IDS = 200;
+
+/**
+ * An entity's download state: whether its own pin is there and not gone, the tracks its own view
+ * counts (`total`), and of those how many the device should hold (`wanted`) and, of those, holds
+ * whole (`done`), is fetching (`active`) or cannot play in this browser (`unplayable`). An ID the
+ * library does not hold is all zeros.
+ */
+export type DownloadStatus = {
+	id: string;
+	pinned: boolean;
+	total: number;
+	wanted: number;
+	done: number;
+	active: number;
+	unplayable: number;
+};
 
 /** A pin whose entity is gone: its kind and the entity's ID. */
 export type GonePin = { kind: PinKind; id: string };
@@ -221,6 +240,11 @@ export type DownloadRequest =
 	  }
 	/** The downloads in numbers; answered with the JSON of the sidecar's summary. */
 	| { type: 'downloadsSummary'; library: string; user?: string }
+	/**
+	 * The download state of each of `ids` of `kind`, at most `STATUS_IDS` of them: answered with the
+	 * JSON of one `DownloadStatus` per ID, in the order asked.
+	 */
+	| { type: 'downloadStatus'; library: string; kind: PinKind; ids: string[]; user?: string }
 	/**
 	 * Whether the device holds the whole file of `track`: answered with the JSON of `{ etag }`, or of
 	 * null.

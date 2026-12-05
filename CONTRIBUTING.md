@@ -165,8 +165,9 @@ cd web && pnpm wasm && pnpm exec playwright test catalog-scale
 ```
 
 `SCALE_PHASES` runs only the phases it names (`import`, `query`, `index`, `recipe`, `catchUp`,
-`downloads`, `repair`, `unpin`, `extras`, `art`), such as `SCALE_PHASES=import,downloads`; every
-phase after `import` reads the file it imports. `-g "a quarter"` runs only the throttled browser.
+`downloads`, `repair`, `unpin`, `extras`, `art`, `status`), such as `SCALE_PHASES=import,downloads`; every
+phase after `import` reads the file it imports, and `status`, the last, leaves it reshaped to
+ordinary albums and artists. `-g "a quarter"` runs only the throttled browser.
 
 The same files feed a native benchmark of the shared queries' costs: tag-filtered pages, counted
 totals, leading pages and recipes from a large tag. It needs only the files above:

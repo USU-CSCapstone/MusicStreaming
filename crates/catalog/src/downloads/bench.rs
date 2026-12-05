@@ -3,8 +3,11 @@
 //! [`reconcile`], [`next`], a [`sweep`] slice of 2,500 IDs, the start repair's reads with every
 //! row done ([`done_after`] a page at a time, for 50,000 rows and whole, [`untracked`] for a
 //! shard's files), [`needs_extras`] with every wanted row holding its extras and with 100
-//! rows needing them, and the art recompute ([`gather_art`] in slices, then [`settle_art`]) over
-//! every row, first, steady and with a third of the rows gone.
+//! rows needing them, [`status`] for a page of 100 albums (queued and done), artists and
+//! playlists and for the library, and the art recompute ([`gather_art`] in slices, then [`settle_art`]) over
+//! every row, first, steady and with a third of the rows gone. Then [`status`] again on the same
+//! tracks in an ordinary shape (`bench/ordinary.sql`): a screen of artist cards, the one very large
+//! artist and the library, with nothing wanted and with a download running.
 //! Run it with `cargo test --release -p jewelcase-catalog --lib downloads::bench -- --ignored
 //! --nocapture`. It copies the file under `target/`, prints each case's median and slowest time
 //! over `RUNS` reads, and fails only on a wrong answer.
@@ -15,6 +18,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 
 use super::*;
+use crate::Json;
 
 /// How many times each case is read.
 const RUNS: usize = 30;
@@ -128,6 +132,58 @@ fn benchmark_downloads_statements() {
         sweep(&conn, library, middle, 2_500, 0).unwrap().map_or(0, |_| 2_500)
     });
 
+    let page = |sql: &str| -> Vec<i64> {
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let first_albums = page("SELECT id FROM albums ORDER BY library_id, sort_key LIMIT 100");
+    for (what, kind, ids) in [
+        ("status of the albums list's first 100", Kind::Album, first_albums.clone()),
+        (
+            "status of the 100 largest albums",
+            Kind::Album,
+            page("SELECT id FROM albums ORDER BY track_count DESC LIMIT 100"),
+        ),
+        (
+            "status of the artists list's first 100",
+            Kind::Artist,
+            page("SELECT id FROM artists ORDER BY library_id, sort_key LIMIT 100"),
+        ),
+        (
+            "status of the 100 largest artists",
+            Kind::Artist,
+            page("SELECT id FROM artists ORDER BY track_count DESC LIMIT 100"),
+        ),
+        (
+            "status of the 100 largest playlists",
+            Kind::Playlist,
+            page("SELECT id FROM playlists ORDER BY track_count DESC LIMIT 100"),
+        ),
+        (
+            "status of 100 albums of 10 to 14 tracks",
+            Kind::Album,
+            page(
+                "SELECT id FROM albums WHERE track_count BETWEEN 10 AND 14 \
+                 ORDER BY library_id, sort_key LIMIT 100",
+            ),
+        ),
+        ("status of the library", Kind::Library, vec![library]),
+    ] {
+        if ids.is_empty() {
+            println!("{what:<52} none in the file");
+            continue;
+        }
+        time(what, 20.0, || {
+            let found = status(&conn, kind, &ids).unwrap();
+            assert!(found.iter().all(|s| s.wanted == s.total), "{what}: all wanted once swept");
+            found.len()
+        });
+    }
+
     recompute_art(&conn, "first, every key inserted");
     recompute_art(&conn, "steady");
 
@@ -136,6 +192,9 @@ fn benchmark_downloads_statements() {
          audio_rev = 0, extras_rev = 0",
     )
     .unwrap();
+    time("status of the albums list's first 100, every row done", 20.0, || {
+        status(&conn, Kind::Album, &first_albums).unwrap().len()
+    });
     time("start repair: a page of 2,000 done rows", 20.0, || {
         done_after(&conn, middle, 2_000).unwrap().len()
     });
@@ -173,4 +232,135 @@ fn benchmark_downloads_statements() {
 
     conn.execute("DELETE FROM dl.downloads WHERE track_id % 3 = 0", []).unwrap();
     recompute_art(&conn, "a third of the rows gone");
+
+    smaller_file(&scale, &first_albums);
+    ordinary_library(&scale);
+}
+
+/// The artist IDs the page asks about at once, as the store cuts an artist ask.
+const ARTIST_ASK: usize = 20;
+
+/// Reads the status asks a page makes on a copy of the device file reshaped by
+/// `bench/ordinary.sql`: a screen of 30 artist cards of about 50 tracks each (asked
+/// `ARTIST_ASK` at a time, as the store asks), the artist of 20,004 tracks alone, and the library,
+/// first with nothing wanted, then with the library pinned and a download running (a tenth of the
+/// rows done, one being fetched).
+fn ordinary_library(scale: &Path) {
+    let copy = scale.join("downloads-bench-ordinary.db");
+    let sidecar = scale.join("downloads-bench-ordinary-dl.db");
+    std::fs::copy(scale.join("device.db"), &copy).unwrap();
+    let _ = std::fs::remove_file(&sidecar);
+    let conn = Connection::open(&copy).unwrap();
+    conn.execute_batch("PRAGMA cache_size = -32768; PRAGMA temp_store = MEMORY").unwrap();
+    let started = Instant::now();
+    conn.execute_batch(include_str!("bench/ordinary.sql")).unwrap();
+    let reshaped = started.elapsed().as_secs_f64();
+    conn.execute("ATTACH ?1 AS dl", [sidecar.to_str().unwrap()]).unwrap();
+    create(&conn).unwrap();
+    let library: i64 = conn.query_row("SELECT id FROM libraries", [], |row| row.get(0)).unwrap();
+    let (albums, short, artists): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT count(*), count(*) FILTER (WHERE available_track_count < track_count), \
+             (SELECT count(*) FROM artists) FROM albums",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    println!(
+        "\nordinary shape (reshaped in {reshaped:.1} s): {albums} albums, {short} a track short, \
+         {artists} artists"
+    );
+    let cards: Vec<i64> = (2..32).collect();
+    // The library's own count, track by track, which its status must agree with.
+    let by_track = |conn: &Connection| -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM tracks t LEFT JOIN dl.downloads d ON d.track_id = t.id \
+             WHERE NOT EXISTS (SELECT 1 FROM hidden_tracks h WHERE h.track_id = t.id) \
+             AND (d.state = 'done' OR t.missing_since IS NULL)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    for state in ["nothing wanted", "a download running"] {
+        let wanted = state != "nothing wanted";
+        if wanted {
+            pin(&conn, Kind::Library, library, 0).unwrap();
+            let mut from = 0;
+            while let Some(next) = sweep(&conn, library, from, 5_000, 0).unwrap() {
+                from = next;
+            }
+            conn.execute_batch(
+                "UPDATE dl.downloads SET state = 'done', size = 1000, bytes = 1000, etag = 'e' \
+                 WHERE track_id % 10 = 0; \
+                 UPDATE dl.downloads SET state = 'downloading' \
+                 WHERE track_id = (SELECT min(track_id) FROM dl.downloads WHERE state = 'queued')",
+            )
+            .unwrap();
+        }
+        time(&format!("{state}: 30 artist cards, {ARTIST_ASK} an ask"), 10.0, || {
+            let mut read = 0;
+            for ask in cards.chunks(ARTIST_ASK) {
+                let found = status(&conn, Kind::Artist, ask).unwrap();
+                assert!(found.iter().all(|s| s.wanted == s.total && (s.total > 0) == wanted));
+                read += found.len();
+            }
+            read
+        });
+        time(&format!("{state}: the artist of 20,004 tracks"), 100.0, || {
+            let found = status(&conn, Kind::Artist, &[1]).unwrap();
+            assert_eq!(found[0].total > 0, wanted);
+            found.len()
+        });
+        let expected = if wanted { by_track(&conn) } else { 0 };
+        time(&format!("{state}: the library"), 20.0, || {
+            let found = status(&conn, Kind::Library, &[library]).unwrap();
+            assert_eq!(found[0].total, expected);
+            found.len()
+        });
+    }
+    time("the library's missing tracks not done, alone", 20.0, || {
+        let missing: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM albums al NOT INDEXED CROSS JOIN tracks t \
+                 LEFT JOIN dl.downloads d ON d.track_id = t.id \
+                 WHERE al.library_id = ?1 AND al.available_track_count < al.track_count \
+                 AND t.album_id = al.id AND t.missing_since IS NOT NULL \
+                 AND d.state IS NOT 'done'",
+                [library],
+                |row| row.get(0),
+            )
+            .unwrap();
+        usize::try_from(missing).unwrap()
+    });
+}
+
+/// Reads the status of `albums` on a copy of the device file keeping only those albums' tracks and
+/// every 25th other, pinned and swept like the whole file, so the same page's time shows whether
+/// it follows the library's size.
+fn smaller_file(scale: &Path, albums: &[i64]) {
+    let copy = scale.join("downloads-bench-small.db");
+    let sidecar = scale.join("downloads-bench-small-dl.db");
+    std::fs::copy(scale.join("device.db"), &copy).unwrap();
+    let _ = std::fs::remove_file(&sidecar);
+    let conn = Connection::open(&copy).unwrap();
+    conn.execute_batch("PRAGMA cache_size = -32768; PRAGMA temp_store = MEMORY").unwrap();
+    conn.execute("ATTACH ?1 AS dl", [sidecar.to_str().unwrap()]).unwrap();
+    create(&conn).unwrap();
+    conn.execute(
+        "DELETE FROM tracks WHERE id % 25 <> 0 AND album_id NOT IN (SELECT value FROM json_each(?1))",
+        [Json(albums)],
+    )
+    .unwrap();
+    let library: i64 = conn.query_row("SELECT id FROM libraries", [], |row| row.get(0)).unwrap();
+    pin(&conn, Kind::Library, library, 0).unwrap();
+    let mut from = 0;
+    while let Some(next) = sweep(&conn, library, from, 5_000, 0).unwrap() {
+        from = next;
+    }
+    let left: i64 = conn.query_row("SELECT count(*) FROM tracks", [], |row| row.get(0)).unwrap();
+    println!("\n{left} tracks, the smaller file");
+    time("status of the albums list's first 100, smaller file", 20.0, || {
+        status(&conn, Kind::Album, albums).unwrap().len()
+    });
 }

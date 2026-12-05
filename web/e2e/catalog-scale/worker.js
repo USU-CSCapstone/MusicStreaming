@@ -931,6 +931,134 @@ async function artPhase(rows, library) {
 	catalog.free();
 }
 
+/** The ID lists the status phase asks about, and how long each ask is repeated for its median. */
+const STATUS_ASKS = [
+	[
+		"the albums list's first 100",
+		'SELECT id FROM albums ORDER BY library_id, sort_key LIMIT 100',
+		'album'
+	],
+	[
+		'100 ordinary albums, 10 to 14 tracks',
+		'SELECT id FROM albums WHERE track_count BETWEEN 10 AND 14 ORDER BY library_id, sort_key LIMIT 100',
+		'album'
+	],
+	['the 100 largest albums', 'SELECT id FROM albums ORDER BY track_count DESC LIMIT 100', 'album'],
+	[
+		'the 100 largest artists',
+		'SELECT id FROM artists ORDER BY track_count DESC LIMIT 100',
+		'artist'
+	],
+	['the library', 'SELECT id FROM libraries', 'library']
+];
+
+/**
+ * Measures the status asks on `import.db` with the library pinned and swept (500,000 rows), each
+ * a single call as the worker answers one, so its time is the worker's hold: first with every row
+ * wanted and queued, then with every row done.
+ */
+async function statusPhase(rows, library) {
+	const section = 'download status on import.db, library pinned';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	catalog.attachDownloads('dl-status.db');
+	catalog.pin('library', library, Date.now());
+	for (let from = 0n; from !== undefined;) from = catalog.sweep(library, from, 50_000, Date.now());
+	const asks = STATUS_ASKS.map(([what, sql, kind]) => [
+		what,
+		kind,
+		catalog.value(`SELECT group_concat(id) FROM (${sql})`).split(',')
+	]);
+	for (const state of ['queued', 'every row done']) {
+		if (state !== 'queued')
+			catalog.sql("UPDATE dl.downloads SET state = 'done', size = 1000, bytes = 1000, etag = 'e'");
+		for (const [what, kind, ids] of asks) {
+			const times = [];
+			for (let i = 0; i < 15; i++) {
+				const before = now();
+				catalog.status(kind, ids);
+				times.push(now() - before);
+			}
+			rows.push([section, `${state}: ${what} (${ids.length}), median`, ms(median(times))]);
+			rows.push([section, `${state}: ${what}, slowest`, ms(Math.max(...times))]);
+		}
+	}
+	await ordinaryStatus(rows, catalog, library);
+	rows.push([section, 'CPU calibration (100M integer steps)', ms(spin().ms)]);
+	catalog.free();
+}
+
+/**
+ * The artists one ask names, and the least gap between refreshes while a download runs, as the
+ * page's store (`states.svelte.ts`) has them.
+ */
+const ARTIST_IDS = 20;
+const DOWNLOADING_MS = 3000;
+
+/**
+ * Measures the status asks a page makes on `catalog` reshaped by the native bench's
+ * `ordinary.sql` (albums of 12 tracks, artists of 48, one artist of 20,004): a screen of 30 artist
+ * cards asked `ARTIST_IDS` at a time as the store asks, that artist alone and the library, with
+ * nothing wanted and then with a download running (the library pinned, a tenth of the rows done,
+ * one being fetched); and the share of the worker's time the store's refreshes of that screen
+ * take, at one each `DOWNLOADING_MS`. Leaves `import.db` reshaped, so it runs last.
+ */
+async function ordinaryStatus(rows, catalog, library) {
+	const section = 'download status on import.db in an ordinary shape';
+	catalog.detachDownloads();
+	catalog.attachDownloads('dl-status-ordinary.db');
+	const sql = await (await fetch('/bench/ordinary.sql')).text();
+	const before = now();
+	catalog.sql(sql);
+	rows.push([section, 'reshape (bench only)', ms(now() - before)]);
+	const cards = Array.from({ length: 30 }, (_, i) => String(i + 2));
+	/** Asks for `ids` of `kind` `size` at a time, as the store would, and returns the longest ask's time. */
+	const ask = (kind, ids, size) => {
+		let longest = 0;
+		for (let i = 0; i < ids.length; i += size) {
+			const start = now();
+			catalog.status(kind, ids.slice(i, i + size));
+			longest = Math.max(longest, now() - start);
+		}
+		return longest;
+	};
+	for (const state of ['nothing wanted', 'a download running']) {
+		if (state !== 'nothing wanted') {
+			catalog.pin('library', library, Date.now());
+			for (let from = 0n; from !== undefined;)
+				from = catalog.sweep(library, from, 50_000, Date.now());
+			catalog.sql(
+				"UPDATE dl.downloads SET state = 'done', size = 1000, bytes = 1000, etag = 'e' WHERE track_id % 10 = 0; " +
+					"UPDATE dl.downloads SET state = 'downloading' WHERE track_id = (SELECT min(track_id) FROM dl.downloads WHERE state = 'queued')"
+			);
+		}
+		for (const [what, kind, ids, size] of [
+			['30 artist cards (a refresh of the screen)', 'artist', cards, ARTIST_IDS],
+			['the artist of 20,004 tracks', 'artist', ['1'], ARTIST_IDS],
+			['the library', 'library', [library], ARTIST_IDS]
+		]) {
+			const times = [];
+			const longest = [];
+			for (let i = 0; i < 15; i++) {
+				const start = now();
+				longest.push(ask(kind, ids, size));
+				times.push(now() - start);
+			}
+			rows.push([section, `${state}: ${what}, median`, ms(median(times))]);
+			rows.push([section, `${state}: ${what}, slowest`, ms(Math.max(...times))]);
+			if (ids.length > size)
+				rows.push([section, `${state}: ${what}, longest single ask`, ms(Math.max(...longest))]);
+			if (ids === cards)
+				rows.push([
+					section,
+					`${state}: share of the worker's time, a refresh each ${DOWNLOADING_MS} ms`,
+					`${((100 * median(times)) / DOWNLOADING_MS).toFixed(1)} %`
+				]);
+		}
+	}
+}
+
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */
 self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 	const rows = [];
@@ -956,6 +1084,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await extrasPhase(rows);
 		} else if (phase === 'art') {
 			await artPhase(rows, library);
+		} else if (phase === 'status') {
+			await statusPhase(rows, library);
 		} else {
 			await queryPhase(rows, db, spawned, library);
 		}
