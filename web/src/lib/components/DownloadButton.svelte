@@ -2,12 +2,14 @@
 	// Download and Remove download for one entity, the same wherever it is offered
 	// (`requirements/conventions.md` §2): as items of the actions menu, or as a button in a header.
 	// Both are shown while it is not known whether the entity is kept on the device, and only the
-	// one that applies once `pinned` says. Download is refused, with the reason said, for a
-	// library whose catalog the device does not hold (`requirements/offline.md` §1.2).
+	// one that applies once it is, from the device's download states. Download is
+	// refused, with the reason said, for a library whose catalog the device does not hold
+	// (`requirements/offline.md` §1.2).
 	import { catalog } from '$lib/catalog/client.svelte';
 	import type { PinKind } from '$lib/catalog/protocol';
 	import * as downloads from '$lib/downloads/downloads.svelte';
 	import { downloadsEnabled } from '$lib/downloads/flag';
+	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
 
@@ -16,7 +18,6 @@
 		library,
 		id,
 		label,
-		pinned,
 		as,
 		onact
 	}: {
@@ -25,9 +26,7 @@
 		id: string;
 		/** What the entity is called in a message, such as “Signal”. */
 		label: string;
-		/** Whether it is kept on the device; unknown when not given. */
-		pinned?: boolean;
-		/** An item of the actions menu, or a button in a header, which shows Download alone while `pinned` is unknown. */
+		/** An item of the actions menu, or a button in a header, which shows Download alone while it is not known whether the entity is kept. */
 		as: 'item' | 'button';
 		/** Called once the action is asked for, which closes the menu it is in. */
 		onact?: () => void;
@@ -35,6 +34,8 @@
 
 	const uid = $props.id();
 	const reasonId = `download-${uid}`;
+	const watched = shownStatus(() => ({ kind, library, id }));
+	const kept = $derived(watched.status?.pinned);
 	const state = $derived(catalog.libraries[library]);
 	/** Why Download is refused, or none. */
 	const reason = $derived(
@@ -61,7 +62,7 @@
 </script>
 
 {#if downloadsEnabled()}
-	{#if pinned !== true}
+	{#if kept !== true}
 		<!-- Not `disabled`, so the keyboard still reaches it and its reason is read. -->
 		<button
 			type="button"
@@ -77,7 +78,7 @@
 		</button>
 		{#if as === 'button' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
 	{/if}
-	{#if pinned === true || (pinned === undefined && as === 'item')}
+	{#if kept === true || (kept === undefined && as === 'item')}
 		<button
 			type="button"
 			{role}

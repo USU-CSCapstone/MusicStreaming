@@ -16,6 +16,7 @@
 		tagTypesKnown
 	} from '$lib/filters';
 	import { DEPENDS, Live } from '$lib/live.svelte';
+	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { albumTitle, formatLength, plural, releaseYear } from '$lib/format';
 	import { knownTags } from '$lib/known-tags.svelte';
 	import { player } from '$lib/player.svelte';
@@ -26,6 +27,8 @@
 	import { _readAlbum } from './+page';
 
 	let { data } = $props();
+
+	const held = shownStatus(() => ({ kind: 'album', library: data.lib, id: album.id }));
 
 	// The album and its tracks read again, in place, when the library changes on the device.
 	const shownAlbum = $derived(
@@ -108,6 +111,7 @@
 <svelte:head><title>{albumTitle(album.title)} · Jewelcase</title></svelte:head>
 
 <DetailHeader
+	held={held.status}
 	{kind}
 	title={albumTitle(album.title)}
 	image={album.image}

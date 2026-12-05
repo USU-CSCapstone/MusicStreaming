@@ -1,14 +1,26 @@
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import type { LibraryState } from '$lib/catalog/protocol';
+import type { DownloadStatus, LibraryState } from '$lib/catalog/protocol';
 
 const libraries = vi.hoisted(() => ({}) as Record<string, LibraryState>);
-vi.mock('$lib/catalog/client.svelte', () => ({ catalog: { libraries } }));
+/** What the device says of each entity, by ID; an entity not in it is not answered. */
+const known = vi.hoisted(() => ({}) as Record<string, DownloadStatus>);
+vi.mock('$lib/catalog/client.svelte', () => ({
+	catalog: {
+		libraries,
+		onChanged: () => () => {},
+		download: async ({ ids }: { ids: string[] }) =>
+			JSON.stringify(ids.filter((id) => known[id]).map((id) => known[id]))
+	}
+}));
 const pin = vi.hoisted(() => vi.fn<(...args: string[]) => Promise<void>>());
 const unpin = vi.hoisted(() => vi.fn<(...args: string[]) => Promise<void>>());
 vi.mock('$lib/downloads/downloads.svelte', () => ({ pin, unpin }));
 
+const { RELOAD_MS } = await import('$lib/live.svelte');
+/** Waits out what the store keeps of an entity no longer shown. */
+const forgotten = () => new Promise((resolve) => setTimeout(resolve, RELOAD_MS + 50));
 const { toaster } = await import('$lib/toast.svelte');
 const { default: DownloadButton } = await import('./DownloadButton.svelte');
 
@@ -20,11 +32,14 @@ const remove = () => page.getByRole('button', { name: 'Remove download' });
 beforeEach(() => {
 	localStorage.setItem('jewelcase.downloads', '1');
 	libraries['11'] = here;
+	for (const id of Object.keys(known)) delete known[id];
 	pin.mockResolvedValue();
 	unpin.mockResolvedValue();
 });
 
-afterEach(() => {
+afterEach(async () => {
+	// The store keeps its answers for `RELOAD_MS` after nothing is shown; the next test starts without them.
+	await forgotten();
 	localStorage.clear();
 	toaster.dismiss();
 	vi.resetAllMocks();
@@ -61,20 +76,37 @@ describe('DownloadButton.svelte', () => {
 		expect(remove().elements()).toHaveLength(0);
 	});
 
-	it('shows only the one that applies once it is known whether the entity is kept', async () => {
-		const kept = render(DownloadButton, { ...entity, as: 'item', pinned: true });
-		await expect.element(page.getByRole('menuitem', { name: 'Remove download' })).toBeVisible();
-		expect(page.getByRole('menuitem', { name: /^Download/ }).elements()).toHaveLength(0);
-		kept.unmount();
+	it('shows only the one that applies once the device’s download states say whether the entity is kept, in a menu and on a header', async () => {
+		const status = (pinned: boolean): DownloadStatus => ({
+			id: '31',
+			pinned,
+			total: 12,
+			wanted: pinned ? 12 : 0,
+			done: 0,
+			active: 0,
+			unplayable: 0
+		});
+		const asked = async (as: 'item' | 'button', pinned: boolean) => {
+			known['31'] = status(pinned);
+			return render(DownloadButton, { ...entity, as });
+		};
+		const names = (as: 'item' | 'button') =>
+			page
+				.getByRole(as === 'item' ? 'menuitem' : 'button')
+				.elements()
+				.map((el) => el.textContent?.trim());
 
-		const header = render(DownloadButton, { ...entity, as: 'button', pinned: true });
-		await expect.element(remove()).toBeVisible();
-		expect(download().elements()).toHaveLength(0);
-		header.unmount();
+		for (const as of ['item', 'button'] as const) {
+			let view = await asked(as, false);
+			await expect.poll(() => names(as)).toEqual(['Download']);
+			view.unmount();
+			await forgotten();
 
-		render(DownloadButton, { ...entity, as: 'item', pinned: false });
-		await expect.element(page.getByRole('menuitem', { name: /^Download/ })).toBeVisible();
-		expect(page.getByRole('menuitem', { name: 'Remove download' }).elements()).toHaveLength(0);
+			view = await asked(as, true);
+			await expect.poll(() => names(as)).toEqual(['Remove download']);
+			view.unmount();
+			await forgotten();
+		}
 	});
 
 	it.each([

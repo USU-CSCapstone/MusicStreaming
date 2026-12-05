@@ -12,6 +12,7 @@
 	import TrackList from '$lib/components/TrackList.svelte';
 	import ViewToggle from '$lib/components/ViewToggle.svelte';
 	import { artistName, plural } from '$lib/format';
+	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
 	import { player } from '$lib/player.svelte';
@@ -22,6 +23,8 @@
 	import { _readArtist, _songOrder as songOrder } from './+page';
 
 	let { data } = $props();
+
+	const held = shownStatus(() => ({ kind: 'artist', library: data.lib, id: artist.id }));
 
 	// The artist and their appearances read again, in place, when the library changes on the device.
 	const shownArtist = $derived(
@@ -112,6 +115,7 @@
 <svelte:head><title>{artistName(artist.name)} · Jewelcase</title></svelte:head>
 
 <DetailHeader
+	held={held.status}
 	kind="Artist"
 	title={artistName(artist.name)}
 	image={artist.image}

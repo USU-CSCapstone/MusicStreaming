@@ -22,6 +22,7 @@
 		tagTypesKnown
 	} from '$lib/filters';
 	import { formatLength, plural } from '$lib/format';
+	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import type { PlaylistItem, TrackSummary } from '$lib/api/types';
 	import { knownTags } from '$lib/known-tags.svelte';
@@ -35,6 +36,8 @@
 	import { sortRows } from '$lib/track-sort';
 
 	let { data } = $props();
+
+	const held = shownStatus(() => ({ kind: 'playlist', library: data.lib, id: playlist.id }));
 
 	// Edits show at once and are saved behind them (`requirements/playlists.md` §4).
 	const list = $derived(new EditablePlaylist(fetch, data.loaded));
@@ -198,6 +201,7 @@
 <svelte:head><title>{playlist.title} · Jewelcase</title></svelte:head>
 
 <DetailHeader
+	held={held.status}
 	kind="Playlist"
 	title={playlist.title}
 	{...playlistArt(playlist)}

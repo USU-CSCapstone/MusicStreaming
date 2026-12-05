@@ -3,10 +3,13 @@
 	import { cardAdding } from '$lib/adding.svelte';
 	import type { Card } from '$lib/cards';
 	import { canDrag, drop, lift } from '$lib/dragging';
+	import { shownInView } from '$lib/downloads/shown.svelte';
+	import { states } from '$lib/downloads/states.svelte';
 	import { fullText } from '$lib/full-text';
 	import { prefs } from '$lib/prefs.svelte';
 	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
 	import Artwork from './Artwork.svelte';
+	import DownloadState from './DownloadState.svelte';
 
 	let {
 		cards,
@@ -31,7 +34,10 @@
 {:else if prefs.view === 'grid'}
 	<ul class="grid">
 		{#each cards as card (card.id)}
-			<li>
+			<!-- A tag is no download, so it has no state to show. -->
+			{@const held = card.type === 'tag' ? undefined : states(card.type, libraryId)}
+			{@const id = card.id}
+			<li {@attach held && libraryId ? shownInView(held, id) : false}>
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 				<a
 					class="card"
@@ -51,6 +57,7 @@
 					/>
 					<span class="title" {@attach fullText}>{card.title}</span>
 					<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
+					<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 				</a>
 				<span class="more"
 					><AddToPlaylistButton
@@ -64,7 +71,10 @@
 {:else}
 	<ul class="list">
 		{#each cards as card (card.id)}
-			<li>
+			<!-- A tag is no download, so it has no state to show. -->
+			{@const held = card.type === 'tag' ? undefined : states(card.type, libraryId)}
+			{@const id = card.id}
+			<li {@attach held && libraryId ? shownInView(held, id) : false}>
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 				<a
 					class="row"
@@ -88,6 +98,7 @@
 						<span class="title" {@attach fullText}>{card.title}</span>
 						<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
 					</span>
+					<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 				</a>
 				<span class="more"
 					><AddToPlaylistButton
@@ -121,6 +132,30 @@
 		opacity: 0;
 	}
 
+	/* Over a card's artwork, at its corner; at a row's end, before the ⋯ that sits over it. */
+	.held {
+		display: flex;
+	}
+
+	.held:empty {
+		display: none;
+	}
+
+	.grid .held {
+		position: absolute;
+		top: var(--space-3);
+		left: var(--space-3);
+		padding: 3px 6px;
+		border-radius: 10px;
+		background: var(--surface);
+		box-shadow: var(--shadow);
+	}
+
+	.list .held {
+		margin-left: auto;
+		margin-right: 46px;
+	}
+
 	.grid .more {
 		top: var(--space-2);
 		right: var(--space-2);
@@ -150,6 +185,7 @@
 	}
 
 	.card {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
