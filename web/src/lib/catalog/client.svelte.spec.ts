@@ -1698,6 +1698,22 @@ describe('the downloads asks', () => {
 		second.client.disconnect();
 	});
 
+	it('a tab with no account asks nothing, so the account that owns the device does not answer it', async () => {
+		const b = browser();
+		const owner = b.tab('owner');
+		const stale = b.tab('stale');
+		owner.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(owner.client.onDevice('1')).toBe(true));
+
+		for (const request of ASKS) {
+			await expect(stale.client.download(request)).rejects.toThrow(/no account/);
+		}
+		expect(types(owner.workers[0])).not.toContain('download');
+		// The owner's own tab, with its account, is answered.
+		expect(JSON.parse(await owner.client.download(ASKS[0]))).toEqual({ ...ASKS[0], user: '7' });
+		owner.client.disconnect();
+	});
+
 	it('an owner serving another account answers none of them, and the worker is not asked', async () => {
 		const session = vi
 			.spyOn(globalThis, 'fetch')
