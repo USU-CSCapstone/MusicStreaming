@@ -1185,3 +1185,23 @@ test('an album’s state shows on its header, its rows and its card, follows its
 	await expect(main.locator('li.track').filter({ hasText: 'Downloaded' })).toHaveCount(0);
 	await expect(main.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
 });
+
+test('an album’s pin is listed on the account page with its song count, and removing it there frees its files', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	trace(device);
+	const { page, server } = device;
+	await download(device, server.ids.albums.Signal);
+	await downloaded(page, 3);
+	expect(await audioFiles(page)).toHaveLength(3);
+
+	await page.goto('/account');
+	const section = page.getByRole('region', { name: 'Downloads' });
+	const row = section.getByRole('listitem').filter({ hasText: 'Signal' });
+	await expect(row).toContainText('3 songs');
+
+	await row.getByRole('button', { name: 'Remove download of Signal' }).click();
+	await expect(row).toHaveCount(0);
+	await expect.poll(() => audioFiles(page), { timeout: 10_000 }).toEqual([]);
+});
