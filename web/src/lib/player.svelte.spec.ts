@@ -1884,6 +1884,74 @@ describe('player with downloads', () => {
 		expect(playback.error).toBe('None of the songs in the queue can play.');
 	});
 
+	it('retries a track with no copy while the server is unreachable and the browser is online, holding its place', async () => {
+		fake.local.mockResolvedValue(null);
+		const info = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+		fake.info = info;
+		connectivity.lose();
+		vi.useFakeTimers({ toFake: ['setTimeout'] });
+		try {
+			player.play([track('81', 60), track('82', 60)] as never, 0, album);
+			await vi.advanceTimersByTimeAsync(10_000);
+
+			expect(info.mock.calls.length).toBeGreaterThan(1);
+			expect(queueWorker.edits).toEqual([]);
+			expect(player.item).toBe(queueWorker.current);
+			expect(player.current?.id).toBe('81');
+		} finally {
+			vi.useRealTimers();
+			connectivity.reach();
+		}
+	});
+
+	it('starts on a track the server lost where the caller says the device holds it', async () => {
+		fake.tracks.set('771', Promise.resolve(track('771', 60, 'missing')));
+		connectivity.setWorkOffline(true);
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play(
+			[track('771', 60, 'missing'), track('772', 60)] as never,
+			0,
+			album,
+			undefined,
+			true
+		);
+		await vi.waitFor(() => expect(play).toHaveBeenCalled());
+		await settle();
+
+		expect(new URL((play.mock.contexts[0] as HTMLAudioElement).src).pathname).toBe('/local/11/771');
+		expect(queueWorker.edits).toEqual([]);
+	});
+
+	it('plays on to a track the server lost from the copy the device holds, and passes one it holds none of over', async () => {
+		fake.tracks.set('782', Promise.resolve(track('782', 60, 'missing')));
+		fake.tracks.set('783', Promise.resolve(track('783', 60, 'missing')));
+		fake.local.mockImplementation((_: string, id: string) =>
+			Promise.resolve(['783', '784'].includes(id) ? null : { etag: '"e1"' })
+		);
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play(
+			[
+				track('781', 60),
+				track('782', 60, 'missing'),
+				track('783', 60, 'missing'),
+				track('784', 60)
+			] as never,
+			0,
+			album
+		);
+		await vi.waitFor(() => expect(play).toHaveBeenCalled());
+		await settle();
+		const audio = play.mock.contexts[0] as HTMLAudioElement;
+		player.next();
+		await vi.waitFor(() => expect(new URL(audio.src).pathname).toBe('/local/11/782'));
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+
+		connectivity.setWorkOffline(true);
+		player.next();
+		await vi.waitFor(() => expect(player.finished).toBe(true));
+		expect(queueWorker.edits).toEqual([{ type: 'next' }, { type: 'next' }, { type: 'next' }]);
+	});
+
 	it('asks for the next track’s copy as it fetches it ahead', async () => {
 		const { audio } = await start('81', '82');
 		await vi.waitFor(() => expect(fake.local).toHaveBeenLastCalledWith('11', '82'));

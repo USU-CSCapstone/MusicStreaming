@@ -15,6 +15,9 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { QueueAnchor } from '$lib/api/types';
 	import { carried, drop, edgeStep } from '$lib/dragging';
+	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
+	import { shownInView } from '$lib/downloads/shown.svelte';
+	import { states } from '$lib/downloads/states.svelte';
 	import { artistName, formatDuration, plural } from '$lib/format';
 	import { player } from '$lib/player.svelte';
 	import { queue } from '$lib/queue/client.svelte';
@@ -513,20 +516,39 @@
 		}
 	}
 
-	/** What a row shows of its track: the summary once it is held, and whether it can play. */
+	/**
+	 * What a row shows of its track: the summary once it is held, whether it can play, and what it
+	 * says if not: "not on this device" for one the library has and the device lacks while no
+	 * request may be made, and "no longer in the library" for one the server lost, which still
+	 * plays from a copy the device holds.
+	 */
 	function show(row: QueueRow) {
 		const track = row.track ? shown.get(trackKey(row.libraryId, row.track)) : undefined;
-		if (row.status === 'unavailable' || track === null || track?.availability === 'missing') {
-			return { state: 'unavailable', track: null } as const;
+		const status = row.track ? states('track', row.libraryId).get(row.track) : undefined;
+		// A list that could not be read, or a track the account cannot reach: its cause is unknown.
+		if (row.status === 'unavailable' || track === null) {
+			return { state: 'unavailable', track: null, note: 'Unavailable' } as const;
+		}
+		if (track?.availability === 'missing') {
+			return holdsCopy(status)
+				? ({ state: 'ready', track, note: lostNote() } as const)
+				: ({ state: 'unavailable', track: null, note: lostNote() } as const);
+		}
+		if (track && notOnDevice(status)) {
+			return { state: 'absent', track, note: 'Not on this device' } as const;
 		}
 		return track
-			? ({ state: 'ready', track } as const)
-			: ({ state: 'loading', track: null } as const);
+			? ({ state: 'ready', track, note: '' } as const)
+			: ({ state: 'loading', track: null, note: '' } as const);
 	}
 
 	/** The words a row's buttons name it by. */
 	const named = (s: ReturnType<typeof show>) =>
-		s.state === 'ready' ? s.track.title : s.state === 'unavailable' ? 'unavailable track' : 'song';
+		s.state === 'unavailable'
+			? 'unavailable track'
+			: s.state === 'loading'
+				? 'song'
+				: s.track.title;
 </script>
 
 <svelte:window onkeydowncapture={onkeydown} />
@@ -566,6 +588,8 @@
 				{#if row.kind === 'item'}
 					{@const item = idOf(row.row!)}
 					{@const s = show(row.row!)}
+					{@const library = row.row!.libraryId}
+					{@const track = row.row!.track}
 					<!-- Keys are handled here for the buttons inside the row. -->
 					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 					<li
@@ -580,6 +604,7 @@
 						onkeydown={(e) => onrowkey(e, item)}
 						onkeyup={(e) => onrowkey(e, item)}
 						aria-busy={s.state === 'loading'}
+						{@attach track ? shownInView(states('track', library), track) : false}
 					>
 						{#if up && placing.what}
 							<button
@@ -626,21 +651,24 @@
 								type="button"
 								class="title"
 								class:unavailable={s.state === 'unavailable'}
+								class:absent={s.state === 'absent'}
 								aria-disabled={s.state !== 'ready'}
 								aria-keyshortcuts={up ? 'Alt+ArrowUp Alt+ArrowDown Delete' : 'Delete'}
 								onclick={(e) => titleClick(e, item, s.state === 'ready')}
 							>
-								{s.state === 'ready'
-									? s.track.title
-									: s.state === 'unavailable'
-										? 'Unavailable track'
-										: 'Loading'}
+								{s.state === 'unavailable'
+									? 'Unavailable track'
+									: s.state === 'loading'
+										? 'Loading'
+										: s.track.title}
 							</button>
 							{#if s.state === 'unavailable'}
-								<span class="muted sub">Unavailable</span>
+								<span class="muted sub">{s.note}</span>
 							{:else if s.track}
 								<span class="muted sub">
-									{s.track.artists.map((a) => artistName(a.name)).join(', ')}
+									{[s.track.artists.map((a) => artistName(a.name)).join(', '), s.note]
+										.filter(Boolean)
+										.join(' · ')}
 								</span>
 							{/if}
 						</span>
@@ -863,6 +891,11 @@
 
 	.title.unavailable {
 		color: var(--text-muted);
+	}
+
+	.title.absent {
+		color: var(--text-muted);
+		font-style: italic;
 	}
 
 	.sub {

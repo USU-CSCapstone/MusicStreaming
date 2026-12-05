@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
@@ -58,6 +58,11 @@ const playing = (page: Page) =>
 /** Plays the album shown and waits until its audio, from the URL `from` matches, moves on. */
 async function plays(page: Page, from: RegExp) {
 	await page.locator('main').getByRole('button', { name: 'Play', exact: true }).click();
+	await listening(page, from);
+}
+
+/** Waits until the audio element last played from a URL `from` matches, and its clock moves on. */
+async function listening(page: Page, from: RegExp) {
 	await expect.poll(async () => (await playing(page)).from, { timeout: 15_000 }).toMatch(from);
 	const { time } = await playing(page);
 	await expect
@@ -1204,4 +1209,76 @@ test('an album’s pin is listed on the account page with its song count, and re
 	await row.getByRole('button', { name: 'Remove download of Signal' }).click();
 	await expect(row).toHaveCount(0);
 	await expect.poll(() => audioFiles(page), { timeout: 10_000 }).toEqual([]);
+});
+
+/** The row of the song `title` in the list shown. */
+const rowOf = (page: Page, title: string) =>
+	page.locator('main li.track').filter({ hasText: title });
+
+test('offline, a queue of mixed songs plays only the downloaded ones, in order, with no message, and says why the rest do not', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	trace(device);
+	const { page, server } = device;
+	const { library, albums, tracks } = server.ids;
+	await downloadsOn(device.context);
+	await watchAudio(device.context);
+	await page.goto(`/albums/${albums.Signal}`);
+	await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+	for (const title of ['Signal Part 1', 'Signal Remix']) {
+		await page.getByRole('button', { name: `Actions for ${title}` }).click();
+		await page.getByRole('menuitem', { name: /^Download/ }).click();
+	}
+	await downloaded(page, 2);
+
+	await go(page, '/account');
+	await page.getByRole('switch', { name: 'Work offline' }).check();
+	await go(page, `/albums/${albums.Signal}`);
+	await expect(rowOf(page, 'Signal Part 2')).toContainText('Not on this device');
+	await expect(rowOf(page, 'Signal Part 1')).not.toContainText('Not on this device');
+	await expect(rowOf(page, 'Signal Remix')).not.toContainText('Not on this device');
+
+	await plays(page, new RegExp(`/local/${library}/${tracks['Signal Part 1']}`));
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Next' }).click();
+	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Remix']}`));
+
+	// Nothing said of the song passed over, and it never played.
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(page.getByText(/can play/)).toHaveCount(0);
+	expect(await page.evaluate(() => (window as { playedFrom?: string }).playedFrom)).not.toContain(
+		tracks['Signal Part 2']
+	);
+});
+
+test('a song the server lost still plays from the device, and its row says it is no longer in the library', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	trace(device);
+	const { page, server } = device;
+	const { library, albums, tracks } = server.ids;
+	await download(device, albums.Signal);
+	await downloaded(page, 3);
+
+	rmSync(join(server.home, 'music', 'Aurora Lane/Signal/Signal Part 2.flac'));
+	await expect
+		.poll(
+			async () =>
+				(await server.api(`/libraries/${library}/tracks/${tracks['Signal Part 2']}`)).availability,
+			{
+				timeout: 60_000
+			}
+		)
+		.toBe('missing');
+
+	await go(page, '/songs');
+	await go(page, `/albums/${albums.Signal}`);
+	const lost = rowOf(page, 'Signal Part 2');
+	await expect(lost).toContainText('No longer in the library', { timeout: 30_000 });
+	await expect(lost.getByRole('button', { name: 'Signal Part 2', exact: true })).toBeEnabled();
+
+	await lost.locator('.duration').click();
+	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Part 2']}`));
 });

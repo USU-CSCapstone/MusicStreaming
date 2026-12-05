@@ -21,6 +21,7 @@
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
 	import { applyOps } from '$lib/playlist-ops';
+	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
 	import {
@@ -39,7 +40,6 @@
 	import LikeButton from './LikeButton.svelte';
 	import SortMenu from './SortMenu.svelte';
 	import FilterPicker from './FilterPicker.svelte';
-	import UnavailableBadge from './UnavailableBadge.svelte';
 
 	let {
 		tracks,
@@ -498,9 +498,19 @@
 		return `${labels[field]}, sorted ${sort.order === 'asc' ? 'ascending' : 'descending'}`;
 	}
 
+	/**
+	 * Whether the row's song can play: one the library has, unless the device lacks it with no
+	 * request to be made (offline, not merely unreachable: the server may be back at any moment);
+	 * one the server lost, only from a copy the device holds.
+	 */
+	function canPlay(track: TrackSummary) {
+		const status = held.get(track.id);
+		return track.availability === 'available' ? !notOnDevice(status) : holdsCopy(status);
+	}
+
 	function play(i: number) {
-		if (tracks[i].availability !== 'available') return;
-		player.play(tracks, i, context, from);
+		if (!canPlay(tracks[i])) return;
+		player.play(tracks, i, context, from, tracks[i].availability === 'missing');
 		onplay?.(tracks[i]);
 	}
 
@@ -678,13 +688,15 @@
 				{/if}
 				{@const current = player.current?.id === track.id}
 				{@const missing = track.availability === 'missing'}
+				{@const absent = !missing && notOnDevice(held.get(track.id))}
 				<!-- Clicking anywhere on the row is a pointer convenience; the title button is the
 			     keyboard path. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<li
 					class="row track"
 					class:current
-					class:missing
+					class:missing={missing && !canPlay(track)}
+					class:absent
 					class:selected={selected.has(i)}
 					class:dragged={drag?.started && drag.indexes.includes(i)}
 					onclick={(e) => rowClick(e, i)}
@@ -720,7 +732,7 @@
 						<button
 							type="button"
 							class="title"
-							disabled={missing && !editable}
+							disabled={!canPlay(track) && !editable}
 							aria-describedby={selected.has(i) ? hintId : undefined}
 							onclick={(e) => {
 								if (editable && e.detail === 0) play(i);
@@ -730,7 +742,8 @@
 						>
 							{track.title}
 						</button>
-						{#if missing}<UnavailableBadge />{/if}
+						{#if missing}<span class="badge">{lostNote()}</span>{/if}
+						{#if absent}<span class="badge absent">Not on this device</span>{/if}
 						<DownloadState status={held.get(track.id)} />
 					</span>
 					<!-- Under the title where there is no room for its own column. -->
@@ -1226,6 +1239,25 @@
 		opacity: 0.55;
 	}
 
+	.track.absent {
+		cursor: default;
+		opacity: 0.75;
+	}
+
+	.badge {
+		flex-shrink: 0;
+		padding: 0 6px;
+		border-radius: 4px;
+		background: var(--surface-2);
+		font-size: 11px;
+		line-height: 18px;
+	}
+
+	.badge.absent {
+		border: 1px dashed var(--text-muted);
+		background: none;
+	}
+
 	.num {
 		display: grid;
 		place-items: center;
@@ -1236,11 +1268,11 @@
 		display: none;
 	}
 
-	.track:not(.missing):hover .n {
+	.track:not(.missing, .absent):hover .n {
 		display: none;
 	}
 
-	.track:not(.missing):hover .play-icon {
+	.track:not(.missing, .absent):hover .play-icon {
 		display: grid;
 		color: var(--text);
 	}
