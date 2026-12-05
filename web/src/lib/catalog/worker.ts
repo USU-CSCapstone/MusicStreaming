@@ -144,6 +144,8 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 							return '';
 						case 'downloadsSummary':
 							return sync.downloadsSummary(request.library);
+						case 'downloadStatus':
+							return sync.downloadStatus(request.library, request.kind, request.ids);
 						case 'local':
 							return JSON.stringify(await sync.local(request.library, request.track));
 						case 'extras':

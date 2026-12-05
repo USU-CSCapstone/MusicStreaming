@@ -83,6 +83,7 @@ const DOWNLOADS = {
 	pin: 1,
 	unpin: 1,
 	downloadsSummary: 1,
+	downloadStatus: 1,
 	local: 1,
 	extras: 1,
 	repair: 1

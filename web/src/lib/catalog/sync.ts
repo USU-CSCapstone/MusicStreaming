@@ -22,7 +22,13 @@ import { readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { ALL, collect, told, type Kind } from './kinds';
-import type { GonePin, LibraryState, Progress } from './protocol';
+import {
+	STATUS_IDS,
+	type GonePin,
+	type LibraryState,
+	type PinKind,
+	type Progress
+} from './protocol';
 import { onlyOnServer } from './server-only';
 import { slice } from './slice';
 
@@ -609,6 +615,15 @@ export class CatalogSync {
 	/** The downloads of `library` in numbers, as JSON. */
 	async downloadsSummary(library: string) {
 		return (await this.#sidecar(library)).summary();
+	}
+
+	/**
+	 * The download state of `ids` (at most `STATUS_IDS`) of `kind` in `library`, as JSON: one
+	 * `DownloadStatus` per ID, in the order asked. Reads, writing nothing.
+	 */
+	async downloadStatus(library: string, kind: PinKind, ids: string[]) {
+		if (ids.length > STATUS_IDS) throw new Error(`at most ${STATUS_IDS} IDs to an ask`);
+		return (await this.#sidecar(library)).status(kind, ids);
 	}
 
 	/** The ETag of the whole file the device holds for `track` of `library`, or null. */

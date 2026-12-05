@@ -1,11 +1,15 @@
 // The page's side of the downloads: asks the one tab that owns the catalog, whichever tab this is,
 // to pin, unpin and report what the device holds, and shows how the downloads are going. Nothing
-// is kept here: each call is one request and its answer.
+// is kept here: each call is one request and its answer, and the states of the entities on screen
+// are kept by `states.svelte.ts`.
 
 import type { Lyrics, Waveform } from '$lib/api/types';
 import { catalog } from '$lib/catalog/client.svelte';
 import type { PinKind, Streaming } from '$lib/catalog/protocol';
 import { toast } from '$lib/toast.svelte';
+
+import { acted } from './states.svelte';
+export { downloadWord, states, type DownloadStates, type DownloadWord } from './states.svelte';
 
 /** A count of downloads and the bytes they hold. */
 type Count = { items: number; bytes: number };
@@ -34,19 +38,20 @@ let persisting = false;
 /**
  * Pins the entity `id` of `kind` in `library`; resolves once the pin is recorded, before it is
  * worked out. The first pin of the page, inside the click that asks for it, also asks the browser
- * not to evict the downloads when space runs low, without waiting for its answer.
+ * not to evict the downloads when space runs low, without waiting for its answer. The states shown
+ * are then asked for again at once, a download running or not.
  */
 export const pin = (kind: PinKind, library: string, id: string) => {
 	if (!persisting) {
 		persisting = true;
 		void navigator.storage?.persist?.().catch(() => {});
 	}
-	return catalog.download({ type: 'pin', library, kind, id }).then(() => {});
+	return catalog.download({ type: 'pin', library, kind, id }).then(acted);
 };
 
-/** Removes the pin on the entity `id` of `kind` in `library`. */
+/** Removes the pin on the entity `id` of `kind` in `library`; the states shown follow at once. */
 export const unpin = (kind: PinKind, library: string, id: string) =>
-	catalog.download({ type: 'unpin', library, kind, id }).then(() => {});
+	catalog.download({ type: 'unpin', library, kind, id }).then(acted);
 
 /** `library`'s downloads in numbers. */
 export const summary = async (library: string) =>
