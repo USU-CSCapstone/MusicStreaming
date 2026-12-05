@@ -1154,3 +1154,34 @@ for (const { kind, files, path: at } of surfaces) {
 		await expect.poll(() => audioFiles(page), { timeout: 10_000 }).toEqual([]);
 	});
 }
+
+test('an album’s state shows on its header, its rows and its card, follows its files without a reload, and goes with its removal', async ({
+	device
+}) => {
+	test.setTimeout(120_000);
+	trace(device);
+	const { page, server } = device;
+	await download(device, server.ids.albums.Signal);
+	await page.evaluate(() => ((window as { stayed?: boolean }).stayed = true));
+	const main = page.locator('main');
+	const header = main.locator('header');
+
+	// Asked for as soon as the pin lands, then following the files; the owner's own progress says when.
+	await expect(header.getByText(/^(Waiting to download|Downloading|Downloaded)$/)).toBeVisible();
+	await downloaded(page, 3);
+	await expect(header.getByText('Downloaded', { exact: true })).toBeVisible();
+	await expect(main.locator('li.track').filter({ hasText: 'Downloaded' })).toHaveCount(3);
+	await expect(main.getByRole('button', { name: 'Remove download' })).toBeVisible();
+	await expect(main.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+
+	// The albums list is another page of the same app, and its card says so.
+	await page.getByRole('link', { name: 'Albums', exact: true }).first().click();
+	await expect(main.getByRole('link', { name: /^Signal/ })).toContainText('Downloaded');
+	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
+
+	await page.goBack();
+	await main.getByRole('button', { name: 'Remove download' }).click();
+	await expect(header.getByText(/Downloaded|Downloading|Waiting to download/)).toHaveCount(0);
+	await expect(main.locator('li.track').filter({ hasText: 'Downloaded' })).toHaveCount(0);
+	await expect(main.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+});

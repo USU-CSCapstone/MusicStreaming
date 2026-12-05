@@ -1921,9 +1921,8 @@ describe('player with downloads', () => {
 		fake.local.mockResolvedValue({ etag: '"e1"' });
 		connectivity.setWorkOffline(true);
 		player.next();
-		await settle();
 
-		expect(new URL(audio.src).pathname).toBe('/local/11/82');
+		await vi.waitFor(() => expect(new URL(audio.src).pathname).toBe('/local/11/82'));
 	});
 
 	it.each(['NotAllowedError', 'AbortError'])(

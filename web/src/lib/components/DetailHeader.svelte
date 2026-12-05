@@ -1,7 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { ImageRef } from '$lib/api/types';
+	import type { DownloadStatus } from '$lib/catalog/protocol';
 	import Artwork from './Artwork.svelte';
+	import DownloadState from './DownloadState.svelte';
 	import type { IconName } from './Icon.svelte';
 	import PlayButton from './PlayButton.svelte';
 
@@ -13,6 +15,7 @@
 		icon,
 		round = false,
 		hue,
+		held,
 		onplay,
 		actions,
 		children
@@ -26,6 +29,8 @@
 		round?: boolean;
 		/** The artwork's stand-in colour, where it is fixed ([`Artwork`]). */
 		hue?: number;
+		/** What the device holds of the page's entity, said under the title. */
+		held?: DownloadStatus;
 		/** Plays the page's songs from the top; omitted when there is nothing to play. */
 		onplay?: () => void;
 		/** The page's own buttons, beside Play. */
@@ -43,6 +48,7 @@
 		<span class="kind muted">{kind}</span>
 		<h1>{title}</h1>
 		{#if children}<div class="meta">{@render children()}</div>{/if}
+		<DownloadState status={held} text />
 		{#if onplay || actions}
 			<div class="buttons">
 				{#if onplay}<PlayButton onclick={onplay} />{/if}

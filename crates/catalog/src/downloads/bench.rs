@@ -241,8 +241,8 @@ fn benchmark_downloads_statements() {
 const ARTIST_ASK: usize = 20;
 
 /// Reads the status asks a page makes on a copy of the device file reshaped by
-/// `bench/ordinary.sql`: a screen of 30 artist cards of about 50 tracks each (asked
-/// `ARTIST_ASK` at a time, as the store asks), the artist of 20,004 tracks alone, and the library,
+/// `bench/ordinary.sql`: a screen of 8, 20 and 45 artist cards of about 50 tracks each (a phone, a
+/// laptop and a large monitor, asked `ARTIST_ASK` at a time, as the store asks), the artist of 20,004 tracks alone, and the library,
 /// first with nothing wanted, then with the library pinned and a download running (a tenth of the
 /// rows done, one being fetched).
 fn ordinary_library(scale: &Path) {
@@ -270,7 +270,7 @@ fn ordinary_library(scale: &Path) {
         "\nordinary shape (reshaped in {reshaped:.1} s): {albums} albums, {short} a track short, \
          {artists} artists"
     );
-    let cards: Vec<i64> = (2..32).collect();
+    let cards: Vec<i64> = (2..47).collect();
     // The library's own count, track by track, which its status must agree with.
     let by_track = |conn: &Connection| -> i64 {
         conn.query_row(
@@ -298,15 +298,17 @@ fn ordinary_library(scale: &Path) {
             )
             .unwrap();
         }
-        time(&format!("{state}: 30 artist cards, {ARTIST_ASK} an ask"), 10.0, || {
-            let mut read = 0;
-            for ask in cards.chunks(ARTIST_ASK) {
-                let found = status(&conn, Kind::Artist, ask).unwrap();
-                assert!(found.iter().all(|s| s.wanted == s.total && (s.total > 0) == wanted));
-                read += found.len();
-            }
-            read
-        });
+        for screen in [8, 20, 45] {
+            time(&format!("{state}: {screen} artist cards, {ARTIST_ASK} an ask"), 10.0, || {
+                let mut read = 0;
+                for ask in cards[..screen].chunks(ARTIST_ASK) {
+                    let found = status(&conn, Kind::Artist, ask).unwrap();
+                    assert!(found.iter().all(|s| s.wanted == s.total && (s.total > 0) == wanted));
+                    read += found.len();
+                }
+                read
+            });
+        }
         time(&format!("{state}: the artist of 20,004 tracks"), 100.0, || {
             let found = status(&conn, Kind::Artist, &[1]).unwrap();
             assert_eq!(found[0].total > 0, wanted);

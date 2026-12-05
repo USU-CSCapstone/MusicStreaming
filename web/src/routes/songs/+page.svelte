@@ -10,11 +10,14 @@
 	import { isFiltered, showFiltered } from '$lib/filters';
 	import { plural } from '$lib/format';
 	import { Paged } from '$lib/paged.svelte';
+	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { DEPENDS } from '$lib/live.svelte';
 	import { libraryRecipe, type PlayFrom } from '$lib/queue';
 	import { showSorted } from '$lib/sort-url';
 
 	let { data } = $props();
+
+	const held = shownStatus(() => ({ kind: 'library', library: data.lib, id: data.lib }));
 
 	const tracks = $derived(
 		new Paged(
@@ -46,7 +49,11 @@
 <svelte:head><title>Songs · Jewelcase</title></svelte:head>
 
 <!-- Songs are always a list: a grid of one album cover per song says nothing. -->
-<PageHeader title="Songs" subtitle={plural(tracks.total, 'song')}>
+<PageHeader
+	title="Songs"
+	held={filtered ? undefined : held.status}
+	subtitle={plural(tracks.total, 'song')}
+>
 	{#snippet actions()}
 		<!-- A filtered list is a view of the library, not the library, so it is not downloaded. -->
 		{#if !filtered}

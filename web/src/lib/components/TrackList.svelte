@@ -21,6 +21,8 @@
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
 	import { applyOps } from '$lib/playlist-ops';
+	import { shownInView } from '$lib/downloads/shown.svelte';
+	import { states } from '$lib/downloads/states.svelte';
 	import {
 		ALBUM_FIELDS,
 		FIELDS,
@@ -30,6 +32,7 @@
 		type TrackSort
 	} from '$lib/sorting';
 	import ArtistLinks from './ArtistLinks.svelte';
+	import DownloadState from './DownloadState.svelte';
 	import Artwork from './Artwork.svelte';
 	import AddToPlaylistMenu from './AddToPlaylistMenu.svelte';
 	import Icon from './Icon.svelte';
@@ -125,6 +128,8 @@
 	$effect(() => {
 		if (current && libraryId) knownTags.load(libraryId, chosenTags(current));
 	});
+	/** What the device holds of each song, asked for the rows in view only. */
+	const held = $derived(states('track', libraryId));
 	const tagColumns: TagType[] = $derived.by(() => {
 		const chosen = current ? chosenTags(current) : [];
 		const filtering = new Set(chosen.map((id) => knownTags.get(libraryId, id)?.type));
@@ -693,6 +698,7 @@
 					ondragstart={(e) => dragRow(e, i)}
 					ondragend={drop}
 					oncontextmenu={(e) => (press || longPressed) && e.preventDefault()}
+					{@attach libraryId ? shownInView(held, track.id) : false}
 				>
 					<span class="num tabular">
 						{#if current && player.playing}
@@ -725,6 +731,7 @@
 							{track.title}
 						</button>
 						{#if missing}<UnavailableBadge />{/if}
+						<DownloadState status={held.get(track.id)} />
 					</span>
 					<!-- Under the title where there is no room for its own column. -->
 					<span class="artist-col muted" {@attach fullText}

@@ -287,6 +287,130 @@ describe('the download states of a page', () => {
 		expect(store.get('11')).toBeDefined();
 	});
 
+	it('keeps a released ID’s answer, and asks nothing, for an ID shown again while others stay shown', async () => {
+		answering();
+		const store = new DownloadStates('album', '1');
+		store.show(['9']);
+		const release = store.show(['10', '11']);
+		await vi.advanceTimersByTimeAsync(0);
+		catalog.download.mockClear();
+
+		release();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(store.get('10')).toBeDefined();
+		store.show(['11', '10']);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(store.get('10')).toBeDefined();
+		expect(store.get('11')).toBeDefined();
+		expect(catalog.download).not.toHaveBeenCalled();
+	});
+
+	it('drops a released ID’s answer at the next refresh, and asks when it is shown again', async () => {
+		answering();
+		const store = new DownloadStates('album', '1');
+		store.show(['9']);
+		const release = store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+
+		release();
+		for (const listener of listeners) listener('1', ['downloads']);
+		await vi.advanceTimersByTimeAsync(RELOAD_MS);
+		expect(store.get('10')).toBeUndefined();
+		expect(store.get('9')).toBeDefined();
+
+		catalog.download.mockClear();
+		store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(catalog.download).toHaveBeenCalledOnce();
+	});
+
+	/** Holds each ask until the returned function answers the oldest, `done` being how many were answered before. */
+	const counting = () => {
+		const held: ((done: number) => void)[] = [];
+		let answered = 0;
+		catalog.download.mockImplementation(
+			(request) =>
+				new Promise((resolve) =>
+					held.push((done) =>
+						resolve(
+							JSON.stringify(
+								(request as { ids: string[] }).ids.map((id) =>
+									status({ id, total: 1, wanted: 1, done: Math.min(done, 1) })
+								)
+							)
+						)
+					)
+				)
+		);
+		return async () => {
+			held.shift()?.(answered++);
+			await vi.advanceTimersByTimeAsync(0);
+		};
+	};
+
+	it('keeps no answer a refresh did not renew, for an ID let go while it was in flight', async () => {
+		const answer = counting();
+		const store = new DownloadStates('album', '1');
+		store.show(['9']);
+		const release = store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+		await answer();
+		expect(store.get('10')?.done).toBe(0);
+
+		announce();
+		await vi.advanceTimersByTimeAsync(RELOAD_MS);
+		release();
+		await answer();
+		expect(store.get('9')?.done).toBe(1);
+		expect(store.get('10')).toBeUndefined();
+
+		store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+		await answer();
+		expect(asked()).toEqual([['9', '10'], ['9', '10'], ['10']]);
+		expect(store.get('10')?.done).toBe(1);
+	});
+
+	it('asks after a refresh for an ID shown again while it was in flight, its answer from before', async () => {
+		const answer = counting();
+		const store = new DownloadStates('album', '1');
+		store.show(['9']);
+		const release = store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+		await answer();
+
+		// Let go before the refresh begins, so it asks for '9' alone; shown again while it is in flight.
+		announce();
+		release();
+		await vi.advanceTimersByTimeAsync(RELOAD_MS);
+		store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+		await answer();
+		await answer();
+		expect(asked()).toEqual([['9', '10'], ['9'], ['10']]);
+		expect(store.get('10')?.done).toBe(1);
+	});
+
+	it('keeps every answer for a moment after nothing is shown, then drops them and unfollows', async () => {
+		answering();
+		const store = new DownloadStates('album', '1');
+		const release = store.show(['10', '11']);
+		await vi.advanceTimersByTimeAsync(0);
+
+		release();
+		await vi.advanceTimersByTimeAsync(RELOAD_MS - 1);
+		expect(store.get('10')).toBeDefined();
+		expect(listeners.size).toBe(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(store.get('10')).toBeUndefined();
+		expect(listeners.size).toBe(0);
+
+		catalog.download.mockClear();
+		store.show(['10']);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(catalog.download).toHaveBeenCalledOnce();
+	});
+
 	it('lets a caller release its IDs only once', async () => {
 		answering();
 		const store = new DownloadStates('album', '1');

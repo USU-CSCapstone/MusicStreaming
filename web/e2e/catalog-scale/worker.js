@@ -998,7 +998,7 @@ const DOWNLOADING_MS = 3000;
 
 /**
  * Measures the status asks a page makes on `catalog` reshaped by the native bench's
- * `ordinary.sql` (albums of 12 tracks, artists of 48, one artist of 20,004): a screen of 30 artist
+ * `ordinary.sql` (albums of 12 tracks, artists of 48, one artist of 20,004): a screen of 8, 20 and 45 artist
  * cards asked `ARTIST_IDS` at a time as the store asks, that artist alone and the library, with
  * nothing wanted and then with a download running (the library pinned, a tenth of the rows done,
  * one being fetched); and the share of the worker's time the store's refreshes of that screen
@@ -1012,7 +1012,9 @@ async function ordinaryStatus(rows, catalog, library) {
 	const before = now();
 	catalog.sql(sql);
 	rows.push([section, 'reshape (bench only)', ms(now() - before)]);
-	const cards = Array.from({ length: 30 }, (_, i) => String(i + 2));
+	// What one screen of the artists page asks for (grid view, 200 px margin): a phone, a laptop and
+	// a large monitor.
+	const screens = [8, 20, 45].map((n) => Array.from({ length: n }, (_, i) => String(i + 2)));
 	/** Asks for `ids` of `kind` `size` at a time, as the store would, and returns the longest ask's time. */
 	const ask = (kind, ids, size) => {
 		let longest = 0;
@@ -1034,7 +1036,12 @@ async function ordinaryStatus(rows, catalog, library) {
 			);
 		}
 		for (const [what, kind, ids, size] of [
-			['30 artist cards (a refresh of the screen)', 'artist', cards, ARTIST_IDS],
+			...screens.map((cards) => [
+				`${cards.length} artist cards (a refresh of the screen)`,
+				'artist',
+				cards,
+				ARTIST_IDS
+			]),
 			['the artist of 20,004 tracks', 'artist', ['1'], ARTIST_IDS],
 			['the library', 'library', [library], ARTIST_IDS]
 		]) {
@@ -1049,7 +1056,7 @@ async function ordinaryStatus(rows, catalog, library) {
 			rows.push([section, `${state}: ${what}, slowest`, ms(Math.max(...times))]);
 			if (ids.length > size)
 				rows.push([section, `${state}: ${what}, longest single ask`, ms(Math.max(...longest))]);
-			if (ids === cards)
+			if (kind === 'artist' && ids.length > 1)
 				rows.push([
 					section,
 					`${state}: share of the worker's time, a refresh each ${DOWNLOADING_MS} ms`,

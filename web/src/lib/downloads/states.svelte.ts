@@ -54,12 +54,16 @@ export class DownloadStates {
 	#asking = false;
 	/** Every ID shown is to be asked for again. */
 	#stale = false;
+	/** A refresh is in flight: an ID shown meanwhile is asked for after it, its answer held or not. */
+	#refreshing = false;
 	/** When the last refresh of every ID shown began, in epoch milliseconds. */
 	#refreshed = 0;
 	/** The refresh waiting for a burst of changes to gather. */
 	#timer: ReturnType<typeof setTimeout> | undefined;
-	/** Stops following the library's changes; set while any ID is shown. */
+	/** Stops following the library's changes; set while any ID is shown, and for `RELOAD_MS` after. */
 	#unfollow: (() => void) | null = null;
+	/** Waits out `RELOAD_MS` of nothing shown, so a reorder that lets every row go and shows them again keeps its answers. */
+	#idle: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(kind: PinKind, library: string) {
 		this.#kind = kind;
@@ -78,11 +82,12 @@ export class DownloadStates {
 	 */
 	show(ids: Iterable<string>): () => void {
 		const shown = [...ids];
-		if (this.#shown.size === 0 && shown.length > 0) this.#follow();
+		clearTimeout(this.#idle);
+		if (!this.#unfollow && shown.length > 0) this.#follow();
 		for (const id of shown) {
 			const count = this.#shown.get(id) ?? 0;
 			this.#shown.set(id, count + 1);
-			if (count === 0) this.#due.add(id);
+			if (count === 0 && (this.#refreshing || !this.#known.has(id))) this.#due.add(id);
 		}
 		queueMicrotask(() => void this.#next());
 		let shownStill = true;
@@ -90,20 +95,27 @@ export class DownloadStates {
 			if (!shownStill) return;
 			shownStill = false;
 			for (const id of shown) this.#hide(id);
-			if (this.#shown.size === 0) {
-				this.#unfollow?.();
-				this.#unfollow = null;
-			}
+			if (this.#shown.size === 0) this.#idle = setTimeout(() => this.#leave(), RELOAD_MS);
 		};
 	}
 
-	/** Lets one caller's showing of `id` go, forgetting it once no caller shows it. */
+	/** Stops following the library and drops every answer, as nothing has been shown for a while. */
+	#leave() {
+		this.#unfollow?.();
+		this.#unfollow = null;
+		this.#known.clear();
+	}
+
+	/**
+	 * Lets one caller's showing of `id` go. Its answer is kept, for the same ID shown again a
+	 * moment later (a sort, a reorder or a re-render), until the next refresh, which drops the
+	 * answers of IDs not shown, or until nothing has been shown for `RELOAD_MS`, which drops all.
+	 */
 	#hide(id: string) {
 		const count = this.#shown.get(id);
 		if (count === undefined) return;
 		if (count > 1) return void this.#shown.set(id, count - 1);
 		this.#shown.delete(id);
-		this.#known.delete(id);
 		this.#due.delete(id);
 	}
 
@@ -149,18 +161,24 @@ export class DownloadStates {
 	 */
 	async #next() {
 		if (this.#asking) return;
-		let ids = [...this.#due];
-		if (this.#stale) {
-			ids = [...this.#shown.keys()];
+		const refresh = this.#stale;
+		const ids = refresh ? [...this.#shown.keys()] : [...this.#due];
+		if (refresh) {
 			this.#stale = false;
 			this.#refreshed = Date.now();
 		}
 		this.#due.clear();
-		if (ids.length === 0) return;
-		this.#asking = true;
-		await this.#ask(ids);
-		this.#asking = false;
-		void this.#next();
+		if (ids.length > 0) {
+			this.#asking = true;
+			this.#refreshing = refresh;
+			await this.#ask(ids);
+			this.#asking = false;
+			this.#refreshing = false;
+		}
+		// A refresh leaves no answer it did not renew: those of IDs not shown at its end go.
+		if (refresh)
+			for (const id of this.#known.keys()) if (!this.#shown.has(id)) this.#known.delete(id);
+		if (ids.length > 0) void this.#next();
 	}
 
 	/**
