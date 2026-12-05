@@ -441,17 +441,19 @@ export class CatalogClient {
 	/**
 	 * Asks whichever tab owns the catalog about the downloads of a library, for this tab's account,
 	 * and resolves with the JSON it answers. Rejects if the library is not on the device, nobody
-	 * answers or the browser has no Web Locks. A `local`, an `extras` or a `repair` waits for the
-	 * owner as `waitForDevice` does, since a player asks them with the server out of reach.
+	 * answers, the browser has no Web Locks or this tab has no account, which would let whichever
+	 * account owns the device answer it. A `local`, an `extras` or a `repair` waits for the owner as
+	 * `waitForDevice` does, since a player asks them with the server out of reach.
 	 */
 	async download(request: WithoutUser<DownloadRequest>) {
 		if (!available()) throw new Error('the catalog is not available');
+		if (!this.#user) throw new Error('this tab has no account');
 		if (
 			(request.type === 'local' || request.type === 'extras' || request.type === 'repair') &&
 			!(await this.waitForDevice(request.library))
 		)
 			throw new Error('the library is not on this device');
-		return this.#route().ask({ ...request, user: this.#user || undefined });
+		return this.#route().ask({ ...request, user: this.#user });
 	}
 
 	/** Resolves with whether the owner is serving, as soon as it says so, or false after `ms`. */
