@@ -5,7 +5,7 @@
 
 import type { Lyrics, Waveform } from '$lib/api/types';
 import { catalog } from '$lib/catalog/client.svelte';
-import type { PinKind, Streaming } from '$lib/catalog/protocol';
+import type { PinKind, PinUsage, Streaming } from '$lib/catalog/protocol';
 import { toast } from '$lib/toast.svelte';
 
 import { acted } from './states.svelte';
@@ -24,6 +24,8 @@ export type Summary = {
 	wanted: number;
 	/** The wanted tracks that are done. */
 	wantedDone: number;
+	/** The wanted tracks this browser cannot play, which never become done. */
+	wantedUnplayable: number;
 	/** The art held. */
 	art: Count;
 };
@@ -55,6 +57,13 @@ export const unpin = (kind: PinKind, library: string, id: string) =>
 /** `library`'s downloads in numbers. */
 export const summary = async (library: string) =>
 	JSON.parse(await catalog.download({ type: 'downloadsSummary', library })) as Summary;
+
+/**
+ * What the device holds for each of `library`'s pins. It reads every pin and the rows each reaches,
+ * so it is asked when the downloads are shown, not on every change.
+ */
+export const usage = async (library: string) =>
+	JSON.parse(await catalog.download({ type: 'downloadsUsage', library })) as PinUsage[];
 
 /** The ETag of the whole file the device holds for `track`, or null if it holds none. */
 export const local = async (library: string, track: string) =>

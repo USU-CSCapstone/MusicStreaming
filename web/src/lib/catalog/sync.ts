@@ -626,6 +626,14 @@ export class CatalogSync {
 		return (await this.#sidecar(library)).status(kind, ids);
 	}
 
+	/**
+	 * What the device holds for each of `library`'s pins, as JSON: one `PinUsage` per pin. Reads every
+	 * pin and the rows each reaches, writing nothing.
+	 */
+	async downloadsUsage(library: string) {
+		return (await this.#sidecar(library)).usage();
+	}
+
 	/** The ETag of the whole file the device holds for `track` of `library`, or null. */
 	async local(library: string, track: string) {
 		const etag = (await this.#sidecar(library)).held(track);

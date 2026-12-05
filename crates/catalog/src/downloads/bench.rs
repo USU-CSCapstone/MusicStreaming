@@ -7,7 +7,9 @@
 //! playlists and for the library, and the art recompute ([`gather_art`] in slices, then [`settle_art`]) over
 //! every row, first, steady and with a third of the rows gone. Then [`status`] again on the same
 //! tracks in an ordinary shape (`bench/ordinary.sql`): a screen of artist cards, the one very large
-//! artist and the library, with nothing wanted and with a download running.
+//! artist and the library, with nothing wanted and with a download running, and [`usage`] there
+//! with the library pinned, with 2,000 albums pinned beside it and alone, and with the very large
+//! artist pinned too.
 //! Run it with `cargo test --release -p jewelcase-catalog --lib downloads::bench -- --ignored
 //! --nocapture`. It copies the file under `target/`, prints each case's median and slowest time
 //! over `RUNS` reads, and fails only on a wrong answer.
@@ -335,6 +337,56 @@ fn ordinary_library(scale: &Path) {
             .unwrap();
         usize::try_from(missing).unwrap()
     });
+    usage_cases(&conn, library);
+}
+
+/// The albums pinned for [`usage`]'s cases.
+const USAGE_ALBUMS: i64 = 2_000;
+
+/// Reads [`usage`] on `conn`, the library pinned and a download running: with the library alone,
+/// with `USAGE_ALBUMS` albums pinned beside it, with those albums alone (the library unpinned and
+/// swept) and with the artist of 20,004 tracks pinned too.
+fn usage_cases(conn: &Connection, library: i64) {
+    let read = |what: &str, pins: usize| {
+        time(&format!("usage: {what}"), 100.0, || {
+            let found = usage(conn).unwrap();
+            assert_eq!(found.len(), pins, "{what}");
+            found.len()
+        });
+    };
+    read("the library pinned", 1);
+    let albums: Vec<i64> = conn
+        .prepare("SELECT id FROM albums ORDER BY library_id, sort_key LIMIT ?1")
+        .unwrap()
+        .query_map([USAGE_ALBUMS], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    for &album in &albums {
+        pin(conn, Kind::Album, album, 1).unwrap();
+    }
+    read("the library and 2,000 albums pinned", 1 + albums.len());
+    unpin(conn, Kind::Library, library).unwrap();
+    let mut from = 0;
+    while let Some(next) = sweep(conn, library, from, 5_000, 0).unwrap() {
+        from = next;
+    }
+    let held: (i64, i64) = conn
+        .query_row(
+            "SELECT count(*), count(*) FILTER (WHERE state IN ('done', 'downloading')) \
+             FROM dl.downloads WHERE wanted = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    println!("2,000 albums pinned alone: {} tracks wanted, {} held or fetching", held.0, held.1);
+    read("2,000 albums pinned", albums.len());
+    pin(conn, Kind::Artist, 1, 2).unwrap();
+    let mut from = 0;
+    while let Some(next) = sweep(conn, library, from, 5_000, 0).unwrap() {
+        from = next;
+    }
+    read("2,000 albums and the artist of 20,004 tracks pinned", albums.len() + 1);
 }
 
 /// Reads the status of `albums` on a copy of the device file keeping only those albums' tracks and

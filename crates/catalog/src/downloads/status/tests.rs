@@ -375,3 +375,163 @@ fn with_nothing_wanted_an_entity_not_pinned_counts_nothing_without_reading_a_tra
     assert!(steps(&conn, Kind::Artist, &[40]) > steps(&conn, Kind::Artist, &[99]));
     assert_eq!(one(&conn, Kind::Artist, 40).total, 12);
 }
+
+/// Gives the rows of `tracks` `state` and `bytes`.
+fn hold(conn: &Connection, tracks: impl IntoIterator<Item = i64>, state: &str, bytes: i64) {
+    for track in tracks {
+        conn.execute(
+            "UPDATE dl.downloads SET state = ?1, bytes = ?2 WHERE track_id = ?3",
+            params![state, bytes, track],
+        )
+        .unwrap();
+    }
+}
+
+/// The usage of the pin on the entity `id` of `kind`.
+fn used(conn: &Connection, kind: Kind, id: i64) -> Usage {
+    let found = usage(conn).unwrap();
+    let mut mine = found.into_iter().filter(|u| u.kind == kind && u.id == id);
+    let one = mine.next().unwrap_or_else(|| panic!("{kind:?} {id} is listed"));
+    assert!(mine.next().is_none(), "{kind:?} {id} is listed once");
+    one
+}
+
+#[test]
+fn usage_counts_a_track_under_two_pins_in_both() {
+    let conn = device();
+    // Album 10 holds tracks 1 and 2; artist 21 is credited on 2 and 3; playlist 30 holds 4 twice.
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Artist, 21);
+    pinned(&conn, Kind::Track, 2);
+    pinned(&conn, Kind::Playlist, 30);
+    hold(&conn, [1], "done", 100);
+    hold(&conn, [2], "done", 20);
+    hold(&conn, [3], "downloading", 3);
+    hold(&conn, [4], "done", 4000);
+
+    let held = |kind, id, tracks, bytes| Usage { kind, id, tracks, bytes, gone: false };
+    assert_eq!(used(&conn, Kind::Album, 10), held(Kind::Album, 10, 2, 120));
+    assert_eq!(used(&conn, Kind::Artist, 21), held(Kind::Artist, 21, 2, 23));
+    assert_eq!(used(&conn, Kind::Track, 2), held(Kind::Track, 2, 1, 20));
+    // Its hidden track 5 is not wanted, and track 4 is counted once.
+    assert_eq!(used(&conn, Kind::Playlist, 30), held(Kind::Playlist, 30, 1, 4000));
+    assert_eq!(usage_of(&conn).len(), 4);
+}
+
+/// Every pin's usage.
+fn usage_of(conn: &Connection) -> Vec<Usage> {
+    usage(conn).unwrap()
+}
+
+#[test]
+fn usage_of_an_artist_counts_a_track_credited_on_it_and_on_its_album_once() {
+    let conn = with_album();
+    pinned(&conn, Kind::Artist, 40);
+    pinned(&conn, Kind::Artist, 41);
+    // Artist 40 on every track of album 50, and 41 on the album.
+    conn.execute(
+        "INSERT INTO album_artists (library_id, album_id, position, artist_id) VALUES (1, ?1, 1, 40)",
+        [ALBUM],
+    )
+    .unwrap();
+    hold(&conn, TWELVE, "done", 1);
+    assert_eq!(used(&conn, Kind::Artist, 40).tracks, 12);
+    assert_eq!(used(&conn, Kind::Artist, 40).bytes, 12);
+    assert_eq!(used(&conn, Kind::Artist, 41).tracks, 12);
+}
+
+#[test]
+fn usage_lists_a_gone_pin_as_gone_holding_nothing() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Playlist, 30);
+    hold(&conn, [1, 2, 4], "done", 10);
+    conn.execute_batch("UPDATE dl.pins SET gone = 1 WHERE kind = 'playlist'").unwrap();
+
+    assert_eq!(
+        used(&conn, Kind::Playlist, 30),
+        Usage { kind: Kind::Playlist, id: 30, tracks: 0, bytes: 0, gone: true }
+    );
+    assert_eq!(
+        used(&conn, Kind::Album, 10),
+        Usage { kind: Kind::Album, id: 10, tracks: 2, bytes: 20, gone: false }
+    );
+}
+
+#[test]
+fn usage_of_a_pin_whose_tracks_hold_nothing_reads_0() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    // An entity that holds no track, and a pin not yet swept.
+    pinned(&conn, Kind::Album, 99);
+    pin(&conn, Kind::Track, 3, 100).unwrap();
+    for (kind, id) in [(Kind::Album, 10), (Kind::Album, 99), (Kind::Track, 3)] {
+        assert_eq!(used(&conn, kind, id), Usage { kind, id, tracks: 0, bytes: 0, gone: false });
+    }
+}
+
+#[test]
+fn usage_counts_the_bytes_a_paused_file_holds_but_not_its_track_nor_an_unwanted_row() {
+    let conn = device();
+    pinned(&conn, Kind::Album, 10);
+    pinned(&conn, Kind::Album, 12);
+    // Track 1 was cut part-way and waits in the queue; 2 failed holding some bytes.
+    hold(&conn, [1], "queued", 7);
+    hold(&conn, [2], "failed", 5);
+    assert_eq!(used(&conn, Kind::Album, 10).tracks, 0);
+    assert_eq!(used(&conn, Kind::Album, 10).bytes, 12);
+    // Album 12's hidden track 5 holds a file in its grace, unwanted: not the pin's.
+    conn.execute(
+        "INSERT OR REPLACE INTO dl.downloads (track_id, wanted, state, bytes, unwanted_at) \
+         VALUES (5, 0, 'done', 50, 0)",
+        [],
+    )
+    .unwrap();
+    hold(&conn, [4], "done", 4);
+    assert_eq!(
+        used(&conn, Kind::Album, 12),
+        Usage { kind: Kind::Album, id: 12, tracks: 1, bytes: 4, gone: false }
+    );
+}
+
+#[test]
+fn usage_of_a_library_pin_reads_as_its_rows_counted_one_by_one() {
+    let conn = device();
+    pinned(&conn, Kind::Library, 1);
+    pinned(&conn, Kind::Album, 10);
+    hold(&conn, [1], "done", 100);
+    hold(&conn, [2], "downloading", 20);
+    hold(&conn, [3], "queued", 3);
+    hold(&conn, [4], "unplayable", 0);
+    // Hidden track 5 holds a file in its grace, unwanted.
+    conn.execute(
+        "INSERT OR REPLACE INTO dl.downloads (track_id, wanted, state, bytes, unwanted_at) \
+         VALUES (5, 0, 'done', 50, 0)",
+        [],
+    )
+    .unwrap();
+    let (tracks, bytes): (i64, i64) = conn
+        .query_row(
+            "SELECT count(*) FILTER (WHERE state IN ('done', 'downloading')), sum(bytes) \
+             FROM dl.downloads WHERE wanted = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((tracks, bytes), (2, 123));
+    assert_eq!(
+        used(&conn, Kind::Library, 1),
+        Usage { kind: Kind::Library, id: 1, tracks, bytes, gone: false }
+    );
+    assert_eq!(used(&conn, Kind::Album, 10).tracks, 2);
+}
+
+#[test]
+fn usage_with_no_pin_is_empty_and_reading_it_writes_nothing() {
+    let conn = device();
+    assert_eq!(usage_of(&conn), []);
+    pinned(&conn, Kind::Album, 10);
+    let changes = conn.total_changes();
+    usage_of(&conn);
+    assert_eq!(conn.total_changes(), changes);
+}

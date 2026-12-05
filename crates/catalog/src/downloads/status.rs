@@ -1,6 +1,7 @@
 //! Each entity's download state as its row, card or header shows it: whether it is pinned, the
 //! tracks its own view counts and how many of those the device should hold, holds, is fetching or
 //! cannot play. Read for the IDs on screen, each statement starting from them, and never written.
+//! Also what each pin holds, read for every pin when the account page asks.
 
 use rusqlite::Connection;
 
@@ -27,6 +28,20 @@ pub struct Status {
     pub active: i64,
     /// Those of `wanted` this browser could not decode.
     pub unplayable: i64,
+}
+
+/// What the device holds for one pin, as [`usage`] reads it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Usage {
+    pub kind: Kind,
+    pub id: i64,
+    /// The tracks the pin reaches that the device should hold and holds whole or is fetching.
+    pub tracks: i64,
+    /// The bytes held of the files of the tracks the pin reaches that the device should hold,
+    /// those of a file paused part-way included.
+    pub bytes: i64,
+    /// The pin's entity is gone: it wants nothing, so it holds nothing.
+    pub gone: bool,
 }
 
 /// Whether the entity `a.id` of the kind `?2` has its own pin, not gone.
@@ -154,4 +169,61 @@ pub fn status(conn: &Connection, kind: Kind, ids: &[i64]) -> rusqlite::Result<Ve
             })
         })?
         .collect()
+}
+
+/// The statement reading the usage of every pin of `kind` (`?1`), in the order they were made: for
+/// each pin not gone, the wanted rows of the tracks it reaches, read from the pin's side as
+/// `status` reads them. A library's pin reads the sidecar's totals, every wanted row being the
+/// library's.
+fn usage_statement(kind: Kind) -> String {
+    let counted = if kind == Kind::Library {
+        "SELECT p.entity_id AS n, \
+             (SELECT ifnull(sum(items), 0) FROM dl.download_totals WHERE kind = 'track' \
+                 AND wanted = 1 AND state IN ('done', 'downloading')) AS tracks, \
+             (SELECT ifnull(sum(bytes), 0) FROM dl.download_totals \
+                 WHERE kind = 'track' AND wanted = 1) AS bytes \
+         FROM dl.pins p WHERE p.kind = ?1 AND p.gone = 0"
+            .to_owned()
+    } else {
+        let (from, joined) = reach(kind);
+        format!(
+            "SELECT a.n AS n, \
+                 count(*) FILTER (WHERE d.state IN ('done', 'downloading')) AS tracks, \
+                 sum(d.bytes) AS bytes \
+             FROM {from} CROSS JOIN dl.downloads d \
+             WHERE {joined} AND d.track_id = t.id AND d.wanted = 1 \
+             GROUP BY a.n"
+        )
+    };
+    format!(
+        "WITH counting AS (SELECT entity_id AS n, entity_id AS id FROM dl.pins \
+             WHERE kind = ?1 AND gone = 0), \
+         counted AS ({counted}) \
+         SELECT p.entity_id, ifnull(c.tracks, 0), ifnull(c.bytes, 0), p.gone \
+         FROM dl.pins p LEFT JOIN counted c ON c.n = p.entity_id \
+         WHERE p.kind = ?1 ORDER BY p.pinned_at, p.entity_id"
+    )
+}
+
+/// What the device holds for each pin, gone ones included, the library's pin first, then each
+/// kind's in the order they were made. A track under two pins counts in both. Reads every pin and,
+/// for each, the rows of the tracks it reaches, so it is read when asked, never on a change.
+pub fn usage(conn: &Connection) -> rusqlite::Result<Vec<Usage>> {
+    let mut found = Vec::new();
+    for kind in [Kind::Library, Kind::Artist, Kind::Album, Kind::Playlist, Kind::Track] {
+        let mut statement = conn.prepare_cached(&usage_statement(kind))?;
+        let rows = statement.query_map([kind.name()], |row| {
+            Ok(Usage {
+                kind,
+                id: row.get(0)?,
+                tracks: row.get(1)?,
+                bytes: row.get(2)?,
+                gone: row.get(3)?,
+            })
+        })?;
+        for row in rows {
+            found.push(row?);
+        }
+    }
+    Ok(found)
 }

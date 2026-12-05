@@ -61,6 +61,8 @@ pub struct Summary {
     pub wanted: i64,
     /// The wanted tracks that are `done`.
     pub wanted_done: i64,
+    /// The wanted tracks that are `unplayable`, which never become `done`.
+    pub wanted_unplayable: i64,
     /// The art held.
     pub art: Count,
 }
@@ -478,8 +480,10 @@ pub fn summary(conn: &Connection) -> rusqlite::Result<Summary> {
         count.bytes += bytes;
         if kind == "track" && wanted {
             summary.wanted += items;
-            if state == "done" {
-                summary.wanted_done += items;
+            match state.as_str() {
+                "done" => summary.wanted_done += items,
+                "unplayable" => summary.wanted_unplayable += items,
+                _ => {}
             }
         }
     }

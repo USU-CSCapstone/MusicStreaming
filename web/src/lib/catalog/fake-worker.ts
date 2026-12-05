@@ -121,6 +121,8 @@ export class Harness {
 	deleteReads = 0;
 	artForgets = 0;
 	recomputes = 0;
+	/** Whether the engine had last said it was checking what it holds, at each art recompute begun. */
+	checkingAtRecompute: boolean[] = [];
 	/** What the next removal of an audio file does once it is done, awaited before it resolves. */
 	afterRemoval?: () => unknown;
 	/** Whether the next `repair` of a row throws, as a tab closed just before it does. */
@@ -200,6 +202,7 @@ export class Harness {
 		this.deleteReads = 0;
 		this.artForgets = 0;
 		this.recomputes = 0;
+		this.checkingAtRecompute = [];
 		this.afterRemoval = undefined;
 		this.stopBeforeRepair = false;
 		this.listingHeld = undefined;
@@ -413,6 +416,11 @@ export class Harness {
 	/** How many art recomputes the engine began. */
 	artRecomputes() {
 		return this.recomputes;
+	}
+
+	/** Whether the engine had last said it was checking what it holds, at each art recompute begun. */
+	checkingAtRecomputes() {
+		return this.checkingAtRecompute;
 	}
 
 	/** When the sync said it started, and the audio directories listed, in order. */
@@ -802,6 +810,10 @@ export class Harness {
 	}
 	status(library: string, kind: PinKind, ids: string[]) {
 		return this.#sync!.downloadStatus(library, kind, ids).then(JSON.parse);
+	}
+	/** What the device holds for each of the library's pins, as the sync answers the ask. */
+	usage(library: string) {
+		return this.#sync!.downloadsUsage(library).then(JSON.parse);
 	}
 
 	/** Marks the row of `track` of the library's sidecar done with a whole file, as the engine does. */
@@ -1702,7 +1714,10 @@ Catalog.prototype.forgetArt = function (keys) {
 	return forgetArt.call(this, keys);
 };
 Catalog.prototype.gatherArt = function (from, limit) {
-	if (from === 0n) harness.recomputes++;
+	if (from === 0n) {
+		harness.recomputes++;
+		harness.checkingAtRecompute.push(!!harness.progress().at(-1)?.checking);
+	}
 	return gatherArt.call(this, from, limit);
 };
 Catalog.prototype.repair = function (track, etag) {

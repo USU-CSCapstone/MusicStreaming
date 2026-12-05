@@ -84,6 +84,7 @@ const DOWNLOADS = {
 	unpin: 1,
 	downloadsSummary: 1,
 	downloadStatus: 1,
+	downloadsUsage: 1,
 	local: 1,
 	extras: 1,
 	repair: 1
@@ -889,8 +890,8 @@ export class CatalogClient {
 		} else if (message.type === 'changed') {
 			this.#route().announce(message.libraryId, message.kinds);
 		} else if (message.type === 'progress') {
-			const { active, done, total, bytes, paused } = message;
-			this.#route().publishProgress({ active, done, total, bytes, paused });
+			const { active, done, total, bytes, paused, checking } = message;
+			this.#route().publishProgress({ active, done, total, bytes, paused, checking });
 		} else if (message.type === 'rekeyed') {
 			rekeyed();
 		} else if (message.type === 'downloadsLost') {
