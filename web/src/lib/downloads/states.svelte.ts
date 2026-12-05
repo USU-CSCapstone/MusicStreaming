@@ -35,8 +35,11 @@ const DEPENDS: readonly Kind[] = ['downloads', 'hidden', 'tracks', 'playlists'];
 /** The most artists one ask names, so no single ask holds the owner's worker long. */
 export const ARTIST_IDS = 20;
 
-/** The least time between two refreshes while a download is running. */
-export const DOWNLOADING_MS = 3000;
+/**
+ * The least time between two refreshes a change asks for, a download running or not: the engine says
+ * none is running between two files, so a running download cannot be told apart from changes.
+ */
+export const FLOOR_MS = 3000;
 
 /** The download states of the entities of one kind in one library that some part of a page shows. */
 export class DownloadStates {
@@ -121,18 +124,14 @@ export class DownloadStates {
 
 	/**
 	 * Asks again for every ID shown after a change to the library's downloads or to what its totals
-	 * count: once for a burst, `RELOAD_MS` after its first change, and while a download is running
-	 * no sooner than `DOWNLOADING_MS` after the last refresh began.
+	 * count: once for a burst, `RELOAD_MS` after its first change, and no sooner than `FLOOR_MS`
+	 * after the last refresh began.
 	 */
 	#follow() {
 		this.#unfollow = catalog.onChanged((library, kinds) => {
 			if (library !== this.#library || !kinds.some((kind) => DEPENDS.includes(kind))) return;
 			if (this.#timer !== undefined) return;
-			this.#refresh(
-				catalog.progress?.active
-					? Math.max(RELOAD_MS, this.#refreshed + DOWNLOADING_MS - Date.now())
-					: RELOAD_MS
-			);
+			this.#refresh(Math.max(RELOAD_MS, this.#refreshed + FLOOR_MS - Date.now()));
 		});
 	}
 

@@ -21,8 +21,7 @@ const { catalog } = (await import('$lib/catalog/client.svelte')) as unknown as {
 	};
 };
 const { RELOAD_MS } = await import('$lib/live.svelte');
-const { ARTIST_IDS, DOWNLOADING_MS, DownloadStates, downloadWord } =
-	await import('./states.svelte');
+const { ARTIST_IDS, FLOOR_MS, DownloadStates, downloadWord } = await import('./states.svelte');
 
 /** A status with `counts` and every other count zero. */
 const status = (counts: Partial<DownloadStatus>): DownloadStatus => ({
@@ -183,10 +182,10 @@ describe('the download states of a page', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		for (const kind of ['hidden', 'tracks', 'playlists'] as const) {
 			announce([kind]);
-			await vi.advanceTimersByTimeAsync(RELOAD_MS);
+			await vi.advanceTimersByTimeAsync(FLOOR_MS);
 		}
 		announce(['albums']);
-		await vi.advanceTimersByTimeAsync(RELOAD_MS);
+		await vi.advanceTimersByTimeAsync(FLOOR_MS);
 		expect(asked()).toEqual([['10'], ['10'], ['10'], ['10']]);
 	});
 
@@ -447,28 +446,34 @@ describe('the download states of a page', () => {
 		expect(asked().length).toBe(1);
 	});
 
-	it('refreshes no sooner than DOWNLOADING_MS apart while a download is running', async () => {
+	it('refreshes no sooner than FLOOR_MS apart, a download running or not', async () => {
 		answering();
 		const store = new DownloadStates('album', '1');
 		store.show(['10']);
 		await vi.advanceTimersByTimeAsync(0);
-		catalog.progress = { active: 1 };
-		for (let i = 0; i < 20; i++) {
+		// Twenty seconds of small files in the engine's order: each begins and ends with a change,
+		// and the downloads say none is running in the gap before the next.
+		for (let t = 0; t < 20000; t += 200) {
 			announce();
-			await vi.advanceTimersByTimeAsync(RELOAD_MS / 2);
+			catalog.progress = { active: 1 };
+			await vi.advanceTimersByTimeAsync(100);
+			announce();
+			catalog.progress = { active: 0 };
+			await vi.advanceTimersByTimeAsync(100);
 		}
-		// 10 seconds of changes: the first refresh after RELOAD_MS, then one each DOWNLOADING_MS.
-		expect(asked().length - 1).toBe(1 + Math.floor((RELOAD_MS * 10 - RELOAD_MS) / DOWNLOADING_MS));
+		expect(asked().length - 1).toBe(Math.ceil(20000 / FLOOR_MS));
 
-		// With the downloads idle, a change refreshes after RELOAD_MS again.
-		catalog.progress = { active: 0 };
+		// Idle, a first change after a quiet while refreshes after RELOAD_MS, the next not sooner than FLOOR_MS.
+		catalog.progress = null;
+		await vi.advanceTimersByTimeAsync(FLOOR_MS * 2);
 		const before = asked().length;
-		await vi.advanceTimersByTimeAsync(DOWNLOADING_MS);
 		announce();
 		await vi.advanceTimersByTimeAsync(RELOAD_MS);
 		expect(asked().length).toBe(before + 1);
 		announce();
 		await vi.advanceTimersByTimeAsync(RELOAD_MS);
+		expect(asked().length).toBe(before + 1);
+		await vi.advanceTimersByTimeAsync(FLOOR_MS - RELOAD_MS);
 		expect(asked().length).toBe(before + 2);
 	});
 
