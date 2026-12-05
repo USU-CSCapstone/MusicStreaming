@@ -10,7 +10,8 @@ const fake = vi.hoisted(() => ({
 	signedOutOthers: 0,
 	passwordChanges: [] as object[],
 	passwordFailure: null as Error | null,
-	failure: null as Error | null
+	failure: null as Error | null,
+	asked: [] as string[]
 }));
 
 vi.mock('$lib/realtime.svelte', () => ({
@@ -38,6 +39,14 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 	catalog: {
 		signOut: async () => void fake.calls.push('wipe'),
 		setStreaming: () => {},
+		progress: null,
+		onChanged: () => () => {},
+		download: async ({ type }: { type: string }) => {
+			fake.asked.push(type);
+			return type === 'downloadsUsage'
+				? '[]'
+				: '{"done":{"items":0,"bytes":0},"downloading":{"items":0,"bytes":0},"queued":{"items":0,"bytes":0},"failed":{"items":0,"bytes":0},"art":{"items":0,"bytes":0},"wantedUnplayable":0}';
+		},
 		get libraries() {
 			return fake.libraries;
 		}
@@ -74,6 +83,7 @@ beforeEach(() => {
 	fake.calls.length = 0;
 	fake.role = 'owner';
 	fake.libraries = {};
+	fake.asked = [];
 	fake.signedOutOthers = 0;
 	fake.failure = null;
 	fake.passwordChanges = [];
@@ -88,6 +98,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	sender.stop();
 	connectivity.setWorkOffline(false);
+	// The flag lives in the origin's storage, which the spec files run after this one share.
+	localStorage.removeItem('jewelcase.downloads');
 });
 
 it('wipes the device before it tells the server, so a server out of reach cannot keep the session on it', async () => {
@@ -409,4 +421,20 @@ it('refuses new passwords that differ, without sending', async () => {
 		.element(page.getByRole('alert'))
 		.toHaveTextContent('The new passwords do not match.');
 	expect(fake.passwordChanges).toEqual([]);
+});
+
+it('shows no Downloads section and asks nothing of the downloads with the flag off', async () => {
+	fake.libraries = { '1': { onDevice: true } };
+	render(Account, { data: { connectable: [] } } as never);
+	await expect.element(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
+	expect(page.getByRole('heading', { name: 'Downloads' }).elements()).toHaveLength(0);
+	expect(fake.asked).toEqual([]);
+});
+
+it('shows the Downloads section with the flag on, and reads each library on the device', async () => {
+	localStorage.setItem('jewelcase.downloads', '1');
+	fake.libraries = { '1': { onDevice: true }, '2': { onDevice: false } };
+	render(Account, { data: { connectable: [] } } as never);
+	await expect.element(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
+	await vi.waitFor(() => expect(fake.asked.sort()).toEqual(['downloadsSummary', 'downloadsUsage']));
 });

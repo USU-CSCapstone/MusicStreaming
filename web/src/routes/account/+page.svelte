@@ -13,6 +13,7 @@
 	import type { User } from '$lib/api/types';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import DeviceList from '$lib/components/DeviceList.svelte';
+	import { downloadsEnabled } from '$lib/downloads/flag';
 	import Icon from '$lib/components/Icon.svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
@@ -29,6 +30,7 @@
 	import { QUEUE_SCOPE } from '$lib/sync/mutations/queue';
 	import { type SetAside, sender } from '$lib/sync/sender';
 	import { tagTypeName } from '$lib/tags';
+	import Downloads from './Downloads.svelte';
 
 	let { data } = $props();
 
@@ -479,6 +481,10 @@
 			{/each}
 		</ul>
 	</section>
+{/if}
+
+{#if me && downloadsEnabled()}
+	<Downloads libraries={held.filter((library) => library.onDevice)} />
 {/if}
 
 {#if data.connectable === null}
