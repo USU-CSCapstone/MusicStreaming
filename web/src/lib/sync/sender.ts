@@ -24,6 +24,7 @@
 import { isRedirect } from '@sveltejs/kit';
 import { ApiError } from '$lib/api/client';
 import { connectivity } from '$lib/connectivity.svelte';
+import { ownedByAnother } from '$lib/last-known';
 import { toast } from '$lib/toast.svelte';
 import { catalogDevice, type Device } from './device';
 import type { Batch, Fetch, Local, Mutation } from './mutation';
@@ -547,9 +548,12 @@ export class Sender {
 
 	// ── Draining ───────────────────────────────────────────────
 
-	/** Whether anything may be sent: a log is open, no 401 has stopped it, and the device is online. */
+	/**
+	 * Whether anything may be sent: a log is open, no 401 has stopped it, the device is online and
+	 * no other account owns it, whose cookie would carry this log into its account.
+	 */
 	#canSend() {
-		return !!this.#user && !this.#halted && !connectivity.blocked;
+		return !!this.#user && !this.#halted && !connectivity.blocked && !ownedByAnother(this.#user);
 	}
 
 	/** Starts a drain, or has the one under way look again. */

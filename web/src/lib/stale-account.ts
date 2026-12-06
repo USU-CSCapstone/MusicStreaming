@@ -1,0 +1,49 @@
+// A tab can outlive its account's session: frozen, hidden, or deaf to the sign-out. Once another
+// account signs in on the device, the tab still shows the old one while the cookie is the new
+// one's, so it starts over as whoever the cookie says (`design/web.md`, "Device data belongs to
+// one account").
+
+import { owner, ownedByAnother } from '$lib/last-known';
+
+/**
+ * Calls `reload` when the device's owner becomes another account than `account()` gives, checked
+ * when the owner key changes, when the page comes back from the back/forward cache or becomes
+ * visible, and when a frozen tab resumes. At the start only for a page whose load `claimed` the
+ * device: it was the page's own then, so another's by now is a sign-in that came before anything
+ * here listened. Never for the owner a page that claimed nothing found at its start, and never
+ * twice for an owner already read, so a page that loaded beside another's leftover owner does not
+ * loop. Returns what stops it.
+ */
+export function reloadWhenStale(
+	account: () => string | undefined,
+	claimed: boolean,
+	reload: () => void
+) {
+	let seen = owner();
+	const mine = account();
+	if (claimed && mine && ownedByAnother(mine)) reload();
+	const check = () => {
+		const now = owner();
+		const changed = now !== seen;
+		seen = now;
+		const me = account();
+		if (changed && me && ownedByAnother(me)) reload();
+	};
+	const onPageshow = (e: PageTransitionEvent) => e.persisted && check();
+	const onVisibility = () => document.visibilityState === 'visible' && check();
+	addEventListener('storage', check);
+	addEventListener('pageshow', onPageshow);
+	document.addEventListener('visibilitychange', onVisibility);
+	document.addEventListener('resume', check);
+	return () => {
+		removeEventListener('storage', check);
+		removeEventListener('pageshow', onPageshow);
+		document.removeEventListener('visibilitychange', onVisibility);
+		document.removeEventListener('resume', check);
+	};
+}
+
+/** Loads the page again, as whoever the cookie says. */
+export function reload() {
+	location.reload();
+}

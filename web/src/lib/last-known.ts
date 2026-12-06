@@ -83,6 +83,15 @@ export function owner(): string | null {
 	}
 }
 
+/**
+ * Whether another account than `user` owns the device: a page or sender of `user` is then stale.
+ * No owner, or storage that cannot be read, is no one else's.
+ */
+export function ownedByAnother(user: string): boolean {
+	const now = owner();
+	return now !== null && now !== user;
+}
+
 /** Says the device now belongs to `user`. */
 export function claim(user: string) {
 	try {
