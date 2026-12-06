@@ -3,7 +3,6 @@
 // library's downloads, or what its totals count, change, so the cost follows the rows on screen,
 // never the library.
 
-import { SvelteMap } from 'svelte/reactivity';
 import { catalog } from '$lib/catalog/client.svelte';
 import { STATUS_IDS, type DownloadStatus, type PinKind } from '$lib/catalog/protocol';
 import type { Kind } from '$lib/catalog/kinds';
@@ -48,8 +47,12 @@ export class DownloadStates {
 	/** Each ID shown, with how many callers show it. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, not state to render
 	#shown = new Map<string, number>();
-	/** The answers, by ID, for the IDs shown. */
-	#known = new SvelteMap<string, DownloadStatus>();
+	/**
+	 * The answers, by ID, for the IDs shown. A record, not a `SvelteMap`, so a row reading an ID
+	 * with no answer follows that ID alone: a map's `get` of a missing key follows every change to
+	 * the map, and every loaded row would run again on each answer.
+	 */
+	#known = $state<Record<string, DownloadStatus>>({});
 	/** The IDs shown and not yet asked for. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, not state to render
 	#due = new Set<string>();
@@ -75,7 +78,7 @@ export class DownloadStates {
 
 	/** The state of `id`, or undefined while it is not known; reading it in an effect follows it. */
 	get(id: string): DownloadStatus | undefined {
-		return this.#known.get(id);
+		return this.#known[id];
 	}
 
 	/**
@@ -90,7 +93,7 @@ export class DownloadStates {
 		for (const id of shown) {
 			const count = this.#shown.get(id) ?? 0;
 			this.#shown.set(id, count + 1);
-			if (count === 0 && (this.#refreshing || !this.#known.has(id))) this.#due.add(id);
+			if (count === 0 && (this.#refreshing || !(id in this.#known))) this.#due.add(id);
 		}
 		queueMicrotask(() => void this.#next());
 		let shownStill = true;
@@ -106,7 +109,7 @@ export class DownloadStates {
 	#leave() {
 		this.#unfollow?.();
 		this.#unfollow = null;
-		this.#known.clear();
+		this.#known = {};
 	}
 
 	/**
@@ -176,7 +179,7 @@ export class DownloadStates {
 		}
 		// A refresh leaves no answer it did not renew: those of IDs not shown at its end go.
 		if (refresh)
-			for (const id of this.#known.keys()) if (!this.#shown.has(id)) this.#known.delete(id);
+			for (const id of Object.keys(this.#known)) if (!this.#shown.has(id)) delete this.#known[id];
 		if (ids.length > 0) void this.#next();
 	}
 
@@ -201,7 +204,7 @@ export class DownloadStates {
 					ids: part
 				});
 				for (const status of JSON.parse(answer) as DownloadStatus[])
-					if (this.#shown.has(status.id)) this.#known.set(status.id, status);
+					if (this.#shown.has(status.id)) this.#known[status.id] = status;
 			} catch {
 				// Nothing to tell the user: the states stay as they were until the next change.
 			}

@@ -1,10 +1,10 @@
 <script lang="ts">
 	// Download and Remove download for one entity, the same wherever it is offered
 	// (`requirements/conventions.md` §2): as items of the actions menu, or as a button in a header.
-	// Both are shown while it is not known whether the entity is kept on the device, and only the
-	// one that applies once it is, from the device's download states. Download is
-	// refused, with the reason said, for a library whose catalog the device does not hold
-	// (`requirements/offline.md` §1.2).
+	// As menu items, both are shown while it is not known whether the entity is kept on the device;
+	// a header button shows Download alone until it is known. Once it is, from the device's download
+	// states, only the one that applies is shown. Download is refused, with the reason said, for a
+	// library whose catalog the device does not hold (`requirements/offline.md` §1.2).
 	import { catalog } from '$lib/catalog/client.svelte';
 	import type { PinKind } from '$lib/catalog/protocol';
 	import * as downloads from '$lib/downloads/downloads.svelte';

@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Kind } from '$lib/catalog/kinds';
 import type { DownloadRequest, DownloadStatus } from '$lib/catalog/protocol';
@@ -21,7 +22,8 @@ const { catalog } = (await import('$lib/catalog/client.svelte')) as unknown as {
 	};
 };
 const { RELOAD_MS } = await import('$lib/live.svelte');
-const { ARTIST_IDS, FLOOR_MS, DownloadStates, downloadWord } = await import('./states.svelte');
+const { ARTIST_IDS, FLOOR_MS, DownloadStates, downloadWord, states } =
+	await import('./states.svelte');
 
 /** A status with `counts` and every other count zero. */
 const status = (counts: Partial<DownloadStatus>): DownloadStatus => ({
@@ -154,6 +156,28 @@ describe('the download states of a page', () => {
 		]);
 		expect(store.get('11')).toEqual(status({ id: '11', total: 1, wanted: 1 }));
 		expect(store.get('13')).toBeUndefined();
+	});
+
+	it('runs what reads an ID with no answer for that ID alone, not on each answer for others', async () => {
+		answering();
+		const store = new DownloadStates('album', '1');
+		let runs = 0;
+		const stop = $effect.root(() => {
+			$effect(() => {
+				store.get('99');
+				runs++;
+			});
+		});
+		flushSync();
+		store.show(['10', '11']);
+		await vi.advanceTimersByTimeAsync(0);
+		announce();
+		await vi.advanceTimersByTimeAsync(FLOOR_MS);
+		flushSync();
+		expect(catalog.download).toHaveBeenCalledTimes(2);
+		expect(store.get('10')).toEqual(status({ id: '10', total: 1, wanted: 1 }));
+		expect(runs).toBe(1);
+		stop();
 	});
 
 	it('asks again after a downloads change for the IDs shown only, once for a burst', async () => {
@@ -478,7 +502,7 @@ describe('the download states of a page', () => {
 	});
 
 	it('asks again within RELOAD_MS after this tab’s own pin or unpin, while a download is running', async () => {
-		const { pin, unpin, states } = await import('./downloads.svelte');
+		const { pin, unpin } = await import('./downloads.svelte');
 		catalog.download.mockImplementation(async (request) =>
 			request.type === 'downloadStatus'
 				? JSON.stringify(request.ids.map((id) => status({ id, total: 1, wanted: 1 })))
