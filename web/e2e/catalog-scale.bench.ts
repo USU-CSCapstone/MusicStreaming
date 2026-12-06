@@ -72,7 +72,8 @@ for (const { name, label, throttled } of runs) {
 				'console',
 				(message) => message.text().startsWith('progress') && console.log(message.text())
 			);
-			// `SCALE_PHASES=import,downloads` runs only those; a later phase needs `import`'s file.
+			// `SCALE_PHASES=import,downloads` runs only those; a later phase needs `import`'s file,
+			// but for `lyrics`, which makes its own lyrics and fails over its memory bound.
 			const phases = process.env.SCALE_PHASES;
 			await page.goto(`http://localhost:${PORT}/${phases ? `?phases=${phases}` : ''}`);
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any

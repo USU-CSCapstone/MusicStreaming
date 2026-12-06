@@ -4,6 +4,7 @@
 //! here (`design/general.md` §3). The crate is pure: no I/O, no clock, no
 //! platform APIs. Callers pass in what it needs.
 
+mod decimal;
 mod fold;
 mod format;
 mod lock;
@@ -23,8 +24,9 @@ pub use queue::{
 };
 pub use search::{
     Document, Finishing, Index, IndexBuilder, Kind, LyricHit, LyricIndex, LyricIndexBuilder,
-    LyricPlace, LyricScore, PHRASE_TRACKS, Rank, RankedLyrics, Score, Section, SectionPage, Union,
-    is_lyric_line, lift_phrases, lyrics_place, plain_lines, searches_lyrics, wants_phrases, words,
+    LyricPlace, LyricScore, PHRASE_TRACKS, Rank, RankedLyrics, Score, Section, SectionPage, Stored,
+    Union, Window, is_lyric_line, lift_phrases, lyrics_place, plain_lines, searches_lyrics,
+    wants_phrases, window, words,
 };
 pub use sort::{SortField, SortRow, sort_key, sort_rows, tag_sort_key};
 pub use waveform::{shape_waveform, waveform_level};

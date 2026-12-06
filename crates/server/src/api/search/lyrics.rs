@@ -13,8 +13,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
 use jewelcase_core::{
-    LyricHit, LyricIndex, PHRASE_TRACKS, RankedLyrics, Recover, is_lyric_line, lift_phrases,
-    plain_lines, searches_lyrics, wants_phrases, words,
+    LyricHit, LyricIndex, PHRASE_TRACKS, RankedLyrics, Recover, Stored, is_lyric_line,
+    lift_phrases, searches_lyrics, wants_phrases, words,
 };
 use jewelcase_scanner::SyncedLine;
 use rusqlite::Connection;
@@ -127,43 +127,24 @@ pub async fn ranked(
     .map_err(|_| Problem::new(Code::Internal))
 }
 
-/// A track's lyrics as stored, as lines: each timed line with when it starts, or plain lyrics
-/// split at their line breaks. The lyric index numbers lines so, and so do the matches shown.
-pub struct Stored {
-    pub lines: Vec<String>,
-    /// When each line starts, for timed lyrics.
-    pub starts: Option<Vec<u64>>,
+/// The lyrics stored as `track_lyrics`' `plain` and `synced` columns hold them.
+pub fn from_columns(plain: Option<String>, synced: Option<db::Json<Vec<SyncedLine>>>) -> Stored {
+    let synced = synced
+        .map(|db::Json(lines)| lines.into_iter().map(|line| (line.start_ms, line.text)).collect());
+    Stored::new(plain, synced)
 }
 
-impl Stored {
-    /// The lyrics stored as `plain` text or `synced` lines.
-    pub fn new(plain: Option<String>, synced: Option<Vec<SyncedLine>>) -> Stored {
-        match (synced, plain) {
-            (Some(synced), _) => {
-                let starts = synced.iter().map(|line| line.start_ms).collect();
-                let lines = synced.into_iter().map(|line| line.text).collect();
-                Stored { lines, starts: Some(starts) }
-            }
-            (None, plain) => Stored {
-                lines: plain
-                    .as_deref()
-                    .map_or_else(Vec::new, |plain| plain_lines(plain).map(str::to_owned).collect()),
-                starts: None,
-            },
+/// The lyric line of `lyrics` nearest line `at` in the direction `step` goes, if any: one of
+/// context.
+fn beside(lyrics: &Stored, at: usize, step: impl Fn(usize) -> Option<usize>) -> Vec<String> {
+    let mut at = at;
+    while let Some(next) = step(at).filter(|&next| next < lyrics.lines.len()) {
+        if is_lyric_line(&lyrics.lines[next]) {
+            return vec![lyrics.lines[next].clone()];
         }
+        at = next;
     }
-
-    /// The lyric line nearest line `at` in the direction `step` goes, if any: one of context.
-    fn beside(&self, at: usize, step: impl Fn(usize) -> Option<usize>) -> Vec<String> {
-        let mut at = at;
-        while let Some(next) = step(at).filter(|&next| next < self.lines.len()) {
-            if is_lyric_line(&self.lines[next]) {
-                return vec![self.lines[next].clone()];
-            }
-            at = next;
-        }
-        Vec::new()
-    }
+    Vec::new()
 }
 
 /// The stored lyrics, by track, of those of `tracks` in `library` that have any.
@@ -177,8 +158,7 @@ pub fn stored(
          CROSS JOIN track_lyrics l ON l.track_id = ids.value AND l.library_id = ?1",
     )?
     .query_map(rusqlite::params![library, db::Json(tracks)], |row| {
-        let synced: Option<db::Json<Vec<SyncedLine>>> = row.get(2)?;
-        Ok((row.get(0)?, Stored::new(row.get(1)?, synced.map(|db::Json(lines)| lines))))
+        Ok((row.get(0)?, from_columns(row.get(1)?, row.get(2)?)))
     })?
     .collect()
 }
@@ -209,8 +189,8 @@ pub fn matches(
         };
         let Some(text) = lyrics.lines.get(at) else { continue };
         let start_ms = lyrics.starts.as_ref().and_then(|starts| starts.get(at).copied());
-        let before = lyrics.beside(at, |at| at.checked_sub(1));
-        let after = lyrics.beside(at, |at| at.checked_add(1));
+        let before = beside(lyrics, at, |at| at.checked_sub(1));
+        let after = beside(lyrics, at, |at| at.checked_add(1));
         found.push(LyricMatch::new(track, text.clone(), start_ms, before, after));
     }
     Ok(found)

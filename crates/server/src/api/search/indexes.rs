@@ -22,14 +22,13 @@ use std::time::{Duration, Instant};
 
 use jewelcase_catalog::search::documents;
 use jewelcase_core::{Index, IndexBuilder, LyricIndex, LyricIndexBuilder, Recover};
-use jewelcase_scanner::SyncedLine;
 use rusqlite::Connection;
 
-use super::lyrics::{Matches, Stored};
+use super::lyrics::{Matches, from_columns};
 use super::tagged::TaggedSets;
 use super::within::Containers;
 use crate::api::page::library_number;
-use crate::db::{self, Database, DbError};
+use crate::db::{Database, DbError};
 
 /// A rebuild waits this many times as long as the last one took.
 const REBUILD_SPACING: u32 = 10;
@@ -360,9 +359,7 @@ fn lyrics_after(
          WHERE library_id = ?1 AND track_id > ?2 ORDER BY track_id LIMIT ?3",
     )?
     .query_map(rusqlite::params![library, after, LYRICS_BATCH], |row| {
-        let plain: Option<String> = row.get(1)?;
-        let synced: Option<db::Json<Vec<SyncedLine>>> = row.get(2)?;
-        Ok((row.get(0)?, Stored::new(plain, synced.map(|db::Json(lines)| lines)).lines))
+        Ok((row.get(0)?, from_columns(row.get(1)?, row.get(2)?).lines))
     })?
     .collect()
 }
