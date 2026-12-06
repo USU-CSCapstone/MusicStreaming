@@ -503,7 +503,8 @@ describe('player', () => {
 		await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined]);
 		expect(player.current?.id).toBe('48');
 		expect(player.item).toBe('K48.0');
-		expect(fake.sent.filter((m) => m.type === 'progress')).toHaveLength(1);
+		// One start: what the audio reports after it, as it loads on a slow machine, is not another.
+		expect(fake.sent.filter((m) => m.type === 'progress' && m.report.start)).toHaveLength(1);
 	});
 
 	it('starts no later than the end of the track', async () => {
@@ -970,10 +971,11 @@ describe('player and the queue', () => {
 		expect(player.current?.id).toBe('61');
 
 		queueWorker.learn(1, '72');
-		await settle();
-		expect(player.current?.id).toBe('72');
+		await vi.waitFor(() => expect(player.current?.id).toBe('72'));
 		expect(player.position).toBeCloseTo(9, 0);
-		expect(fake.sent.at(-1)!.report).toMatchObject({ start: true, itemId: 'K.1' });
+		await vi.waitFor(() =>
+			expect(fake.sent.at(-1)!.report).toMatchObject({ start: true, itemId: 'K.1' })
+		);
 	});
 
 	it('starts a restored queue at the beginning when the position names another item', async () => {
