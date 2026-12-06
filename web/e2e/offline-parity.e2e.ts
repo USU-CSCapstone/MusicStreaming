@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { createPlaylist, downloadProgress, expect, go, onDevice, test } from './test';
+import { createPlaylist, downloaded, expect, go, onDevice, test } from './test';
 
 // The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
 // album downloaded first is what plays), done with Work offline on and the server stopped, then once online again:
@@ -95,9 +95,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	// Kept on the device, since offline a song with no copy there is passed over.
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 	await main.getByRole('button', { name: 'Download' }).click();
-	await expect
-		.poll(() => downloadProgress(page), { timeout: 30_000 })
-		.toMatchObject({ active: 0, done: 3, total: 3 });
+	await downloaded(page, 3);
 	await play();
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
 	await expect.poll(active).toBeTruthy();

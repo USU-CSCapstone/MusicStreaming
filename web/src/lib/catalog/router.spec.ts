@@ -249,6 +249,32 @@ it('tells every tab how the downloads are going, and a tab that joins later when
 	await vi.waitFor(() => expect(heardThere).toHaveBeenCalledWith(progress, false));
 });
 
+it('a tab that owns the catalog again does not repeat the progress it told before', async () => {
+	const name = channel();
+	const first = new CatalogRouter(name);
+	const second = new CatalogRouter(name);
+	// The first owner said the device holds nothing, then the second took over and downloaded.
+	const stop = first.serve(async () => '');
+	first.publish(state());
+	first.publishProgress({ active: 0, done: 0, total: 0, bytes: 0, holdsFile: false });
+	stop();
+	second.serve(async () => '')();
+	second.publishProgress({ active: 0, done: 3, total: 3, bytes: 0, holdsFile: true });
+	first.serve(async () => '');
+
+	const joiner = new CatalogRouter(name);
+	const told = vi.fn();
+	const progressed = vi.fn();
+	joiner.onState(told);
+	joiner.onProgress(progressed);
+	joiner.who();
+	await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+	// Heard in order: once this state is, all the owner said in answer to `who` has been too.
+	first.publish(state());
+	await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2));
+	expect(progressed).not.toHaveBeenCalled();
+});
+
 it('tells a listener what the tabs’ streams come to, once for each change, a repeat sent to no one', async () => {
 	const name = channel();
 	const owner = new CatalogRouter(name);

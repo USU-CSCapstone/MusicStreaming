@@ -6,6 +6,7 @@ import { redirect } from '@sveltejs/kit';
 import { connectivity } from '$lib/connectivity.svelte';
 import { gated } from '$lib/gated-fetch';
 import { catalog } from '$lib/catalog/client.svelte';
+import { extras } from '$lib/downloads/downloads.svelte';
 import { type LastKnown, lastKnown, owner, remember } from '$lib/last-known';
 import { read, readSearch, unavailableIfNotOnline, unreachable } from '$lib/catalog/read';
 import { API, ApiError, loginUrl } from './root';
@@ -576,9 +577,7 @@ export const getPlaybackInfo = (f: Fetch, libraryId: string, trackId: string) =>
  * them, or the owner or library is not there, so the server answers.
  */
 const onDevice = (libraryId: string, trackId: string) =>
-	import('$lib/downloads/downloads.svelte')
-		.then(({ extras }) => extras(libraryId, trackId))
-		.catch(() => null);
+	extras(libraryId, trackId).catch(() => null);
 
 /** The track's waveform, or null while it has not been analyzed (`204`). */
 export async function getWaveform(

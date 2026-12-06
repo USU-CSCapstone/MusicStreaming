@@ -4,11 +4,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { type BrowserContext, type Page, test as base } from '@playwright/test';
+import { type BrowserContext, type Page, expect, test as base } from '@playwright/test';
 import { PROTOCOL, type Progress } from '../src/lib/catalog/protocol';
 import { RUN_ENV, type Launched, type Server, launch, populate, startServer } from './server';
 
-export { expect } from '@playwright/test';
+export { expect };
 
 const CLIENT = { 'X-Jewelcase-Client': 'web' };
 
@@ -139,6 +139,12 @@ export const downloadProgress = (page: Page) =>
 			}),
 		PROTOCOL
 	);
+
+/** Waits until the owner says every wanted file is held whole, `total` of them. */
+export const downloaded = (page: Page, total: number) =>
+	expect
+		.poll(() => downloadProgress(page), { timeout: 30_000 })
+		.toMatchObject({ active: 0, done: total, total });
 
 /** The bytes of the OPFS file at `names` (directories, then the file), or null if there is none. */
 export const opfsFile = async (page: Page, names: string[]) => {

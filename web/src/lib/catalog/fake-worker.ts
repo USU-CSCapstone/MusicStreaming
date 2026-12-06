@@ -144,6 +144,9 @@ export class Harness {
 	quotaRefusals = 0;
 	/** How many times the engine read a library's deletion gate. */
 	gateReads = 0;
+	/** How many times a library's downloads were summed, and asked whether it holds none. */
+	summaryReads = 0;
+	idleReads = 0;
 	#sync: CatalogSync | undefined;
 	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
@@ -212,6 +215,8 @@ export class Harness {
 		this.quota = undefined;
 		this.quotaRefusals = 0;
 		this.gateReads = 0;
+		this.summaryReads = 0;
+		this.idleReads = 0;
 		await forgetKeys();
 	}
 
@@ -411,6 +416,11 @@ export class Harness {
 			reads: this.deleteReads,
 			artForgets: this.artForgets
 		};
+	}
+
+	/** How many times a library's downloads were summed, and asked whether it holds none. */
+	reads() {
+		return { summaries: this.summaryReads, idles: this.idleReads };
 	}
 
 	/** How many art recomputes the engine began. */
@@ -1695,6 +1705,17 @@ Catalog.prototype.requeueAll = function (limit) {
 Catalog.prototype.requeueOnStart = function () {
 	harness.requeueLog.push('requeueOnStart');
 	return requeueOnStart.call(this);
+};
+
+// The harness counts the sums of a library's downloads and the asks whether it holds none.
+const { summary, idle } = Catalog.prototype;
+Catalog.prototype.summary = function () {
+	harness.summaryReads++;
+	return summary.call(this);
+};
+Catalog.prototype.idle = function () {
+	harness.idleReads++;
+	return idle.call(this);
 };
 
 // The harness counts the deletion pass's reads, notes the rows it forgets, counts its calls to

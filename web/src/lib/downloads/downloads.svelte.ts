@@ -65,16 +65,35 @@ export const summary = async (library: string) =>
 export const usage = async (library: string) =>
 	JSON.parse(await catalog.download({ type: 'downloadsUsage', library })) as PinUsage[];
 
+/**
+ * Whether the owner said the device holds no complete file, so it is asked for none; not while
+ * the owner has not said.
+ */
+const holdsNothing = () => catalog.progress?.holdsFile === false;
+
 /** The ETag of the whole file the device holds for `track`, or null if it holds none. */
-export const local = async (library: string, track: string) =>
-	JSON.parse(await catalog.download({ type: 'local', library, track })) as { etag: string } | null;
+export const local = async (library: string, track: string) => {
+	if (holdsNothing()) return null;
+	return JSON.parse(await catalog.download({ type: 'local', library, track })) as {
+		etag: string;
+	} | null;
+};
+
+/**
+ * As `local`, for a track the server lost, which has no stream to play instead: while no owner
+ * serves, it waits a while for one if the device keeps `library`.
+ */
+export const lostLocal = async (library: string, track: string) =>
+	(await catalog.waitForDevice(library)) ? local(library, track) : null;
 
 /** The lyrics and waveform the device holds for `track`, opened, or null where it holds none. */
-export const extras = async (library: string, track: string) =>
-	JSON.parse(await catalog.download({ type: 'extras', library, track })) as {
+export const extras = async (library: string, track: string) => {
+	if (holdsNothing()) return null;
+	return JSON.parse(await catalog.download({ type: 'extras', library, track })) as {
 		lyrics: Lyrics;
 		waveform: Waveform | null;
 	} | null;
+};
 
 /**
  * Has `track`'s file of `etag` deleted and fetched anew, as it would not play; `decode` says it would

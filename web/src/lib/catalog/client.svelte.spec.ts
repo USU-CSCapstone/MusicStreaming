@@ -33,6 +33,8 @@ import {
 import { CatalogRouter, Unanswered } from './router';
 
 beforeEach(() => localStorage.clear());
+// What this file claims would be read by the next file of its session.
+afterEach(() => localStorage.clear());
 
 /** What a library on a fake worker's device says of itself, unless a test changes it. */
 const HERE: Record<string, LibraryState> = {
@@ -1768,23 +1770,40 @@ describe('the downloads asks', () => {
 		client.disconnect();
 	});
 
-	it('a local ask offline waits up to a while for an owner that never serves, then fails', async () => {
-		connectivity.setWorkOffline(true);
-		onTestFinished(() => connectivity.setWorkOffline(false));
-		const b = browser();
-		b.flags.stalled = true;
-		const { client } = b.tab('a');
-		rememberDevice('7', ['1']);
-		client.preconnect('7');
-		const outcome = vi.fn();
-		const asked = client.download({ type: 'local', library: '1', track: '1' }).catch(outcome);
-		await b.clock.advance(4999);
-		expect(outcome).not.toHaveBeenCalled();
-		await b.clock.advance(1);
-		await asked;
-		expect(String(outcome.mock.calls[0][0])).toMatch(/not on this device/);
-		client.disconnect();
-	});
+	it.each([
+		[
+			'offline',
+			() => {
+				connectivity.setWorkOffline(true);
+				onTestFinished(() => connectivity.setWorkOffline(false));
+			}
+		],
+		[
+			'with the server out of reach',
+			() => {
+				connectivity.lose();
+				onTestFinished(() => connectivity.reach());
+			}
+		]
+	])(
+		'a local ask %s waits up to a while for an owner that never serves, then fails',
+		async (_, away) => {
+			away();
+			const b = browser();
+			b.flags.stalled = true;
+			const { client } = b.tab('a');
+			rememberDevice('7', ['1']);
+			client.preconnect('7');
+			const outcome = vi.fn();
+			const asked = client.download({ type: 'local', library: '1', track: '1' }).catch(outcome);
+			await b.clock.advance(4999);
+			expect(outcome).not.toHaveBeenCalled();
+			await b.clock.advance(1);
+			await asked;
+			expect(String(outcome.mock.calls[0][0])).toMatch(/not on this device/);
+			client.disconnect();
+		}
+	);
 
 	it('a local ask online is refused at once while no owner of this version serves, and goes on once one does', async () => {
 		const b = browser();

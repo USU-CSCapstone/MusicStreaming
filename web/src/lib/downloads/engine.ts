@@ -262,6 +262,11 @@ export class Engine {
 		if (!held) {
 			// A check that found the device holding nothing, as after a damaged sidecar, is over.
 			await this.#check(false);
+			// Said once, reading no library, so a page asks the device for nothing.
+			if (this.#told === -Infinity) {
+				this.#told = performance.now();
+				host.progress({ active: 0, done: 0, total: 0, bytes: 0, holdsFile: false });
+			}
 			return undefined;
 		}
 		let stop: Stop | undefined;

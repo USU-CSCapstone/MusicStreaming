@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { PROTOCOL } from '../src/lib/catalog/protocol';
 import { addAdmin, endBrowserSessions } from './server';
-import { type Device, ask, createPlaylist, downloadProgress, expect, login, test } from './test';
+import { type Device, ask, createPlaylist, downloaded, expect, login, test } from './test';
 
 // The device catalog against real servers. Offline is the server stopped, which is what an outage
 // looks like to every request of the page and its workers; `context.setOffline` is used with it
@@ -236,9 +236,7 @@ test('starting an album offline queues all its tracks', async ({ device }) => {
 	await page.goto(`/albums/${albums.Signal}`);
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 	await page.locator('main').getByRole('button', { name: 'Download' }).click();
-	await expect
-		.poll(() => downloadProgress(page), { timeout: 30_000 })
-		.toMatchObject({ active: 0, done: titles.length, total: titles.length });
+	await downloaded(page, titles.length);
 
 	await server.halt();
 	await context.setOffline(true);
