@@ -6,7 +6,6 @@ import { PROTOCOL } from '../src/lib/catalog/protocol';
 import { addAdmin, endBrowserSessions } from './server';
 import {
 	type Device,
-	ask,
 	createPlaylist,
 	downloaded,
 	expect,
@@ -20,10 +19,6 @@ import {
 // The device catalog against real servers. Offline is the server stopped, which is what an outage
 // looks like to every request of the page and its workers; `context.setOffline` is used with it
 // only for `navigator.onLine`.
-
-/** `library`'s answer to the query `name`, from the catalog's owner. */
-const query = async <T>(page: Page, library: string, name: string, params: object = {}) =>
-	JSON.parse(await ask(page, { type: 'query', library, name, params })) as T;
 
 /**
  * What the catalog's owner says it holds: the state it broadcasts when asked, or null if no owner
@@ -142,7 +137,7 @@ test('a synced device reads its library with the server stopped', async ({ devic
 	const { page, context, server } = device;
 	const failed = failures(context);
 	await visit(page, server.ids.library);
-	const albums = await query<Albums>(page, server.ids.library, 'listAlbums');
+	const albums = await fromDevice<Albums>(page, server.ids.library, 'listAlbums');
 	expect(albums.items.map((a) => a.title).sort()).toEqual(['Hearth', 'Signal']);
 
 	await server.halt();
@@ -241,7 +236,7 @@ test('starting an album offline queues all its tracks', async ({ device }) => {
 	const user = (await server.api('/me')).id;
 	await visit(page, library);
 	// The album's tracks in the order its page shows them.
-	const tracks = await query<{ items: { title: string }[] }>(page, library, 'listTracks', {
+	const tracks = await fromDevice<{ items: { title: string }[] }>(page, library, 'listTracks', {
 		albumId: albums.Signal,
 		sort: 'album',
 		order: 'asc'

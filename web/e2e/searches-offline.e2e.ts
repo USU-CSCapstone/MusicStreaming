@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, go, onDevice, test } from './test';
+import { expect, fromDevice, go, onDevice, test } from './test';
 
 // Recent searches are kept, offered, removed and cleared the same way with Work offline on as off:
 // each is a change the device makes at once and the server hears of when the device is online
@@ -64,6 +64,13 @@ test('searches kept, removed and cleared offline reach the server once back onli
 	await go(page, '/account');
 	await page.getByRole('switch', { name: 'Work offline' }).uncheck();
 	await expect.poll(onServer, { timeout: 30_000 }).toEqual(['help', 'aurora', 'remix']);
+	// The server keeps each at the time it heard of it, the device at the time it was made, so the
+	// two list them in one order only once the account feed has brought the server's rows. Until
+	// the device holds those, going offline would leave it with some of each.
+	const kept = (answer: { items: unknown[] }) => answer.items;
+	await expect
+		.poll(async () => kept(await fromDevice(page, library, 'listRecentSearches')))
+		.toEqual(kept(await server.api(`/libraries/${library}/recent-searches`)));
 
 	// Cleared offline, they are gone at once, and from the server once back online.
 	await page.getByRole('switch', { name: 'Work offline' }).check();
