@@ -10,7 +10,8 @@ import {
 	rmSync,
 	writeFileSync
 } from 'node:fs';
-import { createServer } from 'node:net';
+import { createServer as createHttpServer, request } from 'node:http';
+import { type Socket, connect, createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
 
@@ -144,9 +145,24 @@ export interface Ids {
 	tags: Record<string, string>;
 }
 
-export interface Server {
-	/** Where the server, and so the web app it serves, answers. */
+/** A request the browser sent through a watched server's pass-through. */
+export interface Seen {
+	method: string;
+	/** The path and query, as the browser sent them. */
 	url: string;
+	range: string | null;
+	/** The answer's body bytes that were passed on to the browser. */
+	served: number;
+}
+
+export interface Server {
+	/**
+	 * Where the server, and so the web app it serves, answers: for a watched server, the
+	 * pass-through the browser talks to.
+	 */
+	url: string;
+	/** The server itself, which the harness's own calls (`api`) reach without being counted. */
+	direct: string;
 	/** The owner's login; the password is random per server. */
 	username: string;
 	password: string;
@@ -165,26 +181,161 @@ export interface Server {
 	 * survive.
 	 */
 	restart: () => Promise<void>;
+	/**
+	 * Every request the browser has sent to a watched server, in order, as the pass-through saw it;
+	 * empty on a server that is not watched.
+	 */
+	seen: Seen[];
+	/**
+	 * How many of the requests the browser has sent so far `match` accepts; throws on a server that
+	 * is not watched.
+	 */
+	requests: (match: (request: Seen) => boolean) => number;
+	/**
+	 * Holds the next request `match` accepts: with `stopAfter`, its answer's body stops after that
+	 * many bytes, sent once the engine's progress can tell of them, and never ends, as a network that
+	 * stalls; without, the request is not sent to the server until the returned function is called.
+	 * Releasing a stall does nothing. Throws on a server that is not watched.
+	 */
+	hold: (match: (request: Seen) => boolean, stopAfter?: number) => () => void;
 }
 
 /** A server process that is running, not yet set up. */
-export type Launched = Pick<Server, 'url' | 'home' | 'stop' | 'halt' | 'restart'>;
+export type Launched = Pick<
+	Server,
+	'url' | 'direct' | 'home' | 'stop' | 'halt' | 'restart' | 'seen' | 'requests' | 'hold'
+>;
+
+/**
+ * A server on `127.0.0.1:target` as the browser's origin, passing everything through to it and
+ * noting each request: bodies are piped, headers pass unchanged (`Host` too, which agrees with the
+ * `Origin` the pages send), and WebSocket upgrades are tunnelled. Playwright's routes miss a
+ * worker's requests in WebKit, so a count is taken here. `open` and `close` start and stop its
+ * listening: closed, a connection is refused as it is by a server that is down.
+ */
+function passThrough(target: number, port: number) {
+	const seen: Seen[] = [];
+	const holds: {
+		match: (request: Seen) => boolean;
+		stopAfter?: number;
+		/** What a held request does once released; set when it arrives, or run as it does. */
+		send?: () => void;
+		released: boolean;
+	}[] = [];
+	const proxy = createHttpServer((incoming, outgoing) => {
+		const note: Seen = {
+			method: incoming.method!,
+			url: incoming.url!,
+			range: incoming.headers.range ?? null,
+			served: 0
+		};
+		seen.push(note);
+		const at = holds.findIndex((hold) => hold.match(note));
+		const [hold] = at < 0 ? [] : holds.splice(at, 1);
+		const send = () => {
+			const upstream = request(
+				{
+					port: target,
+					host: '127.0.0.1',
+					method: incoming.method,
+					path: incoming.url,
+					headers: incoming.headers,
+					agent: false
+				},
+				(answer) => {
+					outgoing.writeHead(answer.statusCode!, answer.statusMessage, answer.rawHeaders);
+					// A server that goes away mid-answer leaves the browser a connection that broke.
+					answer.on('close', () => answer.complete || incoming.socket.destroy());
+					if (hold?.stopAfter === undefined) {
+						answer.on('data', (chunk: Buffer) => (note.served += chunk.length));
+						answer.pipe(outgoing);
+						return;
+					}
+					const chunks: Buffer[] = [];
+					let kept = 0;
+					answer.on('data', (chunk: Buffer) => {
+						chunks.push(chunk.subarray(0, hold.stopAfter! - kept));
+						kept += chunks.at(-1)!.length;
+					});
+					// The engine tells its progress at most every 250 ms after the file begins.
+					answer.on('end', () =>
+						setTimeout(() => {
+							const body = Buffer.concat(chunks);
+							note.served = body.length;
+							outgoing.write(body);
+						}, 500)
+					);
+				}
+			);
+			upstream.on('error', () => incoming.socket.destroy());
+			outgoing.on('close', () => upstream.destroy());
+			incoming.pipe(upstream);
+		};
+		if (hold && hold.stopAfter === undefined && !hold.released) hold.send = send;
+		else send();
+	});
+	// Tunnels belong to no HTTP connection the server tracks, so `close` ends them itself.
+	const tunnels = new Set<Socket>();
+	proxy.on('upgrade', (incoming, socket, head) => {
+		seen.push({ method: incoming.method!, url: incoming.url!, range: null, served: 0 });
+		const upstream = connect(target, '127.0.0.1', () => {
+			const lines = [`${incoming.method} ${incoming.url} HTTP/1.1`];
+			for (let i = 0; i < incoming.rawHeaders.length; i += 2) {
+				lines.push(`${incoming.rawHeaders[i]}: ${incoming.rawHeaders[i + 1]}`);
+			}
+			upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+			upstream.write(head);
+			upstream.pipe(socket);
+			socket.pipe(upstream);
+		});
+		for (const end of [socket, upstream]) {
+			tunnels.add(end);
+			end.on('close', () => tunnels.delete(end));
+		}
+		upstream.on('error', () => socket.destroy());
+		upstream.on('close', () => socket.destroy());
+		socket.on('error', () => upstream.destroy());
+		socket.on('close', () => upstream.destroy());
+	});
+	return {
+		seen,
+		requests: (match: (request: Seen) => boolean) => seen.filter(match).length,
+		hold: (match: (request: Seen) => boolean, stopAfter?: number) => {
+			const hold = { match, stopAfter, released: false } as (typeof holds)[number];
+			holds.push(hold);
+			return () => {
+				hold.released = true;
+				hold.send?.();
+			};
+		},
+		open: () => new Promise<void>((done) => proxy.listen(port, '127.0.0.1', done)),
+		close: () =>
+			new Promise<void>((done) => {
+				proxy.close(() => done());
+				proxy.closeAllConnections();
+				for (const tunnel of tunnels) tunnel.destroy();
+			})
+	};
+}
 
 /**
  * Starts a server with its own data folder, on a free port, and waits until it answers. With
  * `withMusic`, its music folder holds Part 1, and the rest of the generated music (`RUN_ENV`) waits
- * in `home/waiting`; without it, the server has no music folder. Call `stop` when done, also on
- * failure.
+ * in `home/waiting`; without it, the server has no music folder. With `watched`, its `url` is a
+ * pass-through that counts and holds the browser's requests (`passThrough`); the others' is the
+ * server itself. Call `stop` when done, also on failure.
  */
-export async function launch(withMusic = true): Promise<Launched> {
+export async function launch(withMusic = true, watched = false): Promise<Launched> {
 	const home = mkdtempSync(join(process.env[RUN_ENV]!, 'server-'));
 	let log = '';
 	let child: ChildProcess | undefined;
+	let watch: ReturnType<typeof passThrough> | undefined;
 	/**
-	 * Stops the process and waits for it to exit, leaving the folders; does nothing if it is not
-	 * running.
+	 * Stops listening, if watched, so a connection is refused; stops the process and waits for it to
+	 * exit, leaving the folders; does nothing if they are not running.
 	 */
 	const halt = async () => {
+		await watch?.close();
 		if (child && child.exitCode === null && child.signalCode === null) {
 			const exited = new Promise((done) => child!.once('exit', done));
 			child.kill('SIGTERM');
@@ -207,7 +358,9 @@ export async function launch(withMusic = true): Promise<Launched> {
 			env.JEWELCASE_MUSIC = join(home, 'music');
 		}
 		const port = await freePort();
-		const url = `http://127.0.0.1:${port}`;
+		const direct = `http://127.0.0.1:${port}`;
+		const proxyPort = watched ? await freePort() : 0;
+		if (watched) watch = passThrough(port, proxyPort);
 		/**
 		 * Spawns the process on `port` and `data`, and resolves when it answers; rejects if it exits
 		 * first.
@@ -229,12 +382,28 @@ export async function launch(withMusic = true): Promise<Launched> {
 				child!.once('exit', (code) => fail(new Error(`Server exited with ${code}:\n${log}`)))
 			);
 			await Promise.race([
-				until('the server to answer', 60_000, () => fetch(`${url}${API}/health`).then((r) => r.ok)),
+				until('the server to answer', 60_000, () =>
+					fetch(`${direct}${API}/health`).then((r) => r.ok)
+				),
 				died
 			]);
+			await watch?.open();
 		};
 		await run();
-		return { url, home, stop, halt, restart: run };
+		const needed = () => {
+			throw new Error('The server is not watched: start it with `watched`');
+		};
+		return {
+			url: watch ? `http://127.0.0.1:${proxyPort}` : direct,
+			direct,
+			home,
+			stop,
+			halt,
+			restart: run,
+			seen: watch?.seen ?? [],
+			requests: watch?.requests ?? needed,
+			hold: watch?.hold ?? needed
+		};
 	} catch (error) {
 		await stop();
 		throw error;
@@ -289,7 +458,7 @@ export async function startServer(): Promise<Server> {
  * `startServer` does.
  */
 export async function populate(launched: Launched): Promise<Server> {
-	const { url, home } = launched;
+	const { direct: url, home } = launched;
 	const music = join(home, 'music');
 	const waiting = join(home, 'waiting');
 	const { username, password, api, token } = await setupOwner(url);

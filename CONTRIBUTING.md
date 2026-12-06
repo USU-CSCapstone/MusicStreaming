@@ -132,6 +132,11 @@ project is left out; the run's first line says whether WebKit started and which 
 `pnpm exec playwright test e2e/downloads.e2e.ts --project=firefox` runs one engine. Firefox plays
 nothing without a sound server, so a host with none (CI starts PulseAudio) fails the playback tests.
 
+Those tests count and hold the browser's requests in the harness, not through Playwright's routes,
+which WebKit does not apply to a worker's requests: a device that is `watched` (`test.use({ watched:
+true })`) talks to a pass-through in `web/e2e/server.ts` standing in front of the server, which notes
+each request (`server.requests`, `server.seen`) and can hold one (`server.hold`).
+
 ### Catalog parity and golden files
 
 `crates/catalog` holds the SQL the server and the browser share, and a test in the server crate
