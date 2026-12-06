@@ -2238,6 +2238,9 @@ export class CatalogSync {
 		this.#publish();
 		await this.#removeFiles(id, file);
 		this.#announce(id, ALL);
+		// A write the server answered meanwhile had left the log when it was read, and the account
+		// pages asked for before that may predate it: the feed is asked again, now the log is read.
+		void this.#run(ACCOUNT, () => this.#pullAccount(), true);
 		return catalog;
 	}
 
