@@ -397,6 +397,8 @@ the queue only by editing it (`requirements/queue.md`, `design/queue.md` §3).
   seconds where the connection is refused; and on a device holding any download, a server away
   for only the few seconds three tries take, such as a restart, passes over every song with no
   copy that comes due, so a queue with nothing downloaded runs to its end there.
+  A search's top result, where it is a song, uses the rows' badge, download state and rule, so a lost
+  song it holds plays and one it lacks says so and cannot.
 - **Controls.** Next and a track's end send `next`; Previous restarts a track played more than 3
   seconds, or with an empty History, and otherwise sends `previous` with a fresh key; Repeat One
   plays the item again here, and Repeat All is the queue's own. `jump(item)`, shuffle (with a
