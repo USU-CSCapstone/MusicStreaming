@@ -47,17 +47,16 @@ export type Download = { body: string } | 'gone' | 'failed';
 /**
  * Lists by hash, as the JSON body of `GET /me/queue/lists/{hash}`, in the `lists` store of the
  * account's database, which unlike the HTTP cache the browser keeps until told otherwise. With no
- * port, with one that refuses, or after one did not answer in time, as can happen in a private
- * window, lists are kept in memory instead, and so are lost with the worker; once the port times
- * out it is not tried again. Nothing here throws, and nothing waits longer than the port's own
- * bound.
+ * port, with one that refuses, or after one did not answer in time, lists are kept in memory
+ * instead, and so are lost with the worker; once the port times out it is not tried again. Nothing
+ * here throws, and nothing waits longer than the port's own bound.
  */
 export class ListCache {
 	/** Lists being written, and all of them where the database cannot be used. */
 	#memory = new Map<string, string>();
 	#port: Port | null;
 	/** The calls to the port that have not settled, which `close` waits for. */
-	#running = new Set<Promise<void>>();
+	#running = new Set<Promise<unknown>>();
 
 	/** Makes the store over `port`, which it owns and closes; null keeps lists in memory alone. */
 	constructor(port: Port | null) {
@@ -72,13 +71,9 @@ export class ListCache {
 		const port = this.#port;
 		if (!port) return undefined;
 		const work = use(port);
-		const settled: Promise<void> = work
-			.then(
-				() => {},
-				() => {}
-			)
-			.then(() => void this.#running.delete(settled));
+		const settled = work.catch(() => {});
 		this.#running.add(settled);
+		void settled.then(() => this.#running.delete(settled));
 		try {
 			return await work;
 		} catch (error) {
