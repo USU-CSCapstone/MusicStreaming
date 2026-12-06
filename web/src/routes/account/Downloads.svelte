@@ -10,13 +10,14 @@
 	import { deviceBudget } from '$lib/downloads/device-budget.svelte';
 	import { progress, summary, unpin, usage, type Summary } from '$lib/downloads/downloads.svelte';
 	import { limits, readEnv } from '$lib/downloads/limits';
+	import { plural } from '$lib/format';
 	import { RELOAD_MS } from '$lib/live.svelte';
 	import { toast } from '$lib/toast.svelte';
 
 	let { libraries }: { libraries: { id: string; name: string }[] } = $props();
 
-	/** The least time between two announcement-driven reads. */
-	const FLOOR_MS = 10_000;
+	/** The least time between two announcement-driven reads of what the device holds. */
+	const USAGE_FLOOR_MS = 10_000;
 	/** How many of a library's pins are listed before the rest are asked for. */
 	const PINS_SHOWN = 50;
 
@@ -29,6 +30,7 @@
 	let section: HTMLElement | undefined = $state();
 	let budgetInput: HTMLInputElement | undefined = $state();
 
+	/** A formatter of numbers in `unit`, to one decimal place. */
 	const units = (unit: string) =>
 		new Intl.NumberFormat(undefined, { style: 'unit', unit, maximumFractionDigits: 1 });
 	const gigabytes = units('gigabyte');
@@ -41,7 +43,6 @@
 			: bytes >= 1e6
 				? megabytes.format(bytes / 1e6)
 				: kilobytes.format(bytes / 1e3);
-	const songs = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'song' : 'songs'}`;
 
 	// ---- Reading what the device holds ----
 
@@ -72,6 +73,7 @@
 		);
 	}
 
+	/** Reads every library once, then makes the read asked for meanwhile, if any. */
 	async function read() {
 		reading = true;
 		last = Date.now();
@@ -88,9 +90,9 @@
 	}
 
 	/**
-	 * Asks for a read: at once for `now`, else after `RELOAD_MS` to gather a burst, and no sooner
-	 * than `FLOOR_MS` after the last read began. One read is in flight; one
-	 * asked for meanwhile follows it.
+	 * Asks for a read: at once for `now`, else after `RELOAD_MS` to gather a burst, no sooner than
+	 * `USAGE_FLOOR_MS` after the last read began, and only once the section can be seen. One read
+	 * is in flight; one asked for meanwhile follows it.
 	 */
 	function request(now: boolean) {
 		if (reading) {
@@ -105,7 +107,7 @@
 			return;
 		}
 		if (timer !== undefined) return;
-		const floor = last + FLOOR_MS - Date.now();
+		const floor = last + USAGE_FLOOR_MS - Date.now();
 		timer = setTimeout(
 			() => {
 				timer = undefined;
@@ -130,8 +132,7 @@
 		document.addEventListener('visibilitychange', shown);
 		const unfollow = catalog.onChanged((library, kinds) => {
 			if (!kinds.includes('downloads') || !libraries.some(({ id }) => id === library)) return;
-			if (visible) request(false);
-			else stale = true;
+			request(false);
 		});
 		void readEnv().then((env) => (platformLimits = limits(env)));
 		void navigator.storage?.estimate?.().then(
@@ -158,6 +159,7 @@
 
 	/** The pins being removed, by library, kind and ID. */
 	let removing = $state<Record<string, true>>({});
+	/** The key of one pin of one library, for `removing` and `names`. */
 	const keyOf = (library: string, kind: string, id: string) => `${library}/${kind}/${id}`;
 
 	/** Removes `pin` of `library`, then reads again at once. */
@@ -210,6 +212,7 @@
 		const pins = held[library]?.pins ?? [];
 		return { kept: pins.filter((pin) => !pin.gone), gone: pins.filter((pin) => pin.gone) };
 	};
+	/** How many of `library`'s pins are listed. */
 	const limit = (library: string) => listed[library] ?? PINS_SHOWN;
 
 	// Names are read for the pins listed only, each once; one that cannot be read keeps its fallback.
@@ -305,17 +308,17 @@
 
 	{#if now && now.total > 0}
 		<p>
-			{songs(now.done)} of {songs(now.total)} downloaded{now.done < now.total
-				? `, ${songs(now.total - now.done)} left`
+			{plural(now.done, 'song')} of {plural(now.total, 'song')} downloaded{now.done < now.total
+				? `, ${plural(now.total - now.done, 'song')} left`
 				: ''}.
 		</p>
 	{/if}
 	{#if now && now.active > 0}
-		<p>Downloading {songs(now.active)} now.</p>
+		<p>Downloading {plural(now.active, 'song')} now.</p>
 	{/if}
 	{#if unplayable > 0}
 		<p class="muted">
-			{songs(unplayable)} can’t be played in this browser, so {unplayable === 1
+			{plural(unplayable, 'song')} can’t be played in this browser, so {unplayable === 1
 				? 'it is'
 				: 'they are'}
 			not downloaded.
@@ -372,7 +375,7 @@
 		<h4>{library.name}</h4>
 		{#if reading}
 			<p>
-				{songs(reading.summary.done.items)} downloaded, using
+				{plural(reading.summary.done.items, 'song')} downloaded, using
 				{size(
 					reading.summary.done.bytes +
 						reading.summary.downloading.bytes +
@@ -390,7 +393,7 @@
 					<li>
 						<div>
 							<strong>{name}</strong>
-							<span class="muted">{songs(pin.tracks)} · {size(pin.bytes)} space used</span>
+							<span class="muted">{plural(pin.tracks, 'song')} · {size(pin.bytes)} space used</span>
 						</div>
 						<button
 							type="button"
