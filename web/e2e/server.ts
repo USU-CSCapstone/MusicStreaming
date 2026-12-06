@@ -183,7 +183,7 @@ export interface Server {
 	restart: () => Promise<void>;
 	/**
 	 * Every request the browser has sent to a watched server, in order, as the pass-through saw it;
-	 * empty on a server that is not watched.
+	 * throws on a server that is not watched.
 	 */
 	seen: Seen[];
 	/**
@@ -390,7 +390,7 @@ export async function launch(withMusic = true, watched = false): Promise<Launche
 			await watch?.open();
 		};
 		await run();
-		const needed = () => {
+		const needed = (): never => {
 			throw new Error('The server is not watched: start it with `watched`');
 		};
 		return {
@@ -400,7 +400,9 @@ export async function launch(withMusic = true, watched = false): Promise<Launche
 			stop,
 			halt,
 			restart: run,
-			seen: watch?.seen ?? [],
+			get seen() {
+				return watch?.seen ?? needed();
+			},
 			requests: watch?.requests ?? needed,
 			hold: watch?.hold ?? needed
 		};
@@ -509,7 +511,8 @@ export async function populate(launched: Launched): Promise<Server> {
 		artists: await byName('/artists', 'name'),
 		tags: await byName('/tags', 'name')
 	};
-	return { ...launched, username, password, ids, api };
+	// Not a spread, which would read `seen` on a server that is not watched.
+	return Object.assign(launched, { username, password, ids, api });
 }
 
 /**

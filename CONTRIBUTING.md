@@ -135,7 +135,8 @@ nothing without a sound server, so a host with none (CI starts PulseAudio) fails
 Those tests count and hold the browser's requests in the harness, not through Playwright's routes,
 which WebKit does not apply to a worker's requests: a device that is `watched` (`test.use({ watched:
 true })`) talks to a pass-through in `web/e2e/server.ts` standing in front of the server, which notes
-each request (`server.requests`, `server.seen`) and can hold one (`server.hold`).
+each request (`server.requests`, `server.seen`) and can hold one (`server.hold`). The harness's own
+requests go to `server.direct`, which is not counted.
 
 ### Catalog parity and golden files
 
