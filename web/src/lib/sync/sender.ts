@@ -144,6 +144,8 @@ export class Sender {
 
 	/** Every write, in order, so none overtakes another. */
 	#tail: Promise<void> = Promise.resolve();
+	/** Settles once every mutation the server answered has left the log, each after the device heard. */
+	#leaving: Promise<void> = Promise.resolve();
 	/** The ports whose database is being deleted, to which no queued write goes. */
 	#wiped = new WeakSet<object>();
 	/** Whether the user has been told that this browser would not keep what was given to it. */
@@ -464,8 +466,10 @@ export class Sender {
 	async idle() {
 		for (;;) {
 			const drainer = this.#drainer;
+			const leaving = this.#leaving;
+			await leaving;
 			await this.#tail;
-			if (!drainer && !this.#drainer) return;
+			if (!drainer && !this.#drainer && leaving === this.#leaving) return;
 			await (drainer ?? this.#drainer);
 		}
 	}
@@ -714,12 +718,12 @@ export class Sender {
 			if (!current()) return;
 			// Another change was folded into it meanwhile, which goes next.
 			if (rec.rev !== rev) return;
-			this.#done(scope, entry, 'sent', undefined, { answer });
+			const removed = this.#done(scope, entry, 'sent', undefined, { answer });
 			const user = this.#user;
 			if (user && rec.local && def.confirmed) {
 				const { library, playlistId, version } = def.confirmed(rec.args, answer);
 				// Once its removal from the log is written, which the device reads.
-				void this.#tail
+				void removed
 					.then(() => this.#device.confirmed(user, library, playlistId, version))
 					.catch(console.error);
 			}
@@ -790,9 +794,12 @@ export class Sender {
 
 	/**
 	 * Takes `entry` out of its scope and the log: it was sent, or can never be. The device hears
-	 * that one sent was answered. Who waits for it hears once its removal from the log is written,
-	 * and once `told` settles: for one given up or cancelled, once the device has taken its change
-	 * back. Listeners hear `result` with it.
+	 * that one sent was answered before it leaves the log, so a device that takes its writes back
+	 * meanwhile finds it in one of the two and makes it again; out of the log first, it would be in
+	 * neither, and gone from the device until the feed brought it. Who waits for it hears once its
+	 * removal from the log is written, and once `told` settles: for one given up or cancelled, once
+	 * the device has taken its change back. Listeners hear `result` with it. Settles once the
+	 * removal is written.
 	 */
 	#done(scope: string, entry: Entry, outcome: Settled, told?: Promise<void>, result: Result = {}) {
 		const { rec } = entry;
@@ -803,9 +810,17 @@ export class Sender {
 			else this.#scopes.delete(scope);
 		}
 		const rev = rec.rev;
-		const removed = this.#write((port) => port.remove('mutations', rec.key, rev));
+		const remove = () => this.#write((port) => port.remove('mutations', rec.key, rev));
 		const user = this.#user;
-		if (outcome === 'sent' && user && rec.local) void this.#apply(user, rec.local, true);
+		const epoch = this.#epoch;
+		let removed: Promise<void>;
+		if (outcome === 'sent' && user && rec.local) {
+			// A log let go of meanwhile keeps it, and its next opening sends it again under its key.
+			removed = this.#apply(user, rec.local, true).then(() =>
+				epoch === this.#epoch ? remove() : undefined
+			);
+			this.#leaving = this.#leaving.then(() => removed);
+		} else removed = remove();
 		const waiting = this.#waiting.get(rec.key) ?? [];
 		this.#waiting.delete(rec.key);
 		const tell = () => {
@@ -819,6 +834,7 @@ export class Sender {
 			for (const done of waiting) done(outcome);
 		};
 		void (told ?? removed).then(tell);
+		return removed;
 	}
 
 	/**
