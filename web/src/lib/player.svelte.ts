@@ -5,8 +5,8 @@
 // progress to the server and stops when another device takes over (`progress.ts`), carries out
 // commands from the user's other devices while it plays, and takes playback over when one moves
 // it here (`remote.ts`). It plays in one tab of this browser at a time, since every tab is the
-// same device to the server. Behind the downloads flag, a track the device holds plays from its
-// copy, and only a copy at fault is repaired (`design/web.md`, Player).
+// same device to the server. A track the device holds plays from its copy, and only a copy at
+// fault is repaired (`design/web.md`, Player).
 
 import { untrack } from 'svelte';
 import { base } from '$app/paths';
@@ -31,7 +31,6 @@ import type { Streaming } from './catalog/protocol';
 import { connectivity } from './connectivity.svelte';
 import { choose } from './downloads/choose';
 import * as downloads from './downloads/downloads.svelte';
-import { downloadsEnabled } from './downloads/flag';
 import { loadKey } from './downloads/key';
 import { REASON_HEADER, localUrl, type Reason } from './downloads/local';
 import { albumTitle, artistName } from './format';
@@ -285,9 +284,7 @@ class Player {
 				if (open !== this.#opens) return;
 				// One the server lost still plays from a copy the device holds.
 				const kept =
-					track?.availability === 'missing' &&
-					downloadsEnabled() &&
-					(await held(row.libraryId, track.id)) !== null;
+					track?.availability === 'missing' && (await held(row.libraryId, track.id)) !== null;
 				if (open !== this.#opens) return;
 				// A track the user hid since it was queued is passed over as an unavailable one is
 				// (`requirements/conventions.md` §8).
@@ -393,8 +390,7 @@ class Player {
 			} = await queue.rows('upNext', 0, 1);
 			if (row?.status === 'known') {
 				const { libraryId, track: trackId } = row;
-				if (downloadsEnabled())
-					this.#ahead = { libraryId, trackId: trackId!, held: held(libraryId, trackId!) };
+				this.#ahead = { libraryId, trackId: trackId!, held: held(libraryId, trackId!) };
 				await this.#summary(libraryId, trackId!);
 			}
 			for (const id of this.#summaries.keys()) {
@@ -497,8 +493,8 @@ class Player {
 	 * A view that pages through a list of `total` tracks passes its `from`, a recipe for the
 	 * server to resolve, and its `tracks` are the rows it loaded; one with no recipe sends its
 	 * tracks. A track the server lost plays where the caller says the device holds it
-	 * (`holdsIndex`), or, with the downloads on, where the device says so when asked, which only
-	 * such a track waits for; otherwise the first from there that is available does.
+	 * (`holdsIndex`), or where the device says so when asked, which only such a track waits for;
+	 * otherwise the first from there that is available does.
 	 */
 	play(
 		tracks: TrackSummary[],
@@ -507,7 +503,7 @@ class Player {
 		from?: PlayFrom,
 		holdsIndex = false
 	) {
-		if (!holdsIndex && tracks[index]?.availability === 'missing' && downloadsEnabled()) {
+		if (!holdsIndex && tracks[index]?.availability === 'missing') {
 			const takeovers = this.#takeovers;
 			void held(this.libraryId, tracks[index].id).then((copy) => {
 				// The user started or moved playback meanwhile: that stands.
@@ -844,11 +840,7 @@ class Player {
 		this.#stale = true;
 		this.#report();
 
-		if (downloadsEnabled()) void this.#choose(load, loaded, item);
-		else {
-			this.#stream(load, loaded, item);
-			this.#loadWaveform(load, loaded);
-		}
+		void this.#choose(load, loaded, item);
 	}
 
 	/** Loads the waveform of `loaded`, load `load`, unless another track is loaded by the time it arrives. */
@@ -882,10 +874,8 @@ class Player {
 				// holding downloads a few such tries running make the server out of reach, and the track
 				// is passed over as offline (`requirements/playback.md` §8).
 				else if (retries) {
-					if (downloadsEnabled()) {
-						if (downloads.progress.value?.holdsFile) connectivity.miss();
-						if (!connectivity.canStream) return this.#skip(item);
-					}
+					if (downloads.progress.value?.holdsFile) connectivity.miss();
+					if (!connectivity.canStream) return this.#skip(item);
 					this.#report();
 					this.#retry(() => {
 						if (this.#holds && this.#item === item) this.#go(track, libraryId, item, this.position);
@@ -1096,7 +1086,6 @@ class Player {
 			}
 			if (this.#local?.load === this.#load) void this.#localFailed(this.#load);
 			else if (
-				downloadsEnabled() &&
 				audio.error?.code === MediaError.MEDIA_ERR_NETWORK &&
 				connectivity.canStream &&
 				this.#loaded

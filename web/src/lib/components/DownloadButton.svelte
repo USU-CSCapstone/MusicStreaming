@@ -8,7 +8,6 @@
 	import { catalog } from '$lib/catalog/client.svelte';
 	import type { PinKind } from '$lib/catalog/protocol';
 	import * as downloads from '$lib/downloads/downloads.svelte';
-	import { downloadsEnabled } from '$lib/downloads/flag';
 	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
@@ -41,10 +40,10 @@
 	const reason = $derived(
 		state?.noRoom
 			? 'There is no room on this device for this library.'
-			: !state?.onDevice
-				? 'Not available until this library is on this device.'
-				: state.downloads === 'unavailable'
-					? 'Downloads can’t be kept for this library on this device.'
+			: !navigator.locks || state?.downloads === 'unavailable'
+				? 'Downloads can’t be kept for this library on this device.'
+				: !state?.onDevice
+					? 'Not available until this library is on this device.'
 					: ''
 	);
 	const role = $derived(as === 'item' ? 'menuitem' : undefined);
@@ -61,33 +60,31 @@
 	}
 </script>
 
-{#if downloadsEnabled()}
-	{#if kept !== true}
-		<!-- Not `disabled`, so the keyboard still reaches it and its reason is read. -->
-		<button
-			type="button"
-			{role}
-			class:action={as === 'button'}
-			aria-disabled={reason ? 'true' : undefined}
-			aria-describedby={reason ? reasonId : undefined}
-			onclick={() => !reason && act(downloads.pin, 'Couldn’t download')}
-		>
-			<Icon name="down" size={16} />
-			Download
-			{#if as === 'item' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
-		</button>
-		{#if as === 'button' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
-	{/if}
-	{#if kept === true || (kept === undefined && as === 'item')}
-		<button
-			type="button"
-			{role}
-			class:action={as === 'button'}
-			onclick={() => act(downloads.unpin, 'Couldn’t remove the download of')}
-		>
-			<Icon name="trash" size={16} /> Remove download
-		</button>
-	{/if}
+{#if kept !== true}
+	<!-- Not `disabled`, so the keyboard still reaches it and its reason is read. -->
+	<button
+		type="button"
+		{role}
+		class:action={as === 'button'}
+		aria-disabled={reason ? 'true' : undefined}
+		aria-describedby={reason ? reasonId : undefined}
+		onclick={() => !reason && act(downloads.pin, 'Couldn’t download')}
+	>
+		<Icon name="down" size={16} />
+		Download
+		{#if as === 'item' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
+	</button>
+	{#if as === 'button' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
+{/if}
+{#if kept === true || (kept === undefined && as === 'item')}
+	<button
+		type="button"
+		{role}
+		class:action={as === 'button'}
+		onclick={() => act(downloads.unpin, 'Couldn’t remove the download of')}
+	>
+		<Icon name="trash" size={16} /> Remove download
+	</button>
 {/if}
 
 <style>

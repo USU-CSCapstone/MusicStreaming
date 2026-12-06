@@ -1742,7 +1742,9 @@ describe('the downloads asks', () => {
 		client.disconnect();
 	});
 
-	it('a local or repair ask waits for an owner that is not serving yet, and fails if the device does not hold the library', async () => {
+	it('a local or repair ask offline waits for an owner that is not serving yet, and fails if the device does not hold the library', async () => {
+		connectivity.setWorkOffline(true);
+		onTestFinished(() => connectivity.setWorkOffline(false));
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
@@ -1764,6 +1766,66 @@ describe('the downloads asks', () => {
 		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
 		expect(JSON.parse(await asked)).toMatchObject({ type: 'repair', user: '7' });
 		client.disconnect();
+	});
+
+	it('a local ask offline waits up to a while for an owner that never serves, then fails', async () => {
+		connectivity.setWorkOffline(true);
+		onTestFinished(() => connectivity.setWorkOffline(false));
+		const b = browser();
+		b.flags.stalled = true;
+		const { client } = b.tab('a');
+		rememberDevice('7', ['1']);
+		client.preconnect('7');
+		const outcome = vi.fn();
+		const asked = client.download({ type: 'local', library: '1', track: '1' }).catch(outcome);
+		await b.clock.advance(4999);
+		expect(outcome).not.toHaveBeenCalled();
+		await b.clock.advance(1);
+		await asked;
+		expect(String(outcome.mock.calls[0][0])).toMatch(/not on this device/);
+		client.disconnect();
+	});
+
+	it('a local ask online is refused at once while no owner of this version serves, and goes on once one does', async () => {
+		const b = browser();
+		b.flags.stalled = true;
+		const { client } = b.tab('a');
+		rememberDevice('7', ['1']);
+		client.preconnect('7');
+		// No owner at all: the fake clock never advances, so a wait would not settle.
+		await expect(client.download({ type: 'local', library: '1', track: '1' })).rejects.toThrow(
+			/not on this device/
+		);
+		client.disconnect();
+
+		// An owner of another protocol is no owner.
+		const c = browser();
+		c.flags.stalled = true;
+		const other = c.tab('a');
+		rememberDevice('7', ['1']);
+		other.client.preconnect('7');
+		const old = new BroadcastChannel(c.name);
+		old.postMessage({ type: 'owner' });
+		old.postMessage({ protocol: 1, type: 'state', state: { serving: true, libraries: HERE } });
+		await vi.waitFor(() => expect(other.client.outdated).toBe(true));
+		await expect(
+			other.client.download({ type: 'extras', library: '1', track: '1' })
+		).rejects.toThrow(/not on this device/);
+		old.close();
+		other.client.disconnect();
+
+		// An owner of this account serving the library is asked.
+		const d = browser();
+		const owner = d.tab('a');
+		owner.client.connect(d.realtime, '7');
+		await vi.waitFor(() => expect(owner.client.onDevice('1')).toBe(true));
+		expect(
+			JSON.parse(await owner.client.download({ type: 'local', library: '1', track: '1' }))
+		).toMatchObject({
+			type: 'local',
+			user: '7'
+		});
+		owner.client.disconnect();
 	});
 
 	it('tells the user once when the owner’s worker says a library’s downloads are fetched again under the key', async () => {

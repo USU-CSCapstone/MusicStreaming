@@ -831,12 +831,10 @@ describe('QueueList on a device', () => {
 	const words = (id: string) => at(id)?.textContent ?? '';
 
 	beforeEach(() => {
-		localStorage.setItem('jewelcase.downloads', '1');
 		connectivity.setWorkOffline(true);
 		return () => {
 			connectivity.setWorkOffline(false);
 			connectivity.reach();
-			localStorage.clear();
 			for (const id of Object.keys(said)) delete said[id];
 		};
 	});
@@ -907,15 +905,5 @@ describe('QueueList on a device', () => {
 		await expect.poll(() => state('u6')).toBe('unavailable');
 		await expect.poll(() => words('u6')).toContain('Unavailable');
 		expect(words('u6')).not.toContain('No longer in the library');
-	});
-
-	it('says nothing of the device with the downloads off, and calls a lost track unavailable', async () => {
-		localStorage.removeItem('jewelcase.downloads');
-		await shows({ n5: lacking('n5'), g5: lacking('g5') }, ['g5']);
-		await expect.poll(() => state('n5')).toBe('ready');
-		await expect.poll(() => state('g5')).toBe('unavailable');
-		await expect.poll(() => words('g5')).toContain('Unavailable');
-		await expect.poll(() => words('g5')).not.toContain('No longer in the library');
-		await expect.poll(() => words('n5')).not.toContain('Not on this device');
 	});
 });

@@ -8,6 +8,7 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('$lib/catalog/client.svelte', () => ({
 	catalog: {
+		libraries: {},
 		onDevice: () => true,
 		onChanged: () => () => {},
 		changes: 0,

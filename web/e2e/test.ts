@@ -140,10 +140,6 @@ export const downloadProgress = (page: Page) =>
 		PROTOCOL
 	);
 
-/** Turns the downloads flag on in every page of `context`, before the app reads it. */
-export const downloadsOn = (context: BrowserContext) =>
-	context.addInitScript(() => localStorage.setItem('jewelcase.downloads', '1'));
-
 /** The bytes of the OPFS file at `names` (directories, then the file), or null if there is none. */
 export const opfsFile = async (page: Page, names: string[]) => {
 	const bytes = await page.evaluate(async (names) => {

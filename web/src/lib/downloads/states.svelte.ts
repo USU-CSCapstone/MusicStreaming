@@ -7,7 +7,6 @@ import { catalog } from '$lib/catalog/client.svelte';
 import { STATUS_IDS, type DownloadStatus, type PinKind } from '$lib/catalog/protocol';
 import type { Kind } from '$lib/catalog/kinds';
 import { RELOAD_MS } from '$lib/live.svelte';
-import { downloadsEnabled } from './flag';
 
 /** What an entity's download state is called wherever it is shown. */
 export type DownloadWord = 'downloaded' | 'partial' | 'downloading' | 'queued' | 'none';
@@ -184,13 +183,11 @@ export class DownloadStates {
 	}
 
 	/**
-	 * Asks the owner for `ids`, `STATUS_IDS` at a time (`ARTIST_IDS` for artists), each ask answered
-	 * before the next, and keeps each answer for an ID still shown. Asks nothing while the downloads
-	 * are off in this browser. An ask that fails, as with no owner to answer, leaves its IDs as they
-	 * were, for the next change to ask again.
+	 * Asks the owner for `ids`, `STATUS_IDS` at a time (`ARTIST_IDS` for artists), each ask
+	 * answered before the next, and keeps each answer for an ID still shown. An ask that fails, as
+	 * with no owner to answer, leaves its IDs as they were, for the next change to ask again.
 	 */
 	async #ask(ids: string[]) {
-		if (!downloadsEnabled()) return;
 		const size = this.#kind === 'artist' ? ARTIST_IDS : STATUS_IDS;
 		for (let i = 0; i < ids.length; i += size) {
 			// What the page let go while an earlier part was asked for is not asked for at all.

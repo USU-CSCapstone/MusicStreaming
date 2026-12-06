@@ -3,7 +3,6 @@
 
 import type { Attachment } from 'svelte/attachments';
 import type { DownloadStatus, PinKind } from '$lib/catalog/protocol';
-import { downloadsEnabled } from './flag';
 import { type DownloadStates, states } from './states.svelte';
 
 /** How far outside the viewport an element counts as in view, so its state is there as it scrolls in. */
@@ -33,11 +32,10 @@ function observe(el: Element, watcher: (visible: boolean) => void): () => void {
 
 /**
  * An attachment for the element of one row or card: `store` shows `id` while the element is in
- * view, and lets it go when it leaves or is removed. Nothing with the downloads off.
+ * view, and lets it go when it leaves or is removed.
  */
 export function shownInView(store: DownloadStates, id: string): Attachment {
 	return (el) => {
-		if (!downloadsEnabled()) return;
 		let release: (() => void) | undefined;
 		const stop = observe(el, (visible) => {
 			if (visible && !release) release = store.show([id]);
@@ -60,7 +58,7 @@ export function shownInView(store: DownloadStates, id: string): Attachment {
 export function shownStatus(entity: () => { kind: PinKind; library: string; id: string }) {
 	const store = $derived(states(entity().kind, entity().library));
 	$effect(() => {
-		if (downloadsEnabled()) return store.show([entity().id]);
+		return store.show([entity().id]);
 	});
 	return {
 		get status(): DownloadStatus | undefined {

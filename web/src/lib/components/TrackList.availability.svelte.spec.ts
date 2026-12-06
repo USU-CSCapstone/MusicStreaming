@@ -76,7 +76,6 @@ const GONE = 'No longer in the library';
 
 beforeEach(async () => {
 	await page.viewport(1280, 600);
-	localStorage.setItem('jewelcase.downloads', '1');
 	connectivity.setWorkOffline(true);
 	vi.spyOn(player, 'play').mockImplementation(() => {});
 });
@@ -84,7 +83,6 @@ beforeEach(async () => {
 afterEach(() => {
 	connectivity.setWorkOffline(false);
 	connectivity.reach();
-	localStorage.clear();
 	for (const id of Object.keys(said)) delete said[id];
 	vi.restoreAllMocks();
 });
@@ -181,15 +179,4 @@ it('does not say a song is not on this device while the server is unreachable an
 	connectivity.reach();
 	await expect.poll(() => words('b4')).not.toContain(NOT_HERE);
 	expect(title('b4').disabled).toBe(false);
-});
-
-it('says nothing of the device with the downloads off, and calls a lost song unavailable', async () => {
-	localStorage.removeItem('jewelcase.downloads');
-	for (const id of ['a5', 'b5']) said[id] = status(id, false);
-	render(TrackList, { tracks: [track('a5'), track('b5', 'missing')] });
-	await expect.poll(() => words('b5')).toContain('Unavailable');
-	expect(words('b5')).not.toContain(GONE);
-	expect(words('a5')).not.toContain(NOT_HERE);
-	expect(title('a5').disabled).toBe(false);
-	expect(title('b5').disabled).toBe(true);
 });

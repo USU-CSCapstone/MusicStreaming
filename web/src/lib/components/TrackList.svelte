@@ -743,7 +743,7 @@
 						>
 							{track.title}
 						</button>
-						{#if missing}<span class="badge">{lostNote()}</span>{/if}
+						{#if missing}<span class="badge">{lostNote}</span>{/if}
 						{#if absent}<span class="badge absent">Not on this device</span>{/if}
 						<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
 						<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />

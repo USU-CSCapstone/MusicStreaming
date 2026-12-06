@@ -12,7 +12,6 @@
 	import { type Adding, addTo, alreadyIn, newPlaylist } from '$lib/adding.svelte';
 	import { catalog } from '$lib/catalog/client.svelte';
 	import type { PinKind } from '$lib/catalog/protocol';
-	import { downloadsEnabled } from '$lib/downloads/flag';
 	import { deleted } from '$lib/deletions.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { plural } from '$lib/format';
@@ -240,7 +239,7 @@
 				<Icon name="hide" size={16} /> Hide song
 			</button>
 		{/if}
-		{#if entity && downloadsEnabled()}
+		{#if entity}
 			<hr />
 			<DownloadButton
 				as="item"

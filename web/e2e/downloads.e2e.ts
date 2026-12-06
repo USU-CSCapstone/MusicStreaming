@@ -12,7 +12,6 @@ import {
 	createPlaylist,
 	createUser,
 	downloadProgress,
-	downloadsOn,
 	expect,
 	go,
 	login,
@@ -83,11 +82,10 @@ async function listening(page: Page, from: RegExp) {
 }
 
 /**
- * Opens `album` with the flag on once the library is on the device and a service worker controls
+ * Opens `album` once the library is on the device and a service worker controls
  * the page, and pins it with its Download button.
  */
 async function download({ page, context, server }: Device, album: string) {
-	await downloadsOn(context);
 	await watchAudio(context);
 	await page.goto(`/albums/${album}`);
 	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
@@ -226,15 +224,6 @@ test('a hard reload streams and keeps the files', async ({ device, browserName }
 	expect(await opfsFile(page, names)).toEqual(before);
 });
 
-test('without the flag the album has no Download button', async ({ page, server }) => {
-	await page.goto(`/albums/${server.ids.albums.Signal}`);
-	await expect(page.locator('main').getByText('Signal Remix')).toBeVisible();
-	await expect(
-		page.locator('main').getByRole('button', { name: 'Play', exact: true })
-	).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Download' })).toHaveCount(0);
-});
-
 /**
  * Adds `files` to the library, each a path in it made by ffmpeg from its arguments: written out of
  * the scanner's sight, then moved in whole.
@@ -282,11 +271,10 @@ async function imageOf({ server }: Device, path: string, mosaic = false) {
 }
 
 /**
- * Opens a page that shows no art, with the flag on, once the library is on the device and a
+ * Opens a page that shows no art, once the library is on the device and a
  * service worker controls the page, and pins `id` of `kind` through the catalog's owner.
  */
-async function pin({ page, context, server }: Device, kind: string, id: string) {
-	await downloadsOn(context);
+async function pin({ page, server }: Device, kind: string, id: string) {
 	await page.goto('/account');
 	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -1118,9 +1106,8 @@ for (const { kind, files, path: at } of surfaces) {
 	}) => {
 		test.setTimeout(120_000);
 		trace(device);
-		const { page, context, server } = device;
+		const { page, server } = device;
 		const mix = await createPlaylist(server, 'Kept Mix', ['Kindling', 'Signal Part 2']);
-		await downloadsOn(context);
 		await page.goto(at(server, mix));
 		await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 		await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -1208,7 +1195,6 @@ test('offline, a queue of mixed songs plays only the downloaded ones, in order, 
 	trace(device);
 	const { page, server } = device;
 	const { library, albums, tracks } = server.ids;
-	await downloadsOn(device.context);
 	await watchAudio(device.context);
 	await page.goto(`/albums/${albums.Signal}`);
 	await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
@@ -1235,9 +1221,8 @@ test('offline, a queue of mixed songs plays only the downloaded ones, in order, 
 	await expect(page.getByText(/can play/)).toHaveCount(0);
 });
 
-/** Opens the album Signal with the flag on, once the library is on the device and a service worker controls the page. */
+/** Opens the album Signal, once the library is on the device and a service worker controls the page. */
 async function signal({ page, context, server }: Device) {
-	await downloadsOn(context);
 	await watchAudio(context);
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
 	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);

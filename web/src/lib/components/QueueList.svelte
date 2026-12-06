@@ -531,8 +531,8 @@
 		}
 		if (track?.availability === 'missing') {
 			return holdsCopy(status)
-				? ({ state: 'ready', track, note: lostNote() } as const)
-				: ({ state: 'unavailable', track: null, note: lostNote() } as const);
+				? ({ state: 'ready', track, note: lostNote } as const)
+				: ({ state: 'unavailable', track: null, note: lostNote } as const);
 		}
 		if (track && notOnDevice(status)) {
 			return { state: 'absent', track, note: 'Not on this device' } as const;

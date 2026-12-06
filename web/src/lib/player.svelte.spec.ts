@@ -419,17 +419,10 @@ beforeEach(async () => {
 
 afterEach(() => {
 	sender.stop();
-	localStorage.removeItem('jewelcase.downloads');
 	delete (navigator.serviceWorker as { controller?: unknown }).controller;
 	connectivity.setWorkOffline(false);
 	connectivity.reach();
 });
-
-/** Turns the downloads on in this browser, with a service worker controlling the page. */
-function downloadsOn() {
-	localStorage.setItem('jewelcase.downloads', '1');
-	controller(true);
-}
 
 /** Puts a service worker in control of the page, or none. */
 function controller(on: boolean) {
@@ -547,8 +540,8 @@ describe('player', () => {
 			positionMs: 0,
 			start: true
 		});
-		// Its audio fails again.
-		await vi.waitFor(() => expect(player.finished).toBe(true));
+		// Its audio fails again: `finished` still holds from before, so it is the report that says so.
+		await vi.waitFor(() => expect(fake.sent.at(-1)?.report).toMatchObject({ status: 'stopped' }));
 
 		state({ activeDeviceId: '2', itemId: own() });
 		expect(player.finished).toBe(false);
@@ -652,7 +645,7 @@ describe('player', () => {
 		const sourced = source === 'local' ? '/local/11/' : '/audio?';
 		beforeEach(() => {
 			if (source !== 'local') return;
-			downloadsOn();
+			controller(true);
 			fake.local.mockResolvedValue({ etag: '"e1"' });
 		});
 
@@ -1589,7 +1582,7 @@ describe('player with downloads', () => {
 	const healthy = () => Promise.resolve(new Response(new Uint8Array(2), { status: 206 }));
 
 	beforeEach(() => {
-		downloadsOn();
+		controller(true);
 		claim('7');
 		fake.local.mockResolvedValue({ etag: '"e1"' });
 		fake.info = () => Promise.resolve({ variant: 'original' });
@@ -1631,33 +1624,11 @@ describe('player with downloads', () => {
 	/** Whether the audio is track 81's stream. */
 	const streams = (audio: HTMLAudioElement) => audio.src.includes('/tracks/81/audio?');
 
-	it('with the flag off asks nothing of the device, and streams', async () => {
-		localStorage.removeItem('jewelcase.downloads');
+	it('streams a track the device holds no copy of', async () => {
+		fake.local.mockResolvedValue(null);
 		const { audio } = await start('81', '82');
 
-		expect(fake.local).not.toHaveBeenCalled();
 		expect(streams(audio)).toBe(true);
-	});
-
-	it('with the flag off waits offline and asks again, as before', async () => {
-		localStorage.removeItem('jewelcase.downloads');
-		connectivity.setWorkOffline(true);
-		vi.useFakeTimers({ toFake: ['setTimeout'] });
-		try {
-			let asked = 0;
-			fake.info = () => {
-				asked++;
-				return Promise.reject(new TypeError('Work offline is on'));
-			};
-			player.play([track('81', 60), track('82', 60)] as never, 0, album);
-			await vi.advanceTimersByTimeAsync(10_000);
-
-			expect(asked).toBeGreaterThan(1);
-			expect(queueWorker.edits).toEqual([]);
-			expect(fake.local).not.toHaveBeenCalled();
-		} finally {
-			vi.useRealTimers();
-		}
 	});
 
 	it('plays a copy the device holds from the device, with no playback request', async () => {
@@ -2096,16 +2067,6 @@ describe('player with downloads', () => {
 		return started;
 	}
 
-	it('with the flag off passes over a stream that breaks off, as before', async () => {
-		localStorage.removeItem('jewelcase.downloads');
-		fake.progress = { done: 1, holdsFile: true };
-		const { audio } = await start('81', '82');
-		expect(streams(audio)).toBe(true);
-		await breaksOff(audio, MediaError.MEDIA_ERR_NETWORK);
-
-		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
-	});
-
 	it('passes over at once a stream that fails as a file it cannot decode', async () => {
 		const { audio } = await streaming();
 		await breaksOff(audio, MediaError.MEDIA_ERR_DECODE);
@@ -2324,16 +2285,8 @@ describe('player with downloads', () => {
 		expect(fake.local).toHaveBeenCalledWith('11', '775');
 	});
 
-	it('with the flag off starts after a first track the server lost at once, asking the device nothing; one the server has starts at once either way', () => {
-		localStorage.removeItem('jewelcase.downloads');
+	it('starts a first track the server has at once, without waiting for the device', () => {
 		vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-		player.play([track('777', 60, 'missing'), track('778', 60)] as never, 0, album);
-
-		expect(player.current?.id).toBe('778');
-		expect(fake.local).not.toHaveBeenCalled();
-
-		// With the flag on, a first track the server has starts at once too.
-		localStorage.setItem('jewelcase.downloads', '1');
 		player.play([track('779', 60), track('780', 60)] as never, 0, album);
 		expect(player.current?.id).toBe('779');
 	});

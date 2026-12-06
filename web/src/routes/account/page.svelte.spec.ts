@@ -104,8 +104,6 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	sender.stop();
 	connectivity.setWorkOffline(false);
-	// The flag lives in the origin's storage, which the spec files run after this one share.
-	localStorage.removeItem('jewelcase.downloads');
 });
 
 it('wipes the device before it tells the server, so a server out of reach cannot keep the session on it', async () => {
@@ -323,7 +321,9 @@ it('says plainly, per library, what the device holds and which download it left 
 	};
 	render(Account, { data: { connectable: [] } } as never);
 	await expect.element(page.getByText('On this device', { exact: true })).toBeVisible();
-	await expect.element(page.getByText('Main')).toBeVisible();
+	await expect
+		.element(page.getByRole('region', { name: 'Storage' }).getByText('Main'))
+		.toBeVisible();
 	await expect.element(page.getByText('Vinyl')).toBeVisible();
 	await expect
 		.element(page.getByText('Not downloaded: a copy needs 540 MB free and this device has 120 MB.'))
@@ -459,16 +459,7 @@ it('refuses new passwords that differ, without sending', async () => {
 	expect(fake.passwordChanges).toEqual([]);
 });
 
-it('shows no Downloads section and asks nothing of the downloads with the flag off', async () => {
-	fake.libraries = { '1': { onDevice: true } };
-	render(Account, { data: { connectable: [] } } as never);
-	await expect.element(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
-	expect(page.getByRole('heading', { name: 'Downloads' }).elements()).toHaveLength(0);
-	expect(fake.asked).toEqual([]);
-});
-
-it('shows the Downloads section with the flag on, and reads each library on the device', async () => {
-	localStorage.setItem('jewelcase.downloads', '1');
+it('shows the Downloads section, and reads each library on the device', async () => {
 	fake.libraries = { '1': { onDevice: true }, '2': { onDevice: false } };
 	render(Account, { data: { connectable: [] } } as never);
 	await expect.element(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();

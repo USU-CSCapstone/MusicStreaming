@@ -85,13 +85,12 @@ const remove = () => page.getByRole('menuitem', { name: 'Remove download' });
 
 beforeEach(async () => {
 	await page.viewport(1280, 800);
-	localStorage.setItem('jewelcase.downloads', '1');
 	pin.mockResolvedValue();
 	unpin.mockResolvedValue();
 });
 
 afterEach(() => {
-	localStorage.clear();
+	prefs.view = 'grid';
 	vi.resetAllMocks();
 });
 
@@ -135,14 +134,6 @@ it('offers the entity it is given, and nothing for a selection or a view that is
 	library.unmount();
 
 	menu({ what: songs(rows) });
-	await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
-	expect(download().elements()).toHaveLength(0);
-	expect(remove().elements()).toHaveLength(0);
-});
-
-it('offers nothing with the flag off', async () => {
-	localStorage.clear();
-	menu({ what: songs([rows[0]]), song: rows[0] });
 	await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
 	expect(download().elements()).toHaveLength(0);
 	expect(remove().elements()).toHaveLength(0);
