@@ -11,13 +11,13 @@ export const holdsCopy = (status?: DownloadStatus) => status?.done === 1 && stat
 
 /**
  * Whether a track the library has is not on this device: it is known to be held in no complete copy
- * while no request may be made. Only `connectivity.blocked` counts (offline, or Work offline): a
- * server that is `unreachable` with the browser online may be back at any moment, so the player
- * keeps trying its stream and the row says nothing. Never while the state is unknown, as before it
- * is asked for or with the downloads off.
+ * while no stream can be had (`connectivity.canStream`). A server merely `unreachable` with the
+ * browser online may be back at any moment, so the row says nothing until the player's tries have
+ * found it gone. Never while the state is unknown, as before it is asked for or with the downloads
+ * off.
  */
 export const notOnDevice = (status?: DownloadStatus) =>
-	status !== undefined && connectivity.blocked && !holdsCopy(status);
+	status !== undefined && !connectivity.canStream && !holdsCopy(status);
 
 /** What a row says of a track the server lost; the plain word where the downloads are off. */
 export const lostNote = () => (downloadsEnabled() ? 'No longer in the library' : 'Unavailable');

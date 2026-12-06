@@ -871,8 +871,14 @@ class Player {
 				const retries = !waits && isTransient(error);
 				this.playing = this.#loading = false;
 				if (waits) this.#report();
-				// The connection failed, not the track: it waits and is asked for again, never skipped.
+				// The connection failed, not the track: it waits and is asked for again. On a device
+				// holding downloads a few such tries running make the server out of reach, and the track
+				// is passed over as offline (`requirements/playback.md` §8).
 				else if (retries) {
+					if (downloadsEnabled()) {
+						if ((downloads.progress.value?.done ?? 0) > 0) connectivity.miss();
+						if (!connectivity.canStream) return this.#skip(item);
+					}
 					this.#report();
 					this.#retry(() => {
 						if (this.#holds && this.#item === item) this.#go(track, libraryId, item, this.position);
@@ -957,7 +963,7 @@ class Player {
 			? await probe(localUrl(base, libraryId, track.id))
 			: null;
 		if (load !== this.#load) return;
-		const reachable = () => !connectivity.blocked;
+		const reachable = () => connectivity.canStream;
 		// The copy of a track gone from the server is all there is, as it cannot be fetched again.
 		const repair = (decode: boolean) => {
 			if (track.availability !== 'missing')
@@ -1079,7 +1085,25 @@ class Player {
 				return;
 			}
 			if (this.#local?.load === this.#load) void this.#localFailed(this.#load);
-			else if (audio.src) this.#skip(this.#item);
+			else if (
+				downloadsEnabled() &&
+				audio.error?.code === MediaError.MEDIA_ERR_NETWORK &&
+				connectivity.canStream &&
+				this.#loaded
+			) {
+				// The stream broke off, not the track: while a stream can be had, as one that could not
+				// be reached, it waits and is asked for again from where it got to, where `#stream`
+				// counts the tries that fail.
+				const { track, libraryId } = this.#loaded;
+				const item = this.#item;
+				this.playing = this.#loading = false;
+				// Played again meanwhile, it is loaded afresh from there.
+				this.#stale = true;
+				this.#report();
+				this.#retry(() => {
+					if (this.#holds && this.#item === item) this.#go(track, libraryId, item, this.position);
+				});
+			} else if (audio.src) this.#skip(this.#item);
 		});
 		this.#audio = audio;
 

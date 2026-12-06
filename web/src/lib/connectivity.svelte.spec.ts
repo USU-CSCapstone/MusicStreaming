@@ -59,6 +59,50 @@ describe('Connectivity', () => {
 		expect(c.state).toBe('unreachable');
 	});
 
+	it('can stream until three tries running find the server unreachable, and again once it answers', () => {
+		const c = new Connectivity();
+		// As `api/client.ts` records each try: lost before the failure is told.
+		const fails = () => (c.lose(), c.miss());
+		fails();
+		fails();
+		expect(c.canStream).toBe(true);
+		fails();
+		expect([c.canStream, c.blocked]).toEqual([false, false]);
+		c.reach();
+		expect(c.canStream).toBe(true);
+	});
+
+	it('counts the tries again from an answer between them, a late one of another request too', () => {
+		const c = new Connectivity();
+		c.lose();
+		c.miss();
+		c.miss();
+		c.reach();
+		c.lose();
+		c.miss();
+		c.miss();
+		expect(c.canStream).toBe(true);
+		c.miss();
+		expect(c.canStream).toBe(false);
+	});
+
+	it('counts no failed try while the server is online, as a 5xx with the realtime connection up', () => {
+		const c = new Connectivity();
+		for (let i = 0; i < 4; i++) c.miss();
+		expect(c.canStream).toBe(true);
+	});
+
+	it('cannot stream while no request is made, whatever the tries', () => {
+		const c = new Connectivity();
+		c.setWorkOffline(true);
+		expect(c.canStream).toBe(false);
+		c.setWorkOffline(false);
+		network(false);
+		expect(c.canStream).toBe(false);
+		network(true);
+		expect(c.canStream).toBe(true);
+	});
+
 	it('keeps Work offline for this browser, and off removes it', () => {
 		new Connectivity().setWorkOffline(true);
 		expect(new Connectivity().workOffline).toBe(true);

@@ -164,11 +164,22 @@ it('plays an absent row again once the device is no longer blocked, with no relo
 	);
 });
 
-it('does not say a song is not on this device while the server is unreachable and the browser is online', async () => {
+it('does not say a song is not on this device while the server is unreachable and the browser is online, until the player’s third try finds it gone, and again once it answers', async () => {
 	connectivity.setWorkOffline(false);
 	connectivity.lose();
+	connectivity.miss();
+	connectivity.miss();
 	await mixed(['a4', 'b4', 'c4', 'd4']);
 	expect(words('b4')).not.toContain(NOT_HERE);
+	expect(title('b4').disabled).toBe(false);
+
+	connectivity.miss();
+	await expect.poll(() => words('b4')).toContain(NOT_HERE);
+	expect(title('b4').disabled).toBe(true);
+	expect(words('a4')).not.toContain(NOT_HERE);
+
+	connectivity.reach();
+	await expect.poll(() => words('b4')).not.toContain(NOT_HERE);
 	expect(title('b4').disabled).toBe(false);
 });
 

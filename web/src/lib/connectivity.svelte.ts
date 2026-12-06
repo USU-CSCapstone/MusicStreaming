@@ -11,11 +11,17 @@
 // Any realtime message, or an HTTP answer below 500, returns to `online`. The workers are told
 // only whether to make requests (Work offline); they follow the browser's own network state
 // themselves.
+//
+// Whether a track's stream can be had (`canStream`) is one answer for the player and the rows:
+// not while no request is made, nor once the player's tries of a stream, on a device holding
+// downloads, have found the server gone a few times running (`requirements/playback.md` §8).
 
 import { online } from 'svelte/reactivity/window';
 
 /** The `localStorage` key that keeps the Work offline choice. */
 const KEY = 'jewelcase-work-offline';
+/** How many tries of a stream in a row find no server before tracks with no copy are passed over. */
+const TRIES = 3;
 
 /** Whether the browser kept Work offline on; off where it keeps nothing. */
 function kept(): boolean {
@@ -35,6 +41,8 @@ export class Connectivity {
 	workOffline = $state(kept());
 	/** Whether the server was last found not to answer; cleared by any answer. */
 	#unreachable = $state(false);
+	/** The tries of a stream that found no server since the server last answered. */
+	#missed = $state(0);
 	/** Who hears that Work offline was turned off. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- listeners, which nothing shows
 	#resumed = new Set<() => void>();
@@ -86,6 +94,23 @@ export class Connectivity {
 	/** Records that the server answered, or that there is no connection left to find lost. */
 	reach() {
 		this.#unreachable = false;
+		this.#missed = 0;
+	}
+
+	/**
+	 * Records that the player's try of a stream found no server, which counts only while the server
+	 * is `unreachable`. The player records only tries made on a device holding downloads.
+	 */
+	miss() {
+		if (this.state === 'unreachable') this.#missed++;
+	}
+
+	/**
+	 * Whether a stream may be asked for: not while no request is made (`blocked`), nor once `TRIES`
+	 * tries running have found no server, until it answers again.
+	 */
+	get canStream() {
+		return !this.blocked && this.#missed < TRIES;
 	}
 
 	/**

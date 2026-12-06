@@ -676,6 +676,12 @@ function trace({ context, server }: Device) {
 			})
 			.catch(String);
 		note(`audio ${JSON.stringify(audio)}`);
+		// The track the player is at, and what it says of the connection.
+		const player = await page
+			.getByRole('region', { name: 'Player' })
+			.innerText({ timeout: 1000 })
+			.catch(String);
+		note(`player ${JSON.stringify(player)}`);
 		note(`progress ${JSON.stringify(await downloadProgress(page).catch(String))}`);
 		note(`keys ${JSON.stringify(await keyUsers(page).catch(String))}`);
 		const stored = await page
@@ -1227,6 +1233,91 @@ test('offline, a queue of mixed songs plays only the downloaded ones, in order, 
 	// Nothing said of the song passed over.
 	await expect(page.getByRole('alert')).toHaveCount(0);
 	await expect(page.getByText(/can play/)).toHaveCount(0);
+});
+
+/** Opens the album Signal with the flag on, once the library is on the device and a service worker controls the page. */
+async function signal({ page, context, server }: Device) {
+	await downloadsOn(context);
+	await watchAudio(context);
+	await page.goto(`/albums/${server.ids.albums.Signal}`);
+	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+}
+
+test('away from the server with a network, a queue of mixed songs plays the downloaded ones after a few tries with no message, and streams the rest again once the server answers', async ({
+	device
+}) => {
+	test.setTimeout(150_000);
+	trace(device);
+	const { page, server } = device;
+	const { library, tracks } = server.ids;
+	await signal(device);
+	for (const title of ['Signal Part 1', 'Signal Remix']) {
+		await page.getByRole('button', { name: `Actions for ${title}` }).click();
+		await page.getByRole('menuitem', { name: /^Download/ }).click();
+	}
+	await downloaded(page, 2);
+
+	// What the player reads to know the device holds downloads is there after a reload with the
+	// server away, as a tab that does not own the catalog asks for it.
+	await halt(device);
+	await page.reload();
+	await expect.poll(() => downloadProgress(page), { timeout: 30_000 }).toMatchObject({ done: 2 });
+	await expect(rowOf(page, 'Signal Part 2')).not.toContainText('Not on this device');
+
+	await plays(page, new RegExp(`/local/${library}/${tracks['Signal Part 1']}`));
+	const player = page.getByRole('region', { name: 'Player' });
+	await player.getByRole('button', { name: 'Next' }).click();
+	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Remix']}`));
+	await expect(rowOf(page, 'Signal Part 2')).toContainText('Not on this device');
+	await expect(rowOf(page, 'Signal Part 1')).not.toContainText('Not on this device');
+	await expect(rowOf(page, 'Signal Remix')).not.toContainText('Not on this device');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(page.getByText(/can play/)).toHaveCount(0);
+
+	// Back, the server makes the song with no copy stream again; the one playing goes on, and the
+	// one passed over is neither replayed nor asked for.
+	const asked = server.requests(audio);
+	await server.restart();
+	await expect(rowOf(page, 'Signal Part 2')).not.toContainText('Not on this device', {
+		timeout: 60_000
+	});
+	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Remix']}`));
+	await expect(player.locator('.title')).toHaveText('Signal Remix');
+	expect(server.requests(audio)).toBe(asked);
+
+	await rowOf(page, 'Signal Part 2').locator('.duration').click();
+	await listening(page, new RegExp(`/tracks/${tracks['Signal Part 2']}/audio`));
+	expect(server.requests(audio)).toBeGreaterThan(asked);
+});
+
+test('away from the server with a network, a device holding no download holds its place and plays the same song once the server is back', async ({
+	device
+}) => {
+	test.setTimeout(150_000);
+	trace(device);
+	const { page, context, server } = device;
+	const { tracks } = server.ids;
+	await signal(device);
+	await plays(page, new RegExp(`/tracks/${tracks['Signal Part 1']}/audio`));
+
+	// The tries of Part 2 the page sees fail, which go on past the few a device holding downloads makes.
+	let tries = 0;
+	const part2 = `/tracks/${tracks['Signal Part 2']}/playback`;
+	context.on('requestfailed', (request) => {
+		if (request.url().includes(part2)) tries++;
+	});
+	await halt(device);
+	const player = page.getByRole('region', { name: 'Player' });
+	await player.getByRole('button', { name: 'Next' }).click();
+	await expect.poll(() => tries, { timeout: 30_000 }).toBeGreaterThan(4);
+	await expect(player.locator('.title')).toHaveText('Signal Part 2');
+	await expect(rowOf(page, 'Signal Part 2')).not.toContainText('Not on this device');
+	await expect(rowOf(page, 'Signal Remix')).not.toContainText('Not on this device');
+
+	await server.restart();
+	await listening(page, new RegExp(`/tracks/${tracks['Signal Part 2']}/audio`));
+	await expect(player.locator('.title')).toHaveText('Signal Part 2');
 });
 
 test('a song the server lost still plays from the device, and its row says it is no longer in the library', async ({

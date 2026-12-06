@@ -882,10 +882,20 @@ describe('QueueList on a device', () => {
 		expect(jump).toHaveBeenCalledExactlyOnceWith('k.n3');
 	});
 
-	it('does not say a track is not on this device while the server is unreachable and the browser is online', async () => {
+	it('does not say a track is not on this device while the server is unreachable and the browser is online, until the player’s third try finds it gone, and again once it answers', async () => {
 		connectivity.setWorkOffline(false);
 		connectivity.lose();
+		connectivity.miss();
+		connectivity.miss();
 		await shows({ n4: lacking('n4') });
+		await expect.poll(() => state('n4')).toBe('ready');
+		await expect.poll(() => words('n4')).not.toContain('Not on this device');
+
+		connectivity.miss();
+		await expect.poll(() => state('n4')).toBe('absent');
+		await expect.poll(() => words('n4')).toContain('Not on this device');
+
+		connectivity.reach();
 		await expect.poll(() => state('n4')).toBe('ready');
 		await expect.poll(() => words('n4')).not.toContain('Not on this device');
 	});
