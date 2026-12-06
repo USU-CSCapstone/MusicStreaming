@@ -1,6 +1,6 @@
-// Serves the device-catalog scale gate: its page and worker, the catalog wasm build, the
-// files the server crate's `write_device_scale_files` test wrote into `target/catalog-scale`, and
-// the downloads bench's SQL.
+// Serves the device-catalog scale gate: its page and workers, the core and catalog wasm builds,
+// the files the server crate's `write_device_scale_files` test wrote into `target/catalog-scale`,
+// and the downloads bench's SQL.
 // Cross-origin isolated, which `measureUserAgentSpecificMemory` needs. The spec starts it.
 //
 // To run it by hand, on a phone included, from `web/`:
@@ -19,6 +19,7 @@ const here = fileURLToPath(new URL('.', import.meta.url)).replace(/\/$/, '');
 const data = process.env.SCALE_DATA ?? resolve(here, '../../../target/catalog-scale');
 const roots = [
 	['/catalog-wasm/', resolve(here, '../../src/lib/catalog-wasm')],
+	['/core-wasm/', resolve(here, '../../src/lib/core-wasm')],
 	['/data/', data],
 	['/bench/', resolve(here, '../../../crates/catalog/src/downloads/bench')],
 	['/', here]

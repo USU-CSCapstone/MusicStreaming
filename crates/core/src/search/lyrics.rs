@@ -22,12 +22,66 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::Deserialize;
+
 use super::query::Vocabulary;
 use super::{span, words};
 
 /// The lines of plain lyrics, as their line breaks divide them.
 pub fn plain_lines(plain: &str) -> impl Iterator<Item = &str> {
     plain.lines()
+}
+
+/// A track's lyrics as stored, as lines: each timed line with when it starts, or plain lyrics
+/// split at their line breaks. The lyric index numbers lines so, and so do the matches shown.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// The lines, in order.
+    pub lines: Vec<String>,
+    /// When each line starts, in milliseconds, for timed lyrics.
+    pub starts: Option<Vec<u64>>,
+}
+
+/// The API's `Lyrics`, as far as its lines go: `kind` follows from which of the two is set.
+#[derive(Deserialize)]
+struct ApiLyrics {
+    lines: Option<Vec<ApiLine>>,
+    plain: Option<String>,
+}
+
+/// A timed line of the API's `Lyrics`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiLine {
+    start_ms: u64,
+    text: String,
+}
+
+impl Stored {
+    /// The lyrics stored as `plain` text or `synced` lines, each when it starts and its text:
+    /// timed lines when there are any, else plain text, else none.
+    pub fn new(plain: Option<String>, synced: Option<Vec<(u64, String)>>) -> Stored {
+        match synced {
+            Some(synced) => {
+                let (starts, lines) = synced.into_iter().unzip();
+                Stored { lines, starts: Some(starts) }
+            }
+            None => Stored {
+                lines: plain
+                    .as_deref()
+                    .map_or_else(Vec::new, |plain| plain_lines(plain).map(str::to_owned).collect()),
+                starts: None,
+            },
+        }
+    }
+
+    /// The lyrics in `json`, the API's `Lyrics` as `getLyrics` answers it, as [`Stored::new`]
+    /// gives them from the columns the answer was made from. Fails on JSON of another shape.
+    pub fn from_json(json: &str) -> serde_json::Result<Stored> {
+        let ApiLyrics { lines, plain } = serde_json::from_str(json)?;
+        let synced = lines.map(|lines| lines.into_iter().map(|l| (l.start_ms, l.text)).collect());
+        Ok(Stored::new(plain, synced))
+    }
 }
 
 /// Whether `line` is a line of lyrics, as the index and what shows a match count them: not blank,
@@ -129,6 +183,12 @@ impl LyricIndexBuilder {
         // Sorted, so words are found by prefix in one range, as a name's are.
         let mut vocabulary: Vec<(String, u32)> = numbers.into_iter().collect();
         vocabulary.sort_unstable();
+        // Reserved at their final lengths, so none grows by doubling while every word's postings
+        // are still held: that would set the build's peak.
+        index.postings.reserve_exact(postings.iter().map(Vec::len).sum());
+        index.posting_ends.reserve_exact(vocabulary.len());
+        index.text.reserve_exact(vocabulary.iter().map(|(word, _)| word.len()).sum());
+        index.word_ends.reserve_exact(vocabulary.len());
         for (word, w) in vocabulary {
             index.postings.extend_from_slice(&std::mem::take(&mut postings[w as usize]));
             index.posting_ends.push(index.postings.len() as u32);
@@ -387,5 +447,89 @@ mod tests {
             plain_lines("one\ntwo\r\n\nthree").collect::<Vec<_>>(),
             ["one", "two", "", "three"]
         );
+    }
+
+    #[test]
+    fn stored_lyrics_are_lines_in_either_form() {
+        let synced = vec![(0, "one".to_owned()), (900, String::new())];
+        let stored = Stored::new(None, Some(synced));
+        assert_eq!(
+            (stored.lines, stored.starts),
+            (vec!["one".to_owned(), String::new()], Some(vec![0, 900]))
+        );
+        let stored = Stored::new(Some("one\n\n[Chorus]\ntwo".to_owned()), None);
+        assert_eq!(stored.lines, ["one", "", "[Chorus]", "two"]);
+        assert_eq!(stored.starts, None);
+        assert!(Stored::new(None, None).lines.is_empty());
+    }
+
+    /// A track's lyrics as `track_lyrics`' `plain` and `synced` columns hold them.
+    type Columns = (Option<String>, Option<Vec<(u64, String)>>);
+
+    /// Lyrics in each shape the scanner and the fixture store.
+    fn shapes() -> Vec<Columns> {
+        let synced = |lines: &[(u64, &str)]| {
+            Some(lines.iter().map(|&(start, text)| (start, text.to_owned())).collect())
+        };
+        vec![
+            (None, synced(&[(0, "Say it ain't so"), (2500, "I will not go")])),
+            (None, synced(&[(0, "one"), (900, ""), (1800, "[Chorus]")])),
+            (Some("Lights off\nOther side of the world".to_owned()), None),
+            (None, None),
+            (Some("[Verse]\nHello from the other side\n\n[Chorus]\nla la".to_owned()), None),
+            (Some("\u{FEFF}Hello\nthere".to_owned()), None),
+            (Some("one\r\ntwo\r\n\r\nthree\r\n".to_owned()), None),
+        ]
+    }
+
+    /// The API's `Lyrics` JSON for `plain` and `synced` columns, as `getLyrics` answers.
+    fn api_json(plain: &Option<String>, synced: &Option<Vec<(u64, String)>>) -> String {
+        let value = match synced {
+            Some(lines) => serde_json::json!({
+                "kind": "synced",
+                "lines": lines
+                    .iter()
+                    .map(|(start, text)| serde_json::json!({ "startMs": start, "text": text }))
+                    .collect::<Vec<_>>(),
+                "plain": null,
+            }),
+            None => serde_json::json!({
+                "kind": if plain.is_some() { "plain" } else { "none" },
+                "lines": null,
+                "plain": plain,
+            }),
+        };
+        value.to_string()
+    }
+
+    #[test]
+    fn lyrics_from_the_api_are_the_lines_stored() {
+        for (plain, synced) in shapes() {
+            let json = api_json(&plain, &synced);
+            let from_json = Stored::from_json(&json).unwrap();
+            assert_eq!(from_json, Stored::new(plain, synced), "{json}");
+        }
+        for malformed in ["", "[]", "{\"lines\": 3}", "{\"lines\": [{\"text\": \"a\"}]}", "{"] {
+            assert!(Stored::from_json(malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn an_index_built_from_the_apis_lyrics_finds_what_the_stored_ones_do() {
+        let mut from_api = LyricIndexBuilder::default();
+        let mut from_columns = LyricIndexBuilder::default();
+        for (id, (plain, synced)) in (1..).zip(shapes()) {
+            from_api.add(id, Stored::from_json(&api_json(&plain, &synced)).unwrap().lines);
+            from_columns.add(id, Stored::new(plain, synced).lines);
+        }
+        let (from_api, from_columns) = (from_api.finish(), from_columns.finish());
+        assert_eq!(from_api.tracks(), 6, "the lyrics with no lines are left out");
+        assert_eq!(from_api.tracks(), from_columns.tracks());
+        for query in ["other side", "hello", "chorus", "two", "three", "one", "say aint", "la"] {
+            let hits = from_api.search(query, |_| true);
+            assert_eq!(hits, from_columns.search(query, |_| true), "{query}");
+            assert!(!hits.is_empty() || query == "chorus", "{query}");
+        }
+        assert_eq!(found(&from_api, "three"), [(7, 3, 1)], "a place past a blank line");
     }
 }

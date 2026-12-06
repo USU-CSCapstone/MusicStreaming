@@ -70,12 +70,12 @@ impl SortField {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SortRow {
-    #[serde(with = "decimal")]
+    #[serde(with = "crate::decimal")]
     pub id: u64,
     pub title_key: String,
     pub artist_key: String,
     pub album_key: String,
-    #[serde(with = "decimal")]
+    #[serde(with = "crate::decimal")]
     pub album_id: u64,
     /// The full release date as text, `None` when the track has none.
     pub release_date: Option<String>,
@@ -87,16 +87,6 @@ pub struct SortRow {
     /// When the playlist took the track, as a UTC ISO timestamp; empty outside a playlist.
     #[serde(default)]
     pub added: String,
-}
-
-/// An ID the wire spells as a decimal string.
-mod decimal {
-    use serde::{Deserialize, Deserializer, de::Error};
-
-    /// Reads a decimal string as the ID it spells; fails on anything else.
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-        String::deserialize(d)?.parse().map_err(Error::custom)
-    }
 }
 
 impl SortRow {

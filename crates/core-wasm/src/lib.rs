@@ -1,5 +1,5 @@
 //! WebAssembly bindings for the shared core's queue, for the web client's queue worker
-//! (`design/general.md` §7.1).
+//! (`design/general.md` §7.1), and its lyric index, for a device's lyric worker ([`lyrics`]).
 //!
 //! Structured values cross the boundary as JSON text in the wire's shapes, so the core's `serde`
 //! derives are the one description of them. Counts cross as `f64` (wasm-bindgen would make a
@@ -14,6 +14,8 @@ use jewelcase_core::{
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
+
+mod lyrics;
 
 /// A queue's state and the lists attached to it, held in WebAssembly memory. Call `free()` when
 /// done with one.

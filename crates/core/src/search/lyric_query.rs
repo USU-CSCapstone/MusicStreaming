@@ -13,6 +13,10 @@
 //! tracks with a line that holds the query as a phrase are lifted afterwards, from their text
 //! ([`lift_phrases`]).
 
+use std::cell::Cell;
+
+use serde::{Deserialize, Serialize};
+
 use super::Section;
 use super::lyrics::{LyricIndex, is_label};
 use super::query::{
@@ -22,7 +26,8 @@ use super::words;
 use crate::fold::ARTICLES;
 
 /// How well a line matched the query: lower is better.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LyricScore {
     pub typos: u32,
     /// The query's leading article went unmatched.
@@ -51,10 +56,14 @@ impl LyricScore {
 /// A track a search of its lyrics found, by its best line. Hits order as the section does. Its
 /// parts are plain values, for a caller to hand out in a cursor and read back; one made up rather
 /// than read back only chooses where a page starts.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+///
+/// On the wire it is `{"score": {"typos", "skipped", "prefixes", "extraWords"}, "track", "line"}`,
+/// the track's ID a decimal string, as is every ID that JavaScript passes on.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LyricHit {
     pub score: LyricScore,
     /// The track, by its ID.
+    #[serde(with = "crate::decimal")]
     pub track: i64,
     /// The line's place among the track's lines, as they were given to the index.
     pub line: u16,
@@ -217,8 +226,49 @@ pub struct RankedLyrics {
 }
 
 /// Where a match is in a lyrics section's order, which a page continues after: whether past the
-/// tracks lifted for holding the query as a phrase, and the match.
+/// tracks lifted for holding the query as a phrase, and the match. On the wire, `[rest, hit]`.
 pub type LyricPlace = (bool, LyricHit);
+
+/// The part of step one's matches a page of the lyrics section needs, as [`window`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Window {
+    /// How many tracks step one found and the search keeps.
+    pub total: usize,
+    /// Where `hits` start among them.
+    pub at: usize,
+    /// The matches from `at` on, in step one's order.
+    pub hits: Vec<LyricHit>,
+}
+
+/// The matches of `q` in `index` that `keep` keeps, in step one's order, that a page of `limit`
+/// after `after` needs. When `phrase`, the query [`wants_phrases`], and step two's lift can reach
+/// the page (no `after`, an `after` among the lifted, or one among the first [`PHRASE_TRACKS`]),
+/// the first `PHRASE_TRACKS + limit` of them, for the caller to lift and page; otherwise the
+/// `limit` after `after`.
+pub fn window(
+    index: &LyricIndex,
+    q: &str,
+    keep: impl Fn(i64) -> bool,
+    phrase: bool,
+    after: Option<&LyricPlace>,
+    limit: usize,
+) -> Window {
+    // A track's lines come together, so its answer is asked once rather than for every line.
+    let last: Cell<Option<(i64, bool)>> = Cell::new(None);
+    let kept = index.search(q, |track| match last.get() {
+        Some((id, kept)) if id == track => kept,
+        _ => {
+            let kept = keep(track);
+            last.set(Some((track, kept)));
+            kept
+        }
+    });
+    let p = after.map_or(0, |(_, hit)| kept.partition_point(|other| other <= hit));
+    let from_start = phrase && after.is_none_or(|(rest, _)| !rest || p < PHRASE_TRACKS);
+    let (at, take) = if from_start { (0, PHRASE_TRACKS.saturating_add(limit)) } else { (p, limit) };
+    let total = kept.len();
+    Window { total, at, hits: kept.into_iter().skip(at).take(take).collect() }
+}
 
 impl RankedLyrics {
     /// The place of `hits[i]`.
@@ -639,6 +689,106 @@ mod tests {
             gone.lifted -= usize::from(i < ranked.lifted);
             assert_eq!(gone.after(&ranked.place(i)), i, "{i}");
         }
+    }
+
+    /// More tracks than step two reads back, each with one line holding `other side` and from
+    /// none to three words more, so they rank by length and then by ID.
+    fn many() -> (LyricIndex, Vec<LyricHit>) {
+        let tracks = (1..=457).map(|id| {
+            (id, vec![format!("other side{}", " la".repeat(usize::try_from(id % 4).unwrap()))])
+        });
+        let index = LyricIndex::build(tracks);
+        let all = index.search("other side", |_| true);
+        assert_eq!(all.len(), 457);
+        (index, all)
+    }
+
+    #[test]
+    fn a_window_keeps_what_the_search_keeps() {
+        let (index, _) = many();
+        let excluded = |track: i64| track % 3 == 0;
+        let included = |track: i64| track % 2 == 0 || track == 7;
+        let keeps: [&dyn Fn(i64) -> bool; 3] =
+            [&|t| !excluded(t), &|t| included(t), &|t| !excluded(t) && included(t)];
+        for keep in keeps {
+            let expected = index.search("other side", keep);
+            let window = window(&index, "other side", keep, false, None, 1000);
+            assert_eq!((window.total, window.at), (expected.len(), 0));
+            assert_eq!(window.hits, expected);
+        }
+    }
+
+    #[test]
+    fn a_window_leaves_out_a_track_whose_every_line_matches() {
+        let index = LyricIndex::build([
+            (1, vec!["other side".to_owned(), "the other side".to_owned()]),
+            (2, vec!["other side".to_owned(), "the other side".to_owned()]),
+        ]);
+        let window = window(&index, "other side", |track| track != 1, false, None, 10);
+        assert_eq!(window.total, 1);
+        assert_eq!(window.hits.iter().map(|hit| hit.track).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn a_window_reaches_as_far_as_the_lift_can() {
+        let (index, all) = many();
+        let limit = 20;
+        let at = |phrase, after: Option<LyricPlace>| {
+            let window = window(&index, "other side", |_| true, phrase, after.as_ref(), limit);
+            assert_eq!(window.total, all.len());
+            assert_eq!(window.hits[..], all[window.at..][..window.hits.len()]);
+            (window.at, window.hits.len())
+        };
+        let lifted = PHRASE_TRACKS + limit;
+        let place = |rest, i: usize| Some((rest, all[i].clone()));
+        assert_eq!(at(true, None), (0, lifted), "a first page");
+        assert_eq!(at(true, place(false, 300)), (0, lifted), "after a lifted match");
+        assert_eq!(at(true, place(true, 50)), (0, lifted), "within the lift's reach");
+        assert_eq!(at(true, place(true, PHRASE_TRACKS - 2)), (0, lifted), "its last page");
+        assert_eq!(at(true, place(true, PHRASE_TRACKS - 1)), (PHRASE_TRACKS, limit), "past it");
+        assert_eq!(at(true, place(true, 450)), (451, 6), "the last page");
+        assert_eq!(at(false, None), (0, limit), "no phrase");
+        assert_eq!(at(false, place(true, 50)), (51, limit), "no phrase, after a match");
+    }
+
+    #[test]
+    fn pages_walked_by_their_places_neither_repeat_nor_skip() {
+        let (index, all) = many();
+        let limit = 20;
+        let mut after: Option<LyricPlace> = None;
+        let mut walked: Vec<LyricHit> = Vec::new();
+        loop {
+            let window = window(&index, "other side", |_| true, true, after.as_ref(), limit);
+            // As a caller pages it, nothing being lifted: from just after the place.
+            let ranked = RankedLyrics { hits: window.hits, lifted: 0 };
+            let from = after.as_ref().map_or(0, |place| ranked.after(place));
+            let page = &ranked.hits[from..(from + limit).min(ranked.hits.len())];
+            let Some(last) = page.last() else { break };
+            walked.extend_from_slice(page);
+            after = Some((true, last.clone()));
+        }
+        assert_eq!(walked, all);
+    }
+
+    #[test]
+    fn a_window_and_a_place_read_back_from_their_wire_form() {
+        let track = (1 << 53) + 1;
+        let score = LyricScore { typos: 1, skipped: true, prefixes: 2, extra_words: 3 };
+        let hit = LyricHit { score, track, line: 7 };
+        let window = Window { total: 9, at: 4, hits: vec![hit.clone()] };
+        let json = serde_json::to_string(&window).unwrap();
+        assert!(json.contains(r#""track":"9007199254740993""#), "{json}");
+        assert_eq!(serde_json::from_str::<Window>(&json).unwrap(), window);
+        let place: LyricPlace = (true, hit);
+        let json = serde_json::to_string(&place).unwrap();
+        assert!(json.starts_with("[true,{"), "{json}");
+        assert_eq!(serde_json::from_str::<LyricPlace>(&json).unwrap(), place);
+        assert!(
+            serde_json::from_str::<LyricPlace>(
+                &json.replace(r#""9007199254740993""#, "9007199254740993")
+            )
+            .is_err()
+        );
     }
 
     #[test]

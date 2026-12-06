@@ -322,20 +322,11 @@ async fn a_match_whose_track_or_line_is_gone_is_left_out() {
 }
 
 #[test]
-fn stored_lyrics_are_lines_in_either_form() {
-    let synced = |start_ms, text: &str| SyncedLine { start_ms, text: text.to_owned() };
-    let stored = Stored::new(None, Some(vec![synced(0, "one"), synced(900, "")]));
-    assert_eq!(
-        (stored.lines, stored.starts),
-        (vec!["one".to_owned(), String::new()], Some(vec![0, 900]))
-    );
+fn the_lines_beside_a_match_are_the_nearest_lyric_lines() {
     let stored = Stored::new(Some("one\n\n[Chorus]\ntwo".to_owned()), None);
-    assert_eq!(stored.lines, ["one", "", "[Chorus]", "two"]);
-    assert_eq!(stored.starts, None);
     assert_eq!(
-        (stored.beside(0, |at| at.checked_add(1)), stored.beside(3, |at| at.checked_sub(1))),
+        (beside(&stored, 0, |at| at.checked_add(1)), beside(&stored, 3, |at| at.checked_sub(1))),
         (vec!["two".to_owned()], vec!["one".to_owned()])
     );
-    assert!(stored.beside(0, |at| at.checked_sub(1)).is_empty());
-    assert!(Stored::new(None, None).lines.is_empty());
+    assert!(beside(&stored, 0, |at| at.checked_sub(1)).is_empty());
 }
