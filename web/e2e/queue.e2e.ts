@@ -753,7 +753,8 @@ test('deletes a kept queue with one press', async ({ page, server }) => {
 	await panel.getByRole('tab', { name: 'Kept' }).click();
 	await panel.getByRole('button', { name: /^Delete/ }).click();
 	await expect(panel.getByText(/kept here for 30 days/)).toBeVisible();
-	expect(await kept(server)).toEqual([]);
+	// Gone from the panel at once, and from the server once it has heard.
+	await expect.poll(() => kept(server)).toEqual([]);
 });
 
 test('restores a kept queue on a device that holds no playback, while its lists are slow', async ({
