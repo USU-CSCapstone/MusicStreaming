@@ -1943,6 +1943,43 @@ describe('player with downloads', () => {
 		expect(queueWorker.edits).toEqual([]);
 	});
 
+	it('starts on a first track the server lost from the copy the device holds, though the caller does not say', async () => {
+		fake.tracks.set('773', Promise.resolve(track('773', 60, 'missing')));
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play([track('773', 60, 'missing'), track('774', 60)] as never, 0, album);
+		await vi.waitFor(() => expect(play).toHaveBeenCalled());
+		await settle();
+
+		expect(player.current?.id).toBe('773');
+		expect(new URL((play.mock.contexts[0] as HTMLAudioElement).src).pathname).toBe('/local/11/773');
+	});
+
+	it('starts after a first track the server lost that the device holds none of', async () => {
+		fake.local.mockImplementation((_: string, id: string) =>
+			Promise.resolve(id === '775' ? null : { etag: '"e1"' })
+		);
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play([track('775', 60, 'missing'), track('776', 60)] as never, 0, album);
+		await vi.waitFor(() => expect(play).toHaveBeenCalled());
+
+		expect(player.current?.id).toBe('776');
+		expect(fake.local).toHaveBeenCalledWith('11', '775');
+	});
+
+	it('with the flag off starts after a first track the server lost at once, asking the device nothing; one the server has starts at once either way', () => {
+		localStorage.removeItem('jewelcase.downloads');
+		vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play([track('777', 60, 'missing'), track('778', 60)] as never, 0, album);
+
+		expect(player.current?.id).toBe('778');
+		expect(fake.local).not.toHaveBeenCalled();
+
+		// With the flag on, a first track the server has starts at once too.
+		localStorage.setItem('jewelcase.downloads', '1');
+		player.play([track('779', 60), track('780', 60)] as never, 0, album);
+		expect(player.current?.id).toBe('779');
+	});
+
 	it('plays on to a track the server lost from the copy the device holds, and passes one it holds none of over', async () => {
 		fake.tracks.set('782', Promise.resolve(track('782', 60, 'missing')));
 		fake.tracks.set('783', Promise.resolve(track('783', 60, 'missing')));
