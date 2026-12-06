@@ -1078,6 +1078,7 @@ const USAGE_ALBUMS = 2000;
  */
 function usageCases(rows, catalog, library) {
 	const section = 'download usage on import.db in an ordinary shape';
+	/** Reads the usage of every pin 15 times, and keeps the median and slowest as `what`. */
 	const read = (what) => {
 		const times = [];
 		for (let i = 0; i < 15; i++) {
@@ -1088,6 +1089,7 @@ function usageCases(rows, catalog, library) {
 		rows.push([section, `${what}, median`, ms(median(times))]);
 		rows.push([section, `${what}, slowest`, ms(Math.max(...times))]);
 	};
+	/** Works out the library's pins to the end in one go, as a sweep does in slices. */
 	const sweep = () => {
 		for (let from = 0n; from !== undefined;) from = catalog.sweep(library, from, 50_000, 0);
 	};

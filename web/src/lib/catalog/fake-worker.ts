@@ -808,6 +808,7 @@ export class Harness {
 	summary(library: string) {
 		return this.#sync!.downloadsSummary(library).then(JSON.parse);
 	}
+	/** The download states of `ids`, as the sync answers the ask. */
 	status(library: string, kind: PinKind, ids: string[]) {
 		return this.#sync!.downloadStatus(library, kind, ids).then(JSON.parse);
 	}
