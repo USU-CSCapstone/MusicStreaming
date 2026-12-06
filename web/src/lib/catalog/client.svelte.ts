@@ -7,7 +7,6 @@
 import { API } from '$lib/api/root';
 import { connectivity } from '$lib/connectivity.svelte';
 import { clearImageCache, tellServiceWorker } from '$lib/image-cache';
-import { clearQueueLists } from '$lib/queue/lists';
 import {
 	deviceLibraries,
 	forget,
@@ -494,18 +493,18 @@ export class CatalogClient {
 	/**
 	 * Deletes every file of the catalog from this device, from every tab: the next person to
 	 * sign in must see nothing of the last, nor the account and library list kept for starting
-	 * offline, nor the images and queue lists kept for it, and the service worker keeps no more
-	 * images until it is told who is signed in, nor the log's unsent work: every tab lets go of
-	 * its database before it is deleted. The download key goes first. A tab that owns the catalog
-	 * does it; if none does, this tab starts a worker for it. Where the server ended the session
-	 * (not `chosen`, as a logout or a sign-in as someone else is), the unsent plays and changes the
-	 * wipe deletes are counted first and told once on the login page; and where it gave no reason or
-	 * changed credentials (a password change, a reset, a suspension), the downloads stay for the
-	 * account to come back to, unreadable without the key, with the device's ID for its next login.
-	 * Otherwise they go too. A second sign-out of a session already ended removes nothing the first
-	 * kept. A tab that hears the end of its own account's session once another account owns the
-	 * device only leaves the catalog: that account took the device, and what was left of this one's
-	 * went with it. See [`#wipe`](#wipe). Resolves whether it is whole.
+	 * offline, nor the images kept for it, and the service worker keeps no more images until it is
+	 * told who is signed in, nor the log's unsent work, nor the queue's lists, which the database
+	 * holds: every tab lets go of its database before it is deleted. The download key goes first. A
+	 * tab that owns the catalog does it; if none does, this tab starts a worker for it. Where the
+	 * server ended the session (not `chosen`, as a logout or a sign-in as someone else is), the
+	 * unsent plays and changes the wipe deletes are counted first and told once on the login page;
+	 * and where it gave no reason or changed credentials (a password change, a reset, a suspension),
+	 * the downloads stay for the account to come back to, unreadable without the key, with the
+	 * device's ID for its next login. Otherwise they go too. A second sign-out of a session already
+	 * ended removes nothing the first kept. A tab that hears the end of its own account's session
+	 * once another account owns the device only leaves the catalog: that account took the device,
+	 * and what was left of this one's went with it. See [`#wipe`](#wipe). Resolves whether it is whole.
 	 */
 	signOut(chosen = false, reason?: Revoked): Promise<boolean> {
 		const user = owner();
@@ -563,18 +562,14 @@ export class CatalogClient {
 		// What the service worker keeps is the image cache this page deletes itself, so telling it
 		// is a courtesy no part waits on.
 		void tellServiceWorker(null);
-		return (this.#signingOut = Promise.allSettled([
-			keys,
-			wiped,
-			clearImageCache(),
-			clearQueueLists(),
-			worker
-		]).then((parts) => {
-			const whole = parts.every((part) => part.status === 'fulfilled' && part.value);
-			if (!whole) console.error('the wipe did not finish; the next load finishes it');
-			else if (mode === 'all' || wipeOwed() === 'keep') setWipeOwed(null);
-			return whole;
-		}));
+		return (this.#signingOut = Promise.allSettled([keys, wiped, clearImageCache(), worker]).then(
+			(parts) => {
+				const whole = parts.every((part) => part.status === 'fulfilled' && part.value);
+				if (!whole) console.error('the wipe did not finish; the next load finishes it');
+				else if (mode === 'all' || wipeOwed() === 'keep') setWipeOwed(null);
+				return whole;
+			}
+		));
 	}
 
 	/**

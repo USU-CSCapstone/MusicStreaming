@@ -55,15 +55,19 @@ worker.addEventListener('install', (event) => {
 	);
 });
 
-/** The cache of an older build, which kept one account's queue lists for any account. */
-const LEGACY = ['jewelcase-queue-lists'];
+/**
+ * Whether `key` names a cache of an older build's queue lists: the one that kept one account's for
+ * any account, or an account's own, from before the lists were kept in its database. Nothing
+ * reads either any more, and no sign-out deletes them.
+ */
+const legacy = (key: string) => key === 'jewelcase-queue-lists' || key.startsWith('queue-lists-');
 
 /**
  * Deletes the shells of older versions but the newest one, which pages still open from before
- * this version need for their lazy chunks; the images outlive versions, but a build's unscoped
- * caches do not. Versions are timestamps, so they sort by age; two shells bound the disk the
- * build costs, and a page left open across two upgrades has to reload. Then takes over the pages
- * already open, so a first visit's pages not yet seen load offline.
+ * this version need for their lazy chunks; the images outlive versions, but the caches older
+ * builds kept queue lists in do not. Versions are timestamps, so they sort by age; two shells
+ * bound the disk the build costs, and a page left open across two upgrades has to reload. Then
+ * takes over the pages already open, so a first visit's pages not yet seen load offline.
  */
 worker.addEventListener('activate', (event) => {
 	event.waitUntil(
@@ -73,7 +77,7 @@ worker.addEventListener('activate', (event) => {
 				const older = oldShells(keys, CACHE).sort((a, b) =>
 					b.localeCompare(a, undefined, { numeric: true })
 				);
-				const doomed = [...older.slice(1), ...keys.filter((key) => LEGACY.includes(key))];
+				const doomed = [...older.slice(1), ...keys.filter(legacy)];
 				return Promise.all(doomed.map((key) => caches.delete(key)));
 			})
 			.then(() => worker.clients.claim())

@@ -208,8 +208,9 @@ describe('the service worker’s images', () => {
 		expect([...caches.stores.keys()]).toContain('images-1');
 	});
 
-	it('deletes the unscoped cache an older build kept', async () => {
-		for (const name of ['jewelcase-queue-lists', 'images-1']) await caches.open(name);
+	it('deletes the caches older builds kept queue lists in, unscoped or an account’s own', async () => {
+		for (const name of ['jewelcase-queue-lists', 'queue-lists-1', 'queue-lists-2', 'images-1'])
+			await caches.open(name);
 		const worker = await load('100', [], caches);
 		await worker.run('activate');
 		expect([...caches.stores.keys()]).toEqual(['images-1']);

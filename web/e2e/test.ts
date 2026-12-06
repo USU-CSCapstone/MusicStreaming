@@ -162,6 +162,84 @@ export const opfsFile = async (page: Page, names: string[]) => {
 	return bytes && Buffer.from(bytes);
 };
 
+/**
+ * Keeps a list `hash` of `user`'s in the database the app made for the account, as the queue does,
+ * once the app has made it, rather than make one of its own (an open that would make one fails);
+ * the connection is closed when done, so a deletion is not held up.
+ */
+export const putList = async (page: Page, user: string, hash: string) => {
+	await expect
+		.poll(async () =>
+			page.evaluate(
+				async (name) => (await indexedDB.databases()).some((db) => db.name === name),
+				`jewelcase-outbox-${user}`
+			)
+		)
+		.toBe(true);
+	await page.evaluate(
+		async ({ user, hash }) => {
+			const db = await new Promise<IDBDatabase>((resolve, reject) => {
+				const request = indexedDB.open(`jewelcase-outbox-${user}`);
+				request.onupgradeneeded = () => request.transaction!.abort();
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			});
+			try {
+				if (!db.objectStoreNames.contains('lists')) throw new Error('the app made no lists store');
+				await new Promise<void>((resolve, reject) => {
+					const tx = db.transaction('lists', 'readwrite');
+					tx.objectStore('lists').put({
+						key: hash,
+						rev: '',
+						owner: '',
+						createdAt: 1,
+						tries: 0,
+						body: '{}'
+					});
+					tx.oncomplete = () => resolve();
+					tx.onerror = () => reject(tx.error);
+				});
+			} finally {
+				db.close();
+			}
+		},
+		{ user, hash }
+	);
+};
+
+/**
+ * The lists kept in the account databases the page holds: the database's name once for each list.
+ * Only a database already there is opened, never made: a database that went away since the
+ * listing holds no list.
+ */
+export const listsKept = (page: Page) =>
+	page.evaluate(async () => {
+		const kept: string[] = [];
+		for (const { name } of await indexedDB.databases()) {
+			if (!name?.startsWith('jewelcase-outbox-')) continue;
+			const db = await new Promise<IDBDatabase | null>((resolve, reject) => {
+				const request = indexedDB.open(name);
+				request.onupgradeneeded = () => request.transaction!.abort();
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () =>
+					request.error?.name === 'AbortError' ? resolve(null) : reject(request.error);
+			});
+			if (!db) continue;
+			try {
+				if (!db.objectStoreNames.contains('lists')) continue;
+				const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+					const request = db.transaction('lists').objectStore('lists').getAllKeys();
+					request.onsuccess = () => resolve(request.result);
+					request.onerror = () => reject(request.error);
+				});
+				kept.push(...keys.map(() => name));
+			} finally {
+				db.close();
+			}
+		}
+		return kept;
+	});
+
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
 export const go = (page: Page, path: string) =>
 	page.evaluate((path) => {

@@ -1,5 +1,5 @@
 import { type Server, setupOwner } from './server';
-import { createUser, expect, login, test } from './test';
+import { createUser, expect, listsKept, login, putList, test } from './test';
 
 test.describe('on a server of its own, logged out', () => {
 	test.use({ loggedIn: false });
@@ -213,9 +213,10 @@ test('logging out ends the session', async ({ page }) => {
 			Object.keys(localStorage).filter((key) => /^jewelcase-(user:|owner)/.test(key))
 		);
 	expect(await kept()).toHaveLength(2);
-	await page.evaluate(async () => {
-		await (await caches.open('queue-lists-1')).put('/q', new Response('{}'));
-	});
+	const user = (await page.evaluate(() => localStorage.getItem('jewelcase-owner')))!;
+	await putList(page, user, 'q');
+	// The account's own queue may have kept lists beside this one.
+	expect(await listsKept(page)).toContain(`jewelcase-outbox-${user}`);
 	// The server goes away as it logs out, so nothing but the device could bring the account back.
 	let down = false;
 	await page.route('**/api/v1/**', (route) => {
@@ -226,7 +227,7 @@ test('logging out ends the session', async ({ page }) => {
 	await page.getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
 	await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-	expect(await page.evaluate(() => caches.has('queue-lists-1'))).toBe(false);
+	expect(await listsKept(page)).toEqual([]);
 	// What the app starts offline from goes with the session: the next person must not see it.
 	await expect.poll(kept).toEqual([]);
 	down = false;

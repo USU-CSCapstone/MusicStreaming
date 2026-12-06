@@ -1094,6 +1094,8 @@ describe('when the database fails', () => {
 			...env,
 			open: () => ({
 				all: () => Promise.reject(new Error('full')),
+				get: () => Promise.reject(new Error('full')),
+				keys: () => Promise.reject(new Error('full')),
 				put: () => Promise.reject(new Error('full')),
 				remove: () => Promise.reject(new Error('full')),
 				claim: () => Promise.reject(new Error('full')),

@@ -54,8 +54,6 @@ export type Options = {
 	 * given back to `settled`.
 	 */
 	log: { enqueue(mutation: QueueMutation): void };
-	/** Where lists are kept; the browser's Cache Storage if left out. Without any, memory. */
-	storage?: CacheStorage;
 	/**
 	 * The way to the device's catalog, whichever tab owns it, for the queue to resolve lists with.
 	 */
@@ -66,8 +64,9 @@ export type Options = {
 	refused: (refusal: Refusal) => void;
 	/**
 	 * The user's database, where the queue the server confirmed is kept for the next time the app
-	 * opens, and whose log holds what has not reached the server (`design/queue.md` §7); nothing is
-	 * kept or read again if left out.
+	 * opens, and whose log holds what has not reached the server (`design/queue.md` §7); its `lists`
+	 * store keeps the queue's lists. Nothing is kept or read again if left out, and lists are kept
+	 * in memory.
 	 */
 	database?: Env;
 	/**
@@ -330,7 +329,6 @@ export class QueueStore {
 		user,
 		fetch: fetcher = (...args) => fetch(...args),
 		log,
-		storage = globalThis.caches,
 		catalog,
 		changed,
 		refused,
@@ -355,7 +353,7 @@ export class QueueStore {
 				this.#unwipe = () => channel.close();
 			}
 		}
-		this.#lists = new ListCache(storage, api, user);
+		this.#lists = new ListCache(database?.open(user) ?? null);
 		this.#pages = new RowPages(
 			(path) => this.#get(path),
 			() => this.#emit()
@@ -1314,8 +1312,12 @@ export class QueueStore {
 		this.#listed = null;
 	}
 
-	/** Lets go of the database: nothing more is written once writes already begun are done. */
+	/**
+	 * Lets go of the database: nothing more is written once writes already begun are done, the
+	 * lists' too.
+	 */
 	close() {
+		this.#lists.close();
 		this.#unwipe?.();
 		this.#unwipe = null;
 		const port = this.#port;
