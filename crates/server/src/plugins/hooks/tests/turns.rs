@@ -197,10 +197,13 @@ async fn the_hook_loop_delivers_within_a_poll_of_a_plugin_being_enabled() {
         last_run(&db).await;
     }
     enable(&plugins, "plugin", true).await;
-    for _ in 0..1000 {
+    // Time moves a poll at a time, and the delivery's blocking work needs real time, which a
+    // sleep on the paused clock does not give: wait off the clock, for as long as a loaded
+    // machine may take.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
         tokio::time::advance(POLL).await;
-        // Time moves a poll at a time, so give the delivery's blocking work real time.
-        tokio::time::sleep(Duration::from_millis(1)).await;
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1))).await.unwrap();
         if last_run(&db).await.is_some() {
             return;
         }
