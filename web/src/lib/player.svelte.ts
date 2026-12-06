@@ -496,8 +496,9 @@ class Player {
 	 * track plays at once; the queue is started here and sent to the server in the background.
 	 * A view that pages through a list of `total` tracks passes its `from`, a recipe for the
 	 * server to resolve, and its `tracks` are the rows it loaded; one with no recipe sends its
-	 * tracks. A track the server lost plays only where the caller says the device holds it
-	 * (`holdsIndex`); otherwise the first from there that is available does.
+	 * tracks. A track the server lost plays where the caller says the device holds it
+	 * (`holdsIndex`), or, with the downloads on, where the device says so when asked, which only
+	 * such a track waits for; otherwise the first from there that is available does.
 	 */
 	play(
 		tracks: TrackSummary[],
@@ -505,6 +506,25 @@ class Player {
 		context: PlayContext = { type: 'library' },
 		from?: PlayFrom,
 		holdsIndex = false
+	) {
+		if (!holdsIndex && tracks[index]?.availability === 'missing' && downloadsEnabled()) {
+			const takeovers = this.#takeovers;
+			void held(this.libraryId, tracks[index].id).then((copy) => {
+				// The user started or moved playback meanwhile: that stands.
+				if (this.#takeovers === takeovers) this.#start(tracks, index, context, from, copy !== null);
+			});
+			return;
+		}
+		this.#start(tracks, index, context, from, holdsIndex);
+	}
+
+	/** Starts the queue as `play` says, `holdsIndex` now known. */
+	#start(
+		tracks: TrackSummary[],
+		index: number,
+		context: PlayContext,
+		from: PlayFrom | undefined,
+		holdsIndex: boolean
 	) {
 		const at = holdsIndex ? index : firstPlayable(tracks, index);
 		if (at === null) return;
