@@ -89,14 +89,16 @@ all. A person carries them out, and writes down what they see where it differs f
 expected. You need:
 
 - the server running and reachable over HTTPS, such as through a tunnel or a reverse proxy (the
-  browser keeps downloads only on a secure address, or on `localhost`);
+  browser keeps downloads only on a secure address, or on `localhost`; the last group below wants
+  the same server on a plain `http://` address too);
 - a library with a few albums, one of them long (at least ten songs);
 - two accounts on that server.
 
 **Not yet run.** Nobody on the project has had an iPhone, so every check under *The installed app
 on an iPhone* has never been run. Nobody has run the checks under *Safari on a Mac* in real Safari
 either: the automated tests run in the WebKit that Playwright ships, which is not Safari's media
-stack. Whoever first runs a group should say so here.
+stack. *On a plain-HTTP address* has not been run either. Whoever first runs a group should say so
+here.
 
 #### Safari on a Mac
 
@@ -141,9 +143,12 @@ stack. Whoever first runs a group should say so here.
    waiting to download, so it can read "1 of 12" before anything has arrived. Write down whether
    that reads wrongly to you.
 10. **A narrow screen.** Make the window phone-narrow (or use Safari's Responsive Design Mode) and
-    open an album of a library that cannot keep downloads, or whose Download is greyed out for
-    another reason. *Expect:* the reason is shown in full and the buttons in the album's header are
-    all still on the screen.
+    open an album whose Download is unavailable. The easiest way to get one: sign in in a browser
+    that has never held this library (a new profile, or after signing out and clearing the site's
+    data) and open an album at once, before the Account page's Storage section lists the library as
+    "On this device"; Download is then greyed out with "Not available until this library is on this
+    device." beneath it. A larger library gives you longer. *Expect:* the reason is shown in full and
+    the buttons in the album's header are all still on the screen.
 
 #### The installed app on an iPhone
 
@@ -185,8 +190,15 @@ device" before you start.
    first song. *Expect:* after a wait on the first song that is not downloaded, the two downloaded
    songs play in order and the others read "Not on this device". The wait is a few seconds where the
    server's address refuses the connection, and possibly a few minutes on mobile data where nothing
-   answers at all, since only the browser's own connection timeout bounds it. Write down how long
-   the first wait was. Back where the server answers, play again. *Expect:* the other songs play.
+   answers at all, since only the browser's own connection timeout bounds it. This is how it is
+   built, not a fault; write down how long the first wait was. Back where the server answers, play
+   again. *Expect:* the other songs play.
+   Then try a short outage. Back on the home network, with the two songs still downloaded, queue a
+   few songs that are not downloaded and play one. Stop the server for ten seconds or so, while
+   a song that is not downloaded is due to play, then start it again. *Expect, and write down:* the
+   songs that are not downloaded are passed over in that time, perhaps all the way to the end of
+   the queue, because a phone holding any download takes a server that is away for a few seconds
+   as gone. A device with nothing downloaded would wait instead, and play on once the server is back.
 10. **The storage limits are said plainly.** Open the Account page's Downloads section and find
     "Limits of this browser". *Expect:* it says "Songs download only while Jewelcase is open." and,
     where the browser has not agreed to keep the site's storage, "The browser may delete downloads
@@ -195,8 +207,24 @@ device" before you start.
     down whether the downloads are still there.
 11. **The wording of a partly downloaded album.** As in step 9 of the Safari group: write down
     whether "Partly downloaded: 1 of 12 songs" reads wrongly when nothing has arrived yet.
-12. **A narrow screen.** Open an album whose Download is unavailable. *Expect:* the reason is shown
-    in full and the buttons in the header stay on the screen, in portrait and in landscape.
+12. **A narrow screen.** Open an album whose Download is unavailable, got as in step 10 of the
+    Safari group (a fresh sign-in, an album opened before the library is "On this device"). *Expect:*
+    the reason is shown in full and the buttons in the header stay on the screen, in portrait and
+    in landscape.
+
+#### On a plain-HTTP address
+
+Needs no Safari or iPhone: any browser, from another machine than the server's. Open the server by
+its plain `http://` address on the home network (not `localhost`, and not HTTPS), as many installs
+are run. Sign in.
+
+1. **Download says why it is unavailable.** Open an album, a playlist and an artist. *Expect:* on
+   each page the Download button in the header is greyed out, with "Downloads can’t be kept for
+   this library on this device." beneath it, because a browser gives a plain-HTTP page no Web Locks.
+2. **The rest works while the server answers.** Browse, search, play a song and add one to the
+   queue. *Expect:* all of it works as on an HTTPS address, read from the server. What a plain-HTTP
+   address cannot give is anything offline: nothing is kept on the device, so the app does not open
+   with the server stopped, and a change made and not yet sent when the page closes is lost.
 
 ### Plugins
 
@@ -272,8 +300,9 @@ totals, the offline search index's build and memory, recipe reads, catching up 1
 with a pinned 10,000-track playlist (likes, hides and playlist edits, beside the same edits with
 nothing pinned), the start repair, sealing and reading back lyrics and waveforms, working out the
 wanted artwork, and an unpin freeing 50,000 files, with how long each slice of the catch-up, of
-the index build and of the downloads' work holds the worker. It is not part of `pnpm test` and
-takes about 9 minutes unthrottled and 15 throttled. It reads files that an ignored test in the
+the index build and of the downloads' work holds the worker. It is not part of `pnpm test`. It runs
+in Chromium, in Chromium held to a quarter of one CPU as a phone's stand-in (Linux with systemd
+only) and in WebKit, and takes about 9 minutes unthrottled and 15 throttled. It reads files that an ignored test in the
 server crate writes into `target/catalog-scale` (about half an hour): the snapshot as the server
 builds it (`device.db.gz`, its ETag in `sha256`, `device.db` inflated), the library's ID
 (`library`), and gzipped feed pages (`changes/`):
@@ -288,11 +317,15 @@ cd web && pnpm wasm && pnpm exec playwright test catalog-scale
 phase after `import` reads the file it imports, and `status`, the last, leaves it reshaped to
 ordinary albums and artists. `-g "a quarter"` runs only the throttled browser.
 
-The same files feed a native benchmark of the shared queries' costs: tag-filtered pages, counted
-totals, leading pages and recipes from a large tag. It needs only the files above:
+The same files feed two native benchmarks of the shared queries' costs. One covers tag-filtered
+pages, counted totals, leading pages and recipes from a large tag; the other the downloads'
+statements (a reconcile, the next file, a sweep slice, the start repair's reads, the extras and art
+queries and the status and usage reads, each with its median and slowest time). They need only the
+files above and print their times without failing on a slow one:
 
 ```sh
 cargo test --release -p jewelcase-catalog --lib page::bench -- --ignored --nocapture
+cargo test --release -p jewelcase-catalog --lib downloads::bench -- --ignored --nocapture
 ```
 
 
