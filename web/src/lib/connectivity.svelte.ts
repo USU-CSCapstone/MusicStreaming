@@ -99,7 +99,8 @@ export class Connectivity {
 
 	/**
 	 * Records that the player's try of a stream found no server, which counts only while the server
-	 * is `unreachable`. The player records only tries made on a device holding downloads.
+	 * is `unreachable`. The player records a try only on a device holding a complete file (D76), in
+	 * `#stream` of `player.svelte.ts`.
 	 */
 	miss() {
 		if (this.state === 'unreachable') this.#missed++;

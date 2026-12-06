@@ -890,8 +890,8 @@ export class CatalogClient {
 		} else if (message.type === 'changed') {
 			this.#route().announce(message.libraryId, message.kinds);
 		} else if (message.type === 'progress') {
-			const { active, done, total, bytes, paused, checking } = message;
-			this.#route().publishProgress({ active, done, total, bytes, paused, checking });
+			const { active, done, total, bytes, paused, checking, holdsFile } = message;
+			this.#route().publishProgress({ active, done, total, bytes, paused, checking, holdsFile });
 		} else if (message.type === 'rekeyed') {
 			rekeyed();
 		} else if (message.type === 'downloadsLost') {

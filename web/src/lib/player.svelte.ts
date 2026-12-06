@@ -845,7 +845,14 @@ class Player {
 		this.#report();
 
 		if (downloadsEnabled()) void this.#choose(load, loaded, item);
-		else this.#stream(load, loaded, item);
+		else {
+			this.#stream(load, loaded, item);
+			this.#loadWaveform(load, loaded);
+		}
+	}
+
+	/** Loads the waveform of `loaded`, load `load`, unless another track is loaded by the time it arrives. */
+	#loadWaveform(load: number, { track, libraryId }: Loaded) {
 		getWaveform(fetch, libraryId, track.id)
 			.then((w) => {
 				if (load === this.#load && w) this.waveform = decodeWaveform(w);
@@ -876,7 +883,7 @@ class Player {
 				// is passed over as offline (`requirements/playback.md` §8).
 				else if (retries) {
 					if (downloadsEnabled()) {
-						if ((downloads.progress.value?.done ?? 0) > 0) connectivity.miss();
+						if (downloads.progress.value?.holdsFile) connectivity.miss();
 						if (!connectivity.canStream) return this.#skip(item);
 					}
 					this.#report();
@@ -929,10 +936,13 @@ class Player {
 			controlled: !!navigator.serviceWorker?.controller,
 			connectivity
 		});
-		if (where === 'local' && copy)
+		if (where === 'local' && copy) {
 			this.#playLocal({ ...loaded, load, item, ...copy, retried: false });
-		else if (where === 'stream') this.#stream(load, loaded, item);
-		else this.#cannot(item);
+			this.#loadWaveform(load, loaded);
+		} else if (where === 'stream') {
+			this.#stream(load, loaded, item);
+			this.#loadWaveform(load, loaded);
+		} else this.#cannot(item);
 	}
 
 	/** Plays the device's copy `local`; a failure to play it goes to `#localFailed`. */

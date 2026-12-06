@@ -14,7 +14,7 @@ import type { Kind } from './kinds';
  * across versions, so two builds never open the pool together. Raised by one whenever an ask
  * or a message between tabs is added or changes shape.
  */
-export const PROTOCOL = 10;
+export const PROTOCOL = 11;
 
 /**
  * What a tab's player is doing with a stream from the server: `waiting` for it to load or buffer,
@@ -89,7 +89,9 @@ export type Pause = { reason: PauseReason; need?: number; free?: number };
  * ones done of the wanted in all, those this browser cannot play left out, and `bytes`, the
  * plaintext held so far of the file being fetched (not the bytes the downloads hold). `paused`
  * says why nothing is fetched, if that is so. `checking` says the owner is checking what it holds
- * at a start before the queue goes on (D68); no pause is said meanwhile.
+ * at a start before the queue goes on (D68); no pause is said meanwhile. `holdsFile` says whether
+ * the device holds at least one complete file, one kept for the grace after a library change
+ * included, which `done` does not count; absent, it is not known.
  */
 export type Progress = {
 	active: number;
@@ -98,6 +100,7 @@ export type Progress = {
 	bytes: number;
 	paused?: Pause;
 	checking?: boolean;
+	holdsFile?: boolean;
 };
 
 /** What the owner tells every tab of the catalog, and every tab holds. */
