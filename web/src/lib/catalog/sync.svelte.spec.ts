@@ -3085,7 +3085,9 @@ describe('downloads through the library feed', () => {
 		expect([await h.sidecarPages('1'), await h.sidecarPages('2')]).toEqual(before);
 		expect(await h.sidecarWork()).toEqual([]);
 		expect(await h.api.asked('/me/download-key')).toEqual([]);
-		expect(await h.progress()).toEqual([]);
+		// Each start's engine says once, reading no sidecar, that the device holds nothing.
+		const nothing = { active: 0, done: 0, total: 0, bytes: 0, holdsFile: false };
+		expect(await h.progress()).toEqual([nothing, nothing]);
 	});
 
 	it('damaged in its pages, found by a reconcile, is replaced, and the library is caught up without a new download', async () => {

@@ -183,6 +183,22 @@ describe('the download engine', () => {
 		});
 	});
 
+	it('says once, summing no library, that a device with no pin, row or art holds no file', async () => {
+		await started();
+		await until(async () => (await h.progress()).length > 0);
+		expect(await h.progress()).toEqual([
+			{ active: 0, done: 0, total: 0, bytes: 0, holdsFile: false }
+		]);
+		expect((await h.reads()).summaries).toBe(0);
+
+		const { idles } = await h.reads();
+		await h.setBudget(1e9);
+		// The run is over once it has asked: what is left of it ends before the next call is heard.
+		await until(async () => (await h.reads()).idles > idles);
+		expect(await h.progress()).toHaveLength(1);
+		expect((await h.reads()).summaries).toBe(0);
+	});
+
 	it('says the device holds a file though none is wanted, as one kept for the grace after a library change is held', async () => {
 		await started();
 		await h.sql(

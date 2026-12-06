@@ -169,7 +169,10 @@ export class CatalogRouter {
 		this.#post(this.#channel, { type: 'owner' });
 		for (const id of this.#pending.keys()) this.#send(id);
 		return () => {
-			if (this.#handler === handler) this.#handler = null;
+			if (this.#handler !== handler) return;
+			this.#handler = null;
+			// What this end's engine said is not repeated once it owns again: its new engine says.
+			this.#progress = null;
 		};
 	}
 

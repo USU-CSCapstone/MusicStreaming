@@ -80,6 +80,13 @@ const held = (libraryId: string, trackId: string) =>
 	downloads.local(libraryId, trackId).catch(() => null);
 
 /**
+ * As `held`, for a track the server lost, which has no stream to play instead: it waits a while
+ * for an owner not serving yet.
+ */
+const heldLost = (libraryId: string, trackId: string) =>
+	downloads.lostLocal(libraryId, trackId).catch(() => null);
+
+/**
  * Why the device's copy at `url` would not play, from the service worker's answer to a two-byte
  * read of it: the reason it refused, `'healthy'` for the bytes, or null where the answer says
  * nothing about the file.
@@ -284,7 +291,7 @@ class Player {
 				if (open !== this.#opens) return;
 				// One the server lost still plays from a copy the device holds.
 				const kept =
-					track?.availability === 'missing' && (await held(row.libraryId, track.id)) !== null;
+					track?.availability === 'missing' && (await heldLost(row.libraryId, track.id)) !== null;
 				if (open !== this.#opens) return;
 				// A track the user hid since it was queued is passed over as an unavailable one is
 				// (`requirements/conventions.md` §8).
@@ -505,7 +512,7 @@ class Player {
 	) {
 		if (!holdsIndex && tracks[index]?.availability === 'missing') {
 			const takeovers = this.#takeovers;
-			void held(this.libraryId, tracks[index].id).then((copy) => {
+			void heldLost(this.libraryId, tracks[index].id).then((copy) => {
 				// The user started or moved playback meanwhile: that stands.
 				if (this.#takeovers === takeovers) this.#start(tracks, index, context, from, copy !== null);
 			});

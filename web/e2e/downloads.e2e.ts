@@ -12,6 +12,7 @@ import {
 	createPlaylist,
 	createUser,
 	downloadProgress,
+	downloaded,
 	expect,
 	go,
 	login,
@@ -101,12 +102,6 @@ async function track({ server }: Device, title: string, file: string) {
 		source: readFileSync(join(server.home, 'music', file))
 	};
 }
-
-/** Waits until the owner says every wanted file is held whole. */
-const downloaded = (page: Page, total: number) =>
-	expect
-		.poll(() => downloadProgress(page), { timeout: 30_000 })
-		.toMatchObject({ active: 0, done: total, total });
 
 test('an album downloaded with its button is held sealed and plays once the server stops', async ({
 	device

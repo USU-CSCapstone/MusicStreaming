@@ -24,6 +24,8 @@ const fake = vi.hoisted(() => ({
 	info: null as (() => Promise<unknown>) | null,
 	/** The device's copies, as the catalog's owner answers for them. */
 	local: vi.fn<(library: string, track: string) => Promise<{ etag: string } | null>>(),
+	/** Whether an owner serves that has the library on the device, once one does. */
+	waitForDevice: vi.fn<(library: string) => Promise<boolean>>(),
 	repair:
 		vi.fn<(library: string, track: string, etag: string, decode: boolean) => Promise<string>>(),
 	loadKey: vi.fn<(user: string, fetchKey: () => Promise<string>) => Promise<unknown>>(),
@@ -68,6 +70,9 @@ vi.mock('$lib/downloads/downloads.svelte', () => ({
 	pinsGone: () => {},
 	rekeyed: () => {},
 	local: (library: string, track: string) => fake.local(library, track),
+	extras: async () => null,
+	lostLocal: async (library: string, track: string) =>
+		(await fake.waitForDevice(library)) ? fake.local(library, track) : null,
 	repair: (library: string, track: string, etag: string, decode: boolean) =>
 		fake.repair(library, track, etag, decode),
 	streaming: (value: string) => fake.streams.push(value),
@@ -408,6 +413,7 @@ beforeEach(async () => {
 	fake.tracks.clear();
 	fake.info = null;
 	fake.local.mockReset().mockResolvedValue(null);
+	fake.waitForDevice.mockReset().mockResolvedValue(true);
 	fake.repair.mockReset().mockResolvedValue('repaired');
 	fake.loadKey.mockReset().mockResolvedValue({});
 	fake.progress = null;
@@ -2278,11 +2284,64 @@ describe('player with downloads', () => {
 			Promise.resolve(id === '775' ? null : { etag: '"e1"' })
 		);
 		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		play.mockClear();
 		player.play([track('775', 60, 'missing'), track('776', 60)] as never, 0, album);
 		await vi.waitFor(() => expect(play).toHaveBeenCalled());
 
 		expect(player.current?.id).toBe('776');
 		expect(fake.local).toHaveBeenCalledWith('11', '775');
+	});
+
+	describe('while no owner of the catalog serves yet', () => {
+		let serve: () => void;
+		beforeEach(() => {
+			let serving = false;
+			fake.waitForDevice.mockReturnValue(
+				new Promise((resolve) => (serve = () => resolve((serving = true))))
+			);
+			// Online, the device is asked only once an owner serves; before, it says it holds nothing.
+			fake.local.mockImplementation(async () => (serving ? { etag: '"e1"' } : null));
+		});
+
+		it('starts on a first track the server lost from the copy the device holds, once one serves', async () => {
+			fake.tracks.set('786', Promise.resolve(track('786', 60, 'missing')));
+			const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			play.mockClear();
+			player.play([track('786', 60, 'missing'), track('787', 60)] as never, 0, album);
+			await settle();
+			expect(play).not.toHaveBeenCalled();
+
+			serve();
+			await vi.waitFor(() => expect(play).toHaveBeenCalled());
+			expect(player.current?.id).toBe('786');
+			expect(new URL((play.mock.contexts[0] as HTMLAudioElement).src).pathname).toBe(
+				'/local/11/786'
+			);
+		});
+
+		it('streams a track the server has without waiting, and plays on to a lost one’s copy once one serves', async () => {
+			fake.tracks.set('82', Promise.resolve(track('82', 60, 'missing')));
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			play.mockClear();
+			player.play([track('81', 60), track('82', 60, 'missing')] as never, 0, album);
+			await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+			expect(new URL((play.mock.contexts[0] as HTMLAudioElement).src).pathname).not.toMatch(
+				/^\/local\//
+			);
+			expect(fake.waitForDevice).not.toHaveBeenCalled();
+
+			player.next();
+			await settle();
+			expect(player.current?.id).toBe('81');
+			serve();
+			await vi.waitFor(() => expect(player.current?.id).toBe('82'));
+			await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+			expect(new URL((play.mock.contexts[1] as HTMLAudioElement).src).pathname).toBe(
+				'/local/11/82'
+			);
+			expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+		});
 	});
 
 	it('starts a first track the server has at once, without waiting for the device', () => {
