@@ -1847,7 +1847,7 @@ describe('the downloads asks', () => {
 		flushSync();
 		expect([device, seen]).toEqual([1, [null]]);
 
-		const progress = { active: 2, done: 5, total: 9, bytes: 1234 };
+		const progress = { active: 2, done: 5, total: 9, bytes: 1234, checking: true };
 		first.workers[0].say({ type: 'progress', ...progress });
 		await vi.waitFor(() => expect(second.client.progress).toEqual(progress));
 		expect(first.client.progress).toEqual(progress);
