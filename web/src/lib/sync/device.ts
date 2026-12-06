@@ -11,9 +11,9 @@ export type Device = {
 	/**
 	 * Makes those of `local`'s writes the device has not made, for `user`; settles once done, or
 	 * once the device found it cannot, as where the library is not on it. With `answered`, the
-	 * server answered the mutation that made them, as it leaves the log: the device makes none, and
-	 * keeps making those it holds again through every rebase until the account feed brings them, so
-	 * nothing answered vanishes while no feed comes.
+	 * server answered the mutation that made them, which leaves the log once this settles: the
+	 * device makes none, and keeps making those it holds again through every rebase until the
+	 * account feed brings them, so nothing answered vanishes while no feed comes.
 	 */
 	apply(user: string, local: Local, answered?: boolean): Promise<void>;
 	/**

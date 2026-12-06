@@ -64,6 +64,13 @@ const SIGN_OUT_TRIES = 3;
 const SIGN_OUT_MS = 3000;
 /** How long the owner waits for its worker to open the files before giving the lock up. */
 const START_MS = 20_000;
+
+/**
+ * How long the sender waits for the owner to hear that the server answered a write, before the
+ * write leaves the log regardless: less than a log-out waits for the log to empty, so a write the
+ * server has is not counted as unsent while the owner is busy.
+ */
+const ANSWERED_MS = 2000;
 /** How long an online read waits for the device before the server answers it instead. */
 const DEVICE_MS = 1500;
 /**
@@ -407,13 +414,14 @@ export class CatalogClient {
 	 * is not on the device as the owner last said, or no owner for `user` is serving: the owner that
 	 * holds it next makes them from the log as it starts or downloads it. With `answered`, the
 	 * server has answered the mutation: those the file holds are kept through rebases until the
-	 * account feed brings them, and none is made. Never rejects.
+	 * account feed brings them, and none is made; an owner too busy to say so in `ANSWERED_MS` is
+	 * not waited for longer, and still hears. Never rejects.
 	 */
 	async mutate(user: string, { library, calls }: Local, answered = false) {
 		if (!available() || user !== this.#user || !this.#current()?.libraries[library]?.onDevice)
 			return;
 		await this.#route()
-			.ask({ type: 'mutate', library, calls, answered, user })
+			.ask({ type: 'mutate', library, calls, answered, user }, answered ? ANSWERED_MS : undefined)
 			.catch((error) => console.error(error));
 	}
 

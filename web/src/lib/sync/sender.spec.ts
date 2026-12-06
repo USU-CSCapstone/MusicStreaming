@@ -459,6 +459,39 @@ describe('the device', () => {
 		expect(device.answered).toHaveLength(1);
 	});
 
+	it('hears a change was answered before the change leaves the log', async () => {
+		// A device slow to hear, so a removal that did not wait for it would be written first.
+		const order: string[] = [];
+		const quick = env;
+		env = {
+			...quick,
+			open(user) {
+				const port = quick.open(user);
+				return {
+					...port,
+					remove: async (store, key, rev) => {
+						await port.remove(store, key, rev);
+						order.push(`removed ${key}`);
+					}
+				};
+			}
+		};
+		const sender = open();
+		device.device.apply = async (_user, _local, answered) => {
+			if (!answered) return;
+			await new Promise((done) => setTimeout(done, 20));
+			order.push('answered');
+		};
+		const queued = sender.enqueue('mark', mark('5', { hidden: true }))!;
+		expect(await sender.settled(queued.key)).toBe('sent');
+		expect(order).toEqual(['answered', `removed ${queued.key}`]);
+		// And `idle` waits for both.
+		const next = sender.enqueue('mark', mark('6', { hidden: true }))!;
+		await sender.idle();
+		expect(order.slice(2)).toEqual(['answered', `removed ${next.key}`]);
+		expect(await sender.pending()).toBe(0);
+	});
+
 	it('is asked to take back a refused change and those made on it, and only after', async () => {
 		const show = vi.spyOn(toaster, 'show');
 		api.next.push(() => ({
