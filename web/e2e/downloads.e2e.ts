@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { artPath } from '../src/lib/downloads/art';
 import { path } from '../src/lib/downloads/files';
-import type { Server } from './server';
+import type { Seen, Server } from './server';
 import {
 	ask,
 	createPlaylist,
@@ -18,7 +18,6 @@ import {
 	login,
 	onDevice,
 	opfsFile,
-	proxyAudio,
 	test,
 	type Device
 } from './test';
@@ -29,6 +28,19 @@ import {
 // controls streams instead and keeps them. The art of what is downloaded shows once the server
 // stops, though the pages never showed it before. A download is a standing instruction: a
 // playlist's, Liked Songs' and an album's follow what they hold, online or offline.
+//
+// The devices' server is watched: the browser talks to a pass-through that counts and holds its
+// requests, because Playwright's WebKit routes do not see a worker's. A count first shows the same
+// filter above zero, so one that sees nothing fails.
+test.use({ watched: true });
+
+/** The requests for a track's audio. */
+const audio = ({ url }: Seen) => /\/tracks\/[^/?]+\/audio(\?|$)/.test(url);
+/** The requests for lyrics and waveforms, one or many tracks at a time. */
+const extras = ({ url }: Seen) =>
+	/\/track-extras\?|\/tracks\/[^/?]+\/(lyrics|waveform)(\?|$)/.test(url);
+/** The requests for an image. */
+const images = ({ url }: Seen) => /\/images\/[^/?]+/.test(url);
 
 /** Notes, in every page of `context`, the audio element that last played and where it played from. */
 const watchAudio = (context: BrowserContext) =>
@@ -164,25 +176,22 @@ async function analyzed(server: Server, title: string) {
 		.not.toBeNull();
 }
 
-test('a reload part-way through a file goes on from the bytes held', async ({
-	device,
-	browserName
-}) => {
-	test.skip(
-		browserName === 'webkit',
-		'In Playwright’s WebKit the held answer’s first bytes never reach the download, so no file is left part-way. Manual check: start downloading an album, reload while a track is part-way, and see the download go on with the bytes it had rather than start that track again.'
-	);
-	const { page, context, server } = device;
-	const requests = await proxyAudio(context, server.url, 4096);
+test('a reload part-way through a file goes on from the bytes held', async ({ device }) => {
+	trace(device);
+	const { page, server } = device;
+	// More than 4096 bytes, in case an engine hands the reader nothing until a larger first part is
+	// in; the file (about 14 KB) still has bytes left after it.
+	const first = 8192;
+	server.hold(audio, first);
 	await download(device, server.ids.albums.Hearth);
-	await expect.poll(async () => (await downloadProgress(page))?.bytes).toBe(4096);
+	await expect.poll(async () => (await downloadProgress(page))?.bytes).toBe(first);
 
 	await page.reload();
 	await downloaded(page, 1);
 	const { source } = await track(device, 'Kindling', 'Birch Hollow/Hearth/Kindling.flac');
-	expect(requests).toEqual([
-		{ range: null, served: 4096 },
-		{ range: 'bytes=4096-', served: source.length - 4096 }
+	expect(server.seen.filter(audio).map(({ range, served }) => ({ range, served }))).toEqual([
+		{ range: null, served: first },
+		{ range: `bytes=${first}-`, served: source.length - first }
 	]);
 });
 
@@ -417,22 +426,12 @@ const audioFiles = (page: Page) =>
 		return found.sort();
 	});
 
-/** Counts the audio requests of `context` from now on. */
-async function countAudio(context: BrowserContext) {
-	const asked = { count: 0 };
-	await context.route('**/tracks/*/audio?*', (route) => {
-		asked.count++;
-		return route.continue();
-	});
-	return asked;
-}
-
 test('a song added to a downloaded playlist is downloaded, and one removed is freed once the server has the removal', async ({
-	device,
-	browserName
+	device
 }) => {
 	test.setTimeout(120_000);
-	const { page, context, server } = device;
+	trace(device);
+	const { page, server } = device;
 	const mix = await createPlaylist(server, 'Kept Mix', ['Kindling']);
 	await pin(device, 'playlist', mix);
 	await downloaded(page, 1);
@@ -445,28 +444,23 @@ test('a song added to a downloaded playlist is downloaded, and one removed is fr
 	expect(await opfsFile(page, names)).not.toBeNull();
 
 	// The removal's request waits, so the device has made it and the server has not answered.
-	// WebKit's routes do not see a worker's requests, so there the server stops instead.
-	let release = () => {};
-	const held = new Promise<void>((resolve) => (release = resolve));
-	if (browserName === 'webkit') await halt(device);
-	else
-		await context.route(`**/playlists/${mix}`, async (route) => {
-			if (route.request().method() === 'PATCH') await held;
-			return route.continue();
-		});
+	const patch = ({ method, url }: Seen) =>
+		method === 'PATCH' && url.split('?')[0].endsWith(`/playlists/${mix}`);
+	const patched = server.requests(patch);
+	const release = server.hold(patch);
 	await go(page, `/playlists/${mix}`);
 	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 	await page
 		.getByRole('toolbar', { name: 'Selected songs' })
 		.getByRole('button', { name: 'Remove' })
 		.click();
+	await expect.poll(() => server.requests(patch)).toBe(patched + 1);
 	await expect.poll(() => downloadProgress(page)).toMatchObject({ done: 1, total: 1 });
 	// Time for a deletion pass, which must not take the file yet.
 	await page.waitForTimeout(1000);
 	expect(await opfsFile(page, names)).not.toBeNull();
 
-	if (browserName === 'webkit') await server.restart();
-	else release();
+	release();
 	await expect.poll(() => opfsFile(page, names), { timeout: 30_000 }).toBeNull();
 	const items = await server.api(`/libraries/${server.ids.library}/playlists/${mix}/items`);
 	expect(items.items.map((item: { track: { title: string } }) => item.track.title)).toEqual([
@@ -505,20 +499,17 @@ test('with Liked Songs downloaded, a song liked offline is wanted before the ser
 });
 
 test('a downloaded playlist deleted and undone keeps its pin and every file, and nothing is downloaded again', async ({
-	device,
-	browserName
+	device
 }) => {
 	test.setTimeout(120_000);
-	const { page, context, server } = device;
+	trace(device);
+	const { page, server } = device;
 	const mix = await createPlaylist(server, 'Kept Mix', ['Kindling', 'Signal Part 1']);
-	const asked = await countAudio(context);
-	// WebKit's routes do not see a worker's requests, so only the others count them.
-	const counted = browserName !== 'webkit';
 	await pin(device, 'playlist', mix);
 	await downloaded(page, 2);
 	const files = await audioFiles(page);
 	expect(files).toHaveLength(2);
-	if (counted) expect(asked.count).toBe(2);
+	expect(server.requests(audio)).toBe(2);
 
 	await go(page, `/playlists/${mix}`);
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
@@ -534,7 +525,7 @@ test('a downloaded playlist deleted and undone keeps its pin and every file, and
 	);
 	expect(summary).toMatchObject({ wanted: 2, wantedDone: 2 });
 	expect(await audioFiles(page)).toEqual(files);
-	if (counted) expect(asked.count).toBe(2);
+	expect(server.requests(audio)).toBe(2);
 	expect((await server.api(`/libraries/${server.ids.library}/playlists/${mix}`)).id).toBe(mix);
 });
 
@@ -629,7 +620,7 @@ let traced: (() => Promise<string[]>) | null = null;
  * a local track (with its reason) and every `401`; at the end, the audio element's state, the key
  * records and what local storage holds. Printed only if the test fails, by the `afterEach` below.
  */
-function trace({ context }: Device) {
+function trace({ context, server }: Device) {
 	const start = Date.now();
 	const lines: string[] = [];
 	const note = (line: string) => lines.push(`${String(Date.now() - start).padStart(6)} ${line}`);
@@ -657,6 +648,11 @@ function trace({ context }: Device) {
 			note(`failed ${request.url()} ${request.failure()?.errorText}`);
 	});
 	traced = async () => {
+		// What the pass-through saw, in the order it saw it, but for the app's own files.
+		for (const { method, url, range, served } of server.seen) {
+			if (!url.startsWith('/_app/'))
+				note(`seen ${method} ${url} range=${range ?? '-'} served=${served}`);
+		}
 		const page = context.pages().at(-1);
 		if (!page) return lines;
 		const audio = await page
@@ -675,6 +671,7 @@ function trace({ context }: Device) {
 			})
 			.catch(String);
 		note(`audio ${JSON.stringify(audio)}`);
+		note(`progress ${JSON.stringify(await downloadProgress(page).catch(String))}`);
 		note(`keys ${JSON.stringify(await keyUsers(page).catch(String))}`);
 		const stored = await page
 			.evaluate(() =>
@@ -696,27 +693,6 @@ test.afterEach(async ({ browserName }, testInfo) => {
 /** The bytes of `text` as UTF-8. */
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
-/** Counts the requests of `context` for lyrics and waveforms from now on, one or many tracks at a time. */
-async function countExtras(context: BrowserContext) {
-	const asked = { count: 0 };
-	for (const pattern of ['**/track-extras?*', '**/tracks/*/lyrics', '**/tracks/*/waveform'])
-		await context.route(pattern, (route) => {
-			asked.count++;
-			return route.continue();
-		});
-	return asked;
-}
-
-/** Counts the image requests of `context` from now on. */
-async function countImages(context: BrowserContext) {
-	const asked = { count: 0 };
-	await context.route('**/images/*', (route) => {
-		asked.count++;
-		return route.continue();
-	});
-	return asked;
-}
-
 /** The server's ends of a session that keep the device's downloads, by how the test makes them. */
 const ENDS = {
 	'a password change on another device': async (
@@ -724,7 +700,7 @@ const ENDS = {
 		user: { id: string; username: string; password: string },
 		password: string
 	) => {
-		const session = await fetch(`${server.url}/api/v1/auth/login`, {
+		const session = await fetch(`${server.direct}/api/v1/auth/login`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
@@ -734,7 +710,7 @@ const ENDS = {
 			})
 		});
 		const { token } = (await session.json()) as { token: string };
-		const changed = await fetch(`${server.url}/api/v1/me/password`, {
+		const changed = await fetch(`${server.direct}/api/v1/me/password`, {
 			method: 'PUT',
 			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
 			body: JSON.stringify({ currentPassword: user.password, newPassword: password })
@@ -750,7 +726,7 @@ const ENDS = {
 			method: 'POST',
 			body: { password: server.password }
 		});
-		const redeemed = await fetch(`${server.url}/api/v1/auth/password-resets/redeem`, {
+		const redeemed = await fetch(`${server.direct}/api/v1/auth/password-resets/redeem`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ code, password })
@@ -761,8 +737,7 @@ const ENDS = {
 
 for (const [end, signOut] of Object.entries(ENDS)) {
 	test(`after ${end}, the device keeps its downloads sealed with no key, and the account signed in again plays them and shows their cover, lyrics and waveform with no request for any`, async ({
-		device,
-		browserName
+		device
 	}) => {
 		test.setTimeout(180_000);
 		trace(device);
@@ -810,9 +785,12 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		expect(await keyUsers(page)).toEqual([]);
 
 		// The same account signs in again, as the same device.
-		const audio = await countAudio(context);
-		const extras = await countExtras(context);
-		const images = await countImages(context);
+		const held = {
+			audio: server.requests(audio),
+			extras: server.requests(extras),
+			images: server.requests(images)
+		};
+		for (const count of Object.values(held)) expect(count).toBeGreaterThan(0);
 		await logIn(page, user.username, password);
 		await expect(page).not.toHaveURL(/\/login(\?|$)/);
 		await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
@@ -835,12 +813,11 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		const panel = page.getByRole('complementary', { name: 'Lyrics' });
 		await expect(panel.getByRole('button', { name: 'First line of the song' })).toBeVisible();
 		await expect(player.getByRole('slider', { name: 'Seek' }).locator('svg')).toBeVisible();
-		// WebKit's routes miss the downloads' requests, so only the other browsers count them.
-		if (browserName !== 'webkit') {
-			expect(audio.count).toBe(0);
-			expect(extras.count).toBe(0);
-			expect(images.count).toBe(0);
-		}
+		expect({
+			audio: server.requests(audio),
+			extras: server.requests(extras),
+			images: server.requests(images)
+		}).toEqual(held);
 	});
 }
 
@@ -850,8 +827,7 @@ const setStatus = (server: Server, user: { id: string }, status: 'suspended' | '
 
 for (const open of [true, false]) {
 	test(`a suspension ${open ? 'heard by the open app' : 'first met by a request, the app closed when it came,'} keeps the downloads, and the restored account plays them without downloading them again`, async ({
-		device,
-		browserName
+		device
 	}) => {
 		test.setTimeout(120_000);
 		trace(device);
@@ -880,14 +856,14 @@ for (const open of [true, false]) {
 		expect(await keyUsers(page)).toEqual([]);
 
 		await setStatus(server, user, 'active');
-		const audio = await countAudio(context);
+		const downloads = server.requests(audio);
+		expect(downloads).toBeGreaterThan(0);
 		await logIn(page, user.username, user.password);
 		await expect(page).not.toHaveURL(/\/login(\?|$)/);
 		await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 		await go(page, `/albums/${server.ids.albums.Hearth}`);
 		await plays(page, /\/local\//);
-		// WebKit's routes miss the downloads' requests, so only the other browsers count them.
-		if (browserName !== 'webkit') expect(audio.count).toBe(0);
+		expect(server.requests(audio)).toBe(downloads);
 		expect(await audioFiles(page)).toEqual(files);
 	});
 }
@@ -974,8 +950,7 @@ async function resetLink(server: Server, account: { id: string }) {
 }
 
 test('a reset link opened on the device signed in as its own account is redeemed there and keeps the downloads, and another account’s link asks for a sign-out', async ({
-	device,
-	browserName
+	device
 }) => {
 	test.setTimeout(120_000);
 	trace(device);
@@ -1003,14 +978,14 @@ test('a reset link opened on the device signed in as its own account is redeemed
 	expect(await audioFiles(page)).toEqual(files);
 	expect(await keyUsers(page)).toEqual([]);
 
-	const audio = await countAudio(context);
+	const downloads = server.requests(audio);
+	expect(downloads).toBeGreaterThan(0);
 	await logIn(page, user.username, password);
 	await expect(page).not.toHaveURL(/\/login(\?|$)/);
 	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 	await go(page, `/albums/${server.ids.albums.Hearth}`);
 	await plays(page, /\/local\//);
-	// WebKit's routes miss the downloads' requests, so only the other browsers count them.
-	if (browserName !== 'webkit') expect(audio.count).toBe(0);
+	expect(server.requests(audio)).toBe(downloads);
 });
 
 /**
@@ -1040,7 +1015,7 @@ async function secondLibrary(server: Server) {
 		db.close();
 	}
 	await server.restart();
-	const session = await fetch(`${server.url}/api/v1/auth/login`, {
+	const session = await fetch(`${server.direct}/api/v1/auth/login`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1055,7 +1030,7 @@ async function secondLibrary(server: Server) {
 	await expect
 		.poll(
 			async () => {
-				const res = await fetch(`${server.url}/api/v1/libraries/${id}/catalog`, {
+				const res = await fetch(`${server.direct}/api/v1/libraries/${id}/catalog`, {
 					headers: { Authorization: `Bearer ${token}` }
 				});
 				await res.body?.cancel();

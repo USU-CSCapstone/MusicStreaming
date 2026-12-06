@@ -3,8 +3,6 @@
 
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer, request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type BrowserContext, type Page, test as base } from '@playwright/test';
 import { PROTOCOL, type Progress } from '../src/lib/catalog/protocol';
@@ -162,57 +160,6 @@ export const opfsFile = async (page: Page, names: string[]) => {
 	return bytes && Buffer.from(bytes);
 };
 
-/** An audio request the server answered, with the `Range` it asked for and the body bytes it got. */
-export type AudioRequest = { range: string | null; served: number };
-
-/**
- * Sends the audio requests of `context`, signed in to `server`, there through a proxy, which
- * records each one; the first answer stops after `hold` bytes of its body, sent once the engine's
- * progress can tell of them, and never ends, as a network that stalls. Closed with the context.
- */
-export async function proxyAudio(context: BrowserContext, server: string, hold = Infinity) {
-	const requests: AudioRequest[] = [];
-	// Firefox sends a request routed to another origin as a cross-origin one: without the session's
-	// cookie, and reading only the headers the answer allows it to.
-	const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ');
-	const proxy = createServer((incoming, outgoing) => {
-		const seen: AudioRequest = { range: incoming.headers.range ?? null, served: 0 };
-		const held = requests.push(seen) === 1 ? hold : Infinity;
-		const headers = { ...incoming.headers, cookie: incoming.headers.cookie ?? cookie };
-		request(`${server}${incoming.url}`, { headers }, (answer) => {
-			outgoing.writeHead(answer.statusCode!, {
-				...answer.headers,
-				'access-control-allow-origin': incoming.headers.origin ?? '*',
-				'access-control-allow-credentials': 'true',
-				'access-control-expose-headers': Object.keys(answer.headers).join(', ')
-			});
-			if (held === Infinity) {
-				answer.on('data', (chunk: Buffer) => (seen.served += chunk.length));
-				answer.pipe(outgoing);
-				return;
-			}
-			const chunks: Buffer[] = [];
-			answer.on('data', (chunk: Buffer) => chunks.push(chunk));
-			// The engine tells its progress at most every 250 ms after the file begins.
-			answer.on('end', () =>
-				setTimeout(() => {
-					const body = Buffer.concat(chunks).subarray(0, held);
-					seen.served = body.length;
-					outgoing.write(body);
-				}, 500)
-			);
-		}).end();
-	});
-	await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-	const { port } = proxy.address() as AddressInfo;
-	context.on('close', () => (proxy.closeAllConnections(), proxy.close()));
-	await context.route('**/tracks/*/audio?*', (route) => {
-		const { pathname, search } = new URL(route.request().url());
-		return route.continue({ url: `http://127.0.0.1:${port}${pathname}${search}` });
-	});
-	return requests;
-}
-
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
 export const go = (page: Page, path: string) =>
 	page.evaluate((path) => {
@@ -238,8 +185,16 @@ export const test = base.extend<
 		cleanAccount: void;
 		/** Whether the page starts logged in; `test.use({ loggedIn: false })` for the login tests. */
 		loggedIn: boolean;
-		/** Starts a server of its own that is not set up, with or without music; stopped after the test. */
-		freshServer: (options?: { music?: boolean }) => Promise<Launched>;
+		/**
+		 * Whether a `device`'s server is watched (`Server.requests`, `hold`): its origin is then a
+		 * pass-through, so the count sees what a worker asks for too; `test.use({ watched: true })`.
+		 */
+		watched: boolean;
+		/**
+		 * Starts a server of its own that is not set up, with or without music; stopped after the test.
+		 * A `watched` one answers through a pass-through that counts and holds the browser's requests.
+		 */
+		freshServer: (options?: { music?: boolean; watched?: boolean }) => Promise<Launched>;
 		/**
 		 * A device on a server of its own, set up with the generated music, so a spec may stop and
 		 * restart the server, or change its library, without touching the shared one. Stopped after
@@ -330,13 +285,14 @@ export const test = base.extend<
 		{ auto: true }
 	],
 	loggedIn: [true, { option: true }],
+	watched: [false, { option: true }],
 	// eslint-disable-next-line no-empty-pattern -- Playwright reads fixtures from this pattern
 	freshServer: async ({}, use) => {
 		// Kept from the moment they start launching, so a test that fails mid-launch still stops them.
 		const launching: Promise<Launched>[] = [];
 		try {
 			await use((options) => {
-				const pending = launch(options?.music);
+				const pending = launch(options?.music, options?.watched);
 				launching.push(pending);
 				return pending;
 			});
@@ -345,8 +301,11 @@ export const test = base.extend<
 			await Promise.all(settled.map((r) => r.status === 'fulfilled' && r.value.stop()));
 		}
 	},
-	device: async ({ browser, browserName, playwright, freshServer, deviceScaleFactor }, use) => {
-		const server = await populate(await freshServer());
+	device: async (
+		{ browser, browserName, playwright, freshServer, deviceScaleFactor, watched },
+		use
+	) => {
+		const server = await populate(await freshServer({ watched }));
 		const options = { baseURL: server.url, serviceWorkers: 'allow', deviceScaleFactor } as const;
 		// WebKit's ordinary contexts keep nothing on disk, so they have no OPFS: it gets a profile.
 		const profile =
