@@ -3,10 +3,10 @@
 // one's, so it starts over as whoever the cookie says (`design/web.md`, "Device data belongs to
 // one account").
 
-import { owner, ownedByAnother } from '$lib/last-known';
+import { mayActFor, owner, ownedByAnother } from '$lib/last-known';
 
 /**
- * Calls `reload` when the device's owner becomes another account than `account()` gives, checked
+ * Calls `again` when the device's owner becomes another account than `account()` gives, checked
  * when the owner key changes, when the page comes back from the back/forward cache or becomes
  * visible, and when a frozen tab resumes. At the start only for a page whose load `claimed` the
  * device: it was the page's own then, so another's by now is a sign-in that came before anything
@@ -17,17 +17,17 @@ import { owner, ownedByAnother } from '$lib/last-known';
 export function reloadWhenStale(
 	account: () => string | undefined,
 	claimed: boolean,
-	reload: () => void
+	again = reload
 ) {
 	let seen = owner();
 	const mine = account();
-	if (claimed && mine && ownedByAnother(mine)) reload();
+	if (claimed && mine && seen !== null && seen !== mine) again();
 	const check = () => {
 		const now = owner();
 		const changed = now !== seen;
 		seen = now;
 		const me = account();
-		if (changed && me && ownedByAnother(me)) reload();
+		if (changed && me && ownedByAnother(me)) again();
 	};
 	const onPageshow = (e: PageTransitionEvent) => e.persisted && check();
 	const onVisibility = () => document.visibilityState === 'visible' && check();
@@ -44,13 +44,16 @@ export function reloadWhenStale(
 }
 
 /** Loads the page again, as whoever the cookie says. */
-export function reload() {
+function reload() {
 	location.reload();
 }
 
-/** Calls `again` and answers true when another account than `user` owns the device. */
+/**
+ * Calls `again` and answers true when the page may not act for `user` (`mayActFor`): another
+ * account owns the device, or a wipe has taken it from `user`.
+ */
 export function reloadIfStale(user: string, again = reload) {
-	const stale = ownedByAnother(user);
+	const stale = !mayActFor(user);
 	if (stale) again();
 	return stale;
 }

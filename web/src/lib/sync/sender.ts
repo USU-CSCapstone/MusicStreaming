@@ -549,20 +549,18 @@ export class Sender {
 
 	/**
 	 * Whether anything may be sent: a log is open, no 401 has stopped it, the device is online and
-	 * no other account owns it, whose cookie would carry this log into its account.
+	 * the page may act for the log's account (`mayActFor`), so no other account's cookie carries
+	 * the log into that account.
 	 */
-	#canSend() {
+	get canSend() {
 		return (
-			!!this.#user &&
-			!this.#halted &&
-			!connectivity.blocked &&
-			!this.#env.ownedByAnother(this.#user)
+			!!this.#user && !this.#halted && !connectivity.blocked && this.#env.mayActFor(this.#user)
 		);
 	}
 
 	/** Starts a drain, or has the one under way look again. */
 	#kick() {
-		if (!this.#canSend()) return;
+		if (!this.canSend) return;
 		if (this.#drainer) {
 			if (this.#looping) this.#wake?.();
 			else this.#again = true;
@@ -584,7 +582,7 @@ export class Sender {
 	 */
 	#schedule() {
 		clearTimeout(this.#timer);
-		if (!this.#canSend()) return;
+		if (!this.canSend) return;
 		const now = Date.now();
 		const retry = this.#retryLock > 0;
 		let at = retry ? now + this.#retryLock : Infinity;
@@ -603,7 +601,7 @@ export class Sender {
 		this.#looping = true;
 		const busy = new Map<string, Promise<void>>();
 		for (;;) {
-			if (this.#canSend()) {
+			if (this.canSend) {
 				// One at a time: a second would find the lock held, and in replacing the first here would
 				// end the loop before what the first claims is sent.
 				if (this.#adoptDue && !busy.has('adopt')) {
@@ -749,7 +747,7 @@ export class Sender {
 			const due = (this.#scopes.get(scope) ?? [])
 				.filter((entry) => entry.due <= now && !entry.busy)
 				.slice(0, batch.size);
-			if (due.length === 0 || !this.#canSend()) return;
+			if (due.length === 0 || !this.canSend) return;
 			await this.#sendBatch(scope, due, batch);
 		}
 	}

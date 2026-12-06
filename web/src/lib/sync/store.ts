@@ -10,7 +10,7 @@
 // version 2 moves the records of the old lanes (`plays`, `marks`, `playlists`) into the log, and
 // makes what it set aside mutations set aside (`migrate.ts`).
 
-import { ownedByAnother } from '$lib/last-known';
+import { mayActFor, owner } from '$lib/last-known';
 import { type Lanes, migrate, setAsideOf } from './migrate';
 
 /** The stores of a user's database. */
@@ -62,13 +62,13 @@ export type TryLock = <T>(
 ) => Promise<{ ran: true; value: T } | { ran: false }>;
 
 /**
- * What the sender and the queue worker run on. `ownedByAnother` says whether another account than
- * `user` owns the device; an environment with no device has no owner.
+ * What the sender and the queue worker run on. `mayActFor` says whether a log of `user` may be sent
+ * from this page (`last-known.ts`); an environment with no device always may.
  */
 export type Env = {
 	open(user: string): Port;
 	tryLock: TryLock;
-	ownedByAnother(user: string): boolean;
+	mayActFor(user: string): boolean;
 };
 
 /**
@@ -120,7 +120,7 @@ export function memoryEnv(): Env {
 				close() {}
 			};
 		},
-		ownedByAnother: () => false,
+		mayActFor: () => true,
 		async tryLock(name, run) {
 			if (held.has(name)) return { ran: false };
 			held.add(name);
@@ -144,9 +144,12 @@ const available = () =>
  * none, or where nothing may be `kept`, as on a device not claimed for the account.
  */
 export function browserEnv(kept = true): Env {
-	if (!kept || !available()) return { ...fallback, ownedByAnother };
+	// A device not claimed has had no owner this page could have seen leave, so its log is held
+	// back only once another account owns the device.
+	if (!kept) return { ...fallback, mayActFor: (user) => [null, user].includes(owner()) };
+	if (!available()) return { ...fallback, mayActFor };
 	return {
-		ownedByAnother,
+		mayActFor,
 		open: (user) => new IdbPort(user),
 		tryLock: (name, run) =>
 			navigator.locks.request(name, { ifAvailable: true }, async (lock) =>

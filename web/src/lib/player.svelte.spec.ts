@@ -9,7 +9,7 @@ import type {
 import type { FromWorker, RowSection, StartRequest, ToWorker } from '$lib/queue/protocol';
 import { ApiError } from '$lib/api/root';
 import { connectivity } from '$lib/connectivity.svelte';
-import { claim } from '$lib/last-known';
+import { claim, mayActFor } from '$lib/last-known';
 import { REASON_HEADER } from '$lib/downloads/local';
 import { marks } from '$lib/marks.svelte';
 import { sender } from '$lib/sync/sender';
@@ -43,6 +43,8 @@ const fake = vi.hoisted(() => ({
 		result: unknown;
 	}[],
 	plays: [] as PlayReport[],
+	/** The plays sent by a request that outlives the page. */
+	keptAlive: [] as PlayReport[],
 	realtime: {
 		deviceId: '1',
 		connected: true,
@@ -81,7 +83,10 @@ vi.mock('$lib/api/client', async (actual) => ({
 	getTrack: (_: unknown, _library: string, id: string) =>
 		fake.tracks.get(id) ?? Promise.resolve(track(id, 60)),
 	getWaveform: async () => null,
-	recordPlays: async (_: unknown, plays: PlayReport[]) => void fake.plays.push(...plays),
+	recordPlays: async (_: unknown, plays: PlayReport[], keepalive?: boolean) => {
+		fake.plays.push(...plays);
+		if (keepalive) fake.keptAlive.push(...plays);
+	},
 	getPlaybackInfo: () => fake.info?.() ?? new Promise(() => {})
 }));
 
@@ -389,7 +394,7 @@ beforeEach(async () => {
 	queueWorker.playingManual = false;
 	queueWorker.release();
 	fake.sent.length = 0;
-	fake.plays.length = 0;
+	fake.plays.length = fake.keptAlive.length = 0;
 	fake.offline = false;
 	fake.tracks.clear();
 	fake.info = null;
@@ -728,6 +733,43 @@ describe('player', () => {
 			await sender.idle();
 			expect(fake.plays.filter((p) => p.trackId === '61').map((p) => p.origin)).toEqual(['manual']);
 			play.mockRestore();
+		});
+	});
+
+	describe('closing the page with a play under way', () => {
+		/** The page's log, of an account of its own, on the device's own predicate. */
+		const user = `spec-${crypto.randomUUID()}`;
+		beforeEach(() => {
+			sender.stop();
+			claim(user);
+			sender.start(user, { env: { ...memoryEnv(), mayActFor } });
+		});
+		afterEach(() => localStorage.removeItem('jewelcase-owner'));
+
+		/** Plays a track until its play is reported, then closes the page. */
+		async function closeWhilePlaying(id: string) {
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			player.play([track(id, 60)], 0);
+			await vi.waitFor(() => expect(play).toHaveBeenCalled());
+			(play.mock.contexts[0] as HTMLAudioElement).dispatchEvent(new Event('playing'));
+			await sender.idle();
+			play.mockRestore();
+			return () => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+		}
+
+		it('sends its last report by a request that outlives the page', async () => {
+			const close = await closeWhilePlaying('65');
+			close();
+			expect(fake.keptAlive.map((p) => [p.trackId, p.end])).toEqual([['65', 'stopped']]);
+		});
+
+		it('sends nothing once a wipe has taken the device from the account', async () => {
+			const close = await closeWhilePlaying('66');
+			// Another tab's sign-in has begun its wipe: the cookie may be another account's already.
+			localStorage.removeItem('jewelcase-owner');
+			close();
+			expect(fake.keptAlive).toEqual([]);
 		});
 	});
 

@@ -74,28 +74,48 @@ function write(key: string, value: unknown) {
 	}
 }
 
+/**
+ * The accounts this page has seen own the device, by reading the owner or claiming the device. One
+ * of them gone with no owner since is a wipe under way, which another account's sign-in may have
+ * begun.
+ */
+const seen = new Set<string>();
+
 /** The ID of the account whose data this device holds, or null. */
 export function owner(): string | null {
 	try {
-		return localStorage.getItem(OWNER);
+		const now = localStorage.getItem(OWNER);
+		if (now !== null) seen.add(now);
+		return now;
 	} catch {
 		return null;
 	}
 }
 
 /**
- * Whether another account than `user` owns the device: a page or sender of `user` is then stale.
- * No owner, or storage that cannot be read, is no one else's.
+ * Whether another account than `user` owns the device, which a page of `user` reloads for. No
+ * owner, or storage that cannot be read, is no one else's.
  */
 export function ownedByAnother(user: string): boolean {
 	const now = owner();
 	return now !== null && now !== user;
 }
 
+/**
+ * Whether a page may act for `user`, sending its log or logging it out, which the browser's cookie
+ * would do as whoever signed in last: while the device is `user`'s, or no one's and this page has
+ * never seen it `user`'s, as in a browser with no storage, or before the page's own claim.
+ */
+export function mayActFor(user: string): boolean {
+	const now = owner();
+	return now === user || (now === null && !seen.has(user));
+}
+
 /** Says the device now belongs to `user`. */
 export function claim(user: string) {
 	try {
 		localStorage.setItem(OWNER, user);
+		seen.add(user);
 	} catch {
 		// Nothing is kept, so there is nothing to confuse.
 	}
