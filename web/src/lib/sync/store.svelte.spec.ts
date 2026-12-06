@@ -58,11 +58,14 @@ afterEach(async () => {
 	await wipeDatabases([user]);
 });
 
-it('has the browser environment say the device is another account’s once it is claimed for one', () => {
+it('has the browser environment let a log be sent only while the device is its account’s, or has not been', () => {
+	expect(browserEnv().mayActFor(user)).toBe(true);
 	claim('other');
-	expect(browserEnv().ownedByAnother(user)).toBe(true);
+	expect(browserEnv().mayActFor(user)).toBe(false);
 	claim(user);
-	expect(browserEnv().ownedByAnother(user)).toBe(false);
+	expect(browserEnv().mayActFor(user)).toBe(true);
+	localStorage.removeItem('jewelcase-owner');
+	expect(browserEnv().mayActFor(user)).toBe(false);
 });
 
 describe('the IndexedDB port', () => {

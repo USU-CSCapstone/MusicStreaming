@@ -1130,7 +1130,7 @@ export const player = new Player();
  */
 function keepPlays(reports: PlayReport[], keepalive: boolean) {
 	const kept = reports.map((report) => sender.enqueue('play', report, { now: !keepalive }));
-	// Nothing goes where no log is open, as signed out.
-	if (keepalive && kept.some(Boolean) && !connectivity.blocked)
+	// Nothing goes where no log is open, as signed out, nor where the log may not be sent now.
+	if (keepalive && kept.some(Boolean) && sender.canSend)
 		recordPlays(sender.fetch, reports, true).catch(() => {});
 }

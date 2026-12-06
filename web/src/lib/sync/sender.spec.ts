@@ -9,7 +9,7 @@ import type { Definition, Local, Mutation } from './mutation';
 import { type Name, registry } from './mutations';
 import type { MarkArgs } from './mutations/marks';
 import { CONFLICT_MESSAGE, type EditArgs } from './mutations/playlists';
-import { claim } from '$lib/last-known';
+import { claim, forget, mayActFor } from '$lib/last-known';
 import { MAX_AGE_MS, MAX_TRIES, MAX_RETRY_MS, Sender } from './sender';
 import { type Env, browserEnv, memoryEnv } from './store';
 
@@ -1422,7 +1422,7 @@ describe('search sharing turned on', () => {
 	});
 });
 
-describe('a device another account owns', () => {
+describe('a device another account owns, or a wipe has taken', () => {
 	/** Has the page's global events reach the sender, as a browser's do. */
 	function events() {
 		const target = new EventTarget();
@@ -1431,60 +1431,134 @@ describe('a device another account owns', () => {
 		return () => target.dispatchEvent(new Event('online'));
 	}
 
-	/** A sender on an environment whose device is owned by what `owner.id` holds. */
-	function openOn(owner: { id: string | null }) {
-		const sender = new Sender();
-		opened.push(sender);
-		sender.start('u', {
-			env: { ...env, ownedByAnother: (user) => owner.id !== null && owner.id !== user },
-			fetch: api.fetch,
-			device: device.device
-		});
-		return sender;
+	/**
+	 * The browser's storage, whose items are its own properties as a real storage's are, so
+	 * `forget` finds them; with `refuse` set it keeps nothing new.
+	 */
+	function storage() {
+		const items: Record<string, string> = {};
+		const state = { refuse: false };
+		vi.stubGlobal(
+			'localStorage',
+			Object.defineProperties(items, {
+				getItem: { value: (key: string) => items[key] ?? null },
+				setItem: {
+					value: (key: string, value: string) => {
+						if (state.refuse) throw new DOMException('full', 'QuotaExceededError');
+						items[key] = value;
+					}
+				},
+				removeItem: { value: (key: string) => void delete items[key] }
+			})
+		);
+		return state;
 	}
 
-	it('is sent none of the log, whatever wakes the sender, until the device is its own again', async () => {
+	/**
+	 * A sender of an account no spec has used, as the page's own predicate has it: the accounts a page
+	 * has seen own the device are the page's to the end.
+	 */
+	function openFresh() {
+		const user = `spec-${crypto.randomUUID()}`;
+		const sender = new Sender();
+		opened.push(sender);
+		const start = () =>
+			sender.start(user, { env: { ...env, mayActFor }, fetch: api.fetch, device: device.device });
+		return { user, sender, start };
+	}
+
+	it.each([
+		['another account owns it', () => claim('other')],
+		['a wipe has begun, as another account signs in', () => forget()]
+	])(
+		'is sent none of the log, whatever wakes the sender, once %s, until the device is its own again',
+		async (_name, taken) => {
+			vi.useFakeTimers();
+			storage();
+			const online = events();
+			const { user, sender, start } = openFresh();
+			claim(user);
+			start();
+			sender.enqueue('deletePlaylist', deletion, { notBefore: Date.now() + 5000 });
+			await vi.advanceTimersByTimeAsync(0);
+			taken();
+			sender.enqueue('play', report('p1'));
+			sender.enqueue('mark', mark('5', { liked: true }));
+			sender.enqueue('mark', mark('6', { hidden: true }));
+			sender.wake();
+			online();
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(api.requests).toEqual([]);
+			claim(user);
+			sender.wake();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(api.requests.length).toBeGreaterThan(0);
+			expect(api.played()).toEqual(['p1']);
+		}
+	);
+
+	it('sends where the browser has no storage at all', async () => {
 		vi.useFakeTimers();
-		const online = events();
-		const owner = { id: 'u' as string | null };
-		const sender = openOn(owner);
-		sender.enqueue('deletePlaylist', deletion, { notBefore: Date.now() + 5000 });
-		await vi.advanceTimersByTimeAsync(0);
-		owner.id = 'other';
+		vi.stubGlobal('localStorage', undefined);
+		const { user, sender, start } = openFresh();
+		claim(user);
+		start();
 		sender.enqueue('play', report('p1'));
-		sender.enqueue('mark', mark('5', { liked: true }));
-		sender.enqueue('mark', mark('6', { hidden: true }));
-		sender.wake();
-		online();
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect(api.requests).toEqual([]);
-		owner.id = 'u';
-		sender.wake();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(api.requests.length).toBeGreaterThan(0);
 		expect(api.played()).toEqual(['p1']);
 	});
 
-	it('sends with no owner at all', async () => {
+	it('sends before the page claims the device and after', async () => {
 		vi.useFakeTimers();
-		const sender = openOn({ id: null });
+		storage();
+		const { user, sender, start } = openFresh();
+		start();
+		sender.enqueue('play', report('p1'));
+		await vi.advanceTimersByTimeAsync(0);
+		claim(user);
+		sender.enqueue('play', report('p2'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(api.played()).toEqual(['p1', 'p2']);
+	});
+
+	it('sends on a device whose storage refused the claim, after another account’s was forgotten', async () => {
+		vi.useFakeTimers();
+		const kept = storage();
+		const { user, sender, start } = openFresh();
+		claim('other');
+		forget();
+		kept.refuse = true;
+		claim(user);
+		start();
 		sender.enqueue('play', report('p1'));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(api.played()).toEqual(['p1']);
 	});
 
 	it('reads the owner from the browser, whose environment holds the predicate', () => {
-		const items: Record<string, string> = {};
-		vi.stubGlobal('localStorage', {
-			getItem: (key: string) => items[key] ?? null,
-			setItem: (key: string, value: string) => void (items[key] = value)
-		});
+		storage();
+		const { user } = openFresh();
 		const browser = browserEnv();
-		expect(browser.ownedByAnother('u')).toBe(false);
-		claim('u');
-		expect(browser.ownedByAnother('u')).toBe(false);
+		expect(browser.mayActFor(user)).toBe(true);
+		claim(user);
+		expect(browser.mayActFor(user)).toBe(true);
 		claim('other');
-		expect(browser.ownedByAnother('u')).toBe(true);
-		expect(memoryEnv().ownedByAnother('u')).toBe(false);
+		expect(browser.mayActFor(user)).toBe(false);
+		forget();
+		expect(browser.mayActFor(user)).toBe(false);
+		expect(memoryEnv().mayActFor(user)).toBe(true);
+	});
+
+	it('holds the log of a device not claimed back only once another account owns the device', () => {
+		storage();
+		const { user } = openFresh();
+		const unclaimed = browserEnv(false);
+		expect(unclaimed.mayActFor(user)).toBe(true);
+		// The page saw the device as the account's own before a sign-out whose wipe is still owed.
+		claim(user);
+		forget();
+		expect(unclaimed.mayActFor(user)).toBe(true);
+		claim('other');
+		expect(unclaimed.mayActFor(user)).toBe(false);
 	});
 });

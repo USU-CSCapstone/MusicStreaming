@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claim } from '$lib/last-known';
+import { claim, owner } from '$lib/last-known';
 import { reloadIfStale, reloadWhenStale } from './stale-account';
 
 /** What each trigger does to the page, as the browser would: the owner already changed. */
@@ -144,16 +144,65 @@ it('does not reload at its start a page whose load claimed a device that kept no
 });
 
 describe('reloadIfStale', () => {
+	// The accounts a page has seen own the device are the page's to the end, so each spec takes an
+	// account this page has never seen.
+	const fresh = () => `spec-${crypto.randomUUID()}`;
+
 	it('reloads and says so when another account owns the device', () => {
 		claim('b');
-		expect(reloadIfStale('a', reload)).toBe(true);
+		expect(reloadIfStale(fresh(), reload)).toBe(true);
 		expect(reload).toHaveBeenCalledOnce();
 	});
 
-	it('does nothing for the owner, or where no one owns the device', () => {
-		expect(reloadIfStale('a', reload)).toBe(false);
-		claim('a');
-		expect(reloadIfStale('a', reload)).toBe(false);
+	it('does nothing for the owner, or where no one has owned the device since the page started', () => {
+		const a = fresh();
+		expect(reloadIfStale(a, reload)).toBe(false);
+		claim(a);
+		expect(reloadIfStale(a, reload)).toBe(false);
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it('reloads once a wipe has taken the device from the account, whoever signs in next', () => {
+		const a = fresh();
+		claim(a);
+		localStorage.removeItem('jewelcase-owner');
+		expect(reloadIfStale(a, reload)).toBe(true);
+		claim(fresh());
+		expect(reloadIfStale(a, reload)).toBe(true);
+		claim(a);
+		expect(reloadIfStale(a, reload)).toBe(false);
+		expect(reload).toHaveBeenCalledTimes(2);
+	});
+
+	it('lets a page log out that read the device as another’s, whose wipe never finished', () => {
+		const [a, b] = [fresh(), fresh()];
+		claim(a);
+		// The page of b reads a as the owner, and begins a wipe that never finishes.
+		expect(owner()).toBe(a);
+		localStorage.removeItem('jewelcase-owner');
+		expect(reloadIfStale(b, reload)).toBe(false);
+		expect(reloadIfStale(a, reload), 'a page of a stays stale').toBe(true);
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
+	it('lets a page log out whose claim the storage refused', () => {
+		const a = fresh();
+		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new DOMException('full', 'QuotaExceededError');
+		});
+		claim(a);
+		expect(reloadIfStale(a, reload)).toBe(false);
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it('lets a page log out where the browser has no storage', () => {
+		for (const method of ['getItem', 'setItem'] as const)
+			vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+				throw new DOMException('denied', 'SecurityError');
+			});
+		const a = fresh();
+		claim(a);
+		expect(reloadIfStale(a, reload)).toBe(false);
 		expect(reload).not.toHaveBeenCalled();
 	});
 });

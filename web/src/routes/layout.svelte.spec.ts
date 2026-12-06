@@ -53,10 +53,9 @@ vi.mock('$lib/api/client', async (original) => ({
 }));
 const player = vi.hoisted(() => ({ libraryId: '', stopStreaming: vi.fn() }));
 const stale = vi.hoisted(() => ({
-	reloadWhenStale: vi.fn<
-		(account: () => string | undefined, claimed: boolean, reload: () => void) => () => void
-	>(() => () => {}),
-	reload: vi.fn()
+	reloadWhenStale: vi.fn<(account: () => string | undefined, claimed: boolean) => () => void>(
+		() => () => {}
+	)
 }));
 vi.mock('$lib/stale-account', () => stale);
 vi.mock('$lib/queue/client.svelte', () => ({ queue }));
@@ -91,9 +90,8 @@ describe('the app layout', () => {
 			children
 		} as never);
 		expect(stale.reloadWhenStale).toHaveBeenCalledOnce();
-		const [account, claimed, reload] = stale.reloadWhenStale.mock.calls[0];
+		const [account, claimed] = stale.reloadWhenStale.mock.calls[0];
 		expect(claimed).toBe(true);
-		expect(reload).toBe(stale.reload);
 		expect(account()).toBe('1');
 		await view.rerender({
 			data: { me: { id: '2' }, library: null, libraries: [], tagTypes: [], claimed: true },

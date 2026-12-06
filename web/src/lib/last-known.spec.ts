@@ -4,6 +4,7 @@ import {
 	forget,
 	lastKnown,
 	logoutPending,
+	mayActFor,
 	owner,
 	remember,
 	rememberDevice,
@@ -65,5 +66,15 @@ describe('what the device keeps of who is signed in', () => {
 		expect(logoutPending()).toBe(true);
 		setLogoutPending(false);
 		expect(logoutPending()).toBe(false);
+	});
+});
+
+describe('whether a page may act for an account', () => {
+	it('learns the device was the account’s from a read of the owner another tab claimed', () => {
+		const user = `spec-${crypto.randomUUID()}`;
+		items['jewelcase-owner'] = user;
+		expect(owner()).toBe(user);
+		forget();
+		expect(mayActFor(user)).toBe(false);
 	});
 });
