@@ -1,6 +1,8 @@
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import type { DownloadStatus } from '$lib/catalog/protocol';
+import { connectivity } from '$lib/connectivity.svelte';
 import type {
 	AlbumSummary,
 	ArtistSummary,
@@ -12,6 +14,21 @@ import type {
 
 vi.mock('$app/state', () => ({
 	page: { data: { library: { id: '1' }, tagTypes: [{ key: 'genre', tagCount: 3 }] } }
+}));
+/** What the device says of each song, by ID. */
+const said = vi.hoisted(() => ({}) as Record<string, DownloadStatus>);
+vi.mock('$lib/catalog/client.svelte', () => ({
+	catalog: {
+		libraries: {},
+		changes: 0,
+		progress: null,
+		onChanged: () => () => {},
+		changedSince: () => false,
+		setStreaming: () => {},
+		mutate: async () => {},
+		download: async (ask: { ids: string[] }) =>
+			JSON.stringify(ask.ids.filter((id) => said[id]).map((id) => said[id]))
+	}
 }));
 const fake = vi.hoisted(() => ({
 	plays: [] as unknown[][],
@@ -79,7 +96,32 @@ beforeEach(() => {
 	fake.items = async () => ({ items: [], nextCursor: null, total: 0 });
 });
 
-afterEach(() => toaster.dismiss());
+afterEach(() => {
+	toaster.dismiss();
+	connectivity.setWorkOffline(false);
+	connectivity.reach();
+	for (const id of Object.keys(said)) delete said[id];
+});
+
+const status = (id: string, held: boolean): DownloadStatus => ({
+	id,
+	pinned: false,
+	total: 1,
+	wanted: held ? 1 : 0,
+	done: held ? 1 : 0,
+	active: 0,
+	unplayable: 0
+});
+const NOT_HERE = 'Not on this device';
+const GONE = 'No longer in the library';
+const lost = (id: string, title: string) =>
+	({ ...track(id, title), availability: 'missing' }) as TrackSummary;
+const lyricOf = (song: TrackSummary) => ({
+	track: song,
+	line: { text: "Say it ain't so", startMs: 0 },
+	before: [],
+	after: []
+});
 
 const playlist = {
 	id: '61',
@@ -110,23 +152,155 @@ describe('TopResult.svelte', () => {
 		await expect.element(page.getByRole('link', { name: 'Blue Album' })).toBeVisible();
 		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
 
-		expect(fake.plays).toEqual([[[song], 0, context, from]]);
+		expect(fake.plays).toEqual([[[song], 0, context, from, false]]);
 		expect(acted).toHaveBeenCalledWith({ type: 'track', id: '5' });
 	});
 
-	it('shows a song whose file is missing as its row does, with nothing to play', async () => {
-		const song = { ...track('5', "Say It Ain't So"), availability: 'missing' } as TrackSummary;
+	it('says a song the server lost is no longer in the library, in the row badge, with nothing to play', async () => {
+		const song = lost('13', "Say It Ain't So");
 		render(TopResult, {
 			props: { result: { type: 'track', track: song }, context, from, onact: vi.fn() }
 		});
 
-		await expect.element(page.getByText('Unavailable', { exact: true })).toBeVisible();
+		await expect.element(page.getByText(GONE, { exact: true })).toBeVisible();
+		expect(document.body.textContent).not.toContain('Unavailable');
+		expect(document.querySelector('.badge')).not.toBeNull();
 		await expect.element(page.getByRole('button', { name: "Play Say It Ain't So" })).toBeDisabled();
+		expect(document.body.textContent).not.toContain('Downloaded');
+	});
+
+	it('says offline that a song is not on this device unless a copy is held', async () => {
+		connectivity.setWorkOffline(true);
+		said['16'] = status('16', false);
+		said['17'] = status('17', true);
+		const { unmount } = render(TopResult, {
+			props: {
+				result: { type: 'track', track: track('16', "Say It Ain't So") },
+				context,
+				from,
+				onact: vi.fn()
+			}
+		});
+		await expect.element(page.getByText(NOT_HERE, { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: "Play Say It Ain't So" })).toBeDisabled();
+		unmount();
+
+		render(TopResult, {
+			props: {
+				result: { type: 'track', track: track('17', 'Buddy Holly') },
+				context,
+				from,
+				onact: vi.fn()
+			}
+		});
+		await expect.element(page.getByText('Downloaded', { exact: true })).toBeVisible();
+		expect(document.body.textContent).not.toContain(NOT_HERE);
+		await page.getByRole('button', { name: 'Play Buddy Holly' }).click();
+		expect(fake.plays).toHaveLength(1);
+	});
+
+	it('plays a song with a stream to be had, and shows no badge', async () => {
+		said['19'] = status('19', false);
+		render(TopResult, {
+			props: {
+				result: { type: 'track', track: track('19', "Say It Ain't So") },
+				context,
+				from,
+				onact: vi.fn()
+			}
+		});
+		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
+		expect(document.querySelector('.badge')).toBeNull();
+		expect(fake.plays).toHaveLength(1);
+	});
+
+	it('plays a lost song the device holds, saying it is held, and shows its state', async () => {
+		said['22'] = status('22', true);
+		const song = lost('22', "Say It Ain't So");
+		render(TopResult, {
+			props: { result: { type: 'track', track: song }, context, from, onact: vi.fn() }
+		});
+
+		await expect.element(page.getByText('Downloaded', { exact: true })).toBeVisible();
+		await expect.element(page.getByText(GONE, { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
+		expect(fake.plays).toEqual([[[song], 0, context, from, true]]);
+	});
+
+	it('does not play a lost song the device does not hold, nor say it is pinned or not on the device', async () => {
+		connectivity.setWorkOffline(true);
+		said['25'] = { ...status('25', false), pinned: true, total: 0 };
+		render(TopResult, {
+			props: {
+				result: { type: 'track', track: lost('25', "Say It Ain't So") },
+				context,
+				from,
+				onact: vi.fn()
+			}
+		});
+		await expect.element(page.getByText(GONE, { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: "Play Say It Ain't So" })).toBeDisabled();
+		expect(document.body.textContent).not.toContain('Downloaded');
+		expect(document.body.textContent).not.toContain(NOT_HERE);
+		expect(fake.plays).toEqual([]);
+	});
+
+	it('plays a lost, held lyric song among the matches, saying it is held', async () => {
+		said['28'] = status('28', true);
+		const [before, song] = [track('30', 'Buddy Holly'), lost('28', "Say It Ain't So")];
+		const lyricContext: PlayContext = { type: 'search', query: 'say it', section: 'lyrics' };
+		render(TopResult, {
+			props: {
+				result: { type: 'lyric', lyric: lyricOf(song) },
+				context,
+				from,
+				lyrics: { tracks: [before, song], context: lyricContext },
+				onact: vi.fn()
+			}
+		});
+
+		await expect.element(page.getByText('Downloaded', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
+		expect(fake.plays).toEqual([[[before, song], 1, lyricContext, undefined, true]]);
+	});
+
+	it('plays a lost, held lyric song alone once it is no longer among the matches', async () => {
+		said['40'] = status('40', true);
+		const [other, song] = [track('41', 'Buddy Holly'), lost('40', "Say It Ain't So")];
+		const lyricContext: PlayContext = { type: 'search', query: 'say it', section: 'lyrics' };
+		render(TopResult, {
+			props: {
+				result: { type: 'lyric', lyric: lyricOf(song) },
+				context,
+				from,
+				lyrics: { tracks: [other], context: lyricContext },
+				onact: vi.fn()
+			}
+		});
+
+		await expect.element(page.getByText('Downloaded', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
+		expect(fake.plays).toEqual([[[song], 0, lyricContext, undefined, true]]);
+	});
+
+	it('does not play a lost lyric song the device does not hold', async () => {
+		said['31'] = status('31', false);
+		render(TopResult, {
+			props: {
+				result: { type: 'lyric', lyric: lyricOf(lost('31', "Say It Ain't So")) },
+				context,
+				from,
+				onact: vi.fn()
+			}
+		});
+		await expect.element(page.getByText(GONE, { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: "Play Say It Ain't So" })).toBeDisabled();
+		expect(fake.plays).toEqual([]);
 	});
 
 	it('shows a lyric with its line, and plays its song among the lyric matches', async () => {
 		const acted = vi.fn();
-		const [before, song] = [track('4', 'Buddy Holly'), track('5', "Say It Ain't So")];
+		const [before, song] = [track('36', 'Buddy Holly'), track('34', "Say It Ain't So")];
 		const lyric = {
 			track: song,
 			line: { text: "Say it ain't so", startMs: 1200 },
@@ -144,12 +318,12 @@ describe('TopResult.svelte', () => {
 		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
 
 		// From the song's start, among the matches, not the search's songs.
-		expect(fake.plays).toEqual([[[before, song], 1, lyricContext]]);
-		expect(acted).toHaveBeenCalledWith({ type: 'track', id: '5' });
+		expect(fake.plays).toEqual([[[before, song], 1, lyricContext, undefined, false]]);
+		expect(acted).toHaveBeenCalledWith({ type: 'track', id: '34' });
 	});
 
 	it('plays a lyric alone once its song is no longer among the matches', async () => {
-		const [other, song] = [track('4', 'Buddy Holly'), track('5', "Say It Ain't So")];
+		const [other, song] = [track('39', 'Buddy Holly'), track('37', "Say It Ain't So")];
 		const lyric = {
 			track: song,
 			line: { text: "Say it ain't so", startMs: 0 },
@@ -165,7 +339,7 @@ describe('TopResult.svelte', () => {
 
 		await page.getByRole('button', { name: "Play Say It Ain't So" }).click();
 
-		expect(fake.plays).toEqual([[[song], 0, lyricContext]]);
+		expect(fake.plays).toEqual([[[song], 0, lyricContext, undefined, false]]);
 	});
 
 	it('plays an album from its first song, the server resolving the rest', async () => {

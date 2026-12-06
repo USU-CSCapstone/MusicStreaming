@@ -21,7 +21,7 @@
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
 	import { applyOps } from '$lib/playlist-ops';
-	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
+	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
 	import {
@@ -39,6 +39,7 @@
 	import Icon from './Icon.svelte';
 	import LikeButton from './LikeButton.svelte';
 	import SortMenu from './SortMenu.svelte';
+	import UnavailableBadge from './UnavailableBadge.svelte';
 	import FilterPicker from './FilterPicker.svelte';
 
 	let {
@@ -743,8 +744,8 @@
 						>
 							{track.title}
 						</button>
-						{#if missing}<span class="badge">{lostNote}</span>{/if}
-						{#if absent}<span class="badge absent">Not on this device</span>{/if}
+						{#if missing}<UnavailableBadge />{/if}
+						{#if absent}<UnavailableBadge absent />{/if}
 						<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
 						<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
 					</span>
@@ -1244,20 +1245,6 @@
 	.track.absent {
 		cursor: default;
 		opacity: 0.75;
-	}
-
-	.badge {
-		flex-shrink: 0;
-		padding: 0 6px;
-		border-radius: 4px;
-		background: var(--surface-2);
-		font-size: 11px;
-		line-height: 18px;
-	}
-
-	.badge.absent {
-		border: 1px dashed var(--text-muted);
-		background: none;
 	}
 
 	.num {

@@ -9,6 +9,8 @@
 	import { resultCard, type Card } from '$lib/cards';
 	import { albumTitle } from '$lib/format';
 	import { fullText } from '$lib/full-text';
+	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
+	import { states } from '$lib/downloads/states.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
@@ -18,6 +20,7 @@
 	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
+	import DownloadState from './DownloadState.svelte';
 	import PlayButton from './PlayButton.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 
@@ -50,8 +53,14 @@
 	const card = $derived<Card | null>(resultCard(result));
 	// A lyric is the song whose words were found, shown with the line that held them.
 	const track = $derived<TrackSummary | null>(result.track ?? result.lyric?.track ?? null);
-	// A song whose file is gone shows as its row does, and has nothing to play.
+	// A song shows as its row does: its download state, a note when it cannot stream, and Play
+	// only where the row's would play (`TrackList`'s `canPlay`). A card asks for nothing.
 	const missing = $derived(track?.availability === 'missing');
+	const held = $derived(states('track', libraryId));
+	$effect(() => (track && libraryId ? held.show([track.id]) : undefined));
+	const status = $derived(track ? held.get(track.id) : undefined);
+	const absent = $derived(!missing && notOnDevice(status));
+	const canPlay = $derived(missing ? holdsCopy(status) : !notOnDevice(status));
 	// A song hidden since the search was read is gone from it, here as from its section.
 	const hidden = $derived(track ? marks.hidden(libraryId, track.id) : false);
 	const adding = $derived<Adding | null>(
@@ -77,13 +86,13 @@
 			const among = lyrics?.tracks ?? [];
 			const at = among.findIndex((t) => t.id === track.id);
 			const played = lyrics?.context ?? context;
-			if (at === -1) player.play([track], 0, played);
-			else player.play(among, at, played);
+			if (at === -1) player.play([track], 0, played, undefined, missing);
+			else player.play(among, at, played, undefined, missing);
 			onact({ type: 'track', id: track.id });
 			return;
 		}
 		if (track) {
-			player.play([track], 0, context, from);
+			player.play([track], 0, context, from, missing);
 			onact({ type: 'track', id: track.id });
 			return;
 		}
@@ -122,6 +131,8 @@
 				<span class="name">
 					<span class="title" {@attach fullText}>{track.title}</span>
 					{#if missing}<UnavailableBadge />{/if}
+					{#if absent}<UnavailableBadge absent />{/if}
+					<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
 				</span>
 				<span class="subtitle muted">
 					<ArtistLinks artists={track.artists} />
@@ -138,7 +149,7 @@
 				<PlayButton
 					label="Play {card?.title ?? track?.title ?? ''}"
 					busy={starting}
-					disabled={missing}
+					disabled={!!track && !canPlay}
 					onclick={play}
 				/>
 				{#if adding}<AddToPlaylistButton what={adding} song={track ?? undefined} />{/if}
