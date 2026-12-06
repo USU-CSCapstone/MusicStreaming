@@ -96,7 +96,6 @@ const asked = (kind: string) => asks.filter((a) => a.kind === kind).flatMap((a) 
 
 beforeEach(async () => {
 	await page.viewport(1280, 600);
-	localStorage.setItem('jewelcase.downloads', '1');
 	prefs.view = 'grid';
 });
 
@@ -201,18 +200,4 @@ it('shows a header’s state with its counts', async () => {
 		.not.toHaveClass('visually-hidden');
 	render(PageHeader, { title: 'Songs', held: downloaded('11') });
 	await expect.element(page.getByText('Downloaded', { exact: true })).toBeVisible();
-});
-
-it('renders and asks nothing with the flag off', async () => {
-	localStorage.clear();
-	said['1'] = downloaded('1');
-	said['c0'] = downloaded('c0');
-	const rows = render(TrackList, { tracks: [track(1), track(2)] });
-	const cards = render(CollectionView, { cards: [card('album', 'c0')] });
-	await expect.element(page.getByText('Song 1')).toBeVisible();
-	await expect.element(page.getByText('Title c0')).toBeVisible();
-	await new Promise((resolve) => setTimeout(resolve, 200));
-	expect(asks).toEqual([]);
-	expect(rows.container.querySelector('.state')).toBeNull();
-	expect(cards.container.querySelector('.state')).toBeNull();
 });

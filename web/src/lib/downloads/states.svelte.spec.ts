@@ -104,12 +104,10 @@ describe('the download states of a page', () => {
 
 	beforeEach(() => {
 		vi.useFakeTimers();
-		localStorage.setItem('jewelcase.downloads', '1');
 		catalog.download.mockReset();
 	});
 	afterEach(() => {
 		vi.useRealTimers();
-		localStorage.clear();
 		listeners.clear();
 		catalog.progress = null;
 	});
@@ -239,18 +237,6 @@ describe('the download states of a page', () => {
 		await vi.advanceTimersByTimeAsync(RELOAD_MS);
 		expect(catalog.download).not.toHaveBeenCalled();
 		expect(listeners.size).toBe(0);
-	});
-
-	it('asks nothing with the downloads off in this browser, on showing or on a change', async () => {
-		localStorage.removeItem('jewelcase.downloads');
-		answering();
-		const store = new DownloadStates('album', '1');
-		store.show(['10', '11']);
-		await vi.advanceTimersByTimeAsync(0);
-		announce();
-		await vi.advanceTimersByTimeAsync(RELOAD_MS);
-		expect(catalog.download).not.toHaveBeenCalled();
-		expect(store.get('10')).toBeUndefined();
 	});
 
 	it('leaves the states unknown with no owner to answer, asking again only on a change', async () => {

@@ -81,9 +81,122 @@ you start while offline reach the server the same way
 of it. Start the server again, on the same address and data folder, to come back online if you
 have not closed the tab.
 
-The downloads interface is hidden until it is done. To see what exists of it, set the flag in the
-browser's console on the app's origin, and reload: `localStorage['jewelcase.downloads'] = '1'`.
-Anything but empty, `0` or `false` turns it on, and removing the key turns it off.
+### Checking downloads by hand
+
+No automated browser can make these checks: Chromium, Firefox and CI's WebKit are not Safari or an
+iPhone, and several things (a locked screen, an app left in the background) cannot be driven at
+all. A person carries them out, and writes down what they see where it differs from what is
+expected. You need:
+
+- the server running and reachable over HTTPS, such as through a tunnel or a reverse proxy (the
+  browser keeps downloads only on a secure address, or on `localhost`);
+- a library with a few albums, one of them long (at least ten songs);
+- two accounts on that server.
+
+**Not yet run.** Nobody on the project has had an iPhone, so every check under *The installed app
+on an iPhone* has never been run. Nobody has run the checks under *Safari on a Mac* in real Safari
+either: the automated tests run in the WebKit that Playwright ships, which is not Safari's media
+stack. Whoever first runs a group should say so here.
+
+#### Safari on a Mac
+
+1. **The library opens with no network.** Sign in as the first account and wait until the Account
+   page's Storage section lists the library as "On this device". Stop the server, or turn off the
+   Mac's network, and reload the page. *Expect:* the app opens and you can browse albums and
+   artists.
+2. **Download is available.** With the server back, open an album. *Expect:* the Download button is
+   not greyed out and shows no reason beneath it. If it is greyed out, write down the Safari and
+   macOS versions and the reason it shows (for example "Downloads can’t be kept for this library on
+   this device.").
+3. **Download and play with no network.** Press Download on a short album, open the Account page and
+   find the Downloads section. *Expect:* the album is listed with its songs and the space used, and
+   the line above the list reads "N songs of N songs downloaded." once it is finished (until then it
+   also says how many songs are left). Turn off the network and play the album. *Expect:* the first
+   song plays; seeking in the progress bar works; the length shown is the song's real length; when
+   it ends the next song starts on its own.
+4. **A hard reload plays by streaming.** With the network on, hold Shift and press reload on the
+   album's page, then play a downloaded song. *Expect:* it plays, from the server (the browser's
+   Network panel shows requests for the audio). Reload normally, then stop the server and play it.
+   *Expect:* it plays from the device.
+5. **A download interrupted by a reload goes on where it was.** Press Download on the long album
+   and, while the Downloads section shows a song part-way through, reload the page. *Expect:* the
+   download goes on and finishes; that song does not start again from nothing (its progress does not
+   drop back to zero).
+6. **A password change keeps the downloads.** With the album downloaded, change the account's
+   password from another device or browser. *Expect:* this browser is signed out within a short
+   while. Sign in again with the new password. *Expect:* the downloaded album plays at once with the
+   network off, and the Downloads section shows the album at once with the same "N songs of N songs
+   downloaded." line, with nothing being downloaded again.
+7. **Signing out leaves nothing readable.** Sign out. Open Safari's Web Inspector (Develop menu,
+   Show Web Inspector) and look at the Storage tab. *Expect:* nothing of the library is listed for
+   the site. Sign in as the second account. *Expect:* none of the first account's downloads show or
+   play.
+8. **The storage limits are said plainly.** Open the Account page's Downloads section and find
+   "Limits of this browser". *Expect:* in a Safari tab it says "Songs download only while Jewelcase
+   is open." and "Downloads may be deleted if Jewelcase is not opened for a week. Add it to the Home
+   Screen or the Dock to keep them.", and, where the browser has not agreed to keep the site's
+   storage, "The browser may delete downloads when the device runs low on space."
+9. **The wording of a partly downloaded album.** Download one song of an album from its song menu.
+   *Expect:* the album reads "Partly downloaded: 1 of N songs". The count includes songs still
+   waiting to download, so it can read "1 of 12" before anything has arrived. Write down whether
+   that reads wrongly to you.
+10. **A narrow screen.** Make the window phone-narrow (or use Safari's Responsive Design Mode) and
+    open an album of a library that cannot keep downloads, or whose Download is greyed out for
+    another reason. *Expect:* the reason is shown in full and the buttons in the album's header are
+    all still on the screen.
+
+#### The installed app on an iPhone
+
+Not yet run by anyone. Use iOS 18 or later, open the server's address in Safari, and use Share,
+then Add to Home Screen. Open the app from the Home Screen icon for every step below. Sign in as
+the first account and wait until the Account page's Storage section lists the library as "On this
+device" before you start.
+
+1. **Download is available.** Open an album. *Expect:* the Download button is not greyed out and
+   shows no reason beneath it. If it is greyed out, write down the iPhone model, the iOS version and
+   the reason shown (for example "Downloads can’t be kept for this library on this device."): this
+   is the check that the app's storage opened.
+2. **The app opens with no network.** Turn on Airplane Mode, close the app and open it again from
+   the Home Screen icon. *Expect:* it opens and you can browse albums and artists. Turn Airplane
+   Mode off.
+3. **Download and play with no network.** Download a short album and watch the Account page's
+   Downloads section until the line above the list reads "N songs of N songs downloaded." (keep the
+   app open and the screen on). Turn on Airplane Mode, open the app again, and play the album.
+   *Expect:* it plays, seeking works, the length shown is right, and the next song starts on its
+   own.
+4. **Screen locked.** Play a downloaded song and lock the screen before it ends. *Expect:* it keeps
+   playing, and the next song starts while the screen is still locked. Wake the screen. *Expect:*
+   the lock screen shows the album cover, and Pause, Play, Next and Previous work.
+5. **Back from the background.** Play a downloaded song, leave the app for a few minutes (use
+   another app), and come back. *Expect:* the song resumes where it was (or you can press Play and
+   it does), and seeking in the progress bar works.
+6. **A download interrupted by a reload goes on where it was.** Press Download on the long album
+   and, while a song is part-way through, close the app and open it again. *Expect:* the download
+   goes on rather than starting that song again.
+7. **A password change keeps the downloads.** Change the password from another device. *Expect:* the
+   phone is signed out within a short while. Sign in again. *Expect:* the downloaded album plays at
+   once with Airplane Mode on, and the Downloads section shows the album at once with the line "N
+   songs of N songs downloaded."
+8. **Signing out leaves nothing readable.** Sign out, then sign in as the second account. *Expect:*
+   none of the first account's downloads show or play. (Safari's Web Inspector can be connected from
+   a Mac to look at the app's storage: nothing of the library should be listed after sign-out.)
+9. **The server out of reach on mobile data.** Download two songs of an album. Leave the home
+   network so the phone has mobile data but cannot reach the server, and play the album from its
+   first song. *Expect:* after a wait on the first song that is not downloaded, the two downloaded
+   songs play in order and the others read "Not on this device". The wait is a few seconds where the
+   server's address refuses the connection, and possibly a few minutes on mobile data where nothing
+   answers at all, since only the browser's own connection timeout bounds it. Write down how long
+   the first wait was. Back where the server answers, play again. *Expect:* the other songs play.
+10. **The storage limits are said plainly.** Open the Account page's Downloads section and find
+    "Limits of this browser". *Expect:* it says "Songs download only while Jewelcase is open." and,
+    where the browser has not agreed to keep the site's storage, "The browser may delete downloads
+    when the device runs low on space." (The week-without-a-visit sentence shows only in a Safari
+    tab, not in the installed app.) Then leave the app unopened for two weeks and open it. Write
+    down whether the downloads are still there.
+11. **The wording of a partly downloaded album.** As in step 9 of the Safari group: write down
+    whether "Partly downloaded: 1 of 12 songs" reads wrongly when nothing has arrived yet.
+12. **A narrow screen.** Open an album whose Download is unavailable. *Expect:* the reason is shown
+    in full and the buttons in the header stay on the screen, in portrait and in landscape.
 
 ### Plugins
 

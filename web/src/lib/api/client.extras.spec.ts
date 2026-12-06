@@ -22,14 +22,6 @@ const server = () =>
 			: Response.json(SERVER_LYRICS)
 	);
 
-/** Sets the downloads flag on or off in this browser's storage. */
-const flag = (on: boolean) =>
-	vi.stubGlobal('localStorage', {
-		getItem: () => (on ? '1' : null),
-		setItem() {},
-		removeItem() {}
-	});
-
 beforeEach(async () => {
 	vi.resetModules();
 	extras.mockReset();
@@ -37,17 +29,7 @@ beforeEach(async () => {
 });
 
 describe('the lyrics and waveform reads', () => {
-	it('ask the device nothing with the downloads flag off', async () => {
-		flag(false);
-		const f = server();
-		expect(await getLyrics(f, '1', '5')).toEqual(SERVER_LYRICS);
-		expect(await getWaveform(f, '1', '5')).toBeNull();
-		expect(extras).not.toHaveBeenCalled();
-		expect(f).toHaveBeenCalledTimes(2);
-	});
-
-	it('answer from what the device holds, behind the flag, without asking the server', async () => {
-		flag(true);
+	it('answer from what the device holds, without asking the server', async () => {
 		extras.mockResolvedValue(HELD);
 		const f = server();
 		expect(await getLyrics(f, '1', '5')).toEqual(HELD.lyrics);
@@ -58,7 +40,6 @@ describe('the lyrics and waveform reads', () => {
 	});
 
 	it('go to the server for a track the device holds nothing of, or whose ask fails', async () => {
-		flag(true);
 		const f = server();
 		extras.mockResolvedValueOnce(null);
 		expect(await getLyrics(f, '1', '5')).toEqual(SERVER_LYRICS);

@@ -169,7 +169,6 @@ const pages = [
 
 beforeEach(async () => {
 	await page.viewport(1280, 800);
-	localStorage.setItem('jewelcase.downloads', '1');
 	connectivity.setWorkOffline(true);
 	sender.start('1', { env: memoryEnv() });
 	pin.mockResolvedValue();
@@ -179,7 +178,6 @@ beforeEach(async () => {
 afterEach(() => {
 	sender.stop();
 	connectivity.setWorkOffline(false);
-	localStorage.clear();
 	vi.resetAllMocks();
 	libraries['11'] = { onDevice: true, applying: false, indexed: true, downloads: 'ok' };
 });
@@ -204,13 +202,6 @@ for (const [name, kind, id, show] of pages) {
 		const button = page.getByRole('button', { name: 'Download' });
 		await expect.element(button).toHaveAttribute('aria-disabled', 'true');
 		await expect.element(button).toHaveAccessibleDescription(/no room on this device/);
-	});
-
-	it(`the ${name} page shows nothing of it with the flag off`, async () => {
-		localStorage.clear();
-		show();
-		await expect.element(page.getByRole('button', { name: /^Actions for / }).first()).toBeVisible();
-		expect(page.getByRole('button', { name: 'Download' }).elements()).toHaveLength(0);
 	});
 }
 

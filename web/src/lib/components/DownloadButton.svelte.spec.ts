@@ -30,7 +30,6 @@ const download = () => page.getByRole('button', { name: /^Download/ });
 const remove = () => page.getByRole('button', { name: 'Remove download' });
 
 beforeEach(() => {
-	localStorage.setItem('jewelcase.downloads', '1');
 	libraries['11'] = here;
 	for (const id of Object.keys(known)) delete known[id];
 	pin.mockResolvedValue();
@@ -40,7 +39,6 @@ beforeEach(() => {
 afterEach(async () => {
 	// The store keeps its answers for `RELOAD_MS` after nothing is shown; the next test starts without them.
 	await forgotten();
-	localStorage.clear();
 	toaster.dismiss();
 	vi.resetAllMocks();
 });
@@ -135,6 +133,20 @@ describe('DownloadButton.svelte', () => {
 		}
 	);
 
+	it('says downloads can’t be kept where the browser cannot run the catalog, whatever the library’s state', async () => {
+		delete libraries['11'];
+		const locks = Object.getOwnPropertyDescriptor(Navigator.prototype, 'locks')!;
+		Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+		try {
+			render(DownloadButton, { ...entity, as: 'button' });
+			await expect.element(download()).toHaveAttribute('aria-disabled', 'true');
+			await expect.element(page.getByText(/can’t be kept/)).toBeVisible();
+		} finally {
+			Reflect.deleteProperty(navigator, 'locks');
+			expect(Object.getOwnPropertyDescriptor(Navigator.prototype, 'locks')).toEqual(locks);
+		}
+	});
+
 	it('is disabled for a library the catalog has no state for', async () => {
 		delete libraries['11'];
 		render(DownloadButton, { ...entity, as: 'button' });
@@ -152,13 +164,5 @@ describe('DownloadButton.svelte', () => {
 		await expect
 			.poll(() => toaster.current?.message)
 			.toBe('Couldn’t remove the download of “Signal”. gone');
-	});
-
-	it('shows nothing with the flag off', async () => {
-		localStorage.clear();
-		render(DownloadButton, { ...entity, as: 'item' });
-		render(DownloadButton, { ...entity, as: 'button' });
-		expect(page.getByRole('button').elements()).toHaveLength(0);
-		expect(page.getByRole('menuitem').elements()).toHaveLength(0);
 	});
 });

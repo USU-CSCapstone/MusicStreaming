@@ -4,7 +4,6 @@
 
 import type { DownloadStatus } from '$lib/catalog/protocol';
 import { connectivity } from '$lib/connectivity.svelte';
-import { downloadsEnabled } from './flag';
 
 /** Whether the device holds a complete copy of the track `status` describes. */
 export const holdsCopy = (status?: DownloadStatus) => status?.done === 1 && status.wanted === 1;
@@ -13,11 +12,10 @@ export const holdsCopy = (status?: DownloadStatus) => status?.done === 1 && stat
  * Whether a track the library has is not on this device: it is known to be held in no complete copy
  * while no stream can be had (`connectivity.canStream`). A server merely `unreachable` with the
  * browser online may be back at any moment, so the row says nothing until the player's tries have
- * found it gone. Never while the state is unknown, as before it is asked for or with the downloads
- * off.
+ * found it gone. Never while the state is unknown, as before it is asked for.
  */
 export const notOnDevice = (status?: DownloadStatus) =>
 	status !== undefined && !connectivity.canStream && !holdsCopy(status);
 
-/** What a row says of a track the server lost; the plain word where the downloads are off. */
-export const lostNote = () => (downloadsEnabled() ? 'No longer in the library' : 'Unavailable');
+/** What a row says of a track the server lost. */
+export const lostNote = 'No longer in the library';

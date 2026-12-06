@@ -1,5 +1,5 @@
 // Where the player takes a track's audio from (`design/web.md`, Player): the device's copy, the
-// server's stream, or nowhere, so the track is passed over. Consulted only behind the downloads flag.
+// server's stream, or nowhere, so the track is passed over.
 
 import type { Connectivity } from '$lib/connectivity.svelte';
 

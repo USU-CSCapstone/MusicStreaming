@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
-import { createPlaylist, expect, go, onDevice, test } from './test';
+import { createPlaylist, downloadProgress, expect, go, onDevice, test } from './test';
 
-// The one walk of everything `requirements/offline.md` §6 says works offline that is built (not
-// yet downloaded play), done with Work offline on and the server stopped, then once online again:
+// The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
+// album downloaded first is what plays), done with Work offline on and the server stopped, then once online again:
 // the server holds each thing that was done, and nothing was refused on the way. The details of each feature are in its own spec
 // (`queue-offline`, `playlists-offline`, `searches-offline`, `set-aside`); this is the whole.
 
@@ -92,6 +92,12 @@ test('everything offline.md says works offline works with Work offline on and th
 	// A queue adjusted and replaced, so the server keeps it, and the device reads its state.
 	await go(page, `/albums/${albums.Signal}`);
 	await expect(main.getByText('Signal Remix')).toBeVisible();
+	// Kept on the device, since offline a song with no copy there is passed over.
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+	await main.getByRole('button', { name: 'Download' }).click();
+	await expect
+		.poll(() => downloadProgress(page), { timeout: 30_000 })
+		.toMatchObject({ active: 0, done: 3, total: 3 });
 	await play();
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
 	await expect.poll(active).toBeTruthy();
