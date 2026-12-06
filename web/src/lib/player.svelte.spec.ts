@@ -1613,6 +1613,8 @@ describe('player with downloads', () => {
 	/** Starts a queue of `ids` here, playing the first; its audio element is the player's. */
 	async function start(...ids: string[]) {
 		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		// The spy is the prototype's own and keeps earlier tests' calls: the wait is for this start's.
+		play.mockClear();
 		player.play(ids.map((id) => track(id, 60)) as never, 0, album);
 		await vi.waitFor(() => expect(play).toHaveBeenCalled());
 		await settle();
