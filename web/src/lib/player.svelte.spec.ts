@@ -1814,6 +1814,26 @@ describe('player with downloads', () => {
 		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
 	});
 
+	it('keeps the copy of a track the server lost that would not play, as nothing could replace it', async () => {
+		answer = healthy;
+		fake.tracks.set('771', Promise.resolve(track('771', 60, 'missing')));
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play(
+			[track('771', 60, 'missing'), track('772', 60)] as never,
+			0,
+			album,
+			undefined,
+			true
+		);
+		await vi.waitFor(() => expect(play).toHaveBeenCalled());
+		await settle();
+		const audio = play.mock.contexts[0] as HTMLAudioElement;
+		expect(new URL(audio.src).pathname).toBe('/local/11/771');
+		await breaks(audio);
+
+		expect(fake.repair).not.toHaveBeenCalled();
+	});
+
 	it('repairs nothing and streams where the service worker cannot read the copy', async () => {
 		answer = () => Promise.reject(new TypeError('Failed to fetch'));
 		const { audio } = await start('81');

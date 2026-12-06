@@ -688,7 +688,8 @@
 				{/if}
 				{@const current = player.current?.id === track.id}
 				{@const missing = track.availability === 'missing'}
-				{@const absent = !missing && notOnDevice(held.get(track.id))}
+				{@const status = held.get(track.id)}
+				{@const absent = !missing && notOnDevice(status)}
 				<!-- Clicking anywhere on the row is a pointer convenience; the title button is the
 			     keyboard path. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -744,7 +745,8 @@
 						</button>
 						{#if missing}<span class="badge">{lostNote()}</span>{/if}
 						{#if absent}<span class="badge absent">Not on this device</span>{/if}
-						<DownloadState status={held.get(track.id)} />
+						<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
+						<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
 					</span>
 					<!-- Under the title where there is no room for its own column. -->
 					<span class="artist-col muted" {@attach fullText}

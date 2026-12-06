@@ -136,6 +136,17 @@ it('keeps playable a song the server lost whose file the device holds, and says 
 	);
 });
 
+it('says a song the server lost is downloaded only while the device holds its file, pinned or not', async () => {
+	said.e1 = { ...status('e1', false), pinned: true, total: 0 };
+	said.f1 = status('f1', true);
+	render(TrackList, { tracks: [track('e1', 'missing'), track('f1', 'missing')] });
+	await expect.poll(() => row('f1').className).not.toContain('missing');
+
+	expect(words('f1')).toContain('Downloaded');
+	expect(words('e1')).toContain(GONE);
+	expect(words('e1')).not.toContain('Downloaded');
+});
+
 it('plays an absent row again once the device is no longer blocked, with no reload', async () => {
 	await mixed(['a3', 'b3', 'c3', 'd3']);
 	await expect.poll(() => words('b3')).toContain(NOT_HERE);
