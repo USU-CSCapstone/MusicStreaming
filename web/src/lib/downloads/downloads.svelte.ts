@@ -9,7 +9,6 @@ import type { PinKind, Streaming } from '$lib/catalog/protocol';
 import { toast } from '$lib/toast.svelte';
 
 import { acted } from './states.svelte';
-export { downloadWord, states, type DownloadStates, type DownloadWord } from './states.svelte';
 
 /** A count of downloads and the bytes they hold. */
 type Count = { items: number; bytes: number };
