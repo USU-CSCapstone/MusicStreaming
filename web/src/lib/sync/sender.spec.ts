@@ -9,6 +9,7 @@ import type { Definition, Local, Mutation } from './mutation';
 import { type Name, registry } from './mutations';
 import type { MarkArgs } from './mutations/marks';
 import { CONFLICT_MESSAGE, type EditArgs } from './mutations/playlists';
+import { claim } from '$lib/last-known';
 import { MAX_AGE_MS, MAX_TRIES, MAX_RETRY_MS, Sender } from './sender';
 import { type Env, memoryEnv } from './store';
 
@@ -1418,5 +1419,59 @@ describe('search sharing turned on', () => {
 			'POST /libraries/11/recent-searches',
 			'PUT /me/plugins/wish/search-sharing'
 		]);
+	});
+});
+
+describe('a device another account owns', () => {
+	/** Has the page's global events reach the sender, as a browser's do. */
+	function events() {
+		const target = new EventTarget();
+		vi.stubGlobal('addEventListener', target.addEventListener.bind(target));
+		vi.stubGlobal('removeEventListener', target.removeEventListener.bind(target));
+		return () => target.dispatchEvent(new Event('online'));
+	}
+
+	/** A storage holding what `items` does; the owner is read from it. */
+	const storage = (items: Record<string, string>) =>
+		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => items[key] ?? null,
+			setItem: (key: string, value: string) => void (items[key] = value)
+		});
+
+	beforeEach(() => storage({}));
+
+	it('is sent none of the log, whatever wakes the sender, until the device is its own again', async () => {
+		vi.useFakeTimers();
+		const online = events();
+		const sender = open();
+		claim('u');
+		sender.enqueue('deletePlaylist', deletion, { notBefore: Date.now() + 5000 });
+		await vi.advanceTimersByTimeAsync(0);
+		claim('other');
+		sender.enqueue('play', report('p1'));
+		sender.enqueue('mark', mark('5', { liked: true }));
+		sender.enqueue('mark', mark('6', { hidden: true }));
+		sender.wake();
+		online();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(api.requests).toEqual([]);
+		claim('u');
+		sender.wake();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(api.requests.length).toBeGreaterThan(0);
+		expect(api.played()).toEqual(['p1']);
+	});
+
+	it('sends with no owner at all, as a browser with no storage reads', async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal('localStorage', {
+			getItem: () => {
+				throw new Error('denied');
+			}
+		});
+		const sender = open();
+		sender.enqueue('play', report('p1'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(api.played()).toEqual(['p1']);
 	});
 });

@@ -56,6 +56,8 @@ vi.mock('$lib/last-known', async (original) => ({
 	...(await original<object>()),
 	setLogoutPending: (on: boolean) => fake.calls.push(`marker ${on}`)
 }));
+const stale = vi.hoisted(() => ({ reload: vi.fn() }));
+vi.mock('$lib/stale-account', () => stale);
 // The server is never heard from, so the page stays where it is for the test to look at.
 vi.mock('$lib/logout', () => ({
 	finishLogout: () => {
@@ -67,7 +69,10 @@ vi.mock('$app/state', () => ({
 	page: {
 		route: { id: '/account' },
 		get data() {
-			return { me: { displayName: 'Owner', username: 'owner', role: fake.role }, tagTypes: [] };
+			return {
+				me: { id: '1', displayName: 'Owner', username: 'owner', role: fake.role },
+				tagTypes: []
+			};
 		}
 	}
 }));
@@ -81,6 +86,7 @@ const { memoryEnv } = await import('$lib/sync/store');
 
 beforeEach(() => {
 	fake.calls.length = 0;
+	stale.reload.mockClear();
 	fake.role = 'owner';
 	fake.libraries = {};
 	fake.asked = [];
@@ -108,6 +114,36 @@ it('wipes the device before it tells the server, so a server out of reach cannot
 	// Realtime stops first, so its sign-out cannot race the login redirect; the marker is down
 	// before the wipe, in case the page closes part-way.
 	await vi.waitFor(() => expect(fake.calls).toEqual(['stop', 'marker true', 'wipe', 'told']));
+});
+
+it('reloads instead of logging out when another account owns the device', async () => {
+	claim('2');
+	render(Account, { data: { connectable: [] } } as never);
+	await page.getByRole('button', { name: 'Log out' }).click();
+	await vi.waitFor(() => expect(stale.reload).toHaveBeenCalledOnce());
+	expect(fake.calls).toEqual([]);
+});
+
+it('reloads instead of logging out when another account signs in while it waits for what is unsent', async () => {
+	claim('1');
+	vi.spyOn(sender, 'flush').mockImplementation(async () => claim('2'));
+	render(Account, { data: { connectable: [] } } as never);
+	await page.getByRole('button', { name: 'Log out' }).click();
+	await vi.waitFor(() => expect(stale.reload).toHaveBeenCalledOnce());
+	expect(fake.calls).toEqual([]);
+});
+
+it('reloads instead of logging out anyway when the device changed hands meanwhile', async () => {
+	claim('1');
+	connectivity.setWorkOffline(true);
+	sender.start('1', { env: memoryEnv() });
+	sender.enqueue('play', { playId: 'p1' } as never);
+	render(Account, { data: { connectable: [] } } as never);
+	await page.getByRole('button', { name: 'Log out' }).click();
+	claim('2');
+	await page.getByRole('button', { name: 'Log out anyway' }).click();
+	await vi.waitFor(() => expect(stale.reload).toHaveBeenCalledOnce());
+	expect(fake.calls).toEqual([]);
 });
 
 it('asks before deleting what has not reached the server, and deletes only on yes', async () => {

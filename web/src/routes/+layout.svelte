@@ -22,6 +22,7 @@
 	import { player } from '$lib/player.svelte';
 	import { isPublic } from '$lib/public-routes';
 	import { queue } from '$lib/queue/client.svelte';
+	import { reload, reloadWhenStale } from '$lib/stale-account';
 	import { sender } from '$lib/sync/sender';
 	import { browserEnv } from '$lib/sync/store';
 	import { checkForUpdate } from '$lib/app-update';
@@ -35,6 +36,10 @@
 	// and connected only then. One whose wipe of an earlier session is still owed is served by the
 	// server alone, keeping nothing the wipe would delete when it finishes.
 	const claimed = $derived(!bare && data.claimed);
+
+	// A page of an account the device no longer belongs to starts over as whoever signed in.
+	// Nothing the start reads is tracked: a load run again must not start the rule over.
+	$effect(() => untrack(() => reloadWhenStale(() => data.me?.id, data.claimed, reload)));
 
 	$effect.pre(() => {
 		player.libraryId = data.library?.id ?? '';

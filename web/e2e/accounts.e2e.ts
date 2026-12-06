@@ -141,3 +141,45 @@ test('the owner deletes a user: their open browser is sent to the login page, th
 		await context.close();
 	}
 });
+
+test('a tab that missed another account signing in reloads as that account', async ({
+	browser,
+	server
+}) => {
+	const [a, b] = await Promise.all([
+		createUser(server, [server.ids.library]),
+		createUser(server, [server.ids.library])
+	]);
+	const context = await browser.newContext({ baseURL: server.url });
+	// What the first page saw, printed if the test fails: CI keeps no artifacts.
+	const seen: string[] = [];
+	try {
+		const stale = await context.newPage();
+		stale.on('console', (m) => seen.push(`console.${m.type()} ${m.text()}`));
+		stale.on('framenavigated', (f) => f === stale.mainFrame() && seen.push(`navigated ${f.url()}`));
+		await login(stale, server.url, a.username, a.password);
+		await stale.goto('/account');
+		await expect(stale.getByText(`${a.username} ·`)).toBeVisible();
+
+		// Frozen, the tab hears nothing of the sign-in that follows in another.
+		// A mark only this document has: a page loaded again does not.
+		await stale.evaluate(() => ((window as unknown as { mark: boolean }).mark = true));
+		const cdp = await context.newCDPSession(stale);
+		await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+		const other = await context.newPage();
+		await login(other, server.url, b.username, b.password);
+		await other.goto('/account');
+		await expect(other.getByText(`${b.username} ·`)).toBeVisible();
+
+		await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+		try {
+			await expect(stale.getByText(`${b.username} ·`)).toBeVisible();
+			expect(await stale.evaluate(() => 'mark' in window), 'the tab reloaded itself').toBe(false);
+		} catch (error) {
+			console.log(seen.join('\n'));
+			throw error;
+		}
+	} finally {
+		await context.close();
+	}
+});
