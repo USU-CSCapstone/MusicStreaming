@@ -4,7 +4,17 @@ import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { PROTOCOL } from '../src/lib/catalog/protocol';
 import { addAdmin, endBrowserSessions } from './server';
-import { type Device, ask, createPlaylist, downloaded, expect, login, test } from './test';
+import {
+	type Device,
+	ask,
+	createPlaylist,
+	downloaded,
+	expect,
+	listsKept,
+	login,
+	putList,
+	test
+} from './test';
 
 // The device catalog against real servers. Offline is the server stopped, which is what an outage
 // looks like to every request of the page and its workers; `context.setOffline` is used with it
@@ -269,14 +279,7 @@ test('starting an album offline queues all its tracks', async ({ device }) => {
 
 	// The album page gave the queue every row it shows, so only the list the device built and
 	// kept, with the server away, tells the two apart.
-	await expect
-		.poll(() =>
-			page.evaluate(
-				async (user) => (await (await caches.open(`queue-lists-${user}`)).keys()).length,
-				user
-			)
-		)
-		.toBe(1);
+	await expect.poll(() => listsKept(page)).toEqual([`jewelcase-outbox-${user}`]);
 });
 
 test.describe('the offline shell', () => {
@@ -526,32 +529,34 @@ test('admin pages say they need the server when offline', async ({ page }) => {
 
 test.describe('the device belongs to one account', () => {
 	/**
-	 * What the device holds for the account: who owns it, what the app starts from, the art and lists
-	 * it keeps, and its log of unsent work.
+	 * What the device holds for the account: who owns it, what the app starts from, the art it keeps,
+	 * its databases, and the lists they hold.
 	 */
-	const held = (page: Page) =>
-		page.evaluate(async () => ({
+	const held = async (page: Page) => ({
+		...(await page.evaluate(async () => ({
 			owner: localStorage.getItem('jewelcase-owner'),
 			started: Object.keys(localStorage).filter((key) => key.startsWith('jewelcase-user:')),
+			// An older build kept each account's lists in a cache of its own, which nothing makes now.
 			kept: (await caches.keys()).filter((name) => /^(images|queue-lists)-/.test(name)),
 			logs: (await indexedDB.databases())
 				.map(({ name }) => name ?? '')
 				.filter((name) => name.startsWith('jewelcase-outbox-'))
-		}));
+		}))),
+		lists: await listsKept(page)
+	});
 
 	/**
-	 * Puts a kept image and queue list in `user`'s caches, as an account browsing with art and a
-	 * queue has.
+	 * Puts a kept image in `user`'s cache and a queue list in its database, as an account browsing
+	 * with art and a queue has.
 	 */
-	const keep = (page: Page, user: string) =>
-		page.evaluate(async (user) => {
+	const keep = async (page: Page, user: string) => {
+		await page.evaluate(async (user) => {
 			await (
 				await caches.open(`images-${user}`)
 			).put('/api/v1/libraries/1/images/9', new Response('x'));
-			await (
-				await caches.open(`queue-lists-${user}`)
-			).put('/api/v1/me/queue/lists/h', new Response('{}'));
 		}, user);
+		await putList(page, user, 'h');
+	};
 
 	/** The snapshot downloads of `library` the context makes, as they happen. */
 	function downloads(context: BrowserContext, library: string) {
@@ -593,7 +598,7 @@ test.describe('the device belongs to one account', () => {
 		await page.getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [] });
+		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });
 		expect(await page.evaluate(() => localStorage.getItem('jewelcase-logout-pending'))).toBe('1');
 
 		// Online again, the app opens at the login page, without asking who is signed in, and
@@ -705,7 +710,7 @@ test.describe('the device belongs to one account', () => {
 		await expect(page).toHaveURL(/\/login\?next=/);
 		// Wiped, then the page reloads at the login page, so nothing of the session stays in memory.
 		await expect(page.getByLabel('Username')).toBeVisible();
-		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [] });
+		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });
 
 		// Signing in again starts from nothing: the library is downloaded anew.
 		await signIn(page, server.username, server.password);
@@ -726,7 +731,9 @@ test.describe('the device belongs to one account', () => {
 			headers: { Cookie: `${session.name}=${session.value}`, 'X-Jewelcase-Client': 'web' }
 		});
 		await expect(page).toHaveURL(/\/login/);
-		await expect.poll(() => held(page)).toEqual({ owner: null, started: [], kept: [], logs: [] });
+		await expect
+			.poll(() => held(page))
+			.toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });
 	});
 
 	test('a server that cannot be reached wipes nothing', async ({ device }) => {
@@ -764,8 +771,8 @@ test.describe('the device belongs to one account', () => {
 		// Nothing of the first account is left, and the second's library came from the server.
 		await expect
 			.poll(async () => {
-				const { owner, started, kept, logs } = await held(page);
-				const ofFirst = [...kept, ...logs].filter((name) => name.endsWith(`-${first}`));
+				const { owner, started, kept, logs, lists } = await held(page);
+				const ofFirst = [...kept, ...logs, ...lists].filter((name) => name.endsWith(`-${first}`));
 				return { owner, started, ofFirst };
 			})
 			.toEqual({ owner: second, started: [`jewelcase-user:${second}`], ofFirst: [] });

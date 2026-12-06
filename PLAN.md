@@ -185,10 +185,10 @@ Stage 10 is two plans. The first makes the catalog, search and queue building wo
 2. How long change-feed tombstones are kept, and what triggers a full resync. Carried: nothing is dropped and no horizon exists. A device whose cursor the server refuses (`410`, including one from beyond a restored backup) downloads the snapshot again, keeping its copy until the new one is in, and the same happens when a catch-up would change more than a tenth of a library.
 3. ~~Whether album changes in the feed carry their tracks~~ Answered: no. A device's tables are normalized, so a track's album, artist and tag names are joins and an album change sends only the album.
 
-#### Part 2: downloads (built, web only; two items still to build)
+#### Part 2: downloads (built, web only; one item still to build)
 
 - **Built:** downloads with a storage budget, choosing between local and stream, a download as a standing instruction, and reconciliation ([`requirements/offline.md`](requirements/offline.md), [`design/web.md`](design/web.md#downloads)). Art, lyrics and waveforms of downloaded tracks are kept current with them, and everything kept is encrypted at rest ([ADR 0009](adr/0009-encrypted-opfs-downloads.md)). Download is on every album, playlist and artist, and the account page lists what is kept. The checks no automated browser can make (Safari, an iPhone, a locked screen) are written down for a person to run in [`CONTRIBUTING.md`](CONTRIBUTING.md#checking-downloads-by-hand) and have not been run.
-- **Still to build:** IndexedDB holds the queue's lists, so they stop depending on Cache Storage; and lyric search on the device.
+- **Still to build:** lyric search on the device.
 - **Known limits:** nothing is downloaded in a browser with no Web Locks or private file system, such as a plain-HTTP address; downloads run in the foreground only; there is one quality (the original); no content hash is kept per file; and the admin cannot see an account's downloads.
 - Not in this part: plays on the account feed. The existing parity test already compares every recipe the device builds, so no new parity suite is built.
 

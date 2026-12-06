@@ -14,7 +14,6 @@ import {
 	reclaimedDevice,
 	setWipeOwed
 } from '$lib/last-known';
-import { clearQueueLists } from '$lib/queue/lists';
 import { toaster } from '$lib/toast.svelte';
 import { forgetKeys, loadKey } from '$lib/downloads/key';
 import { Realtime, type Revoked } from '$lib/realtime.svelte';
@@ -1109,12 +1108,13 @@ describe('CatalogClient', () => {
 		expect(workers[0].terminated).toBe(true);
 	});
 
-	it('sign-out empties every account’s image cache and queue lists, and what the app starts from', async () => {
+	it('sign-out empties every account’s image cache and database with its lists, and what the app starts from', async () => {
 		for (const user of ['1', '2']) {
 			const images = await caches.open(`images-${user}`);
 			await images.put('/api/v1/libraries/1/images/9?size=96', new Response('jpeg'));
-			const lists = await caches.open(`queue-lists-${user}`);
-			await lists.put('/api/v1/me/queue/lists/abc', new Response('{}'));
+			const port = new IdbPort(user);
+			await port.put('lists', { key: 'abc', rev: '', owner: '', createdAt: 1, tries: 0 });
+			port.close();
 		}
 		localStorage.setItem('jewelcase-owner', '1');
 		localStorage.setItem('jewelcase-user:1', '{"me":{"id":"1"}}');
@@ -1122,7 +1122,9 @@ describe('CatalogClient', () => {
 		await b.tab('a').client.signOut();
 		for (const user of ['1', '2']) {
 			expect(await caches.has(`images-${user}`)).toBe(false);
-			expect(await caches.has(`queue-lists-${user}`)).toBe(false);
+			expect((await indexedDB.databases()).map((db) => db.name)).not.toContain(
+				`jewelcase-outbox-${user}`
+			);
 		}
 		expect(localStorage.getItem('jewelcase-owner')).toBeNull();
 		expect(localStorage.getItem('jewelcase-user:1')).toBeNull();
@@ -1982,23 +1984,28 @@ describe('a wipe owed', () => {
 	/** The marker of a wipe not yet whole, as kept. */
 	const owed = () => localStorage.getItem(WIPE_OWED);
 
-	/** Leaves user `user`'s log with one unsent change, its images and its queue lists. */
+	/** Leaves user `user`'s log with one unsent change, its images and its lists. */
 	async function leave(user: string) {
 		const port = new IdbPort(user);
 		await port.put('mutations', { key: 'p', rev: 'r', owner: 'tab', createdAt: 1, tries: 0 });
+		await port.put('lists', { key: 'b', rev: 'r', owner: 'tab', createdAt: 1, tries: 0 });
 		port.close();
 		await (await caches.open(`images-${user}`)).put('/a', new Response('jpeg'));
-		await (await caches.open(`queue-lists-${user}`)).put('/b', new Response('{}'));
 	}
 
-	/** Whether anything of user `user`'s log, images or queue lists is on the device. */
+	/** Whether anything of user `user`'s log, images or lists is on the device. */
 	async function left(user: string) {
-		const logs = (await indexedDB.databases()).map((db) => db.name);
-		return {
-			log: logs.includes(`jewelcase-outbox-${user}`),
-			images: await caches.has(`images-${user}`),
-			lists: await caches.has(`queue-lists-${user}`)
-		};
+		const log = (await indexedDB.databases())
+			.map((db) => db.name)
+			.includes(`jewelcase-outbox-${user}`);
+		let lists = false;
+		// Only a database that is there is opened, which would make it otherwise.
+		if (log) {
+			const port = new IdbPort(user);
+			lists = (await port.keys('lists')).length > 0;
+			port.close();
+		}
+		return { log, images: await caches.has(`images-${user}`), lists };
 	}
 	const nothing = { log: false, images: false, lists: false };
 
@@ -2105,8 +2112,7 @@ describe('a wipe owed', () => {
 
 	it.each([
 		['the sync log', null],
-		['the image cache', 'images-'],
-		['the lists', 'queue-lists-']
+		['the image cache', 'images-']
 	])('stays where %s is not deleted', async (_, cache) => {
 		localStorage.setItem('jewelcase-owner', '1');
 		await leave('1');
@@ -2209,7 +2215,6 @@ describe('a wipe owed', () => {
 		expect(await left('1')).toEqual({ log: true, images: true, lists: true });
 		await wipeDatabases(['1']);
 		await clearImageCache();
-		await clearQueueLists();
 	});
 
 	it('cut short is finished by the real worker, and the next account finds nothing of the first', async () => {

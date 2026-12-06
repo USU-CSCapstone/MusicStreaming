@@ -5,16 +5,17 @@
 // A store is a keyed set of records: `mutations`, the log; `dead`, the mutations set aside;
 // `queue`, the account's queue as the server last confirmed it, which the queue worker shows the
 // log's unsent starts and edits on top of when the app opens; and `kept`, the account's kept queues
-// with their states, which the Kept tab lists and a restore installs offline. A new store joins as
-// a further name in `STORES`; a raised `VERSION` creates it in `onupgradeneeded`. An upgrade from
-// version 2 moves the records of the old lanes (`plays`, `marks`, `playlists`) into the log, and
-// makes what it set aside mutations set aside (`migrate.ts`).
+// with their states, which the Kept tab lists and a restore installs offline; and `lists`, the
+// queue's lists by hash, each a `Stored` that also carries the list's JSON body, so a queue reopens
+// offline. A new store joins as a further name in `STORES`; a raised `VERSION` creates it in
+// `onupgradeneeded`. An upgrade from version 2 moves the records of the old lanes (`plays`, `marks`,
+// `playlists`) into the log, and makes what it set aside mutations set aside (`migrate.ts`).
 
 import { mayActFor, owner } from '$lib/last-known';
 import { type Lanes, migrate, setAsideOf } from './migrate';
 
 /** The stores of a user's database. */
-export const STORES = ['mutations', 'dead', 'queue', 'kept'] as const;
+export const STORES = ['mutations', 'dead', 'queue', 'kept', 'lists'] as const;
 /** The name of one of the stores. */
 export type StoreName = (typeof STORES)[number];
 
@@ -34,6 +35,10 @@ export type Stored = {
 export interface Port {
 	/** Every record in `store`. */
 	all<T extends Stored>(store: StoreName): Promise<T[]>;
+	/** The record under `key` in `store`, or undefined if there is none. */
+	get<T extends Stored>(store: StoreName, key: string): Promise<T | undefined>;
+	/** The keys of `store`'s records, read without the records. */
+	keys(store: StoreName): Promise<string[]>;
 	/**
 	 * Writes the record; with `strict`, it has reached the disk when this settles, which a write of a
 	 * user's action wants.
@@ -80,9 +85,9 @@ const PREFIX = 'jewelcase-outbox-';
 const databaseName = (user: string) => `${PREFIX}${user}`;
 /**
  * The database's schema version; raised when a store is added to `STORES`: 3 made the log, 4 added
- * `kept`.
+ * `kept`, 5 added `lists`.
  */
-const VERSION = 4;
+const VERSION = 5;
 /** The stores of version 2, whose records an upgrade from it moves into the log. */
 const LANES = ['plays', 'marks', 'playlists'] as const;
 /** The longest any database call is waited for. */
@@ -102,6 +107,11 @@ export function memoryEnv(): Env {
 			return {
 				all: async <T extends Stored>(store: StoreName) =>
 					[...db.get(store)!.values()].map((record) => structuredClone(record) as T),
+				get: async <T extends Stored>(store: StoreName, key: string) => {
+					const record = db.get(store)!.get(key);
+					return record && (structuredClone(record) as T);
+				},
+				keys: async (store) => [...db.get(store)!.keys()],
 				put: async (store, record) => void db.get(store)!.set(record.key, structuredClone(record)),
 				remove: async (store, key, rev) => {
 					if (rev === undefined || db.get(store)!.get(key)?.rev === rev) db.get(store)!.delete(key);
@@ -316,6 +326,16 @@ export class IdbPort implements Port {
 	/** Every record in `store`. */
 	all<T extends Stored>(store: StoreName) {
 		return this.#run('readonly', store, (s) => s.getAll() as IDBRequest<T[]>);
+	}
+
+	/** The record under `key` in `store`, or undefined. */
+	get<T extends Stored>(store: StoreName, key: string) {
+		return this.#run('readonly', store, (s) => s.get(key) as IDBRequest<T | undefined>);
+	}
+
+	/** The keys of `store`, without its records. */
+	keys(store: StoreName) {
+		return this.#run('readonly', store, (s) => s.getAllKeys() as IDBRequest<string[]>);
 	}
 
 	/** Writes `record`; with `strict`, it is on disk when this settles. */

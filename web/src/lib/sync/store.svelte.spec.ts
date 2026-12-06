@@ -5,7 +5,15 @@ import { claim } from '$lib/last-known';
 import type { Device } from './device';
 import type { Local, Mutation } from './mutation';
 import { Sender } from './sender';
-import { CALL_MS, IdbPort, type Stored, browserEnv, wipeChannel, wipeDatabases } from './store';
+import {
+	CALL_MS,
+	IdbPort,
+	STORES,
+	type Stored,
+	browserEnv,
+	wipeChannel,
+	wipeDatabases
+} from './store';
 
 // The real IndexedDB and Web Locks of the browser the specs run in.
 
@@ -89,10 +97,9 @@ describe('the IndexedDB port', () => {
 		port.close();
 	});
 
-	it('has a store for the log, the dead letters, the queue and the kept queues, and nothing is lost by reopening', async () => {
+	it('has a store for the log, the dead letters, the queue, the kept queues and the lists, and nothing is lost by reopening', async () => {
 		const port = new IdbPort(user);
-		for (const store of ['mutations', 'dead', 'queue', 'kept'] as const)
-			await port.put(store, record(store));
+		for (const store of STORES) await port.put(store, record(store));
 		port.close();
 		const again = new IdbPort(user);
 		expect((await again.all('dead')).map((r) => r.key)).toEqual(['dead']);
@@ -114,6 +121,27 @@ describe('the IndexedDB port', () => {
 		expect((await port.all('queue')).map((r) => r.key)).toEqual(['queue']);
 		await port.put('kept', record('kept'));
 		expect((await port.all('kept')).map((r) => r.key)).toEqual(['kept']);
+		port.close();
+	});
+
+	it('adds the lists to a version 4 database and leaves every other store as it was', async () => {
+		const stores = ['mutations', 'dead', 'queue', 'kept'];
+		await new Promise<void>((resolve, reject) => {
+			const request = indexedDB.open(database(), 4);
+			request.onupgradeneeded = () => {
+				for (const store of stores)
+					request.result.createObjectStore(store, { keyPath: 'key' }).put(record(store));
+			};
+			request.onsuccess = () => (request.result.close(), resolve());
+			request.onerror = () => reject(request.error);
+		});
+		const port = new IdbPort(user);
+		for (const store of ['mutations', 'dead', 'queue', 'kept'] as const)
+			expect(await port.all(store)).toEqual([record(store)]);
+		expect(await port.keys('lists')).toEqual([]);
+		await port.put('lists', record('h'));
+		expect(await port.get('lists', 'h')).toEqual(record('h'));
+		expect(await port.get('lists', 'other')).toBeUndefined();
 		port.close();
 	});
 
@@ -204,7 +232,13 @@ describe('the IndexedDB port', () => {
 			const request = indexedDB.open(database());
 			request.onsuccess = () => resolve(request.result);
 		});
-		expect([...db.objectStoreNames].sort()).toEqual(['dead', 'kept', 'mutations', 'queue']);
+		expect([...db.objectStoreNames].sort()).toEqual([
+			'dead',
+			'kept',
+			'lists',
+			'mutations',
+			'queue'
+		]);
 		db.close();
 		port.close();
 
@@ -295,7 +329,7 @@ describe('the IndexedDB port', () => {
 		const port = new IdbPort(user);
 		await port.put('mutations', record('a'));
 		const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {
-			const request = indexedDB.open(database(), 5);
+			const request = indexedDB.open(database(), 6);
 			request.onupgradeneeded = () =>
 				request.result.createObjectStore('queues', { keyPath: 'key' });
 			request.onsuccess = () => resolve(request.result);

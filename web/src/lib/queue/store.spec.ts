@@ -11,7 +11,14 @@ import type {
 import { connectivity } from '$lib/connectivity.svelte';
 import type { Device } from '$lib/sync/device';
 import { Sender } from '$lib/sync/sender';
-import { type Env, type StoreName, type Stored, memoryEnv, unsent } from '$lib/sync/store';
+import {
+	type Env,
+	type Port,
+	type StoreName,
+	type Stored,
+	memoryEnv,
+	unsent
+} from '$lib/sync/store';
 import type { QueueMutation, Refusal, Summary } from './protocol';
 import { KEPT_MS, type KeptRecord, type QueueRecord, QueueStore } from './store';
 
@@ -355,42 +362,68 @@ class FakeServer {
 	};
 }
 
-/** Cache Storage, in memory, as far as lists use it; `broken` makes every call fail. */
-class FakeCaches {
+/**
+ * The database's `lists` store in memory, kept apart so a spec reads what the store kept as plain
+ * hashes; the other stores are memory's. `broken` makes every call on lists fail.
+ */
+class FakeLists {
 	files = new Map<string, string>();
 	broken = false;
 	/** Holds back every read until it is opened. */
 	matchGate: Promise<void> | null = null;
 	/** The hashes read, in order. */
 	reads: string[] = [];
-
-	/** The one cache. */
-	async open(): Promise<Cache> {
-		if (this.broken) throw new Error('private mode');
-		const files = this.files;
-		return {
-			match: async (url: string) => {
-				this.reads.push(url.split('/').pop()!);
-				await this.matchGate;
-				return files.has(url) ? new Response(files.get(url)) : undefined;
-			},
-			put: async (url: string, response: Response) => void files.set(url, await response.text()),
-			delete: async (url: string | { url: string }) =>
-				files.delete(typeof url === 'string' ? url : new URL(url.url).pathname),
-			keys: async () => [...files.keys()].map((url) => ({ url: `http://localhost${url}` }))
-		} as unknown as Cache;
-	}
+	#base = memoryEnv();
+	/** The environment a store is given: memory, but for its lists. */
+	env: Env = {
+		...this.#base,
+		open: (user) => {
+			const port = this.#base.open(user);
+			const refuse = () => {
+				if (this.broken) throw new Error('private mode');
+			};
+			return {
+				...port,
+				get: (async (store: StoreName, key: string) => {
+					if (store !== 'lists') return port.get(store, key);
+					this.reads.push(key);
+					refuse();
+					await this.matchGate;
+					const body = this.files.get(key);
+					return body === undefined ? undefined : { ...listRecord, key, body };
+				}) as Port['get'],
+				keys: async (store) => {
+					if (store !== 'lists') return port.keys(store);
+					refuse();
+					return [...this.files.keys()];
+				},
+				put: async (store, record, strict) => {
+					if (store !== 'lists') return port.put(store, record, strict);
+					refuse();
+					this.files.set(record.key, (record as typeof listRecord).body);
+				},
+				remove: async (store, key, rev) => {
+					if (store !== 'lists') return port.remove(store, key, rev);
+					refuse();
+					this.files.delete(key);
+				}
+			};
+		}
+	};
 
 	/** The hashes kept. */
 	hashes() {
-		return [...this.files.keys()].map((url) => url.split('/').pop());
+		return [...this.files.keys()];
 	}
 
 	/** Keeps a list as an earlier run of the worker would have. */
 	keep(hash: string, tracks: string[]) {
-		this.files.set(`${API}/me/queue/lists/${hash}`, JSON.stringify({ libraryId: 'lib', tracks }));
+		this.files.set(hash, JSON.stringify({ libraryId: 'lib', tracks }));
 	}
 }
+
+/** What a list record carries besides its body. */
+const listRecord = { key: '', rev: '', owner: '', createdAt: 0, tries: 0, body: '' };
 
 /** The device's catalog as far as the queue asks it: what `resolveRecipe` answers. */
 class FakeCatalog {
@@ -487,7 +520,7 @@ let store: QueueStore;
 let sender: Sender;
 let summary: Summary;
 let refusals: Refusal[];
-let caches: FakeCaches;
+let stored: FakeLists;
 let device: FakeCatalog;
 
 /** The first `limit` rows of Up Next as the store gives them: each track, or its status if it has none. */
@@ -513,7 +546,7 @@ const queueManual = (key: string): SentEdit => ({
 beforeEach(() => {
 	server = new FakeServer();
 	refusals = [];
-	caches = new FakeCaches();
+	stored = new FakeLists();
 	device = new FakeCatalog();
 	// A store from an earlier test can still be retrying; only this test's store reports here.
 	const page = pageLog(server.fetch as typeof fetch, () => store);
@@ -523,7 +556,7 @@ beforeEach(() => {
 		user: '7',
 		fetch: server.fetch as typeof fetch,
 		log: page.log,
-		storage: caches as unknown as CacheStorage,
+		database: stored.env,
 		catalog: device,
 		changed: (s) => {
 			if (store === created) summary = s;
@@ -837,7 +870,7 @@ describe('QueueStore', () => {
 			expect(upNext(3), 'at once, with no download').toEqual(['7', '8', '101']);
 			await settle();
 			expect(server.listGets()).toEqual(['h']);
-			expect(caches.hashes()).toEqual(['h']);
+			expect(stored.hashes()).toEqual(['h']);
 		});
 
 		it('leaves an add of a search to the server unless the app counts itself offline', async () => {
@@ -1312,12 +1345,12 @@ describe('QueueStore lists and rows', () => {
 		});
 	});
 
-	it('cleans Cache Storage on load, and attaches what it keeps without asking the server', async () => {
-		caches.keep('h', ['100', '101', '102', '103', '104']);
-		caches.keep('stale', ['1']);
+	it('cleans the stored lists on load, and attaches what it keeps without asking the server', async () => {
+		stored.keep('h', ['100', '101', '102', '103', '104']);
+		stored.keep('stale', ['1']);
 		await hello();
 
-		expect(caches.hashes()).toEqual(['h']);
+		expect(stored.hashes()).toEqual(['h']);
 		expect(upNext()).toEqual(['101', '102', '103', '104']);
 		expect(server.listGets()).toEqual([]);
 		expect(server.rowGets()).toEqual([]);
@@ -1326,7 +1359,7 @@ describe('QueueStore lists and rows', () => {
 	it('attaches its lists again after every install', async () => {
 		await hello();
 		expect(server.listGets()).toEqual(['h']);
-		expect(caches.hashes()).toEqual(['h']);
+		expect(stored.hashes()).toEqual(['h']);
 		const pages = server.rowGets().length;
 
 		// An edit missed, so the queue is fetched whole and a new core queue holds no list.
@@ -1339,15 +1372,15 @@ describe('QueueStore lists and rows', () => {
 	});
 
 	it('shares the lists it holds with a refetched queue instead of reading them again', async () => {
-		caches.keep('h', ['100', '101', '102', '103', '104']);
+		stored.keep('h', ['100', '101', '102', '103', '104']);
 		await hello();
-		expect(caches.reads).toEqual(['h']);
+		expect(stored.reads).toEqual(['h']);
 
 		server.apply(next);
 		await hello();
 		expect(summary.version).toBe(1);
 		expect(upNext()).toEqual(['102', '103', '104']);
-		expect(caches.reads).toEqual(['h']);
+		expect(stored.reads).toEqual(['h']);
 		expect(server.listGets()).toEqual([]);
 	});
 
@@ -1425,7 +1458,7 @@ describe('QueueStore lists and rows', () => {
 		await settle();
 		store.message(server.heardOf());
 		await settle();
-		expect(caches.hashes().sort()).toEqual(['h', 'h-7-8']);
+		expect(stored.hashes().sort()).toEqual(['h', 'h-7-8']);
 		// Its own tracks were never downloaded back.
 		expect(server.listGets()).toEqual(['h']);
 		expect(upNext()).toEqual(['7', '8', '101', '102', '103', '104']);
@@ -1434,7 +1467,7 @@ describe('QueueStore lists and rows', () => {
 		await settle();
 		store.message(server.heardOf());
 		await settle();
-		expect(caches.hashes()).toEqual(['h']);
+		expect(stored.hashes()).toEqual(['h']);
 
 		// The same tracks added again are a list with the same hash, which must load afresh.
 		store.edit({
@@ -1446,7 +1479,7 @@ describe('QueueStore lists and rows', () => {
 		store.message(server.heardOf());
 		await settle();
 		expect(upNext()).toEqual(['7', '8', '101', '102', '103', '104']);
-		expect(caches.hashes().sort()).toEqual(['h', 'h-7-8']);
+		expect(stored.hashes().sort()).toEqual(['h', 'h-7-8']);
 	});
 
 	it('shows the tracks of its own add once the server has named their list, before it confirms', async () => {
@@ -1463,16 +1496,16 @@ describe('QueueStore lists and rows', () => {
 		expect(server.listGets()).toEqual(['h']);
 	});
 
-	it('keeps lists in memory and uses pages when Cache Storage throws', async () => {
-		caches.broken = true;
+	it('keeps lists in memory and uses pages when the database refuses', async () => {
+		stored.broken = true;
 		server.listGate = new Promise(() => {});
 		await hello();
 		expect(upNext()).toEqual(['101', '102', '103', '104']);
 		expect(server.rowGets()).toEqual(['upNext:0']);
 	});
 
-	it('keeps a list in memory when Cache Storage throws, so a reload of the queue does not download it again', async () => {
-		caches.broken = true;
+	it('keeps a list in memory when the database refuses, so a reload of the queue does not download it again', async () => {
+		stored.broken = true;
 		await hello();
 		expect(upNext()).toEqual(['101', '102', '103', '104']);
 
@@ -1482,13 +1515,12 @@ describe('QueueStore lists and rows', () => {
 		expect(server.listGets()).toEqual(['h']);
 	});
 
-	it('works with no Cache Storage at all', async () => {
+	it('works with no database at all', async () => {
 		store = new QueueStore({
 			api: API,
 			user: '7',
 			fetch: server.fetch as typeof fetch,
 			log: pageLog(server.fetch as typeof fetch, () => store).log,
-			storage: undefined,
 			changed: (s) => (summary = s),
 			refused: (r) => refusals.push(r)
 		});
@@ -1764,7 +1796,7 @@ describe('QueueStore lists and rows', () => {
 			expect(device.asked).toEqual([
 				{ library: 'lib', name: 'resolveRecipe', offline: false, user: '7' }
 			]);
-			expect(caches.hashes()).toEqual([SERVER_LIST]);
+			expect(stored.hashes()).toEqual([SERVER_LIST]);
 		});
 
 		it("a mismatch downloads the server's list", async () => {
@@ -1781,7 +1813,7 @@ describe('QueueStore lists and rows', () => {
 
 			expect(server.listGets().at(-1)).toBe(SERVER_LIST);
 			expect(now()).toEqual(['201', '302', '303', '304']);
-			expect(caches.hashes()).toEqual([SERVER_LIST]);
+			expect(stored.hashes()).toEqual([SERVER_LIST]);
 		});
 
 		it("uses the device's list that answers after the server has named a matching one, downloading nothing", async () => {
@@ -1800,7 +1832,7 @@ describe('QueueStore lists and rows', () => {
 			await settle();
 
 			expect(now()).toEqual(['201', '202', '203', '204']);
-			expect(caches.hashes()).toEqual([SERVER_LIST]);
+			expect(stored.hashes()).toEqual([SERVER_LIST]);
 		});
 
 		it('ignores a device list that answers after another start', async () => {
@@ -1820,7 +1852,7 @@ describe('QueueStore lists and rows', () => {
 			await settle();
 
 			expect(now()).toEqual(['7', '8']);
-			expect(caches.hashes()).not.toContain('device-hash');
+			expect(stored.hashes()).not.toContain('device-hash');
 		});
 
 		it('starts as without a catalog when the device cannot resolve the recipe', async () => {
@@ -1849,7 +1881,7 @@ describe('QueueStore lists and rows', () => {
 			await settle();
 
 			expect(now()).toEqual(['201', '302', '303', '304']);
-			expect(caches.hashes()).toEqual([SERVER_LIST]);
+			expect(stored.hashes()).toEqual([SERVER_LIST]);
 		});
 
 		it('leaves a search to the server unless the app counts itself offline', async () => {
@@ -1895,7 +1927,7 @@ describe('QueueStore lists and rows', () => {
 			expect(server.gets()).toBe(1);
 			expect(server.listGets()).toEqual(['h']);
 			expect(server.rowGets()).toEqual(pages);
-			expect(caches.hashes()).toEqual([`hs-${STARTED.slice(0, 4)}`]);
+			expect(stored.hashes()).toEqual([`hs-${STARTED.slice(0, 4)}`]);
 		});
 
 		it('does not fill a shuffled queue from the view, but still the row playing', async () => {
@@ -2008,9 +2040,9 @@ describe('QueueStore lists and rows', () => {
 		});
 
 		it('is not replaced by a snapshot that was being installed when the start was made', async () => {
-			caches.keep('h', ['100', '101', '102', '103', '104']);
+			stored.keep('h', ['100', '101', '102', '103', '104']);
 			const reading = gate();
-			caches.matchGate = reading.wait;
+			stored.matchGate = reading.wait;
 			server.startGate = new Promise(() => {});
 			store.message({ type: 'hello', deviceId: '1', serverTime: '' });
 			await settle();
@@ -2037,9 +2069,9 @@ describe('QueueStore lists and rows', () => {
 	});
 
 	it('keeps edits heard while it installs a snapshot', async () => {
-		caches.keep('h', ['100', '101', '102', '103', '104']);
+		stored.keep('h', ['100', '101', '102', '103', '104']);
 		const reading = gate();
-		caches.matchGate = reading.wait;
+		stored.matchGate = reading.wait;
 		store.message({ type: 'hello', deviceId: '1', serverTime: '' });
 		await settle();
 		store.message(server.apply(next));
@@ -2190,7 +2222,7 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 	let made: { close: () => void }[];
 
 	beforeEach(() => {
-		env = memoryEnv();
+		env = stored.env;
 		net = { up: false };
 		made = [];
 	});
@@ -2220,7 +2252,6 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 			user,
 			fetch: fetcher,
 			log: page.log,
-			storage: caches as unknown as CacheStorage,
 			database: options.database ?? env,
 			changed: (summary) => (latest = summary),
 			refused: (refusal) => refusals.push(refusal),
@@ -2542,7 +2573,10 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 				const port = env.open(user);
 				return {
 					...port,
-					put: (store, record, strict) => (puts.push(store), port.put(store, record, strict))
+					put: (store, record, strict) => (
+						store !== 'lists' && puts.push(store),
+						port.put(store, record, strict)
+					)
 				};
 			}
 		};
@@ -2568,6 +2602,70 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 		one.store.message(server.apply(next));
 		await one.store.save();
 		expect(puts).toEqual(['queue', 'queue']);
+	});
+
+	/** A database that notes each list write, holds it until `writing` opens, and notes when its port is let go. */
+	function listWrites(writing: Promise<void>) {
+		const calls: string[] = [];
+		const counting: Env = {
+			...env,
+			open: (user) => {
+				const port = env.open(user);
+				let wrote = false;
+				return {
+					...port,
+					put: async (store, record, strict) => {
+						if (store === 'lists') {
+							wrote = true;
+							calls.push(`put ${record.key}`);
+							await writing;
+						}
+						return port.put(store, record, strict);
+					},
+					close: () => (wrote && calls.push('close'), port.close())
+				};
+			}
+		};
+		return { calls, counting };
+	}
+
+	/** Tells the queue store of `user`'s that its database is wiped, as the page's sign-out does. */
+	async function wipe(user = '7') {
+		const channel = new BroadcastChannel(`jewelcase-outbox-${user}`);
+		channel.postMessage('wipe');
+		channel.close();
+		await settle();
+	}
+
+	it('lets go of the database only after the list writes begun when it is wiped', async () => {
+		const writing = gate();
+		const { calls, counting } = listWrites(writing.wait);
+		const one = instance('7', { database: counting });
+		await one.store.resume();
+		await connect(one);
+		expect(calls).toEqual(['put h']);
+
+		await wipe();
+		expect(calls).toEqual(['put h']);
+		writing.open();
+		await settle();
+		expect(calls).toEqual(['put h', 'close']);
+		expect(stored.hashes()).toEqual(['h']);
+	});
+
+	it('writes no list that arrives after the database is wiped', async () => {
+		const arriving = gate();
+		const { calls, counting } = listWrites(Promise.resolve());
+		const one = instance('7', { database: counting });
+		await one.store.resume();
+		server.listGate = arriving.wait;
+		await connect(one);
+		await wipe();
+		arriving.open();
+		await settle();
+
+		expect(calls).toEqual([]);
+		expect(stored.hashes()).toEqual([]);
 	});
 
 	it('keeps an edit made offline just before the page closes', async () => {
@@ -2880,7 +2978,7 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 			expect(one.summary()).toMatchObject({ queueId: other });
 			third.open();
 			await settle();
-			expect(caches.hashes()).toEqual(expect.arrayContaining(['h2', 'h3']));
+			expect(stored.hashes()).toEqual(expect.arrayContaining(['h2', 'h3']));
 
 			net.up = false;
 			expect(await one.store.restore(K1, true)).toMatchObject({ ok: true });
@@ -2905,7 +3003,7 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 			// The queue shown, of list h, is not adjusted, so it is replaced and lets go of h.
 			one.store.start(tracksStart());
 			await settle();
-			expect(caches.hashes()).toContain('h');
+			expect(stored.hashes()).toContain('h');
 			expect(await one.store.restore(K1, true)).toMatchObject({ ok: true });
 			expect(tracksOf(one, 4)).toEqual(['102', '101', '103', '104']);
 		});

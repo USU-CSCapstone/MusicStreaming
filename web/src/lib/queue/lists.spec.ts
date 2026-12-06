@@ -1,14 +1,29 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearQueueLists, download, dropLibraryLists, ListCache } from './lists';
+import { describe, expect, it } from 'vitest';
+import { memoryEnv, type Port } from '$lib/sync/store';
+import { download, ListCache } from './lists';
 
-/** A cache whose every call fails, as Cache Storage does in a private window. */
-const refusing = {
-	open: async () => Promise.reject(new Error('private'))
-} as unknown as CacheStorage;
+/** A port whose every call fails with `error`, and that counts them, as a database that cannot be used. */
+function failing(error: Error) {
+	const calls = { count: 0 };
+	const fail = async () => {
+		calls.count++;
+		throw error;
+	};
+	const port: Port = {
+		all: fail,
+		get: fail,
+		keys: fail,
+		put: fail,
+		remove: fail,
+		claim: fail,
+		close() {}
+	};
+	return { port, calls };
+}
 
 describe('ListCache', () => {
-	it('keeps lists in memory where there is no Cache Storage', async () => {
-		const lists = new ListCache(undefined, '/api/v1', '1');
+	it('keeps lists in memory where there is no database', async () => {
+		const lists = new ListCache(null);
 		await lists.put('h', '{"tracks":[]}');
 
 		expect(await lists.get('h')).toBe('{"tracks":[]}');
@@ -16,38 +31,69 @@ describe('ListCache', () => {
 		expect(await lists.get('h')).toBeNull();
 	});
 
-	it('keeps lists in memory when Cache Storage refuses', async () => {
-		const lists = new ListCache(refusing, '/api/v1', '1');
+	it('keeps lists in memory when the database refuses', async () => {
+		const { port, calls } = failing(new Error('private'));
+		const lists = new ListCache(port);
 		await lists.put('h', 'a');
 		await lists.put('i', 'b');
 		await lists.delete('i');
 
 		expect(await lists.get('h')).toBe('a');
 		expect(await lists.get('i')).toBeNull();
+		expect(calls.count).toBe(4);
 	});
-});
 
-describe('ListCache with a Cache Storage that never answers', () => {
-	it('falls back to memory after the timeout, and does not wait again', async () => {
-		vi.useFakeTimers();
-		try {
-			const stuck = { open: () => new Promise(() => {}) } as unknown as CacheStorage;
-			const lists = new ListCache(stuck, '/api/v1', '1', 100);
+	it('gives up a database that did not answer in time, and does not ask it again', async () => {
+		const { port, calls } = failing(
+			new DOMException('The database did not answer.', 'TimeoutError')
+		);
+		const lists = new ListCache(port);
 
-			// The first call answers only once the timeout has passed, and gives Cache Storage up.
-			const first = lists.get('h');
-			await vi.advanceTimersByTimeAsync(100);
-			expect(await first).toBeNull();
+		expect(await lists.get('h')).toBeNull();
+		expect(calls.count).toBe(1);
+		await lists.put('h', 'a');
+		expect(await lists.get('h')).toBe('a');
+		await lists.keep(new Set(['h']));
+		await lists.delete('i');
+		expect(await lists.get('j')).toBeNull();
+		expect(calls.count).toBe(1);
+	});
 
-			// Later calls settle with no timer advanced at all.
-			await lists.put('h', 'a');
-			expect(await lists.get('h')).toBe('a');
-			await lists.keep(new Set(['h']));
-			await lists.delete('i');
-			expect(await lists.get('j')).toBeNull();
-		} finally {
-			vi.useRealTimers();
-		}
+	it('reads back a list at once and writes it to the port', async () => {
+		const port = memoryEnv().open('1');
+		const lists = new ListCache(port);
+		const written = lists.put('h', 'a');
+
+		expect(await lists.get('h')).toBe('a');
+		await written;
+		expect(await port.keys('lists')).toEqual(['h']);
+		expect(await lists.get('h')).toBe('a');
+	});
+
+	it('lets go of the port only after the calls begun, and then writes nothing', async () => {
+		const env = memoryEnv();
+		const port = env.open('1');
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const closed: string[] = [];
+		const slow: Port = {
+			...port,
+			put: async (store, record) => (await held, port.put(store, record)),
+			close: () => closed.push('close')
+		};
+		const lists = new ListCache(slow);
+		const written = lists.put('h', 'a');
+		lists.close();
+		await lists.put('i', 'b');
+		await Promise.resolve();
+
+		expect(closed).toEqual([]);
+		release();
+		await written;
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(closed).toEqual(['close']);
+		expect(await port.keys('lists')).toEqual(['h']);
+		expect(await lists.get('i')).toBe('b');
 	});
 });
 
@@ -61,64 +107,5 @@ describe('download', () => {
 		expect(await download(answer(new Response('{"tracks":[]}')), 'h')).toEqual({
 			body: '{"tracks":[]}'
 		});
-	});
-});
-
-/**
- * A Cache Storage with `held` caches, each mapping a URL to a body, and the calls the module makes.
- */
-function fakeStorage(held: Record<string, Record<string, string>>) {
-	const stores = new Map(Object.entries(held).map(([name, lists]) => [name, { ...lists }]));
-	const storage = {
-		keys: async () => [...stores.keys()],
-		delete: async (name: string) => stores.delete(name),
-		open: async (name: string) => {
-			const lists = stores.get(name) ?? stores.set(name, {}).get(name)!;
-			return {
-				keys: async () => Object.keys(lists).map((url) => new Request(`http://x${url}`)),
-				match: async (request: Request | string) => {
-					const path = typeof request === 'string' ? request : new URL(request.url).pathname;
-					return path in lists ? new Response(lists[path]) : undefined;
-				},
-				put: async (path: string, response: Response) => void (lists[path] = await response.text()),
-				delete: async (request: Request | string) => {
-					const path = typeof request === 'string' ? request : new URL(request.url).pathname;
-					return delete lists[path];
-				}
-			};
-		}
-	};
-	vi.stubGlobal('caches', storage);
-	return { stores, storage: storage as unknown as CacheStorage };
-}
-
-describe('the lists kept for each account', () => {
-	afterEach(() => vi.unstubAllGlobals());
-
-	it('are in a cache of the account’s own', async () => {
-		const { stores, storage } = fakeStorage({});
-		await new ListCache(storage, '/api/v1', '1').put('h', '{}');
-		expect(await new ListCache(storage, '/api/v1', '2').get('h')).toBeNull();
-		expect(Object.keys(stores.get('queue-lists-1')!)).toHaveLength(1);
-	});
-
-	it('are deleted for every account at sign-out', async () => {
-		const { stores } = fakeStorage({ 'queue-lists-1': {}, 'queue-lists-2': {}, other: {} });
-		await clearQueueLists();
-		expect([...stores.keys()]).toEqual(['other']);
-	});
-
-	it('are dropped for a library the account lost, and only for that library and account', async () => {
-		const { stores } = fakeStorage({
-			'queue-lists-1': {
-				'/a': JSON.stringify({ libraryId: '7', tracks: [] }),
-				'/b': JSON.stringify({ libraryId: '8', tracks: [] }),
-				'/c': 'not json'
-			},
-			'queue-lists-2': { '/a': JSON.stringify({ libraryId: '7', tracks: [] }) }
-		});
-		await dropLibraryLists('1', '7');
-		expect(Object.keys(stores.get('queue-lists-1')!)).toEqual(['/b', '/c']);
-		expect(Object.keys(stores.get('queue-lists-2')!)).toEqual(['/a']);
 	});
 });
