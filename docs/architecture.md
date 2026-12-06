@@ -42,7 +42,7 @@ flowchart LR
 | Plugin host | [`crates/plugins`](../crates/plugins/) | Runs plugins in Wasmtime, checks their manifests, and enforces their permissions and limits. |
 | Catalog | [`crates/catalog`](../crates/catalog/) | The device catalog's table definitions and the SQL that reads the catalog (listings, search documents, queue recipes), run by the server and by the browser. It also turns a changed entity into the rows a device stores and back, builds the snapshot file of a library, and makes the account's writes to those rows (likes, hides, playlists), which the server's handlers and a device both run. |
 | Catalog in the browser | [`crates/catalog-wasm`](../crates/catalog-wasm/) | The catalog crate and SQLite compiled to WebAssembly, so the web app keeps its own copy of each library in the browser and answers from it offline. |
-| Web app | [`web`](../web/) | Svelte 5 and SvelteKit, built as static files with no server of its own. It installs as an app and opens offline. |
+| Web app | [`web`](../web/) | Svelte 5 and SvelteKit, built as static files with no server of its own. It installs as an app, opens offline, and keeps downloaded music on the device. |
 
 ## How data moves
 
@@ -78,7 +78,11 @@ shown, so it opens offline. See [ADR 0008](../adr/0008-sqlite-device-catalog.md)
 **Writes.** Every write the web app makes (plays, likes and hides, playlists, recent searches, the queue) is logged on the device, shown there at once and sent by one sender in order, online or off. The server applies a write once for its `Idempotency-Key`, however often it is sent. See [`design/web.md`](../design/web.md#the-sync-framework).
 
 **Playback.** Audio is streamed straight from the original file, with range requests for
-seeking. When a client reports a finished play (`POST /me/plays`), it's saved along with the
+seeking. A web app that has downloaded a track plays it from its own copy instead, offline too:
+the files are encrypted in the browser's private file system under a key the server holds for the
+account, and a service worker decrypts them as the player asks (see
+[ADR 0009](../adr/0009-encrypted-opfs-downloads.md) and [`design/web.md`](../design/web.md#downloads)).
+Only the web app has downloads so far. When a client reports a finished play (`POST /me/plays`), it's saved along with the
 event plugins receive, so the two can't disagree.
 
 **Realtime.** Each signed-in device holds one WebSocket. The server keeps each account's player

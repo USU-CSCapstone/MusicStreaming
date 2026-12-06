@@ -21,11 +21,13 @@ tracks, even on a Raspberry Pi. Plugins add everything else, such as fetching ly
 - **Remote control:** see your signed-in devices and control what plays from any of them.
 - **Accounts:** admins invite people with single-use links and choose which libraries each
   account reaches; the owner makes admins and can read a record of admin actions.
+- **Offline listening:** download an album, playlist or artist in the web app and it plays with
+  no network, kept current as the library changes. It needs an HTTPS address, or `localhost`.
 - **Plugins:** sandboxed WebAssembly plugins that an admin approves and turns on per library.
   [LRCLIB lyrics](plugins/lrclib-lyrics/) and [ListenBrainz scrobbling](plugins/listenbrainz/)
   are included as examples.
 
-Playlists, offline listening, recommendations, transcoding, and an Android app
+Playlists, recommendations, transcoding, and an Android app
 are planned.
 
 ## Getting started

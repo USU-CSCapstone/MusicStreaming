@@ -178,18 +178,18 @@ Stage 10 is two plans. The first makes the catalog, search and queue building wo
 - **One walk of parity.** `web/e2e/offline-parity.e2e.ts` walks everything [`requirements/offline.md` §6](requirements/offline.md#6-what-works-offline) lists that is built, with Work offline on and the server stopped, then checks the server holds what was done.
 - **The rest of parity.** The devices list and playback state are kept for an app started offline; the catalog worker checks the account each answer names instead of asking first; the realtime connection makes no attempt with no network; and an action only the server can carry out says "Unavailable offline" where it was asked, with the account page laid out the same online and offline ([`design/web.md`](design/web.md#connectivity)).
 - **Left for Part 2 or later**: the feed horizon, lyric search on the device, and the web app's icons, which are a placeholder until the project has artwork.
-- **Accepted until Part 2**: tombstones never age out; a device offline before its first sync says the library is not on it yet; nothing plays offline; a logged mutation can be lost to a browser that clears script-written storage.
+- **Accepted until Part 2**: tombstones never age out; a device offline before its first sync says the library is not on it yet; a logged mutation can be lost to a browser that clears script-written storage.
 
 **Open questions:**
 1. ~~The on-device catalog and index format~~ Answered: SQLite on the device, with the catalog's SQL shared with the server. A 500,000-track copy is about 360 MB, within [`performance.md` §6](requirements/performance.md#6-client-footprint)'s goal of well under 0.1% of the music.
 2. How long change-feed tombstones are kept, and what triggers a full resync. Carried: nothing is dropped and no horizon exists. A device whose cursor the server refuses (`410`, including one from beyond a restored backup) downloads the snapshot again, keeping its copy until the new one is in, and the same happens when a catch-up would change more than a tenth of a library.
 3. ~~Whether album changes in the feed carry their tracks~~ Answered: no. A device's tables are normalized, so a track's album, artist and tag names are joins and an album change sends only the album.
 
-#### Part 2: downloads (next)
+#### Part 2: downloads (built, web only; two items still to build)
 
-- Downloads with a storage budget, choosing between local and stream, a download as a standing instruction, and reconciliation ([`requirements/offline.md`](requirements/offline.md)). Art, lyrics and waveforms of downloaded tracks are kept current with them, and everything kept is encrypted at rest ([ADR 0009](adr/0009-encrypted-opfs-downloads.md)).
-- IndexedDB holds the queue's lists, so they stop depending on Cache Storage.
-- Lyric search on the device, once the lyric search work is merged.
+- **Built:** downloads with a storage budget, choosing between local and stream, a download as a standing instruction, and reconciliation ([`requirements/offline.md`](requirements/offline.md), [`design/web.md`](design/web.md#downloads)). Art, lyrics and waveforms of downloaded tracks are kept current with them, and everything kept is encrypted at rest ([ADR 0009](adr/0009-encrypted-opfs-downloads.md)). Download is on every album, playlist and artist, and the account page lists what is kept. The checks no automated browser can make (Safari, an iPhone, a locked screen) are written down for a person to run in [`CONTRIBUTING.md`](CONTRIBUTING.md#checking-downloads-by-hand) and have not been run.
+- **Still to build:** IndexedDB holds the queue's lists, so they stop depending on Cache Storage; and lyric search on the device.
+- **Known limits:** nothing is downloaded in a browser with no Web Locks or private file system, such as a plain-HTTP address; downloads run in the foreground only; there is one quality (the original); no content hash is kept per file; and the admin cannot see an account's downloads.
 - Not in this part: plays on the account feed. The existing parity test already compares every recipe the device builds, so no new parity suite is built.
 
 **Open questions:**
