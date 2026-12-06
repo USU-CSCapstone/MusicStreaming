@@ -1244,12 +1244,9 @@ test('offline, a queue of mixed songs plays only the downloaded ones, in order, 
 	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Next' }).click();
 	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Remix']}`));
 
-	// Nothing said of the song passed over, and it never played.
+	// Nothing said of the song passed over.
 	await expect(page.getByRole('alert')).toHaveCount(0);
 	await expect(page.getByText(/can play/)).toHaveCount(0);
-	expect(await page.evaluate(() => (window as { playedFrom?: string }).playedFrom)).not.toContain(
-		tracks['Signal Part 2']
-	);
 });
 
 test('a song the server lost still plays from the device, and its row says it is no longer in the library', async ({

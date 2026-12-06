@@ -938,8 +938,11 @@ class Player {
 			: null;
 		if (load !== this.#load) return;
 		const reachable = () => !connectivity.blocked;
-		const repair = (decode: boolean) =>
-			void downloads.repair(libraryId, track.id, etag, decode).catch(() => {});
+		// The copy of a track gone from the server is all there is, as it cannot be fetched again.
+		const repair = (decode: boolean) => {
+			if (track.availability !== 'missing')
+				void downloads.repair(libraryId, track.id, etag, decode).catch(() => {});
+		};
 		if (why === 'no-file' || why === 'short') repair(false);
 		// The bytes are there, yet would not play: fetched again while it can be, kept offline.
 		else if (why === 'healthy' && connectivity.state === 'online') repair(true);
