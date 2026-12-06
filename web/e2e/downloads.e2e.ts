@@ -184,15 +184,20 @@ test('a reload part-way through a file goes on from the bytes held', async ({ de
 	const first = 8192;
 	server.hold(audio, first);
 	await download(device, server.ids.albums.Hearth);
-	await expect.poll(async () => (await downloadProgress(page))?.bytes).toBe(first);
+	// An engine may keep the end of what it was sent back until more arrives (WebKit hands on 7766
+	// of the 8192), so where the download goes on from is read from its request, not assumed.
+	await expect.poll(async () => (await downloadProgress(page))?.bytes ?? 0).toBeGreaterThan(0);
 
 	await page.reload();
 	await downloaded(page, 1);
 	const { source } = await track(device, 'Kindling', 'Birch Hollow/Hearth/Kindling.flac');
-	expect(server.seen.filter(audio).map(({ range, served }) => ({ range, served }))).toEqual([
-		{ range: null, served: first },
-		{ range: `bytes=${first}-`, served: source.length - first }
-	]);
+	const asked = server.seen.filter(audio);
+	expect(asked).toHaveLength(2);
+	expect(asked[0]).toMatchObject({ range: null, served: first });
+	const from = Number(/^bytes=(\d+)-$/.exec(asked[1].range ?? '')?.[1]);
+	expect(from).toBeGreaterThan(0);
+	expect(from).toBeLessThanOrEqual(first);
+	expect(asked[1].served).toBe(source.length - from);
 });
 
 test('a hard reload streams and keeps the files', async ({ device, browserName }) => {
