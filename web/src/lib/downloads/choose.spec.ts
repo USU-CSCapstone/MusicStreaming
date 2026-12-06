@@ -15,7 +15,7 @@ it('plays a held copy under a controller, else streams while it may, else has no
 	] as const;
 	for (const [local, controlled, blocked, chosen] of table) {
 		expect(
-			choose({ local, controlled, connectivity: { blocked } }),
+			choose({ local, controlled, connectivity: { canStream: !blocked } }),
 			`${[local, controlled, blocked]}`
 		).toBe(chosen);
 	}

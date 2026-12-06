@@ -27,6 +27,8 @@ const fake = vi.hoisted(() => ({
 	repair:
 		vi.fn<(library: string, track: string, etag: string, decode: boolean) => Promise<string>>(),
 	loadKey: vi.fn<(user: string, fetchKey: () => Promise<string>) => Promise<unknown>>(),
+	/** How the downloads are going, as the owner last said; null while it has not said. */
+	progress: null as { done: number } | null,
 	/** What the player told the catalog's owner of its stream, in order. */
 	streams: [] as string[],
 	listeners: [] as ((message: RealtimeServerMessage) => void)[],
@@ -66,7 +68,12 @@ vi.mock('$lib/downloads/downloads.svelte', () => ({
 	local: (library: string, track: string) => fake.local(library, track),
 	repair: (library: string, track: string, etag: string, decode: boolean) =>
 		fake.repair(library, track, etag, decode),
-	streaming: (value: string) => fake.streams.push(value)
+	streaming: (value: string) => fake.streams.push(value),
+	progress: {
+		get value() {
+			return fake.progress;
+		}
+	}
 }));
 vi.mock('$lib/downloads/key', () => ({
 	loadKey: (user: string, fetchKey: () => Promise<string>) => fake.loadKey(user, fetchKey),
@@ -401,6 +408,7 @@ beforeEach(async () => {
 	fake.local.mockReset().mockResolvedValue(null);
 	fake.repair.mockReset().mockResolvedValue('repaired');
 	fake.loadKey.mockReset().mockResolvedValue({});
+	fake.progress = null;
 	player.libraryId = '11';
 	player.volume = 0.8;
 	player.finished = false;
@@ -411,6 +419,7 @@ afterEach(() => {
 	localStorage.removeItem('jewelcase.downloads');
 	delete (navigator.serviceWorker as { controller?: unknown }).controller;
 	connectivity.setWorkOffline(false);
+	connectivity.reach();
 });
 
 /** Turns the downloads on in this browser, with a service worker controlling the page. */
@@ -1947,24 +1956,255 @@ describe('player with downloads', () => {
 		expect(playback.error).toBe('None of the songs in the queue can play.');
 	});
 
-	it('retries a track with no copy while the server is unreachable and the browser is online, holding its place', async () => {
-		fake.local.mockResolvedValue(null);
-		const info = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
-		fake.info = info;
+	/** The server's stream as a server gone away fails it: lost, as `api/client.ts` records it, then a network failure. */
+	const gone = vi.fn(() => {
 		connectivity.lose();
+		return Promise.reject(new TypeError('Failed to fetch'));
+	});
+
+	/** Plays the queue of `ids` with fake timers; the device holds a copy of `held` only. */
+	async function outage(ids: string[], held: string[]) {
+		gone.mockClear();
+		fake.local.mockImplementation(async (_, id) => (held.includes(id) ? { etag: '"e1"' } : null));
+		fake.info = gone;
+		const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+		player.play(ids.map((id) => track(id, 60)) as never, 0, album);
+		await vi.advanceTimersByTimeAsync(100);
+		return play.mock.contexts as HTMLAudioElement[];
+	}
+
+	it('retries a track with no copy while the server is unreachable, holding its place, on a device holding no download, and plays it once the server is back', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout'] });
 		try {
-			player.play([track('81', 60), track('82', 60)] as never, 0, album);
+			const audios = await outage(['81', '82'], ['82']);
 			await vi.advanceTimersByTimeAsync(10_000);
 
-			expect(info.mock.calls.length).toBeGreaterThan(1);
+			expect(gone.mock.calls.length).toBeGreaterThan(3);
 			expect(queueWorker.edits).toEqual([]);
 			expect(player.item).toBe(queueWorker.current);
 			expect(player.current?.id).toBe('81');
+			expect(connectivity.canStream).toBe(true);
+
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			connectivity.reach();
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(queueWorker.edits).toEqual([]);
+			expect(streams(audios.at(-1)!)).toBe(true);
 		} finally {
 			vi.useRealTimers();
-			connectivity.reach();
 		}
+	});
+
+	describe('on a device holding a download, while the server is unreachable', () => {
+		beforeEach(() => {
+			fake.progress = { done: 1 };
+			vi.useFakeTimers({ toFake: ['setTimeout'] });
+		});
+		afterEach(() => vi.useRealTimers());
+
+		it('passes over the tracks with no copy once three tries have found no server, and plays the held ones in order with no message', async () => {
+			playback.error = null;
+			const audios = await outage(['81', '82', '83', '84'], ['82', '84']);
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(gone).toHaveBeenCalledTimes(2);
+			expect(queueWorker.edits, 'one or two failed tries skip nothing').toEqual([]);
+			expect(connectivity.canStream).toBe(true);
+
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(gone).toHaveBeenCalledTimes(3);
+			expect(connectivity.canStream).toBe(false);
+			expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+			expect(player.current?.id).toBe('82');
+			const audio = audios.at(-1)!;
+			expect(new URL(audio.src).pathname).toBe('/local/11/82');
+
+			// The next track with no copy is passed over at once, asking nothing.
+			audio.dispatchEvent(new Event('playing'));
+			audio.dispatchEvent(new Event('ended'));
+			await vi.advanceTimersByTimeAsync(100);
+			expect(gone).toHaveBeenCalledTimes(3);
+			expect(queueWorker.edits).toEqual([{ type: 'next' }, { type: 'next' }, { type: 'next' }]);
+			expect(player.current?.id).toBe('84');
+			expect(new URL(audio.src).pathname).toBe('/local/11/84');
+			expect(playback.error).toBeNull();
+		});
+
+		it('counts the tries again from an answer between them', async () => {
+			await outage(['81', '82'], ['82']);
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(gone).toHaveBeenCalledTimes(2);
+			// A late answer of another request, as the server's back for a moment.
+			connectivity.reach();
+			await vi.advanceTimersByTimeAsync(6_000);
+			expect(gone).toHaveBeenCalledTimes(4);
+			expect(queueWorker.edits).toEqual([]);
+
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(gone).toHaveBeenCalledTimes(5);
+			expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+		});
+
+		it('once the server answers again, streams the tracks with no copy, replaying and skipping nothing', async () => {
+			const audios = await outage(['81', '82', '83'], ['82']);
+			await vi.advanceTimersByTimeAsync(6_000);
+			const audio = audios.at(-1)!;
+			expect(new URL(audio.src).pathname).toBe('/local/11/82');
+			audio.dispatchEvent(new Event('playing'));
+
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			connectivity.reach();
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(connectivity.canStream).toBe(true);
+			expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+			expect(new URL(audio.src).pathname).toBe('/local/11/82');
+
+			audio.dispatchEvent(new Event('ended'));
+			await vi.advanceTimersByTimeAsync(100);
+			expect(queueWorker.edits).toEqual([{ type: 'next' }, { type: 'next' }]);
+			expect(player.current?.id).toBe('83');
+			expect(audio.src).toContain('/tracks/83/audio?');
+		});
+
+		it('counts no try whose failure the server answered while online', async () => {
+			gone.mockClear();
+			fake.local.mockImplementation(async (_, id) => (id === '82' ? { etag: '"e1"' } : null));
+			fake.info = () => Promise.reject(new ApiError(503, undefined, 'busy'));
+			vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			player.play([track('81', 60), track('82', 60)] as never, 0, album);
+			await vi.advanceTimersByTimeAsync(10_000);
+
+			expect(queueWorker.edits).toEqual([]);
+			expect(player.current?.id).toBe('81');
+		});
+	});
+
+	/** The audio's stream fails while it plays, with the media error `code`. */
+	async function breaksOff(audio: HTMLAudioElement, code: number) {
+		Object.defineProperty(audio, 'error', { value: { code }, configurable: true });
+		await breaks(audio);
+		delete (audio as { error?: unknown }).error;
+	}
+
+	/** Starts a queue of 81 and 82 here, streaming 81: the device holds a copy of 82 only. */
+	async function streaming() {
+		fake.local.mockImplementation(async (_, id) => (id === '82' ? { etag: '"e1"' } : null));
+		const started = await start('81', '82');
+		expect(streams(started.audio)).toBe(true);
+		return started;
+	}
+
+	it('with the flag off passes over a stream that breaks off, as before', async () => {
+		localStorage.removeItem('jewelcase.downloads');
+		fake.progress = { done: 1 };
+		const { audio } = await start('81', '82');
+		expect(streams(audio)).toBe(true);
+		await breaksOff(audio, MediaError.MEDIA_ERR_NETWORK);
+
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('passes over at once a stream that fails as a file it cannot decode', async () => {
+		const { audio } = await streaming();
+		await breaksOff(audio, MediaError.MEDIA_ERR_DECODE);
+
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('passes over at once a stream that breaks off while the browser has no network', async () => {
+		const { audio } = await streaming();
+		const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		try {
+			await breaksOff(audio, MediaError.MEDIA_ERR_NETWORK);
+		} finally {
+			onLine.mockRestore();
+		}
+
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('passes over at once a stream that breaks off once its tries have found no server', async () => {
+		fake.progress = { done: 1 };
+		const { audio } = await streaming();
+		connectivity.lose();
+		for (let i = 0; i < 3; i++) connectivity.miss();
+		expect(connectivity.canStream).toBe(false);
+		await breaksOff(audio, MediaError.MEDIA_ERR_NETWORK);
+
+		expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+	});
+
+	it('loads a stream that broke off afresh when paused and played again while it waits', async () => {
+		const info = vi.fn(() => Promise.resolve({ variant: 'original' }));
+		fake.info = info;
+		const { audio } = await streaming();
+		await breaksOff(audio, MediaError.MEDIA_ERR_NETWORK);
+		expect(queueWorker.edits, 'not skipped at once').toEqual([]);
+		info.mockClear();
+
+		player.pause();
+		await player.resume();
+		await settle();
+
+		expect(info).toHaveBeenCalledTimes(1);
+		expect(queueWorker.edits).toEqual([]);
+	});
+
+	describe.each([
+		['holding a download', { done: 1 }],
+		['holding no download', null]
+	])('a track streaming when the server goes, on a device %s', (_, progress) => {
+		it('is tried again as one about to start is', async () => {
+			fake.progress = progress;
+			vi.useFakeTimers({ toFake: ['setTimeout'] });
+			try {
+				fake.local.mockImplementation(async (_, id) => (id === '82' ? { etag: '"e1"' } : null));
+				fake.info = () => Promise.resolve({ variant: 'original' });
+				const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+				player.play([track('81', 60), track('82', 60)] as never, 0, album);
+				await vi.advanceTimersByTimeAsync(100);
+				const audio = play.mock.contexts[0] as HTMLAudioElement;
+				expect(streams(audio)).toBe(true);
+				audio.dispatchEvent(new Event('playing'));
+				player.seek(25);
+
+				// The stream breaks off as the server goes.
+				gone.mockClear();
+				fake.info = gone;
+				Object.defineProperty(audio, 'paused', { value: false, configurable: true });
+				Object.defineProperty(audio, 'error', {
+					value: { code: MediaError.MEDIA_ERR_NETWORK },
+					configurable: true
+				});
+				audio.dispatchEvent(new Event('error'));
+				delete (audio as { paused?: boolean }).paused;
+				delete (audio as { error?: unknown }).error;
+				await vi.advanceTimersByTimeAsync(100);
+				expect(queueWorker.edits, 'not skipped at once').toEqual([]);
+
+				await vi.advanceTimersByTimeAsync(3_000);
+				expect(gone).toHaveBeenCalledTimes(1);
+				expect(player.position, 'tried again from where it got to').toBe(25);
+
+				await vi.advanceTimersByTimeAsync(6_000);
+				if (progress) {
+					expect(gone).toHaveBeenCalledTimes(3);
+					expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+					expect(new URL(audio.src).pathname).toBe('/local/11/82');
+				} else {
+					expect(gone.mock.calls.length).toBeGreaterThan(1);
+					expect(queueWorker.edits).toEqual([]);
+					expect(player.current?.id).toBe('81');
+
+					fake.info = () => Promise.resolve({ variant: 'original' });
+					connectivity.reach();
+					await vi.advanceTimersByTimeAsync(3_000);
+					expect(streams(audio)).toBe(true);
+					expect(player.position, 'goes on from where it got to').toBe(25);
+				}
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	it('starts on a track the server lost where the caller says the device holds it', async () => {

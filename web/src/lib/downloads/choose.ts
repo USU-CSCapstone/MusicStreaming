@@ -5,7 +5,7 @@ import type { Connectivity } from '$lib/connectivity.svelte';
 
 /**
  * `'local'` where the device holds a complete copy (`local`) and a service worker controls the page
- * to answer it (`controlled`); else `'stream'` while requests may be made, `'absent'` when none may.
+ * to answer it (`controlled`); else `'stream'` while a stream can be had, `'absent'` when none can.
  */
 export function choose({
 	local,
@@ -14,8 +14,8 @@ export function choose({
 }: {
 	local: boolean;
 	controlled: boolean;
-	connectivity: Pick<Connectivity, 'blocked'>;
+	connectivity: Pick<Connectivity, 'canStream'>;
 }): 'local' | 'stream' | 'absent' {
 	if (local && controlled) return 'local';
-	return connectivity.blocked ? 'absent' : 'stream';
+	return connectivity.canStream ? 'stream' : 'absent';
 }

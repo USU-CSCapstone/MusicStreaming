@@ -89,8 +89,9 @@ This file covers how audio is delivered, how it sounds, how a listener navigates
 - **Permanent failures skip immediately.** A file that is gone, unreadable, or in a format the client cannot decode is not worth retrying.
 - **Missing and undownloaded tracks are skipped silently** — expected states, not failures ([`conventions.md` §6](conventions.md#6-availability)).
 - **A real failure is explained once, plainly**, without a dialogue interrupting the session.
-- **Position and order always survive.** A halted queue resumes exactly where it stopped once the connection returns, with nothing lost and nothing silently skipped past.
+- **Position and order always survive.** A halted queue resumes exactly where it stopped once the connection returns, with nothing lost and nothing silently skipped past but what the device lacks while the server stays out of reach, below.
 - **A server that becomes unreachable falls back to downloaded audio** and keeps playing ([`offline.md` §4](offline.md#4-choosing-between-local-and-stream)).
+- **A server that stays out of reach counts as offline.** On a device holding downloads, once a few tries spaced as above have each found no server, the tracks it does not hold are *not on this device* until the server answers again ([`conventions.md` §6](conventions.md#6-availability)): the downloaded tracks play on in order instead of the queue halting at the first it lacks. A device holding no downloads has nothing to play on with, so it holds its place and keeps trying.
 - **Repeated failures are reported to admins** as a server problem, rather than left as an inexplicable listening experience.
 
 ---
