@@ -21,6 +21,17 @@ use crate::serve::DRAIN_TIMEOUT;
 /// How long `run` gets to refuse: a server that does not stop has started serving.
 const REFUSED: Duration = Duration::from_secs(10);
 
+/// Lays out a data directory at `data` for a server about to run on it, and gives its database's
+/// path, without ever holding the directory's lock: a process another test starts while a lock
+/// is held keeps it until that process has started, and the server would then refuse the
+/// directory as another server's.
+fn laid_out(data: &Path) -> PathBuf {
+    for dir in ["state", "cache"] {
+        fs::create_dir_all(data.join(dir)).unwrap();
+    }
+    data.join("state/jewelcase.db")
+}
+
 /// A server configured with `data_dir` and `music`, on any free port.
 fn config(data_dir: &Path, music: Option<&Path>) -> Config {
     let music = music.map(Path::to_owned);
@@ -42,8 +53,7 @@ async fn a_library_root_holding_the_data_directory_stops_the_server() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
     {
-        let data_dir = DataDir::open(&data, None).unwrap();
-        let db = Database::open(&data_dir.state().join("jewelcase.db")).unwrap();
+        let db = Database::open(&laid_out(&data)).unwrap();
         let music = temp.path().canonicalize().unwrap();
         db.write(move |tx| testing::library(tx, 1, "Music", &music)).await.unwrap();
     }
@@ -101,7 +111,8 @@ async fn a_first_start_needs_the_music_there() {
 async fn the_image_cache_is_swept_as_the_server_starts() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
-    let cache = DataDir::open(&data, None).unwrap().cache().to_owned();
+    laid_out(&data);
+    let cache = data.join("cache");
     let unheld = cache.join("images/1/01/01-64.jpg");
     fs::create_dir_all(unheld.parent().unwrap()).unwrap();
     fs::write(&unheld, "").unwrap();
@@ -118,7 +129,7 @@ async fn a_stop_saves_players_and_closes_connections_while_a_request_hangs() {
     let temp = tempfile::tempdir().unwrap();
     let (data, music) = (temp.path().join("data"), temp.path().join("music"));
     fs::create_dir(&music).unwrap();
-    let state = DataDir::open(&data, None).unwrap().state().join("jewelcase.db");
+    let state = laid_out(&data);
     let db = Arc::new(Database::open(&state).unwrap());
     db.write(move |tx| {
         testing::User::new(1, "owner").insert(tx)?;
@@ -340,8 +351,7 @@ async fn only_the_setting_makes_a_start_issue_a_link() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("data");
         {
-            let data_dir = DataDir::open(&data, None).unwrap();
-            let db = Database::open(&data_dir.state().join("jewelcase.db")).unwrap();
+            let db = Database::open(&laid_out(&data)).unwrap();
             db.write(|tx| testing::User::new(1, "owner").insert(tx)).await.unwrap();
         }
         let config = Config { owner_reset, ..config(&data, None) };
