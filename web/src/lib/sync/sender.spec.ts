@@ -11,7 +11,7 @@ import type { MarkArgs } from './mutations/marks';
 import { CONFLICT_MESSAGE, type EditArgs } from './mutations/playlists';
 import { claim } from '$lib/last-known';
 import { MAX_AGE_MS, MAX_TRIES, MAX_RETRY_MS, Sender } from './sender';
-import { type Env, memoryEnv } from './store';
+import { type Env, browserEnv, memoryEnv } from './store';
 
 vi.mock('$app/paths', () => ({ base: '', resolve: (path: string) => path }));
 
@@ -1431,23 +1431,26 @@ describe('a device another account owns', () => {
 		return () => target.dispatchEvent(new Event('online'));
 	}
 
-	/** A storage holding what `items` does; the owner is read from it. */
-	const storage = (items: Record<string, string>) =>
-		vi.stubGlobal('localStorage', {
-			getItem: (key: string) => items[key] ?? null,
-			setItem: (key: string, value: string) => void (items[key] = value)
+	/** A sender on an environment whose device is owned by what `owner.id` holds. */
+	function openOn(owner: { id: string | null }) {
+		const sender = new Sender();
+		opened.push(sender);
+		sender.start('u', {
+			env: { ...env, ownedByAnother: (user) => owner.id !== null && owner.id !== user },
+			fetch: api.fetch,
+			device: device.device
 		});
-
-	beforeEach(() => storage({}));
+		return sender;
+	}
 
 	it('is sent none of the log, whatever wakes the sender, until the device is its own again', async () => {
 		vi.useFakeTimers();
 		const online = events();
-		const sender = open();
-		claim('u');
+		const owner = { id: 'u' as string | null };
+		const sender = openOn(owner);
 		sender.enqueue('deletePlaylist', deletion, { notBefore: Date.now() + 5000 });
 		await vi.advanceTimersByTimeAsync(0);
-		claim('other');
+		owner.id = 'other';
 		sender.enqueue('play', report('p1'));
 		sender.enqueue('mark', mark('5', { liked: true }));
 		sender.enqueue('mark', mark('6', { hidden: true }));
@@ -1455,23 +1458,33 @@ describe('a device another account owns', () => {
 		online();
 		await vi.advanceTimersByTimeAsync(10_000);
 		expect(api.requests).toEqual([]);
-		claim('u');
+		owner.id = 'u';
 		sender.wake();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(api.requests.length).toBeGreaterThan(0);
 		expect(api.played()).toEqual(['p1']);
 	});
 
-	it('sends with no owner at all, as a browser with no storage reads', async () => {
+	it('sends with no owner at all', async () => {
 		vi.useFakeTimers();
-		vi.stubGlobal('localStorage', {
-			getItem: () => {
-				throw new Error('denied');
-			}
-		});
-		const sender = open();
+		const sender = openOn({ id: null });
 		sender.enqueue('play', report('p1'));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(api.played()).toEqual(['p1']);
+	});
+
+	it('reads the owner from the browser, whose environment holds the predicate', () => {
+		const items: Record<string, string> = {};
+		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => items[key] ?? null,
+			setItem: (key: string, value: string) => void (items[key] = value)
+		});
+		const browser = browserEnv();
+		expect(browser.ownedByAnother('u')).toBe(false);
+		claim('u');
+		expect(browser.ownedByAnother('u')).toBe(false);
+		claim('other');
+		expect(browser.ownedByAnother('u')).toBe(true);
+		expect(memoryEnv().ownedByAnother('u')).toBe(false);
 	});
 });

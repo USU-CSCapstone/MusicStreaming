@@ -10,6 +10,7 @@
 // version 2 moves the records of the old lanes (`plays`, `marks`, `playlists`) into the log, and
 // makes what it set aside mutations set aside (`migrate.ts`).
 
+import { ownedByAnother } from '$lib/last-known';
 import { type Lanes, migrate, setAsideOf } from './migrate';
 
 /** The stores of a user's database. */
@@ -60,8 +61,15 @@ export type TryLock = <T>(
 	run: () => Promise<T>
 ) => Promise<{ ran: true; value: T } | { ran: false }>;
 
-/** What the sender and the queue worker run on. */
-export type Env = { open(user: string): Port; tryLock: TryLock };
+/**
+ * What the sender and the queue worker run on. `ownedByAnother` says whether another account than
+ * `user` owns the device; an environment with no device has no owner.
+ */
+export type Env = {
+	open(user: string): Port;
+	tryLock: TryLock;
+	ownedByAnother(user: string): boolean;
+};
 
 /**
  * The start of every user's database name, and of the lock under which closed tabs' mutations are
@@ -112,6 +120,7 @@ export function memoryEnv(): Env {
 				close() {}
 			};
 		},
+		ownedByAnother: () => false,
 		async tryLock(name, run) {
 			if (held.has(name)) return { ran: false };
 			held.add(name);
@@ -135,8 +144,9 @@ const available = () =>
  * none, or where nothing may be `kept`, as on a device not claimed for the account.
  */
 export function browserEnv(kept = true): Env {
-	if (!kept || !available()) return fallback;
+	if (!kept || !available()) return { ...fallback, ownedByAnother };
 	return {
+		ownedByAnother,
 		open: (user) => new IdbPort(user),
 		tryLock: (name, run) =>
 			navigator.locks.request(name, { ifAvailable: true }, async (lock) =>

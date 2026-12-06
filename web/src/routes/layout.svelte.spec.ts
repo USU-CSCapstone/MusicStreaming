@@ -52,6 +52,13 @@ vi.mock('$lib/api/client', async (original) => ({
 	listLibraries: server.listLibraries
 }));
 const player = vi.hoisted(() => ({ libraryId: '', stopStreaming: vi.fn() }));
+const stale = vi.hoisted(() => ({
+	reloadWhenStale: vi.fn<
+		(account: () => string | undefined, claimed: boolean, reload: () => void) => () => void
+	>(() => () => {}),
+	reload: vi.fn()
+}));
+vi.mock('$lib/stale-account', () => stale);
 vi.mock('$lib/queue/client.svelte', () => ({ queue }));
 vi.mock('$lib/player.svelte', () => ({ player }));
 const told = vi.hoisted(() => vi.fn(async () => {}));
@@ -76,6 +83,26 @@ import Layout from './+layout.svelte';
 const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
 
 describe('the app layout', () => {
+	it('has a page of an account reload once the device is another’s, reading the account as it is then', async () => {
+		route.id = '/login';
+		stale.reloadWhenStale.mockClear();
+		const view = await render(Layout, {
+			data: { me: { id: '1' }, library: null, libraries: [], tagTypes: [], claimed: true },
+			children
+		} as never);
+		expect(stale.reloadWhenStale).toHaveBeenCalledOnce();
+		const [account, claimed, reload] = stale.reloadWhenStale.mock.calls[0];
+		expect(claimed).toBe(true);
+		expect(reload).toBe(stale.reload);
+		expect(account()).toBe('1');
+		await view.rerender({
+			data: { me: { id: '2' }, library: null, libraries: [], tagTypes: [], claimed: true },
+			children
+		} as never);
+		expect(account()).toBe('2');
+		expect(stale.reloadWhenStale).toHaveBeenCalledOnce();
+	});
+
 	it('leaves the catalog’s election, and keeps its files, where nobody is signed in', async () => {
 		route.id = '/login';
 		await render(Layout, {

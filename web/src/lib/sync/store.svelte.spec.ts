@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayReport } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
+import { claim } from '$lib/last-known';
 import type { Device } from './device';
 import type { Local, Mutation } from './mutation';
 import { Sender } from './sender';
@@ -41,6 +42,13 @@ function opened(fetcher?: typeof fetch) {
 beforeEach(() => {
 	user = `spec-${crypto.randomUUID()}`;
 	made = [];
+	// The device's storage for this page alone, so no other spec file's owner is read.
+	const items = new Map<string, string>();
+	vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) => items.get(key) ?? null);
+	vi.spyOn(Storage.prototype, 'setItem').mockImplementation(
+		(key, value) => void items.set(key, value)
+	);
+	vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key) => void items.delete(key));
 });
 
 afterEach(async () => {
@@ -48,6 +56,13 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	connectivity.setWorkOffline(false);
 	await wipeDatabases([user]);
+});
+
+it('has the browser environment say the device is another account’s once it is claimed for one', () => {
+	claim('other');
+	expect(browserEnv().ownedByAnother(user)).toBe(true);
+	claim(user);
+	expect(browserEnv().ownedByAnother(user)).toBe(false);
 });
 
 describe('the IndexedDB port', () => {

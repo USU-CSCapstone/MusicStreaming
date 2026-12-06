@@ -24,7 +24,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import { ApiError } from '$lib/api/client';
 import { connectivity } from '$lib/connectivity.svelte';
-import { ownedByAnother } from '$lib/last-known';
 import { toast } from '$lib/toast.svelte';
 import { catalogDevice, type Device } from './device';
 import type { Batch, Fetch, Local, Mutation } from './mutation';
@@ -553,7 +552,12 @@ export class Sender {
 	 * no other account owns it, whose cookie would carry this log into its account.
 	 */
 	#canSend() {
-		return !!this.#user && !this.#halted && !connectivity.blocked && !ownedByAnother(this.#user);
+		return (
+			!!this.#user &&
+			!this.#halted &&
+			!connectivity.blocked &&
+			!this.#env.ownedByAnother(this.#user)
+		);
 	}
 
 	/** Starts a drain, or has the one under way look again. */

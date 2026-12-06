@@ -47,3 +47,10 @@ export function reloadWhenStale(
 export function reload() {
 	location.reload();
 }
+
+/** Calls `again` and answers true when another account than `user` owns the device. */
+export function reloadIfStale(user: string, again = reload) {
+	const stale = ownedByAnother(user);
+	if (stale) again();
+	return stale;
+}
