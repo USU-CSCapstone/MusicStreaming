@@ -1,7 +1,7 @@
 # 0009. Downloads are encrypted files in the origin-private file system
 
 - **Date:** 2026-12-01 19:37 -0700
-- **Status:** Accepted
+- **Status:** Proposed
 - **Commit:** (when it merges)
 
 ## Context

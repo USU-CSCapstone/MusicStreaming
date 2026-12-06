@@ -149,6 +149,13 @@ here.
     "On this device"; Download is then greyed out with "Not available until this library is on this
     device." beneath it. A larger library gives you longer. *Expect:* the reason is shown in full and
     the buttons in the album's header are all still on the screen.
+11. **A stream that breaks off part-way.** Remove every download on the Account page first: a
+    device holding a download takes a server away for about ten seconds as gone and passes the song
+    over (step 9 of the iPhone group). Then play a long song (five minutes or more, so it is not all
+    buffered). A minute in, stop the server for ten seconds, then start it again. *Expect:* the song
+    stops once what it had buffered runs out and goes on from the same place within a few seconds
+    of the server coming back, without being skipped. Write down what happens instead if it stays
+    loading for good or jumps to the next song: no automated test reaches this in any browser.
 
 #### The installed app on an iPhone
 
@@ -211,6 +218,9 @@ device" before you start.
     Safari group (a fresh sign-in, an album opened before the library is "On this device"). *Expect:*
     the reason is shown in full and the buttons in the header stay on the screen, in portrait and
     in landscape.
+13. **A stream that breaks off part-way.** As in step 11 of the Safari group, with every download
+    removed from the phone first: stop the server for ten seconds a minute into a long song.
+    *Expect:* it goes on from the same place once the server is back.
 
 #### On a plain-HTTP address
 
