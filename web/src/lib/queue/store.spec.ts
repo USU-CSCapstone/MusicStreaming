@@ -370,7 +370,7 @@ class FakeLists {
 	files = new Map<string, string>();
 	broken = false;
 	/** Holds back every read until it is opened. */
-	matchGate: Promise<void> | null = null;
+	readGate: Promise<void> | null = null;
 	/** The hashes read, in order. */
 	reads: string[] = [];
 	#base = memoryEnv();
@@ -388,7 +388,7 @@ class FakeLists {
 					if (store !== 'lists') return port.get(store, key);
 					this.reads.push(key);
 					refuse();
-					await this.matchGate;
+					await this.readGate;
 					const body = this.files.get(key);
 					return body === undefined ? undefined : { ...listRecord, key, body };
 				}) as Port['get'],
@@ -2042,7 +2042,7 @@ describe('QueueStore lists and rows', () => {
 		it('is not replaced by a snapshot that was being installed when the start was made', async () => {
 			stored.keep('h', ['100', '101', '102', '103', '104']);
 			const reading = gate();
-			stored.matchGate = reading.wait;
+			stored.readGate = reading.wait;
 			server.startGate = new Promise(() => {});
 			store.message({ type: 'hello', deviceId: '1', serverTime: '' });
 			await settle();
@@ -2071,7 +2071,7 @@ describe('QueueStore lists and rows', () => {
 	it('keeps edits heard while it installs a snapshot', async () => {
 		stored.keep('h', ['100', '101', '102', '103', '104']);
 		const reading = gate();
-		stored.matchGate = reading.wait;
+		stored.readGate = reading.wait;
 		store.message({ type: 'hello', deviceId: '1', serverTime: '' });
 		await settle();
 		store.message(server.apply(next));

@@ -6,7 +6,7 @@ import { dropLibraryLists, ListCache } from './lists';
 
 /** The users whose databases a case made. */
 const users = ['1', '2'];
-/** The ports and caches a case opened, closed after it so the databases can be deleted. */
+/** The ports a case opened, closed after it so the databases can be deleted. */
 let ports: IdbPort[];
 /** A port on `user`'s database, closed after the case. */
 function open(user: string) {
@@ -38,8 +38,6 @@ describe('the lists kept for each account', () => {
 
 		expect(await other.get('h')).toBeNull();
 		expect(await new ListCache(open('1')).get('h')).toBe('{}');
-		first.close();
-		other.close();
 	});
 
 	it('keep only the lists asked for, and delete one by its hash', async () => {
@@ -54,21 +52,20 @@ describe('the lists kept for each account', () => {
 			null,
 			null
 		]);
-		cache.close();
-		read.close();
 	});
 
 	it('are dropped for a library the account lost, and only for that library and account', async () => {
 		const mine = open('1');
+		// Read first, as keys are read in order: the drop goes on past a body it cannot parse.
+		await mine.put('lists', listRecord('0', 'not json'));
 		await mine.put('lists', listRecord('a', list('7')));
 		await mine.put('lists', listRecord('b', list('8')));
-		await mine.put('lists', listRecord('c', 'not json'));
 		const theirs = open('2');
 		await theirs.put('lists', listRecord('a', list('7')));
 
 		await dropLibraryLists('1', '7');
 
-		expect(await mine.keys('lists')).toEqual(['b', 'c']);
+		expect(await mine.keys('lists')).toEqual(['0', 'b']);
 		expect(await theirs.keys('lists')).toEqual(['a']);
 	});
 

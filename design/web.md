@@ -250,20 +250,21 @@ the server (*Lists and rows* below, `design/queue.md` §3).
   worker's own mutations are settled. `queuesChanged` reads the kept queues again (*Kept queues*, below).
 - **Lists.** The store downloads each list the confirmed queue references, `GET
   /me/queue/lists/{hash}`, one at a time in the background, those the item playing and Up Next's
-  first 100 rows read first. A list is kept by hash in the `lists` store of the account's database (`lists.ts`,
-  not the HTTP cache, which iOS evicts quickly), read one record at a time, and attached to the
-  core when it arrives. A fetch installs a fresh core queue that holds no list, so `#install` shares
-  the lists the confirmed queue holds with it (`adoptLists`, which parses nothing), reads only the
-  others from storage before the queue is swapped in, and downloads only those it still lacks. When a
-  change leaves the queue no longer referencing a hash, as clean-up drops a source, the list is
-  released: deleted from storage. Loading a snapshot also deletes every stored list it does not
-  reference. A `404` marks the list `gone` for as long as the queue references it; a failed
-  request, `failed`, is tried again on the next `hello`. Where the database is missing or throws,
-  as in a private window, lists stay in memory instead and pages cover the gap. Every database
-  call is bounded by a 2 s timeout; past it the database is given up for the session, so one that
-  never answers cannot stall the queue. The store's connection for lists is let go of, after the
-  writes begun, when the database is wiped, and no list is written to it then. A sign-out deletes
-  the lists with the database.
+  first 100 rows read first. A list is kept by hash in the `lists` store of the account's database
+  (`lists.ts`, not the HTTP cache, which iOS evicts quickly), read one record at a time, and
+  attached to the core when it arrives. A fetch installs a fresh core queue that holds no list, so
+  `#install` shares the lists the confirmed queue holds with it (`adoptLists`, which parses
+  nothing), reads only the others from storage before the queue is swapped in, and downloads only
+  those it still lacks. When a change leaves the queue no longer referencing a hash, as clean-up
+  drops a source, the list is released: deleted from storage. Loading a snapshot also deletes every
+  stored list it does not reference. A `404` marks the list `gone` for as long as the queue
+  references it; a failed request, `failed`, is tried again on the next `hello`. Where the browser
+  has no IndexedDB or Web Locks, as at a plain-HTTP address, or a call to the database fails, lists
+  stay in memory instead and pages cover the gap. Every database call is bounded by a 2 s timeout;
+  past it the list store gives the database up for the worker's life, so one that never answers
+  cannot stall the queue. The store's connection for lists is let go of, after the writes begun,
+  when the database is wiped, and no list is written to it then. A sign-out deletes the lists with
+  the database.
 - **Own adds.** An add of `tracks` shows its tracks at once: with no list and no page for a row,
   `rows()` reads the pending add's `tracks` by the row's source and position, which is right
   through a copy or the shuffle, since the server's list is those tracks. It needs no hash. When
