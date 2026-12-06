@@ -20,8 +20,8 @@
 	import { catalog } from '$lib/catalog/client.svelte';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { imageCacheSize } from '$lib/image-cache';
-	import { reload } from '$lib/stale-account';
-	import { lastKnown, ownedByAnother, remember, setLogoutPending } from '$lib/last-known';
+	import { reloadIfStale } from '$lib/stale-account';
+	import { lastKnown, remember, setLogoutPending } from '$lib/last-known';
 	import { finishLogout } from '$lib/logout';
 	import { playback } from '$lib/playback.svelte';
 	import { prefs } from '$lib/prefs.svelte';
@@ -171,7 +171,7 @@
 	 */
 	async function logOut(anyway = false) {
 		// A page left behind by another account's sign-in would end that account's session.
-		if (me && ownedByAnother(me.id)) return reload();
+		if (me && reloadIfStale(me.id)) return;
 		busy = true;
 		if (!anyway) {
 			await Promise.race([sender.flush(), new Promise((done) => setTimeout(done, LOGOUT_WAIT_MS))]);
@@ -188,7 +188,7 @@
 			}
 		}
 		// The waits gave another account the time to sign in, whose session this would then end.
-		if (me && ownedByAnother(me.id)) return reload();
+		if (me && reloadIfStale(me.id)) return;
 		// Ending the session closes the socket; left running, the client would take that for a
 		// sign-out elsewhere and race this page to the login page.
 		realtime.stop();

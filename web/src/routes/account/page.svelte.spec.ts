@@ -56,7 +56,7 @@ vi.mock('$lib/last-known', async (original) => ({
 	...(await original<object>()),
 	setLogoutPending: (on: boolean) => fake.calls.push(`marker ${on}`)
 }));
-const stale = vi.hoisted(() => ({ reload: vi.fn() }));
+const stale = vi.hoisted(() => ({ reloadIfStale: vi.fn(() => false) }));
 vi.mock('$lib/stale-account', () => stale);
 // The server is never heard from, so the page stays where it is for the test to look at.
 vi.mock('$lib/logout', () => ({
@@ -86,7 +86,7 @@ const { memoryEnv } = await import('$lib/sync/store');
 
 beforeEach(() => {
 	fake.calls.length = 0;
-	stale.reload.mockClear();
+	stale.reloadIfStale.mockReset().mockReturnValue(false);
 	fake.role = 'owner';
 	fake.libraries = {};
 	fake.asked = [];
@@ -117,32 +117,32 @@ it('wipes the device before it tells the server, so a server out of reach cannot
 });
 
 it('reloads instead of logging out when another account owns the device', async () => {
-	claim('2');
+	stale.reloadIfStale.mockReturnValue(true);
 	render(Account, { data: { connectable: [] } } as never);
 	await page.getByRole('button', { name: 'Log out' }).click();
-	await vi.waitFor(() => expect(stale.reload).toHaveBeenCalledOnce());
+	expect(stale.reloadIfStale).toHaveBeenCalledExactlyOnceWith('1');
 	expect(fake.calls).toEqual([]);
 });
 
 it('reloads instead of logging out when another account signs in while it waits for what is unsent', async () => {
-	claim('1');
-	vi.spyOn(sender, 'flush').mockImplementation(async () => claim('2'));
+	vi.spyOn(sender, 'flush').mockImplementation(
+		async () => void stale.reloadIfStale.mockReturnValue(true)
+	);
 	render(Account, { data: { connectable: [] } } as never);
 	await page.getByRole('button', { name: 'Log out' }).click();
-	await vi.waitFor(() => expect(stale.reload).toHaveBeenCalledOnce());
+	await vi.waitFor(() => expect(stale.reloadIfStale).toHaveBeenCalledTimes(2));
 	expect(fake.calls).toEqual([]);
 });
 
 it('reloads instead of logging out anyway when the device changed hands meanwhile', async () => {
-	claim('1');
 	connectivity.setWorkOffline(true);
 	sender.start('1', { env: memoryEnv() });
 	sender.enqueue('play', { playId: 'p1' } as never);
 	render(Account, { data: { connectable: [] } } as never);
 	await page.getByRole('button', { name: 'Log out' }).click();
-	claim('2');
+	stale.reloadIfStale.mockReturnValue(true);
 	await page.getByRole('button', { name: 'Log out anyway' }).click();
-	await vi.waitFor(() => expect(stale.reload).toHaveBeenCalledOnce());
+	expect(stale.reloadIfStale).toHaveBeenCalledTimes(2);
 	expect(fake.calls).toEqual([]);
 });
 

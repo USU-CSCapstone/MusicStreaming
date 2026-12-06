@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claim } from '$lib/last-known';
-import { reloadWhenStale } from './stale-account';
+import { reloadIfStale, reloadWhenStale } from './stale-account';
 
 /** What each trigger does to the page, as the browser would: the owner already changed. */
 const triggers = {
@@ -26,15 +26,22 @@ function start(claimed = false) {
 	stops.push(reloadWhenStale(() => account, claimed, reload));
 }
 
+/** The device's storage for this page alone, so no other spec file's owner is read or touched. */
+const items = new Map<string, string>();
+
 beforeEach(() => {
-	localStorage.removeItem('jewelcase-owner');
+	items.clear();
+	vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) => items.get(key) ?? null);
+	vi.spyOn(Storage.prototype, 'setItem').mockImplementation(
+		(key, value) => void items.set(key, value)
+	);
+	vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key) => void items.delete(key));
 	account = 'a';
 	reload.mockReset();
 });
 afterEach(() => {
 	stops.splice(0).forEach((stop) => stop());
 	vi.restoreAllMocks();
-	localStorage.removeItem('jewelcase-owner');
 });
 
 describe.each(Object.entries(triggers))('on %s', (_name, trigger) => {
@@ -134,4 +141,19 @@ it('does not reload at its start a page whose load claimed a device that kept no
 	// Storage that refuses the claim leaves no owner: a reload would only meet the same again.
 	start(true);
 	expect(reload).not.toHaveBeenCalled();
+});
+
+describe('reloadIfStale', () => {
+	it('reloads and says so when another account owns the device', () => {
+		claim('b');
+		expect(reloadIfStale('a', reload)).toBe(true);
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
+	it('does nothing for the owner, or where no one owns the device', () => {
+		expect(reloadIfStale('a', reload)).toBe(false);
+		claim('a');
+		expect(reloadIfStale('a', reload)).toBe(false);
+		expect(reload).not.toHaveBeenCalled();
+	});
 });
