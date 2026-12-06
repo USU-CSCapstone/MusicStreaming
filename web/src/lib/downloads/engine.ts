@@ -88,7 +88,7 @@ type Stop = { reason?: PauseReason; need?: number; free?: number; after?: number
 /** What a deletion pass did: files went, it only has more art to look through, or neither. */
 type Deleted = 'freed' | 'more' | false;
 /** The bytes a count of rows holds. */
-type Count = { bytes: number };
+type Count = { items: number; bytes: number };
 /** The counts of a library's downloads the progress and the room read. */
 type Totals = {
 	wanted: number;
@@ -1103,11 +1103,13 @@ export class Engine {
 		const host = this.#host;
 		let done = 0;
 		let total = 0;
+		let holdsFile = false;
 		for (const id of host.libraries()) {
 			const catalog = await host.catalog(id);
 			if (!catalog) continue;
 			const totals = JSON.parse(catalog.summary()) as Totals;
 			done += totals.wantedDone;
+			if (totals.done.items > 0) holdsFile = true;
 			total += totals.wanted - totals.wantedUnplayable;
 		}
 		host.progress({
@@ -1115,6 +1117,7 @@ export class Engine {
 			done,
 			total,
 			bytes: this.#active ? this.#bytes : 0,
+			holdsFile,
 			...(this.#paused && { paused: this.#paused }),
 			...(this.#checking && { checking: true })
 		});

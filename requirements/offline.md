@@ -102,7 +102,7 @@ Everything, other than audio the device does not hold.
 - **Create and edit playlists**, reconciling on reconnect ([§8](#8-reconnection)).
 - **Play what is downloaded**, with plays and listen time recorded locally ([§8](#8-reconnection)).
 - **"Not on this device" and "gone from the server" are different states**, presented differently, and both skipped in place during playback ([`conventions.md` §6](conventions.md#6-availability)).
-- **A network with no server is offline for audio the device lacks.** A phone on mobile data away from a home server can wait hours for it: once playback's few tries have found the server gone, what the device does not hold is "not on this device" until the server answers again ([`playback.md` §8](playback.md#8-when-playback-fails)). A device holding no downloads keeps waiting for the server instead.
+- **A network with no server is offline for audio the device lacks.** A phone on mobile data away from a home server can wait hours for it: once playback's few tries have found the server gone, what the device does not hold is "not on this device" until the server answers again ([`playback.md` §8](playback.md#8-when-playback-fails)).
 
 What genuinely requires a server — administration, scanning, plugin activity, and freshly generated recommendations — is **shown as unavailable, not hidden.** The interface never rearranges itself when connectivity drops.
 

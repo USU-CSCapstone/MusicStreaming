@@ -154,9 +154,9 @@ describe('the download engine', () => {
 		expect((await h.audioFile('1', '1001'))?.check).toBe(check);
 
 		const progress = await h.progress();
-		expect(progress).toContainEqual({ active: 1, done: 0, total: 2, bytes: 0 });
-		expect(progress).toContainEqual({ active: 1, done: 1, total: 2, bytes: 0 });
-		expect(progress.at(-1)).toEqual({ active: 0, done: 2, total: 2, bytes: 0 });
+		expect(progress).toContainEqual({ active: 1, done: 0, total: 2, bytes: 0, holdsFile: false });
+		expect(progress).toContainEqual({ active: 1, done: 1, total: 2, bytes: 0, holdsFile: true });
+		expect(progress.at(-1)).toEqual({ active: 0, done: 2, total: 2, bytes: 0, holdsFile: true });
 		// Spaced out while a file arrives: a few for each file, not one for each piece.
 		expect(progress.length).toBeLessThanOrEqual(8);
 		expect((await h.changedKinds()).at(-1)).toEqual(['downloads']);
@@ -174,7 +174,25 @@ describe('the download engine', () => {
 		const told = (await h.progress()).length;
 		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
 		await until(async () => (await h.progress()).length > told);
-		expect(await lastProgress()).toEqual({ active: 0, done: 1, total: 1, bytes: 0 });
+		expect(await lastProgress()).toEqual({
+			active: 0,
+			done: 1,
+			total: 1,
+			bytes: 0,
+			holdsFile: true
+		});
+	});
+
+	it('says the device holds a file though none is wanted, as one kept for the grace after a library change is held', async () => {
+		await started();
+		await h.sql(
+			'1',
+			"INSERT INTO dl.downloads (track_id, wanted, state, size, bytes, unwanted_at) VALUES (9999, 0, 'done', 9, 9, unixepoch('subsec') * 1000)"
+		);
+		await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+		await until(async () => (await lastProgress())?.holdsFile === true);
+
+		expect(await lastProgress()).toMatchObject({ done: 0, total: 0, holdsFile: true });
 	});
 
 	it('goes on from the bytes held after a hand-over mid-file, in the next owner, with the same nonce', async () => {
@@ -917,6 +935,7 @@ describe('the download engine', () => {
 					done: 2,
 					total: 2,
 					bytes: 0,
+					holdsFile: true,
 					checking: true
 				});
 			}
@@ -940,7 +959,13 @@ describe('the download engine', () => {
 				expect(begun).toBeGreaterThan(since.findIndex((progress) => progress.checking));
 				expect(since.slice(begun).some((progress) => progress.checking)).toBe(false);
 				expect((await h.checkingAtRecomputes()).slice(recomputed)).toEqual([true]);
-				expect(await lastProgress()).toEqual({ active: 0, done: 2, total: 2, bytes: 0 });
+				expect(await lastProgress()).toEqual({
+					active: 0,
+					done: 2,
+					total: 2,
+					bytes: 0,
+					holdsFile: true
+				});
 			});
 
 			it('stops once the queue finds nothing to do', async () => {
@@ -954,7 +979,13 @@ describe('the download engine', () => {
 				await h.idle();
 				expect(await h.api.audioRanges()).toHaveLength(asked);
 				expect((await h.checkingAtRecomputes()).slice(recomputed)).toEqual([true]);
-				expect(await lastProgress()).toEqual({ active: 0, done: 2, total: 2, bytes: 0 });
+				expect(await lastProgress()).toEqual({
+					active: 0,
+					done: 2,
+					total: 2,
+					bytes: 0,
+					holdsFile: true
+				});
 			});
 
 			it('stops once the library it checks is lost', async () => {
@@ -966,7 +997,13 @@ describe('the download engine', () => {
 
 				await h.releaseListings();
 				await until(async () => !(await lastProgress())?.checking);
-				expect(await lastProgress()).toEqual({ active: 0, done: 0, total: 0, bytes: 0 });
+				expect(await lastProgress()).toEqual({
+					active: 0,
+					done: 0,
+					total: 0,
+					bytes: 0,
+					holdsFile: false
+				});
 			});
 
 			it('stops when the start repair fails', async () => {

@@ -28,7 +28,9 @@ const fake = vi.hoisted(() => ({
 		vi.fn<(library: string, track: string, etag: string, decode: boolean) => Promise<string>>(),
 	loadKey: vi.fn<(user: string, fetchKey: () => Promise<string>) => Promise<unknown>>(),
 	/** How the downloads are going, as the owner last said; null while it has not said. */
-	progress: null as { done: number } | null,
+	progress: null as { done: number; holdsFile?: boolean } | null,
+	/** The waveform asks the player made, by track. */
+	waveform: vi.fn<(library: string, track: string) => Promise<null>>(),
 	/** What the player told the catalog's owner of its stream, in order. */
 	streams: [] as string[],
 	listeners: [] as ((message: RealtimeServerMessage) => void)[],
@@ -89,7 +91,7 @@ vi.mock('$lib/api/client', async (actual) => ({
 	...(await actual<typeof import('$lib/api/client')>()),
 	getTrack: (_: unknown, _library: string, id: string) =>
 		fake.tracks.get(id) ?? Promise.resolve(track(id, 60)),
-	getWaveform: async () => null,
+	getWaveform: (_: unknown, library: string, id: string) => fake.waveform(library, id),
 	recordPlays: async (_: unknown, plays: PlayReport[], keepalive?: boolean) => {
 		fake.plays.push(...plays);
 		if (keepalive) fake.keptAlive.push(...plays);
@@ -409,6 +411,7 @@ beforeEach(async () => {
 	fake.repair.mockReset().mockResolvedValue('repaired');
 	fake.loadKey.mockReset().mockResolvedValue({});
 	fake.progress = null;
+	fake.waveform.mockReset().mockResolvedValue(null);
 	player.libraryId = '11';
 	player.volume = 0.8;
 	player.finished = false;
@@ -1997,7 +2000,7 @@ describe('player with downloads', () => {
 
 	describe('on a device holding a download, while the server is unreachable', () => {
 		beforeEach(() => {
-			fake.progress = { done: 1 };
+			fake.progress = { done: 1, holdsFile: true };
 			vi.useFakeTimers({ toFake: ['setTimeout'] });
 		});
 		afterEach(() => vi.useRealTimers());
@@ -2095,7 +2098,7 @@ describe('player with downloads', () => {
 
 	it('with the flag off passes over a stream that breaks off, as before', async () => {
 		localStorage.removeItem('jewelcase.downloads');
-		fake.progress = { done: 1 };
+		fake.progress = { done: 1, holdsFile: true };
 		const { audio } = await start('81', '82');
 		expect(streams(audio)).toBe(true);
 		await breaksOff(audio, MediaError.MEDIA_ERR_NETWORK);
@@ -2123,7 +2126,7 @@ describe('player with downloads', () => {
 	});
 
 	it('passes over at once a stream that breaks off once its tries have found no server', async () => {
-		fake.progress = { done: 1 };
+		fake.progress = { done: 1, holdsFile: true };
 		const { audio } = await streaming();
 		connectivity.lose();
 		for (let i = 0; i < 3; i++) connectivity.miss();
@@ -2150,7 +2153,7 @@ describe('player with downloads', () => {
 	});
 
 	describe.each([
-		['holding a download', { done: 1 }],
+		['holding a download', { done: 1, holdsFile: true }],
 		['holding no download', null]
 	])('a track streaming when the server goes, on a device %s', (_, progress) => {
 		it('is tried again as one about to start is', async () => {
@@ -2204,6 +2207,79 @@ describe('player with downloads', () => {
 			} finally {
 				vi.useRealTimers();
 			}
+		});
+	});
+
+	describe.each([
+		['holding only a file kept for grace, none wanted', { done: 0, holdsFile: true }, true],
+		['holding no complete file', { done: 0, holdsFile: false }, false],
+		['not yet told what it holds', null, false],
+		['with progress that does not say', { done: 2 }, false]
+	])('on a device %s', (_, progress, counts) => {
+		it(`${counts ? 'counts' : 'does not count'} the failed tries of a stream`, async () => {
+			fake.progress = progress;
+			vi.useFakeTimers({ toFake: ['setTimeout'] });
+			try {
+				await outage(['81', '82'], ['82']);
+				await vi.advanceTimersByTimeAsync(6_000);
+				if (counts) {
+					expect(connectivity.canStream).toBe(false);
+					expect(queueWorker.edits).toEqual([{ type: 'next' }]);
+					expect(player.current?.id).toBe('82');
+				} else {
+					expect(connectivity.canStream).toBe(true);
+					expect(queueWorker.edits).toEqual([]);
+					expect(player.current?.id).toBe('81');
+				}
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
+
+	describe('the waveform', () => {
+		it('is not asked of the server for a track passed over once its tries found no server', async () => {
+			fake.progress = { done: 1, holdsFile: true };
+			fake.local.mockImplementation(async (_, id) => (id === '84' ? { etag: '"e1"' } : null));
+			vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			connectivity.lose();
+			for (let i = 0; i < 3; i++) connectivity.miss();
+			expect(connectivity.canStream).toBe(false);
+			player.play(['81', '82', '83', '84'].map((id) => track(id, 60)) as never, 0, album);
+			await vi.waitFor(() => expect(player.current?.id).toBe('84'));
+			await settle();
+
+			expect(fake.waveform.mock.calls).toEqual([['11', '84']]);
+		});
+
+		it('is asked once for a track that plays from the device and once for one that streams', async () => {
+			fake.local.mockImplementation(async (_, id) => (id === '82' ? { etag: '"e1"' } : null));
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			player.play([track('81', 60), track('82', 60)] as never, 0, album);
+			await vi.waitFor(() => expect(fake.waveform).toHaveBeenCalledTimes(1));
+			await settle();
+			expect(fake.waveform.mock.calls).toEqual([['11', '81']]);
+
+			fake.waveform.mockClear();
+			player.next();
+			await vi.waitFor(() => expect(fake.waveform).toHaveBeenCalledTimes(1));
+			await settle();
+			expect(fake.waveform.mock.calls).toEqual([['11', '82']]);
+		});
+
+		it('of an earlier track that arrives late is dropped', async () => {
+			let late: (w: null) => void = () => {};
+			fake.waveform.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+			fake.info = () => Promise.resolve({ variant: 'original' });
+			vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+			player.play([track('81', 60), track('82', 60)] as never, 0, album);
+			await vi.waitFor(() => expect(fake.waveform).toHaveBeenCalledTimes(1));
+			player.next();
+			await vi.waitFor(() => expect(fake.waveform).toHaveBeenCalledTimes(2));
+			late(null);
+			await settle();
+			expect(player.waveform).toBeNull();
 		});
 	});
 
