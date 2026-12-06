@@ -1830,6 +1830,7 @@ describe('player with downloads', () => {
 		const audio = play.mock.contexts[0] as HTMLAudioElement;
 		expect(new URL(audio.src).pathname).toBe('/local/11/771');
 		await breaks(audio);
+		await vi.waitFor(() => expect(audio.src).toContain('/tracks/771/audio'));
 
 		expect(fake.repair).not.toHaveBeenCalled();
 	});
