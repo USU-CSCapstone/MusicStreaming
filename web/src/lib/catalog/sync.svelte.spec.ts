@@ -564,7 +564,7 @@ describe('catalog sync', () => {
 		expect(await dbs()).toHaveLength(2);
 	});
 
-	it('a change of access reads the library list once, deleting the library lost and downloading the one gained', async () => {
+	it('a change of access reads the library list once, and once more after the download, deleting the library lost and downloading the one gained', async () => {
 		await started('1', '2');
 		const listed = () =>
 			h.api.asked('/libraries').then((paths) => paths.filter((path) => path === '/libraries'));
@@ -575,7 +575,8 @@ describe('catalog sync', () => {
 		await h.message({ type: 'accessChanged' });
 		await h.idle();
 
-		expect(await listed()).toHaveLength(before + 1);
+		// Once for the change, and once as the account feed is asked again after the download.
+		expect(await listed()).toHaveLength(before + 2);
 		expect(await h.libraries()).toEqual(['1', '3']);
 		expect(await h.lost()).toEqual(['2']);
 		expect(await h.cursor('3', 'library')).toBe(7);
@@ -798,12 +799,13 @@ describe('catalog sync', () => {
 
 	it('a worker whose session is now another account’s pulls nothing of it', async () => {
 		await started('1');
+		const before = (await h.api.asked('/me/changes')).length;
 		await h.api.setSession('2');
 		await h.api.setLibraries(['1', '2']);
 		await h.message(hello);
 		await h.idle();
 		expect(await h.api.asked('/libraries/2')).toEqual([]);
-		expect(await h.api.asked('/me/changes')).toHaveLength(1);
+		expect(await h.api.asked('/me/changes')).toHaveLength(before);
 		expect(await h.libraries()).toEqual(['1']);
 	});
 
@@ -957,6 +959,8 @@ describe('catalog sync', () => {
 		await started('1');
 		await grown();
 		expect([await h.epoch('1', 'library'), await h.epoch('1', 'account')]).toEqual(['1', '1']);
+		const account = `/me/changes?after=${accountHead}&epoch=1`;
+		const before = (await h.api.asked(account)).length;
 
 		await h.api.restart('2');
 		await h.api.setFeed('1', [tag(BASE + 1, '90', 'Rock')], BASE + 1);
@@ -964,7 +968,7 @@ describe('catalog sync', () => {
 		await h.message({ type: 'accountChanged', position: accountHead + 1 });
 		await h.idle();
 		expect(await h.api.asked(`/libraries/1/changes?after=${BASE}&epoch=1`)).toHaveLength(1);
-		expect(await h.api.asked(`/me/changes?after=${accountHead}&epoch=1`)).toHaveLength(1);
+		expect(await h.api.asked(account)).toHaveLength(before + 1);
 		expect([await h.epoch('1', 'library'), await h.epoch('1', 'account')]).toEqual(['2', '2']);
 
 		await h.api.setFeed('1', [tag(BASE + 2, '91', 'Jazz')], BASE + 2);
@@ -2448,6 +2452,47 @@ describe('the device’s own writes', () => {
 		await h.api.release();
 		await h.idle();
 		expect((await roadTrip501()).title).toBe('Theirs');
+		expect((await shown()).liked).toBe(true);
+		expect((await itemsOf('500')).filter((id) => id === '1001')).toHaveLength(1);
+	});
+
+	it('shows a write answered while its library was downloaded, which the account pages asked for predate', async () => {
+		// Made with the library not on the device, so the download is what makes it, from the log.
+		await serve('1');
+		await h.setLog('1', [like]);
+		await h.api.hold('/me/changes');
+		await h.start();
+		await expect.poll(() => h.api.holding()).toBe(true);
+
+		// The like is answered meanwhile: on the server after the page was read, and out of the log
+		// before the download reads it. No device is told, as none holds the library yet.
+		const liked = structuredClone(playlists[0]);
+		const row = liked.rows.playlists[0] as { version: number; track_count: number };
+		row.version += 1;
+		row.track_count += 1;
+		const item = {
+			op: 'upsert',
+			kind: 'playlistItem',
+			id: '500',
+			key: 1,
+			rows: {
+				playlist_items: [
+					{ added_at: at, key: 1, library_id: '1', playlist_id: '500', track_id: '1001' }
+				]
+			}
+		};
+		await h.setLog('1', []);
+		await h.api.setAccount(
+			[
+				...playlists,
+				elsewhere,
+				{ ...liked, position: accountHead + 1 },
+				{ ...item, position: accountHead + 2 }
+			] as typeof playlists,
+			accountHead + 2
+		);
+		await h.api.release();
+		await h.idle();
 		expect((await shown()).liked).toBe(true);
 		expect((await itemsOf('500')).filter((id) => id === '1001')).toHaveLength(1);
 	});
