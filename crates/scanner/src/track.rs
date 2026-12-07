@@ -66,6 +66,9 @@ pub struct TrackRecord {
     /// when the file has none, or it could not be read for one: the track is then bound by path
     /// alone.
     pub audio_key: Option<AudioKey>,
+    /// The recipe version the key stands for: [`crate::AUDIO_KEY_VERSION`], or 0 when reading the
+    /// file for a key failed, so the next scan tries again.
+    pub audio_key_version: u32,
 }
 
 impl TrackRecord {

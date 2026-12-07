@@ -64,6 +64,8 @@ pub trait InspectStore: Store + AnalysisStore + PlaceholderStore {
     /// Marks every track of `library` read before any tag type, as a release adding a type finds
     /// them ([`crate::TagTypes::generation`]).
     fn age_tag_reads(&self, library: LibraryId);
+    /// Marks every track of `library` as read before audio keys were stored: no key, version 0.
+    fn age_audio_keys(&self, library: LibraryId);
     /// Adds a type with key `key`, read from the custom field `field`, raising the generation of
     /// tag types, as a plugin granted it does ([`Store::tag_types`]).
     fn add_tag_type(&self, key: &str, field: &str);

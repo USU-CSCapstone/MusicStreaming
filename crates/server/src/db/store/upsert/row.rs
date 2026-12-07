@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
-use jewelcase_scanner::{AUDIO_KEY_VERSION, Lyrics, TagSet, TrackRecord};
+use jewelcase_scanner::{Lyrics, TagSet, TrackRecord};
 use rusqlite::types::Null;
 use rusqlite::{OptionalExtension, Result, ToSql, Transaction};
 
@@ -161,7 +161,7 @@ pub(super) fn write_row(
         (":sidecar_stamp", &rec.sidecar_stamp),
         (":tags_generation", &rec.tags_generation),
         (":audio_key", &rec.audio_key.as_ref().map(|k| k.as_bytes().as_slice())),
-        (":audio_key_version", &AUDIO_KEY_VERSION),
+        (":audio_key_version", &rec.audio_key_version),
     ];
     // rusqlite rejects a name the statement lacks and leaves an unbound one NULL, so with one
     // entry per placeholder, distinct names mean every placeholder is bound.

@@ -73,6 +73,16 @@ pub struct TagsReread {
     pub tags_generation: u32,
 }
 
+/// A key read again from an unchanged file whose track holds one by an older recipe, or none. The
+/// file is as it was, so only the key and its version are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rekey {
+    pub track_id: TrackId,
+    pub audio_key: Option<AudioKey>,
+    /// [`crate::AUDIO_KEY_VERSION`], or 0 when the file could not be read for a key.
+    pub audio_key_version: u32,
+}
+
 /// One transaction's worth of outcomes (`design/scanning.md` §7). An unchanged file is in none
 /// of them, so a folder of unchanged files writes nothing.
 #[derive(Debug, Default, Clone)]
@@ -81,6 +91,9 @@ pub struct Batch {
     pub upserts: Vec<TrackRecord>,
     /// Unchanged files whose tags were read again for tag types added since their last read.
     pub rereads: Vec<TagsReread>,
+    /// Unchanged files whose audio key was made by an older recipe, or not at all, and was made
+    /// again.
+    pub rekeys: Vec<Rekey>,
     /// Missing tracks whose files are back unchanged: clear the mark.
     pub returned: Vec<TrackId>,
     /// Tracks whose files their folder no longer lists, or under a folder its parent no longer
@@ -106,6 +119,7 @@ impl Batch {
     pub fn size(&self) -> usize {
         self.upserts.len()
             + self.rereads.len()
+            + self.rekeys.len()
             + self.returned.len()
             + self.missing.len()
             + self.problems.len()

@@ -147,5 +147,6 @@ fn record(root: &Path, i: usize) -> TrackRecord {
         },
         tags_generation: TagTypes::built_in().generation(),
         audio_key: None,
+        audio_key_version: 0,
     }
 }

@@ -219,6 +219,18 @@ impl InspectStore for SqliteStore {
             .unwrap();
     }
 
+    fn age_audio_keys(&self, lib: LibraryId) {
+        self.db()
+            .write_blocking(move |tx| {
+                tx.execute(
+                    "UPDATE tracks SET audio_key = NULL, audio_key_version = 0 \
+                     WHERE library_id = ?1",
+                    [lib],
+                )
+            })
+            .unwrap();
+    }
+
     fn add_tag_type(&self, key: &str, field: &str) {
         let (key, field) = (key.to_owned(), field.to_owned());
         self.db()

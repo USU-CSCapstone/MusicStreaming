@@ -1,14 +1,16 @@
 //! Stages 2 to 5 on one file (`design/scanning.md` §2).
 
+use std::path::Path;
+
 use jewelcase_core::{name_key, sort_key};
 
-use crate::audio_key::audio_key;
+use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
 use crate::discover::{Candidate, Directory};
 use crate::identity::{self, Identity};
 use crate::problems::{self, Problem};
 use crate::scope::Scope;
 use crate::sidecar::{SidecarResolver, Sidecars};
-use crate::store::{IndexedFile, TagsReread};
+use crate::store::{IndexedFile, Rekey, TagsReread};
 use crate::tag_set::TagSet;
 use crate::tags::{self, TagTypes};
 use crate::track::{Artwork, ArtworkSource, SortKeys, TrackId, TrackRecord, filename_title};
@@ -27,7 +29,11 @@ pub enum FileOutcome {
     Updated(Box<TrackRecord>),
     /// An unchanged file whose track was read with an older generation of tag types, read again
     /// for its tags alone.
-    Reread(TagsReread),
+    /// With the key made again in the same visit, when the track's was by an older recipe.
+    Reread(TagsReread, Option<Rekey>),
+    /// An unchanged file whose track holds a key by an older recipe, or none, read for its key
+    /// alone.
+    Rekeyed(Rekey),
     /// A file that could not be read. A track the index holds for it stays as it is.
     Problem(Problem),
 }
@@ -56,14 +62,21 @@ pub(super) fn process_file(
         return if ix.missing {
             FileOutcome::Returned { track_id: ix.track_id }
         } else if ix.tags_generation < types.generation() {
+            // The key is made in the same visit, once the tags read, so a failure of its own
+            // never hides the reread's problem.
             match tags::read(&candidate.path, types) {
-                Ok(read) => FileOutcome::Reread(TagsReread {
-                    track_id: ix.track_id,
-                    tag_values: read.tags.tag_values,
-                    tags_generation: types.generation(),
-                }),
+                Ok(read) => FileOutcome::Reread(
+                    TagsReread {
+                        track_id: ix.track_id,
+                        tag_values: read.tags.tag_values,
+                        tags_generation: types.generation(),
+                    },
+                    rekey(ix, &candidate.path),
+                ),
                 Err(e) => FileOutcome::Problem(problems::from_read_error(&candidate.path, &e)),
             }
+        } else if ix.audio_key_version < AUDIO_KEY_VERSION {
+            rekey(ix, &candidate.path).map_or(FileOutcome::Unchanged, FileOutcome::Rekeyed)
         } else {
             FileOutcome::Unchanged
         };
@@ -80,10 +93,7 @@ pub(super) fn process_file(
 
     // The audio key, from the same file the tags came from. A file that gives none, or cannot be
     // read for one, is bound by path alone, so it never fails the read.
-    let key = audio_key(&candidate.path).unwrap_or_else(|e| {
-        tracing::warn!(kind = ?e.kind(), "a file's audio key could not be read");
-        None
-    });
+    let (key, key_version) = key_of(&candidate.path);
 
     // Stage 4: identify.
     let identity = identity::identify(indexed.as_ref());
@@ -124,6 +134,7 @@ pub(super) fn process_file(
         sort,
         tags_generation: types.generation(),
         audio_key: key,
+        audio_key_version: key_version,
     };
 
     match identity {
@@ -132,6 +143,36 @@ pub(super) fn process_file(
             FileOutcome::Updated(Box::new(TrackRecord { id: Some(track_id), ..record }))
         }
     }
+}
+
+/// The audio key of the file at `path` and the recipe version to store with it: the current one,
+/// even for a file that has no key, so it is not read again for one at every scan; but 0 when
+/// the file could not be read, so the next scan tries again. A read failure is logged by its
+/// kind alone, which names no host path.
+fn key_of(path: &Path) -> (Option<AudioKey>, u32) {
+    match audio_key(path) {
+        Ok(key) => (key, AUDIO_KEY_VERSION),
+        Err(e) => {
+            tracing::warn!(kind = ?e.kind(), "a file's audio key could not be read");
+            (None, 0)
+        }
+    }
+}
+
+/// What to write for an unchanged file whose stored key is by an older recipe than the current
+/// one, if anything: its key alone, read without its tags or sidecars. `None` when the key is
+/// current, or when the file cannot be read for one and the track already has version 0 and no
+/// key, so nothing is written over the same row at every scan. Otherwise a file that cannot be
+/// read has its key cleared and its version set to 0, so the next scan tries again.
+fn rekey(ix: &IndexedFile, path: &Path) -> Option<Rekey> {
+    if ix.audio_key_version >= AUDIO_KEY_VERSION {
+        return None;
+    }
+    let (audio_key, audio_key_version) = key_of(path);
+    if audio_key_version == 0 && ix.audio_key.is_none() && ix.audio_key_version == 0 {
+        return None;
+    }
+    Some(Rekey { track_id: ix.track_id, audio_key, audio_key_version })
 }
 
 /// The sort keys the file's first artist and first album artist vote for their artists' sort
@@ -152,5 +193,23 @@ fn artist_sort_keys(tags: &TagSet) -> (String, String) {
             (sort_key(first, own), album_tag.map_or_else(String::new, |t| sort_key(name, Some(t))))
         }
         None => (sort_key(first, own), String::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::key_of;
+
+    /// A file that cannot be opened for its key is stored at version 0, so it is tried again.
+    #[test]
+    fn a_key_read_error_stores_version_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(key_of(&dir.path().join("gone.flac")), (None, 0));
+        // A file the key has no recipe for is at the current version, so it is not reread.
+        let file = dir.path().join("plain.flac");
+        std::fs::write(&file, b"not audio").unwrap();
+        assert_eq!(key_of(Path::new(&file)), (None, crate::AUDIO_KEY_VERSION));
     }
 }

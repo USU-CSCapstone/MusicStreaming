@@ -90,6 +90,8 @@ macro_rules! store_suite {
             a_scan_stopped_partway_through_a_folder_marks_nothing_there,
             a_scan_stopped_partway_through_marking_marks_the_rest_on_resume,
             a_scan_stores_each_files_audio_key,
+            an_older_key_version_is_rekeyed_without_a_reread,
+            an_unchanged_file_is_reread_and_rekeyed_in_one_visit,
             queue_drains_and_broken_files_do_not_repeat,
             replaced_audio_raises_the_revision_and_a_retag_keeps_it,
         );

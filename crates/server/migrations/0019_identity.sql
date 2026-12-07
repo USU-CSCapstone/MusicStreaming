@@ -4,7 +4,8 @@
 -- The key of the file's audio, which a retag leaves as it was. NULL for a track read before keys
 -- were stored and for a file the key has no recipe for.
 ALTER TABLE tracks ADD COLUMN audio_key BLOB CHECK (length(audio_key) = 16);
--- The recipe the key was made by; 0 where there is no key yet, so the next scan makes one.
+-- The recipe the key was made by. 0 where no key has been tried yet, or reading the file for one
+-- failed, so the next scan tries again; a file the recipe has no key for holds the current version.
 ALTER TABLE tracks ADD COLUMN audio_key_version INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX tracks_by_audio_key ON tracks (library_id, audio_key) WHERE audio_key IS NOT NULL;
 
