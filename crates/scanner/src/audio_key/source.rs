@@ -1,5 +1,6 @@
-//! The file a key reads, with its reads bounded: headers against a budget, the sample by its
-//! length, and both inside the file.
+//! The file a key reads, with its reads bounded: headers against a budget, Ogg page headers by
+//! the walk's page count, the sample and windows by their length, and all of them inside the
+//! file.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -36,11 +37,25 @@ pub(super) trait Input: Read + Seek {}
 
 impl<T: Read + Seek> Input for T {}
 
+/// The bytes a key has read, by how, so tests can hold each to its own bound.
+#[cfg(test)]
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct Reads {
+    /// Through [`Source::header`], against the budget.
+    pub header: u64,
+    /// Through [`Source::walk`]: Ogg page headers.
+    pub walk: u64,
+    /// Through [`Source::span`]: samples and windows.
+    pub span: u64,
+}
+
 /// An open file and what is left of its header budget.
 pub(super) struct Source {
     input: Box<dyn Input>,
     len: u64,
     budget: u64,
+    #[cfg(test)]
+    pub reads: Reads,
 }
 
 impl Source {
@@ -53,7 +68,13 @@ impl Source {
 
     /// Reads `input`, which is `len` bytes long, with the whole header budget.
     pub fn new(input: Box<dyn Input>, len: u64) -> Self {
-        Self { input, len, budget: HEADER_BUDGET }
+        Self {
+            input,
+            len,
+            budget: HEADER_BUDGET,
+            #[cfg(test)]
+            reads: Reads::default(),
+        }
     }
 
     /// The file's length when it was opened.
@@ -70,6 +91,25 @@ impl Source {
             return Err(Miss::NoKey);
         }
         self.budget -= n;
+        #[cfg(test)]
+        {
+            self.reads.header += n;
+        }
+        self.read_at(at, buf)
+    }
+
+    /// Fills `buf` with the bytes at `at`, which must lie inside the file. Not charged to the
+    /// budget: the Ogg page walk bounds these reads itself, by the pages it walks and a page
+    /// header's length.
+    pub fn walk(&mut self, at: u64, buf: &mut [u8]) -> Result<(), Miss> {
+        let n = u64::try_from(buf.len()).map_err(|_| Miss::NoKey)?;
+        if at.checked_add(n).is_none_or(|end| end > self.len) {
+            return Err(Miss::NoKey);
+        }
+        #[cfg(test)]
+        {
+            self.reads.walk += n;
+        }
         self.read_at(at, buf)
     }
 
@@ -95,6 +135,10 @@ impl Source {
             return Err(Miss::NoKey);
         }
         let mut buf = vec![0; usize::try_from(len).map_err(|_| Miss::NoKey)?];
+        #[cfg(test)]
+        {
+            self.reads.span += len;
+        }
         self.read_at(at, &mut buf)?;
         Ok(buf)
     }

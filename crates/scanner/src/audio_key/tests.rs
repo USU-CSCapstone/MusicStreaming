@@ -308,6 +308,100 @@ fn ogg_page_renumbering_keeps_the_key() {
 }
 
 #[test]
+fn a_cover_of_megabytes_keeps_the_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (name, args) in [("vorbis.ogg", VORBIS), ("opus.opus", OPUS)] {
+        let path = encoded(tmp.path(), name, args, 440.0);
+        let want = key(&path);
+        retag(&path, "A", Some(&noise(8 * 1024 * 1024)));
+        // The comment header's page headers alone are more than the shared budget holds.
+        let mut source = Source::open(&path).unwrap();
+        locate(&mut source).unwrap();
+        assert!(source.reads.walk > HEADER_BUDGET, "{name}: {:?}", source.reads);
+        assert_eq!(key(&path), want, "{name}");
+    }
+}
+
+#[test]
+fn a_large_page_after_the_offset_is_read_whole() {
+    // The region is a 65,000-byte page and four of the largest pages, 65,307 bytes each. The
+    // sample's offset falls 39 bytes into the second large page, so the first page after it starts
+    // 65,268 bytes on and ends past the 96 KiB the payloads are taken within: it is read whole to
+    // check its CRC, and its payload is taken to the window's end.
+    let large: u64 = 27 + 255 + 255 * 255;
+    let (small, len) = (65_000, 65_000 + 4 * large);
+    let offset = (len - 64 * 1024) / 2;
+    let (first, window_end) = (small + 2 * large, offset + 96 * 1024);
+    assert_eq!(offset, small + large + 39);
+    assert!(first + large > window_end, "the page ends past the window");
+
+    let audio = noise(64_719 + 4 * 65_025);
+    let small_lacing = [&[255; 253][..], &[204]].concat();
+    let large_payload = |i: u32| {
+        let i = usize::try_from(i).unwrap();
+        &audio[64_719 + i * 65_025..64_719 + (i + 1) * 65_025]
+    };
+    let taken = usize::try_from(window_end - first - 282).unwrap();
+    let len = usize::try_from(len).unwrap();
+    for opus in [false, true] {
+        let (recipe, head) =
+            if opus { (OPUS_RECIPE, Some(&big_page_head()[..])) } else { (OGG_RECIPE, None) };
+        let want = ogg_key(recipe, len, head, &large_payload(2)[..taken]);
+        // As encoded, and as retagged: a longer comment over one more page, and every audio page
+        // renumbered.
+        for (comment, split) in [(17, false), (3_000, true)] {
+            let headers = ogg_headers(opus, comment, split);
+            let number = u32::try_from(headers.len()).unwrap();
+            let small_page = ogg_page(0, number, &small_lacing, &audio[..64_719]);
+            let large_pages = (0..4).flat_map(|i| {
+                let flags = if i == 0 { 0 } else { 0x01 };
+                ogg_page(flags, number + 1 + i, &[255; 255], large_payload(i))
+            });
+            let file = [headers.concat(), small_page, large_pages.collect()].concat();
+            let path = tmp_file(&file);
+            let got = audio_key(path.path()).unwrap();
+            assert_eq!(got, Some(want), "opus {opus}, comment {comment}");
+        }
+    }
+}
+
+/// The `OpusHead` of the large-page files.
+fn big_page_head() -> Vec<u8> {
+    [&b"OpusHead"[..], &[1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0]].concat()
+}
+
+/// The header pages of an Ogg Vorbis or, with `opus`, Opus stream whose comment packet is
+/// `comment` bytes long, over one page, or two with `split`.
+fn ogg_headers(opus: bool, comment: usize, split: bool) -> Vec<Vec<u8>> {
+    let (first, packet, rest) = if opus {
+        (big_page_head(), [&b"OpusTags"[..], &noise(comment - 8)].concat(), Vec::new())
+    } else {
+        let id = [&b"\x01vorbis"[..], &[0; 23]].concat();
+        let setup = [&b"\x05vorbis"[..], &[0; 20]].concat();
+        (id, [&b"\x03vorbis"[..], &noise(comment - 7)].concat(), setup)
+    };
+    let mut pages = vec![ogg_page(0x02, 0, &lacing(first.len()), &first)];
+    let rest_lacing = if rest.is_empty() { Vec::new() } else { lacing(rest.len()) };
+    if split {
+        pages.push(ogg_page(0, 1, &[255], &packet[..255]));
+        let tail = &packet[255..];
+        let lacing = [lacing(tail.len()), rest_lacing].concat();
+        pages.push(ogg_page(0x01, 2, &lacing, &[tail, &rest].concat()));
+    } else {
+        let lacing = [lacing(packet.len()), rest_lacing].concat();
+        pages.push(ogg_page(0, 1, &lacing, &[&packet[..], &rest].concat()));
+    }
+    pages
+}
+
+/// A temporary file holding `bytes`.
+fn tmp_file(bytes: &[u8]) -> tempfile::NamedTempFile {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    fs::write(file.path(), bytes).unwrap();
+    file
+}
+
+#[test]
 fn each_locator_finds_its_region() {
     let tmp = tempfile::tempdir().unwrap();
     let audio = noise(1001);

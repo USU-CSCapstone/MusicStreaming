@@ -17,15 +17,42 @@ const CRC_AT: usize = 22;
 /// table of at most 2 + 255.
 const OPUS_HEAD_MAX: u64 = 19 + 2 + 255;
 
+/// The longest page header: the fixed part and a segment table of 255 entries.
+const MAX_PAGE_HEADER_LEN: u64 = PAGE_HEADER_LEN as u64 + 255;
+
+/// The longest page: its header and 255 segments of 255 bytes.
+const MAX_PAGE_LEN: u64 = MAX_PAGE_HEADER_LEN + 255 * 255;
+
+/// The most pages the header walk reads the headers of, outside the shared budget, since a
+/// comment packet holding a cover spans many. Taggers and muxers write the comment packet in
+/// pages of 4 KiB (libogg, ffmpeg, mutagen) to 8 KiB (lofty), so 4,096 pages hold a comment packet
+/// of 16 to 32 MB, a cover of 12 to 24 MB once base64 has grown it, and the walk reads at most
+/// 4,096 page headers of [`MAX_PAGE_HEADER_LEN`] bytes, about 1.1 MB.
+const HEADER_PAGES: u64 = 4096;
+
+/// The most bytes the header walk reads outside the shared budget.
+#[cfg(test)]
+pub(super) const WALK_LIMIT: u64 = HEADER_PAGES * MAX_PAGE_HEADER_LEN;
+
+/// How many bytes from the sample's offset the sample's pages are payloads within. A page starts
+/// within [`MAX_PAGE_LEN`] of the offset, well inside this.
+const SAMPLE_WINDOW: u64 = SAMPLE_LEN + SYNC_WINDOW;
+
+/// The bytes a sample reads: its window, and one page more, so the first page in the window,
+/// whose CRC is checked whole, always ends inside what was read.
+pub(super) const SAMPLE_SPAN: u64 = SAMPLE_WINDOW + MAX_PAGE_LEN;
+
 /// The region of the Ogg file `source` reads: from the page after the one its last header packet
 /// ends in, 3 for Vorbis and 2 for Opus, to the end of the file. Only the page headers are read,
-/// and of the payloads only the first packet's: its first 8 bytes, to tell the codec, and all of
-/// it for Opus. Other codecs, and a header page of another stream, give no key.
+/// at most [`HEADER_PAGES`] of them, and of the payloads only the first packet's: its first 8
+/// bytes, to tell the codec, and all of it for Opus. Other codecs, a header page of another
+/// stream, and header packets over more pages give no key.
 pub(super) fn locate(source: &mut Source) -> Result<Basis, Miss> {
     let first = page_at(source, 0)?;
     let (headers, opus_head) = identify(source, &first)?;
     let mut packets = 0usize;
     let mut page = first.clone();
+    let mut pages = 1u64;
     loop {
         if page.serial != first.serial {
             return Err(Miss::NoKey);
@@ -37,29 +64,42 @@ pub(super) fn locate(source: &mut Source) -> Result<Basis, Miss> {
             let region = source.region(next, len)?;
             return Ok(Basis::OggPages { region, opus_head });
         }
+        pages += 1;
+        if pages > HEADER_PAGES {
+            return Err(Miss::NoKey);
+        }
         page = page_at(source, next)?;
     }
 }
 
 /// The page payloads of a sample of `region`: from the first page at or after the sample's
-/// offset whose CRC checks, the payloads of it and the pages after it, up to [`SAMPLE_LEN`] bytes
-/// and within [`SYNC_WINDOW`] past the sample's end. The offset is the one a sample of the whole
-/// region would start at, so the pages are the same ones however the pages before them were
-/// renumbered.
+/// offset, within a page's length of it, whose CRC checks, the payloads of it and the pages after
+/// it, up to [`SAMPLE_LEN`] bytes and within [`SAMPLE_WINDOW`] of the offset. The offset is the
+/// one a sample of the whole region would start at, so the pages are the same ones however the
+/// pages before them were renumbered. The first page is read whole to check its CRC, even where
+/// it ends past the window. A sample with no payload gives no key.
 pub(super) fn sample(source: &mut Source, region: Region) -> Result<Vec<u8>, Miss> {
     let n = region.len.min(SAMPLE_LEN);
     let offset = region.start.checked_add((region.len - n) / 2).ok_or(Miss::NoKey)?;
     let end = region.start.checked_add(region.len).ok_or(Miss::NoKey)?;
-    let span = end.checked_sub(offset).ok_or(Miss::NoKey)?.min(SAMPLE_LEN + SYNC_WINDOW);
-    let window = source.span(offset, span)?;
+    let span = end.checked_sub(offset).ok_or(Miss::NoKey)?.min(SAMPLE_SPAN);
+    let read = source.span(offset, span)?;
     let cap = usize::try_from(SAMPLE_LEN).map_err(|_| Miss::NoKey)?;
+    let clip = usize::try_from(span.min(SAMPLE_WINDOW)).map_err(|_| Miss::NoKey)?;
 
+    // The first page's header must end inside the window, where its payload is taken from, and
+    // the page must start within a page's length of the offset, as it does in a whole file.
     let checks = |i: usize| {
-        let page = window.get(i..)?;
-        let (_, len) = layout(page)?;
+        let page = read.get(i..)?;
+        let (header_len, len) = layout(page)?;
+        if i.checked_add(header_len)? > clip {
+            return None;
+        }
         page.get(..len).filter(|page| crc_holds(page))
     };
-    let mut at = (0..window.len()).find(|&i| checks(i).is_some()).ok_or(Miss::NoKey)?;
+    let reach = clip.min(usize::try_from(MAX_PAGE_LEN).map_err(|_| Miss::NoKey)?);
+    let mut at = (0..reach).find(|&i| checks(i).is_some()).ok_or(Miss::NoKey)?;
+    let window = read.get(..clip).ok_or(Miss::NoKey)?;
     let mut payload = Vec::with_capacity(cap.min(window.len()));
     while payload.len() < cap {
         let Some(page) = window.get(at..) else { break };
@@ -70,7 +110,8 @@ pub(super) fn sample(source: &mut Source, region: Region) -> Result<Vec<u8>, Mis
         let Some(next) = at.checked_add(len) else { break };
         at = next;
     }
-    Ok(payload)
+    // Pages with no payload say nothing of the audio.
+    if payload.is_empty() { Err(Miss::NoKey) } else { Ok(payload) }
 }
 
 /// A page header, as the header walk reads it.
@@ -91,17 +132,17 @@ impl Page {
     }
 }
 
-/// The header of the page at `at`, read against the budget.
+/// The header of the page at `at`, read outside the budget: the walk bounds it by pages.
 fn page_at(source: &mut Source, at: u64) -> Result<Page, Miss> {
     let mut header = [0u8; PAGE_HEADER_LEN];
-    source.header(at, &mut header)?;
+    source.walk(at, &mut header)?;
     if &header[0..4] != b"OggS" || header[4] != 0 {
         return Err(Miss::NoKey);
     }
     let serial = u32::from_le_bytes([header[14], header[15], header[16], header[17]]);
     let mut lacing = vec![0u8; usize::from(header[26])];
     let table = at.checked_add(PAGE_HEADER_LEN as u64).ok_or(Miss::NoKey)?;
-    source.header(table, &mut lacing)?;
+    source.walk(table, &mut lacing)?;
     let payload: u64 = lacing.iter().map(|&value| u64::from(value)).sum();
     let len = u64::try_from(PAGE_HEADER_LEN + lacing.len()).map_err(|_| Miss::NoKey)? + payload;
     Ok(Page { at, serial, lacing, len })

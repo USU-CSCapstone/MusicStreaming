@@ -11,9 +11,11 @@
 //!
 //! Files are untrusted. Every size read from one is checked against the file's length, the
 //! header reads are capped at [`HEADER_BUDGET`] bytes, the sample at [`SAMPLE_LEN`], and the
-//! search for a frame or page boundary at [`SYNC_WINDOW`], so a key costs at most those three
-//! whatever the file claims. lofty keeps its audio offsets to itself, so none of this goes through
-//! it.
+//! search for a frame or page boundary at [`SYNC_WINDOW`]. An Ogg file's header walk has its own
+//! cap, in pages, since a cover makes its comment header span many, and its sample reads one page
+//! more, so that the first page after the offset is always read whole. So a key costs at most
+//! those whatever the file claims. lofty keeps its audio offsets to itself, so none of this goes
+//! through it.
 
 mod aiff;
 mod flac;
@@ -41,8 +43,9 @@ pub const AUDIO_KEY_VERSION: u32 = 1;
 const SAMPLE_LEN: u64 = 64 * 1024;
 
 /// The most bytes a key reads outside the sample and the sync window: ID3v2 and tail tag headers,
-/// metadata block headers, chunk and atom headers, Ogg page headers, STREAMINFO and `OpusHead`. A
-/// walk that would read more gives no key.
+/// metadata block headers, chunk and atom headers, STREAMINFO, and an Ogg file's first packet
+/// magic and `OpusHead`. A walk that would read more gives no key. Ogg page headers have their
+/// own cap (`ogg::HEADER_PAGES`).
 const HEADER_BUDGET: u64 = 32 * 1024;
 
 /// How far a boundary is looked for: an MPEG or ADTS frame after the ID3v2 tags, and the first
@@ -81,15 +84,17 @@ impl AudioKey {
 
 /// The audio key of the file at `path`, by [`AUDIO_KEY_VERSION`]'s recipe. `None` when the file
 /// is no container the key knows, or its audio region cannot be found; an error when the file
-/// cannot be opened or read. Never panics, and reads at most a 64 KiB sample, a 32 KiB window to
-/// find a frame or page in, and 32 KiB of headers.
+/// cannot be opened or read. Never panics. It reads at most 32 KiB of headers and either a 64 KiB
+/// sample with a 32 KiB window to find a frame in (128 KiB in all), or, for Ogg, the headers of
+/// at most 4,096 pages (282 bytes each) and a sample of 64 KiB, its 32 KiB window and one more
+/// page of at most 65,307 bytes (about 1.3 MB in all).
 pub fn audio_key(path: &Path) -> io::Result<Option<AudioKey>> {
-    audio_key_from(Source::open(path)?)
+    audio_key_from(&mut Source::open(path)?)
 }
 
 /// [`audio_key`] of what `source` reads.
-fn audio_key_from(mut source: Source) -> io::Result<Option<AudioKey>> {
-    match key_of(&mut source) {
+fn audio_key_from(source: &mut Source) -> io::Result<Option<AudioKey>> {
+    match key_of(source) {
         Ok(key) => Ok(Some(key)),
         Err(Miss::NoKey) => Ok(None),
         Err(Miss::Io(e)) => Err(e),

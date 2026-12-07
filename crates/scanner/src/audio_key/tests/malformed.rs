@@ -8,11 +8,11 @@ use std::rc::Rc;
 
 use super::*;
 use crate::audio_key::source::Source;
-use crate::audio_key::{HEADER_BUDGET, SAMPLE_LEN, SYNC_WINDOW, audio_key_from};
+use crate::audio_key::{HEADER_BUDGET, SAMPLE_LEN, SYNC_WINDOW, audio_key_from, ogg};
 
-/// The most bytes a key may read: the sample, the window a boundary is looked for in, and the
-/// header budget.
-const BOUND: u64 = SAMPLE_LEN + SYNC_WINDOW + HEADER_BUDGET;
+/// The most bytes a key other than an Ogg file's may read in spans: the MPEG or ADTS sync window
+/// and the sample.
+const SPANS: u64 = SYNC_WINDOW + SAMPLE_LEN;
 
 /// Bytes read as a file, counting what is read from them.
 struct Counting {
@@ -34,15 +34,20 @@ impl Seek for Counting {
     }
 }
 
-/// The key of the file `name` holding `bytes`, failing the test if keying it panics or reads
-/// more than [`BOUND`].
+/// The key of the file `name` holding `bytes`, failing the test if keying it panics or reads past
+/// a bound: each kind of read is held to its own, and every byte read must be one of them.
 fn checked(name: &str, bytes: &[u8]) -> io::Result<Option<AudioKey>> {
     let read = Rc::new(Cell::new(0));
     let input = Counting { bytes: Cursor::new(bytes.to_vec()), read: Rc::clone(&read) };
-    let source = Source::new(Box::new(input), u64::try_from(bytes.len()).unwrap());
-    let result = panic::catch_unwind(AssertUnwindSafe(|| audio_key_from(source)))
+    let mut source = Source::new(Box::new(input), u64::try_from(bytes.len()).unwrap());
+    let result = panic::catch_unwind(AssertUnwindSafe(|| audio_key_from(&mut source)))
         .unwrap_or_else(|_| panic!("{name} panicked"));
-    assert!(read.get() <= BOUND, "{name} read {} bytes", read.get());
+    let reads = source.reads;
+    assert!(reads.header <= HEADER_BUDGET, "{name} read {reads:?}");
+    assert!(reads.walk <= ogg::WALK_LIMIT, "{name} read {reads:?}");
+    let spans = if bytes.starts_with(b"OggS") { ogg::SAMPLE_SPAN } else { SPANS };
+    assert!(reads.span <= spans, "{name} read {reads:?}");
+    assert_eq!(read.get(), reads.header + reads.walk + reads.span, "{name} read {reads:?}");
     result
 }
 
@@ -103,6 +108,17 @@ fn opus_head(len: usize) -> Vec<u8> {
     let mut head = [&b"OpusHead"[..], &[1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0]].concat();
     head.resize(len, 0);
     head
+}
+
+/// The Ogg `headers`, zeros, and one page of `payload` whose header starts 20 bytes before the end
+/// of the 96 KiB window the sample's payloads are taken within.
+fn straddling(headers: &[u8], payload: &[u8]) -> Vec<u8> {
+    let page = ogg_page(0, 2, &lacing(payload.len()), payload);
+    // The region is the zeros and the page: its sample's offset is half of what exceeds 64 KiB.
+    let zeros = page.len() + 2 * 96 * 1024 - 64 * 1024 - 40;
+    let offset = (zeros + page.len() - 64 * 1024) / 2;
+    assert_eq!(zeros, offset + 96 * 1024 - 20);
+    [headers, &vec![0; zeros], &page].concat()
 }
 
 /// A RIFF/WAVE file holding the chunk bytes `body` as they are.
@@ -189,11 +205,15 @@ fn malformed_files_are_safe() {
     for (name, bytes) in mp4 {
         cases.push((format!("MP4: {name}"), bytes));
     }
-    for size in 1..8u32 {
+    for size in 2..8u32 {
         let bytes =
             [&ftyp[..], &size.to_be_bytes(), b"free", &moov, &atom(b"mdat", &audio)].concat();
         cases.push((format!("MP4: an atom of size {size}"), bytes));
     }
+    // Size 1 says a 64-bit size follows: here the next atom's header, which reaches far past the
+    // file.
+    let bytes = [&ftyp[..], &1u32.to_be_bytes(), b"free", &moov, &atom(b"mdat", &audio)].concat();
+    cases.push(("MP4: an atom of size 1, whose 64-bit size reaches past the file".into(), bytes));
 
     let zero_chunks: Vec<u8> = (0..10_000).flat_map(|_| chunk(b"junk", &[0; 4], &[])).collect();
     let riff_cases: Vec<(&str, Vec<u8>)> = vec![
@@ -230,8 +250,13 @@ fn malformed_files_are_safe() {
     let aiff_cases: Vec<(&str, Vec<u8>)> = vec![
         ("an SSND offset past its chunk", form(&ssnd(1008, 1001))),
         ("an SSND offset of 0xFFFFFFFF", form(&ssnd(1008, u32::MAX))),
-        ("an SSND of size 0", form(&chunk(b"SSND", &[0; 4], &[]))),
-        ("an SSND under its own fields", form(&chunk(b"SSND", &4u32.to_be_bytes(), &[0; 4]))),
+        // The fields are read from what follows, so the size, not the end of the file, fails.
+        ("an SSND of size 0", form(&[&chunk(b"SSND", &[0; 4], &[])[..], &[0; 8], &audio].concat())),
+        (
+            "an SSND under its own fields",
+            form(&[&chunk(b"SSND", &4u32.to_be_bytes(), &[0; 4])[..], &[0; 4], &audio].concat()),
+        ),
+        ("an SSND of size 0 at the end of the file", form(&chunk(b"SSND", &[0; 4], &[]))),
         ("an SSND of size 0xFFFFFFFF", form(&ssnd(u32::MAX, 0))),
         ("an SSND with no sound", form(&ssnd(8, 0))),
         ("ten thousand chunks of size 0", form(&[&be_zero_chunks[..], &ssnd(1008, 0)].concat())),
@@ -373,7 +398,7 @@ fn malformed_files_are_safe() {
         page
     };
     let endless_comment: Vec<u8> =
-        (1..2_000).flat_map(|number| ogg_page(0x01, number, &[255], &[0; 255])).collect();
+        (1..5_000).flat_map(|number| ogg_page(0x01, number, &[255], &[0; 255])).collect();
     let id_page = ogg_page(0x02, 0, &lacing(30), &[&b"\x01vorbis"[..], &[0; 23]].concat());
     let ogg_cases: Vec<(&str, Vec<u8>)> = vec![
         (
@@ -425,10 +450,26 @@ fn malformed_files_are_safe() {
             [&id_page[..], &endless_comment[..50 * 283]].concat(),
         ),
         (
-            "a comment header that never ends, past the budget",
+            "a comment header that never ends, past the page cap",
             [&id_page[..], &endless_comment].concat(),
         ),
         ("no audio pages", vorbis.clone()),
+        (
+            "zeros, then a page whose header straddles the window's end",
+            straddling(&vorbis, &noise(500)),
+        ),
+        (
+            "zeros, then another page whose header straddles the window's end",
+            straddling(&vorbis, &[7; 500]),
+        ),
+        (
+            "a page of no segments, then junk",
+            [&vorbis[..], &ogg_page(0, 2, &[], &[]), &noise(1000)].concat(),
+        ),
+        (
+            "pages of no segments",
+            [vorbis.clone(), ogg_page(0, 2, &[], &[]), ogg_page(0, 3, &[], &[])].concat(),
+        ),
         ("an audio page cut short", [&vorbis[..], &audio_page[..100]].concat()),
         (
             "Speex",
