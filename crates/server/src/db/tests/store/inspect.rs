@@ -42,7 +42,7 @@ impl InspectStore for SqliteStore {
                  (SELECT image_id FROM albums a WHERE a.id = t.album_id) IS NOT NULL, \
                  EXISTS (SELECT 1 FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id \
                          WHERE ta.track_id = t.id AND ar.biography IS NOT NULL), \
-                 t.lyrics_kind <> 'none', t.audio_rev \
+                 t.lyrics_kind <> 'none', t.audio_rev, t.audio_key, t.audio_key_version \
                  FROM tracks t WHERE t.library_id = ?1 ORDER BY t.path",
             )
             .unwrap();
@@ -67,6 +67,8 @@ impl InspectStore for SqliteStore {
                     r.get::<_, bool>(15)?,
                     r.get::<_, bool>(16)?,
                     r.get::<_, i64>(17)?,
+                    r.get::<_, Option<[u8; 16]>>(18)?,
+                    r.get::<_, u32>(19)?,
                 ))
             })
             .unwrap();
@@ -91,6 +93,8 @@ impl InspectStore for SqliteStore {
                 bio,
                 lyr,
                 audio_rev,
+                audio_key,
+                audio_key_version,
             ) = row.unwrap();
             let artists: Vec<String> = {
                 let mut s = conn
@@ -155,6 +159,8 @@ impl InspectStore for SqliteStore {
                 analyzed,
                 measured,
                 audio_rev,
+                audio_key: audio_key.map(AudioKey::from_bytes),
+                audio_key_version,
                 tags,
             });
         }

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::audio::AudioProperties;
+use crate::audio_key::AudioKey;
 use crate::image::ImageInfo;
 use crate::sidecar::{Biography, SidecarImage, SidecarStamp};
 use crate::{Lyrics, TagSet};
@@ -61,6 +62,10 @@ pub struct TrackRecord {
     pub sort: SortKeys,
     /// The generation of tag types its tags were read with ([`crate::TagTypes::generation`]).
     pub tags_generation: u32,
+    /// The file's audio key ([`crate::audio_key`]), by the recipe the store records with it. `None`
+    /// when the file has none, or it could not be read for one: the track is then bound by path
+    /// alone.
+    pub audio_key: Option<AudioKey>,
 }
 
 impl TrackRecord {

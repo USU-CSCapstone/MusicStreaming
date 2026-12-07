@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use jewelcase_scanner::{IndexedFile, IndexedFolder};
+use jewelcase_scanner::{AudioKey, IndexedFile, IndexedFolder};
 use rusqlite::{Result, Row, params};
 
 use super::SqliteStore;
@@ -15,7 +15,8 @@ use crate::db::DbError;
 fn select(bounded: bool) -> String {
     let below = if bounded { " AND path < ?3" } else { "" };
     format!(
-        "SELECT path, id, file_size, file_mtime, missing_since, sidecar_stamp, tags_generation \
+        "SELECT path, id, file_size, file_mtime, missing_since, sidecar_stamp, tags_generation, \
+         audio_key, audio_key_version \
          FROM tracks \
          WHERE root_id = ?1 AND path >= ?2{below} ORDER BY path"
     )
@@ -39,6 +40,8 @@ pub fn indexed_in(store: &SqliteStore, lib: i64, dir: &Path) -> Result<IndexedFo
         let mut stmt = conn.prepare_cached(&select(upper.is_some()))?;
         let mut folder = IndexedFolder::default();
         let mut from = prefix.clone();
+        // When the row held for the file read last went missing; `None` when it is present.
+        let mut held_since: Option<i64> = None;
         'seek: loop {
             let mut rows = match &upper {
                 Some(upper) => stmt.query(params![root_id, from, upper])?,
@@ -53,7 +56,13 @@ pub fn indexed_in(store: &SqliteStore, lib: i64, dir: &Path) -> Result<IndexedFo
                     folder.folders.push(sub.to_owned());
                     continue 'seek;
                 }
-                folder.files.insert(name.to_owned(), indexed_file(row)?);
+                // Rows at one path are adjacent: the file is the present one, else the one most
+                // recently gone missing, and of equal times the later row.
+                let missing_since: Option<i64> = row.get(4)?;
+                if !folder.files.contains_key(name) || outranks(missing_since, held_since) {
+                    folder.files.insert(name.to_owned(), indexed_file(row)?);
+                    held_since = missing_since;
+                }
             }
             return Ok(folder);
         }
@@ -69,7 +78,20 @@ fn indexed_file(row: &Row<'_>) -> Result<IndexedFile> {
         missing: row.get::<_, Option<i64>>(4)?.is_some(),
         sidecar_stamp: row.get(5)?,
         tags_generation: row.get(6)?,
+        audio_key: row.get::<_, Option<[u8; 16]>>(7)?.map(AudioKey::from_bytes),
+        audio_key_version: row.get(8)?,
     })
+}
+
+/// Whether a row gone missing at `since` (`None` for a present one) takes the file's place from
+/// the row held, which went missing at `held`: never from a present row, always from a missing
+/// one when it is present, and otherwise when it went missing no earlier.
+fn outranks(since: Option<i64>, held: Option<i64>) -> bool {
+    match (since, held) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(since), Some(held)) => since >= held,
+    }
 }
 
 #[cfg(test)]

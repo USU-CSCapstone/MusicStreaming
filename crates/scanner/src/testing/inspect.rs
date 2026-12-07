@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use jewelcase_core::Format;
 
+use crate::audio_key::AudioKey;
 use crate::library::LibraryId;
 use crate::problems::Problem;
 use crate::scan::Scan;
@@ -37,6 +38,9 @@ pub struct InspectTrack {
     pub measured: bool,
     /// How many times its audio was found or assumed replaced.
     pub audio_rev: i64,
+    /// Its stored audio key, if it has one, and the recipe version that made it.
+    pub audio_key: Option<AudioKey>,
+    pub audio_key_version: u32,
     /// Its tags by type, each as the file spells it, in that order.
     pub tags: BTreeMap<String, Vec<String>>,
 }

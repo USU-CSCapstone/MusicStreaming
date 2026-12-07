@@ -12,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::analysis::AnalysisResult;
+use crate::audio_key::AudioKey;
 use crate::confine::{not_a_file, without_links};
 use crate::library::LibraryId;
 use crate::problems::Problem;
@@ -34,6 +35,11 @@ pub struct IndexedFile {
     /// The generation of tag types it was last read with ([`crate::TagTypes::generation`]), so
     /// an unchanged file is read again for a type added since (`requirements/tags.md` §2).
     pub tags_generation: u32,
+    /// Its audio key as last stored, if it had one.
+    pub audio_key: Option<AudioKey>,
+    /// The recipe version the stored key was made by ([`crate::AUDIO_KEY_VERSION`]); 0 for a track
+    /// read before keys were stored.
+    pub audio_key_version: u32,
 }
 
 /// What the index holds directly in one folder ([`Store::indexed_in`]), by name as the store

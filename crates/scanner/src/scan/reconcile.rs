@@ -100,6 +100,8 @@ mod tests {
             missing: false,
             sidecar_stamp: 0,
             tags_generation: 0,
+            audio_key: None,
+            audio_key_version: 0,
         };
         IndexedFolder {
             files: HashMap::from([("a.flac".into(), file)]),

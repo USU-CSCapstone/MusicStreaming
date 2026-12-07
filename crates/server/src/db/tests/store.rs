@@ -146,5 +146,6 @@ fn record(root: &Path, i: usize) -> TrackRecord {
             album: format!("album {}", i / 10),
         },
         tags_generation: TagTypes::built_in().generation(),
+        audio_key: None,
     }
 }

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
-use jewelcase_scanner::{Lyrics, TagSet, TrackRecord};
+use jewelcase_scanner::{AUDIO_KEY_VERSION, Lyrics, TagSet, TrackRecord};
 use rusqlite::types::Null;
 use rusqlite::{OptionalExtension, Result, ToSql, Transaction};
 
@@ -15,7 +15,7 @@ use crate::db::{Json, new_id};
 /// The track columns a scan sets, both when it inserts the row and when it updates it. Each binds
 /// by name, as `:column`. The insert also sets `id`, `library_id` and `added_at`, which an update
 /// keeps.
-const COLUMNS: [&str; 39] = [
+const COLUMNS: [&str; 41] = [
     "album_id",
     "album_artist_ids",
     "album_title",
@@ -55,6 +55,8 @@ const COLUMNS: [&str; 39] = [
     "biography_id",
     "sidecar_stamp",
     "tags_generation",
+    "audio_key",
+    "audio_key_version",
 ];
 
 /// Inserts track `:id` with [`COLUMNS`], or updates it with them when it is a track of
@@ -158,6 +160,8 @@ pub(super) fn write_row(
         (":biography_id", &sidecars.biography_id),
         (":sidecar_stamp", &rec.sidecar_stamp),
         (":tags_generation", &rec.tags_generation),
+        (":audio_key", &rec.audio_key.as_ref().map(|k| k.as_bytes().as_slice())),
+        (":audio_key_version", &AUDIO_KEY_VERSION),
     ];
     // rusqlite rejects a name the statement lacks and leaves an unbound one NULL, so with one
     // entry per placeholder, distinct names mean every placeholder is bound.

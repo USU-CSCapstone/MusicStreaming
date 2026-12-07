@@ -2,6 +2,7 @@
 
 use jewelcase_core::{name_key, sort_key};
 
+use crate::audio_key::audio_key;
 use crate::discover::{Candidate, Directory};
 use crate::identity::{self, Identity};
 use crate::problems::{self, Problem};
@@ -77,6 +78,13 @@ pub(super) fn process_file(
         }
     };
 
+    // The audio key, from the same file the tags came from. A file that gives none, or cannot be
+    // read for one, is bound by path alone, so it never fails the read.
+    let key = audio_key(&candidate.path).unwrap_or_else(|e| {
+        tracing::warn!(kind = ?e.kind(), "a file's audio key could not be read");
+        None
+    });
+
     // Stage 4: identify.
     let identity = identity::identify(indexed.as_ref());
 
@@ -115,6 +123,7 @@ pub(super) fn process_file(
         sidecar_stamp: stamped.stamp,
         sort,
         tags_generation: types.generation(),
+        audio_key: key,
     };
 
     match identity {
