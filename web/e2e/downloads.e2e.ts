@@ -188,6 +188,81 @@ async function analyzed(server: Server, title: string) {
 		.not.toBeNull();
 }
 
+/** The lyric matches of the search page shown, each a row with its song's title and lines. */
+const lyricMatches = (page: Page) =>
+	page
+		.locator('main section')
+		.filter({ has: page.getByRole('heading', { name: 'Lyrics' }) })
+		.getByRole('listitem');
+
+/** What the search page says of lyrics that were not searched, and of lyrics being made ready. */
+const notSearched = (page: Page) => page.getByText(/lyrics were not searched on this device/i);
+const makingReady = (page: Page) => page.getByText('Lyrics are being made ready to search.');
+
+test('a line of a downloaded song’s lyrics finds it once the server stops, in every tab, and plays the local copy', async ({
+	device
+}) => {
+	test.setTimeout(180_000);
+	const { page, context, server } = device;
+	const { library, tracks } = server.ids;
+	await download(device, server.ids.albums.Signal);
+	await downloaded(page, 3);
+	await server.halt();
+	await expect(page.getByRole('region', { name: 'Player' }).getByText('Offline')).toBeVisible({
+		timeout: 15_000
+	});
+
+	// The first search of lyrics waits for the device to make them ready; the matches come with no
+	// further keystroke.
+	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	await box.fill('second line');
+	await expect(page).toHaveURL(/\/search\?q=second(\+|%20)line/);
+	// The notice stays for a second at least; `waitFor` looks often enough to see it.
+	await makingReady(page).waitFor();
+	await expect(lyricMatches(page)).toHaveText(
+		[/Signal Part 1[\s\S]*First line of the song\s*Second line of the song/],
+		{ timeout: 60_000 }
+	);
+	// Every lyric of the library is on the device, so nothing was left out.
+	await expect(notSearched(page)).toHaveCount(0);
+	await expect(makingReady(page)).toHaveCount(0);
+
+	// Another tab asks the owner's, and shows the same.
+	const second = await context.newPage();
+	await second.goto('/search?q=second%20line');
+	await expect(lyricMatches(second)).toHaveText(
+		[/Signal Part 1[\s\S]*First line of the song\s*Second line of the song/],
+		{ timeout: 60_000 }
+	);
+	await expect(notSearched(second)).toHaveCount(0);
+	await second.close();
+
+	// Played, the match plays the copy on the device.
+	await lyricMatches(page).getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Part 1']}`));
+});
+
+test('the search of lyrics says that lyrics not downloaded were not searched, where nothing matched', async ({
+	device
+}) => {
+	test.setTimeout(180_000);
+	const { page, server } = device;
+	// Hearth holds no lyrics, and Signal Part 1's, which the library has, are not downloaded.
+	await download(device, server.ids.albums.Hearth);
+	await downloaded(page, 1);
+	await server.halt();
+	await expect(page.getByRole('region', { name: 'Player' }).getByText('Offline')).toBeVisible({
+		timeout: 15_000
+	});
+
+	await go(page, '/search?q=second%20line&type=lyrics');
+	await expect(
+		page.locator('main').getByRole('heading', { name: 'No lyrics match “second line”' })
+	).toBeVisible({ timeout: 60_000 });
+	await expect(notSearched(page)).toBeVisible();
+	await expect(makingReady(page)).toHaveCount(0);
+});
+
 test('a reload part-way through a file goes on from the bytes held', async ({ device }) => {
 	trace(device);
 	const { page, server } = device;

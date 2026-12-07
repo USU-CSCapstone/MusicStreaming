@@ -35,6 +35,7 @@ const unavailable = () => new ApiError(503, 'unavailable', 'Unavailable offline.
 const loaded = (path: string) =>
 	load({
 		fetch,
+		depends: () => {},
 		parent: async () => ({ library: { id: '1' } }),
 		url: new URL(path, 'http://test')
 	} as unknown as Parameters<typeof load>[0]);

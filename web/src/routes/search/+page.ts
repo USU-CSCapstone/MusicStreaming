@@ -1,13 +1,21 @@
 import { ApiError, search, searchSection } from '$lib/api/client';
 import { catalog } from '$lib/catalog/client.svelte';
 import { requireLibrary } from '$lib/library';
-import { FROM_PARAM, HELD, WITHIN_PARAM, kindOf, readContainer } from '$lib/search-scope';
+import {
+	FROM_PARAM,
+	HELD,
+	SEARCH_DEPENDENCY,
+	WITHIN_PARAM,
+	kindOf,
+	readContainer
+} from '$lib/search-scope';
 import { readTab } from '$lib/search-tabs';
 import { readSort } from '$lib/sort-url';
 import { FIELDS, serverSort } from '$lib/sorting';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, parent, url }) => {
+export const load: PageLoad = async ({ fetch, parent, url, depends }) => {
+	depends(SEARCH_DEPENDENCY);
 	const lib = await requireLibrary(parent);
 	// Taken before reading, so the page can tell a change announced while it loads.
 	const since = catalog.changes;
