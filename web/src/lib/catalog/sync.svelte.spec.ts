@@ -7,6 +7,7 @@ import type { Harness } from './fake-worker';
 import { ALL } from './kinds';
 import { artPath } from '$lib/downloads/art';
 import { path } from '$lib/downloads/files';
+import init, { schemaVersion } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
 
 /** What a test asks of the worker, each call answered when the worker is done. */
 type Remote<T> = {
@@ -667,7 +668,8 @@ describe('catalog sync', () => {
 		const next = spawn();
 		try {
 			const other = remote<Harness>(() => next);
-			expect(await other.inspect(file)).toMatchObject({ version: 10, position: BASE });
+			await init();
+			expect(await other.inspect(file)).toMatchObject({ version: schemaVersion(), position: BASE });
 			await other.remove(journal);
 			await other.remove(file);
 			// The sidecar is the user's, which deleting the library's file leaves.

@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use axum::Router;
 
-use jewelcase_catalog::query::LyricsFound;
+use jewelcase_catalog::query::{LyricOutcome, LyricsFound};
 use jewelcase_catalog::sync::{Kind, Rows, apply, export, export_for};
 use jewelcase_catalog::tag_filter::MAX_TAGS;
-use jewelcase_catalog::{create_schema, mutate, query, search};
+use jewelcase_catalog::{create_schema, downloads, mutate, query, search};
 use jewelcase_core::{Index, LyricIndex, Stored, sort_key, window};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -916,9 +916,8 @@ fn on_device(
     let window = window(lyrics, q, keep, plan.phrase, plan.after.as_ref(), plan.limit);
     let opened: HashMap<i64, Stored> =
         window.hits.iter().map(|hit| (hit.track, texts[&hit.track].clone())).collect();
-    let found = LyricsFound { window, texts: &opened };
-    let answer =
-        query::answer_lyrics(device, USER, LIBRARY, name, &params_text, Some(names), found);
+    let found = LyricOutcome::Searched(LyricsFound { window, texts: &opened });
+    let answer = query::answer_lyrics(device, &plan, Some(names), found, None);
     serde_json::from_str(&answer.unwrap()).expect("an answer is JSON")
 }
 
@@ -965,6 +964,20 @@ async fn a_device_holding_every_lyric_answers_lyric_searches_as_the_servers_hand
         .collect();
     let lyrics = LyricIndex::build(texts.iter().map(|(&id, stored)| (id, stored.lines.clone())));
     let names = search::index(&device, LIBRARY).unwrap();
+    // The device holds every lyric, so its answers say nothing was missed: a download row whose
+    // `extras_rev` is set. Natively no body is opened, so any bytes hold one.
+    device.execute_batch("ATTACH ':memory:' AS dl").unwrap();
+    downloads::create(&device).unwrap();
+    for &track in texts.keys() {
+        device
+            .execute(
+                "INSERT INTO dl.downloads (track_id, wanted, state, extras_rev) \
+                 VALUES (?1, 1, 'done', 0)",
+                [track],
+            )
+            .unwrap();
+        device.execute("INSERT INTO dl.lyrics VALUES (?1, x'01')", [track]).unwrap();
+    }
 
     let mut cases = Vec::new();
     for (name, first) in lyric_searches() {

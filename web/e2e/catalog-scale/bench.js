@@ -101,7 +101,8 @@ function table(rows) {
 
 /**
  * Runs every phase and resolves with the results table as text; rejects with it when the largest
- * lyric index leaves its worker's wasm memory at the bound or over it.
+ * lyric index leaves its worker's wasm memory at the bound or over it, or a phase's `bound:` row
+ * says `NOT MET`.
  */
 window.runBench = async () => {
 	const rows = [];
@@ -123,6 +124,7 @@ window.runBench = async () => {
 		{ phase: 'import' },
 		{ phase: 'query', db: 'import.db' },
 		{ phase: 'index' },
+		{ phase: 'coverage' },
 		{ phase: 'recipe' },
 		{ phase: 'catchUp' },
 		{ phase: 'downloads' },
@@ -146,6 +148,10 @@ window.runBench = async () => {
 			}
 		}
 	}
+	const unmet = rows.find(
+		([, measure, value]) => measure.startsWith('bound:') && value.startsWith('NOT MET')
+	);
+	if (unmet) throw new Error(`${unmet[0]}: ${unmet[2]}\n${table(rows)}`);
 	return table(rows);
 };
 

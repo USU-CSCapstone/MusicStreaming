@@ -140,6 +140,8 @@ CREATE INDEX tracks_by_album ON tracks (library_id, album_sort_key, album_id, di
 CREATE INDEX tracks_by_added ON tracks (library_id, added_at);
 CREATE INDEX tracks_by_release ON tracks (library_id, release_date, album_sort_key, album_id, disc_number, ifnull(track_number, 9223372036854775807));
 CREATE INDEX tracks_by_duration ON tracks (library_id, duration_us);
+-- The tracks that have lyrics, which a device's search reads to say what lyrics it did not search
+CREATE INDEX tracks_with_lyrics ON tracks (library_id, id) WHERE lyrics_kind <> 'none';
 
 CREATE TABLE track_artists (
     library_id  INTEGER NOT NULL,

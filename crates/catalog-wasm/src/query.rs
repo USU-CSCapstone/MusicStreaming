@@ -4,29 +4,63 @@
 
 use std::collections::HashMap;
 
-use jewelcase_catalog::query::{self, LyricsFound, number};
+use jewelcase_catalog::query::{self, LyricOutcome, LyricsFound, number};
 use jewelcase_catalog::search;
 use jewelcase_core::{Finishing, IndexBuilder, Stored, Window};
 use wasm_bindgen::prelude::*;
 
 use super::Catalog;
 
-/// What a lyric index is asked for a search's lyrics, as `LyricSearch.search` takes it: see
-/// [`query::LyricPlan`].
-#[wasm_bindgen(getter_with_clone)]
+/// What a lyric index is asked for a search's lyrics, as `LyricSearch.search` takes it, and what
+/// the plan read for `lyricAnswer` and `lyricUnsearched`, which take it: see
+/// [`query::LyricPlan`]. Call `free()` when done with it, after its answer.
+#[wasm_bindgen]
 pub struct LyricPlan {
-    /// Whether the search searches lyrics; when it does not, the rest is left empty.
-    pub searches: bool,
-    /// Whether the query can be a phrase.
-    pub phrase: bool,
-    /// The tracks left out for being hidden, ascending.
-    pub exclude: Vec<i64>,
-    /// Under a tag filter or narrowed to a container, the only tracks kept, ascending.
-    pub include: Option<Vec<i64>>,
+    /// The plan.
+    plan: query::LyricPlan,
     /// The place the page continues after, as `[rest, hit]` JSON.
-    pub after: Option<String>,
+    after: Option<String>,
     /// How many matches are shown.
-    pub limit: u32,
+    limit: u32,
+}
+
+#[wasm_bindgen]
+impl LyricPlan {
+    /// Whether the search searches lyrics; when it does not, the rest is left empty.
+    #[wasm_bindgen(getter)]
+    pub fn searches(&self) -> bool {
+        self.plan.searches
+    }
+
+    /// Whether the query can be a phrase.
+    #[wasm_bindgen(getter)]
+    pub fn phrase(&self) -> bool {
+        self.plan.phrase
+    }
+
+    /// The tracks left out for being hidden, ascending.
+    #[wasm_bindgen(getter)]
+    pub fn exclude(&self) -> Vec<i64> {
+        self.plan.exclude.clone()
+    }
+
+    /// Under a tag filter or narrowed to a container, the only tracks kept, ascending.
+    #[wasm_bindgen(getter)]
+    pub fn include(&self) -> Option<Vec<i64>> {
+        self.plan.include.clone()
+    }
+
+    /// The place the page continues after, as `[rest, hit]` JSON.
+    #[wasm_bindgen(getter)]
+    pub fn after(&self) -> Option<String> {
+        self.after.clone()
+    }
+
+    /// How many matches are shown.
+    #[wasm_bindgen(getter)]
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
 }
 
 /// A search index under construction: the documents read into a builder, then the builder's sorts.
@@ -107,8 +141,10 @@ impl Catalog {
 
     /// What a lyric index is asked for the operation `name`, `search` or `searchSection`, with
     /// `params` as `query` takes them, for `user` in `library` (decimal IDs), as
-    /// [`query::lyric_plan`] plans it. Throws for another name and for parameters the server
-    /// would refuse, a cursor of another section among them.
+    /// [`query::lyric_plan`] plans it, with what it read for the answer. Throws for another name
+    /// and for parameters the server would refuse, a cursor of another section among them. The
+    /// plan is of the file as it is now: the caller answers it with the `Catalog` that made it,
+    /// and only while the file is unchanged.
     #[wasm_bindgen(js_name = lyricPlan)]
     pub fn lyric_plan(
         &self,
@@ -119,35 +155,30 @@ impl Catalog {
     ) -> Result<LyricPlan, JsError> {
         let (user, library) = (number(user, "user")?, number(library, "library")?);
         let plan = query::lyric_plan(&self.conn, user, library, name, params)?;
-        Ok(LyricPlan {
-            searches: plan.searches,
-            phrase: plan.phrase,
-            exclude: plan.exclude,
-            include: plan.include,
-            after: plan.after.as_ref().map(serde_json::to_string).transpose()?,
-            limit: u32::try_from(plan.limit)?,
-        })
+        let after = plan.after.as_ref().map(serde_json::to_string).transpose()?;
+        let limit = u32::try_from(plan.limit)?;
+        Ok(LyricPlan { plan, after, limit })
     }
 
-    /// The answer `query` gives `name` (`search` or `searchSection`) with `params`, with what a
-    /// lyric index found for its `lyricPlan`: `window`, the JSON text `LyricSearch.search`
-    /// returned, and `texts`, the lyrics of the tracks `tracks` (decimal IDs) names, one for one,
-    /// each the API's `Lyrics` JSON. A track of the window whose lyrics are not given is not
-    /// lifted, and its match is left out. The texts are read for this answer and not kept.
-    /// Throws as `query` does, for another name, and on a malformed window, ID or text, whose error never quotes the text.
+    /// The answer `query` gives the search `plan` planned, with what a lyric index found for it:
+    /// `window`, the JSON text `LyricSearch.search` returned, and `texts`, the lyrics of the
+    /// tracks `tracks` (decimal IDs) names, one for one, each the API's `Lyrics` JSON. A track of
+    /// the window whose lyrics are not given is not lifted, and its match is left out. The texts
+    /// are read for this answer and not kept; nothing the plan read is read again, so the file
+    /// must be as it was when this `Catalog` made the plan. `lyricCoverage` is `partial` when a
+    /// track the search keeps has lyrics the file's sidecar does not hold. A device with no
+    /// lyric index asks with the window `{"total":0,"at":0,"hits":[]}` and no texts. A plan that
+    /// searches no lyrics is answered as `query` answers it. The plan is borrowed: the caller
+    /// frees it. Throws as `query` does, and on a malformed window, ID or text, whose error
+    /// never quotes the text.
     #[wasm_bindgen(js_name = lyricAnswer)]
-    #[expect(clippy::too_many_arguments, reason = "query's own, and what the lyric index found")]
     pub fn lyric_answer(
         &self,
-        user: &str,
-        library: &str,
-        name: &str,
-        params: &str,
+        plan: &LyricPlan,
         window: &str,
         tracks: Vec<String>,
         texts: Vec<String>,
     ) -> Result<String, JsError> {
-        let (user, library) = (number(user, "user")?, number(library, "library")?);
         if tracks.len() != texts.len() {
             return Err(JsError::new("tracks and texts must be as many"));
         }
@@ -158,16 +189,23 @@ impl Catalog {
                 .map_err(|_| JsError::new("the lyrics are not the API's Lyrics JSON"))?;
             stored.insert(number(track, "track")?, text);
         }
-        let found = LyricsFound { window, texts: &stored };
-        Ok(query::answer_lyrics(
-            &self.conn,
-            user,
-            library,
-            name,
-            params,
-            self.index.as_ref(),
-            found,
-        )?)
+        let found = LyricOutcome::Searched(LyricsFound { window, texts: &stored });
+        let (index, missed) = (self.index.as_ref(), Some(&self.missed_lyrics));
+        Ok(query::answer_lyrics(&self.conn, &plan.plan, index, found, missed)?)
+    }
+
+    /// The answer `query` gives the search `plan` planned when no lyrics could be searched: the
+    /// names alone, and, where the plan searches lyrics, `lyricCoverage` set to `indexing` if
+    /// `indexing` (the lyric index is still being built), and otherwise (it failed to build, or
+    /// no key is kept) to `partial` when a track the search keeps has lyrics, else absent.
+    /// Nothing the plan read is read again, so the file must be as it was when the plan was
+    /// made by this `Catalog`. A plan that searches no lyrics is answered as `query` answers it.
+    /// The plan is borrowed: the caller frees it. Throws as `query` does.
+    #[wasm_bindgen(js_name = lyricUnsearched)]
+    pub fn lyric_unsearched(&self, plan: &LyricPlan, indexing: bool) -> Result<String, JsError> {
+        let outcome = if indexing { LyricOutcome::Indexing } else { LyricOutcome::NotSearched };
+        let index = self.index.as_ref();
+        Ok(query::answer_lyrics(&self.conn, &plan.plan, index, outcome, None)?)
     }
 
     /// Answers the operation `name` (an API operation's ID, such as `listTracks`) with `params`,

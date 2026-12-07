@@ -24,10 +24,11 @@ pub use art::{
     ArtPage, art_done, art_due, art_unwanted, forget_art, gather_art, settle_art, want_art,
 };
 pub use queue::{
-    Count, Done, ExtrasItem, Recorded, Summary, Undecodable, began, begin, complete, done_after,
-    extras, fail, forget, held, just_created, key_check, lyrics, lyrics_by_ids, needs_extras, next,
-    next_due, put_extras, recorded, repair, requeue_all, requeue_on_start, set_just_created,
-    set_key_check, summary, undecodable, untracked, unwanted,
+    Count, Done, ExtrasItem, Found, Recorded, Summary, Undecodable, began, begin, complete,
+    done_after, extras, fail, forget, held, just_created, key_check, lyric_tracks, lyrics,
+    lyrics_by_ids, needs_extras, next, next_due, put_extras, recorded, repair, requeue_all,
+    requeue_on_start, set_just_created, set_key_check, sidecar_attached, summary, undecodable,
+    untracked, unwanted,
 };
 pub use reconcile::{Touched, follow_pins, reconcile, scope_mark, scope_reconcile};
 pub use status::{Status, Usage, status, usage};

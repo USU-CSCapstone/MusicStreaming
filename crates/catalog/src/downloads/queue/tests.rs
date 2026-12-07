@@ -775,3 +775,41 @@ fn the_start_repair_finds_the_files_without_a_row() {
     assert_eq!(untracked(&conn, &[3, 1, 2, 4]).unwrap(), [3, 4]);
     assert_eq!(untracked(&conn, &[]).unwrap(), Vec::<i64>::new());
 }
+
+#[test]
+fn the_tracks_with_lyrics_are_read_from_their_index_alone() {
+    let conn = device();
+    let root: i64 = conn
+        .query_row("SELECT rootpage FROM sqlite_schema WHERE name = 'tracks'", [], |row| row.get(0))
+        .unwrap();
+    for held in ["", UNHELD] {
+        let sql = format!("{WITH_LYRICS}{held}");
+        let plan: String =
+            conn.query_row(&format!("EXPLAIN QUERY PLAN {sql}"), [1], |row| row.get(3)).unwrap();
+        assert_eq!(plan, "SEARCH t USING INDEX tracks_with_lyrics (library_id=?)");
+        // The table is opened for a seek it never makes: no column of it is read.
+        let ops: Vec<(String, i64, i64)> = conn
+            .prepare(&format!("EXPLAIN {sql}"))
+            .unwrap()
+            .query_map([1], |row| Ok((row.get(1)?, row.get(2)?, row.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let table = ops.iter().find(|(op, _, page)| op == "OpenRead" && *page == root).unwrap().1;
+        assert!(!ops.iter().any(|(op, cursor, _)| op == "Column" && *cursor == table), "{ops:?}");
+    }
+    assert_eq!(lyric_tracks(&conn, 1, true, |_| true).unwrap(), Found::Nothing, "no lyrics");
+}
+
+#[test]
+fn the_scan_stops_at_the_first_track_kept() {
+    let conn = device();
+    conn.execute("UPDATE tracks SET lyrics_kind = 'plain' WHERE library_id = 1", []).unwrap();
+    let calls = std::cell::Cell::new(0);
+    let found = lyric_tracks(&conn, 1, true, |_| {
+        calls.set(calls.get() + 1);
+        true
+    });
+    assert_eq!(found.unwrap(), Found::Kept);
+    assert_eq!(calls.get(), 1, "six tracks of the library have lyrics, and only one is asked");
+}

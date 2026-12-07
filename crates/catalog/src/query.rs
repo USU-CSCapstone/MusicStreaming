@@ -7,6 +7,7 @@
 //! index is asked, the index gives a window of matches, and [`answer_lyrics`] answers with them and
 //! the lyrics of their tracks.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write};
 
@@ -20,9 +21,11 @@ use serde::{Deserialize, Serialize};
 use crate::albums::{self, AlbumSort};
 use crate::artists::{self, ArtistSort};
 use crate::credit::ArtistCredit;
+use crate::downloads::{Found, lyric_tracks, sidecar_attached};
 use crate::page::{self, Order, Request, Totals};
 use crate::playlists::{self, PlaylistSort};
 use crate::recipes::{self, Recipe};
+use crate::search::LyricCoverage;
 use crate::tag_filter::{TagFilter, Tags};
 use crate::tags::{self, TagSort};
 use crate::tracks::{self, TrackOrder, TrackSort};
@@ -390,8 +393,9 @@ impl Kept {
 }
 
 /// What a device's lyric index is asked for a search's lyrics, in the form
-/// [`window`](jewelcase_core::window) takes it.
-#[derive(Debug, Default, PartialEq)]
+/// [`window`](jewelcase_core::window) takes it, and what the plan read for its answer
+/// ([`answer_lyrics`]), which is not read again. It is of the file as it stood when it was made:
+/// the caller answers with it only while the file is unchanged.
 pub struct LyricPlan {
     /// Whether the search searches lyrics: it asks for them, with a query long enough. When it
     /// does not, the rest is left empty.
@@ -406,13 +410,72 @@ pub struct LyricPlan {
     pub after: Option<LyricPlace>,
     /// How many matches are shown: a search's section limit or a section's page limit.
     pub limit: usize,
+    /// The search as its answer is asked for.
+    asked: Asked,
+}
+
+/// A planned search as its answer needs it: who asked, the operation and its parameters, and,
+/// when it searches lyrics, what it keeps, read once by [`lyric_plan`].
+struct Asked {
+    /// The user who searches.
+    user: i64,
+    /// The library searched.
+    library: i64,
+    /// The operation, `search` or `searchSection`.
+    name: &'static str,
+    /// The parameters, as given.
+    params: String,
+    /// What the search keeps, when it searches lyrics.
+    kept: Option<Kept>,
+}
+
+impl fmt::Debug for LyricPlan {
+    /// The plan's public fields: what it read for its answer is left out.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LyricPlan")
+            .field("searches", &self.searches)
+            .field("phrase", &self.phrase)
+            .field("exclude", &self.exclude)
+            .field("include", &self.include)
+            .field("after", &self.after)
+            .field("limit", &self.limit)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LyricPlan {
-    /// The plan of a search for `q` that keeps what `kept` keeps, of `limit` matches after `after`.
-    fn new(q: &str, kept: &Kept, after: Option<LyricPlace>, limit: usize) -> LyricPlan {
+    /// The plan of a search that searches no lyrics, asked as `asked`.
+    fn none(asked: Asked) -> LyricPlan {
+        LyricPlan {
+            searches: false,
+            phrase: false,
+            exclude: Vec::new(),
+            include: None,
+            after: None,
+            limit: 0,
+            asked,
+        }
+    }
+
+    /// The plan of a search for `q` that keeps what `kept` keeps, of `limit` matches after
+    /// `after`, asked as `asked`, which takes `kept` for its answer.
+    fn new(
+        q: &str,
+        kept: Kept,
+        after: Option<LyricPlace>,
+        limit: usize,
+        asked: Asked,
+    ) -> LyricPlan {
         let (exclude, include) = kept.keep().tracks();
-        LyricPlan { searches: true, phrase: wants_phrases(q), exclude, include, after, limit }
+        LyricPlan {
+            searches: true,
+            phrase: wants_phrases(q),
+            exclude,
+            include,
+            after,
+            limit,
+            asked: Asked { kept: Some(kept), ..asked },
+        }
     }
 }
 
@@ -420,7 +483,7 @@ impl LyricPlan {
 /// with `params`, for `user` in `library`: whether it searches lyrics, and if it does, the tracks
 /// it keeps and the page it shows. An error for another name, and for parameters the server would
 /// refuse, before anything is asked of the index; parameters that search no lyrics are left for
-/// [`answer`] to refuse.
+/// [`answer_lyrics`] to refuse.
 pub fn lyric_plan(
     conn: &Connection,
     user: i64,
@@ -428,28 +491,106 @@ pub fn lyric_plan(
     name: &str,
     params: &str,
 ) -> Result<LyricPlan, Error> {
+    let asked = |name| Asked { user, library, name, params: params.to_owned(), kept: None };
     match name {
         "search" => {
+            let asked = asked("search");
             let searching = Searching::read(params)?;
             if !searching.searches_lyrics() {
-                return Ok(LyricPlan::default());
+                return Ok(LyricPlan::none(asked));
             }
             let kinds = searching.kept_kinds();
             let kept =
                 Kept::read(conn, user, library, &searching.filter, &kinds, searching.within)?;
-            Ok(LyricPlan::new(&searching.p.q, &kept, None, searching.limit))
+            Ok(LyricPlan::new(&searching.p.q, kept, None, searching.limit, asked))
         }
         "searchSection" => {
+            let asked = asked("searchSection");
             let (p, section) = section_params(params)?;
-            let search::SectionType::Lyrics = section else { return Ok(LyricPlan::default()) };
+            let search::SectionType::Lyrics = section else { return Ok(LyricPlan::none(asked)) };
             let LyricReading { q, limit, after, filter, within } = LyricReading::read(p)?;
             if !searches_lyrics(&q) {
-                return Ok(LyricPlan::default());
+                return Ok(LyricPlan::none(asked));
             }
             let kept = Kept::read(conn, user, library, &filter, &[Kind::Track], within)?;
-            Ok(LyricPlan::new(&q, &kept, after, limit as usize))
+            Ok(LyricPlan::new(&q, kept, after, limit as usize, asked))
         }
         _ => Err(Error(format!("{name} searches no lyrics"))),
+    }
+}
+
+/// A memo of whether lyrics are missing from what a search keeps, so that a search asked again,
+/// as a keystroke asks it, does not read the library again. It holds either that the library
+/// holds every lyric, which answers every search, or the last search's answer for the tracks that
+/// search kept. It is kept as of the connection's `total_changes` and whether the sidecar is
+/// attached, so any write through the connection, and an attach or detach, makes the next search
+/// ask again and nothing else need drop it. A caller keeps one beside the connection, which is one
+/// account's file of one library.
+#[derive(Default)]
+pub struct MissedLyrics(RefCell<Option<MissedMemo>>);
+
+/// What [`MissedLyrics`] holds: what it was asked as of, and what it found.
+struct MissedMemo {
+    /// The connection's `total_changes`, whether the sidecar was attached, and the library.
+    asked: (u64, bool, i64),
+    /// What the scan found.
+    found: MissedFound,
+}
+
+/// What a scan of a library found missing.
+enum MissedFound {
+    /// No track of the library misses its lyrics.
+    AllHeld,
+    /// For the tracks kept as [`LyricPlan::exclude`] and [`LyricPlan::include`] say, whether one
+    /// misses its lyrics.
+    Kept {
+        /// The tracks the search leaves out.
+        exclude: Vec<i64>,
+        /// The tracks the search is kept to, where it is kept to some.
+        include: Option<Vec<i64>>,
+        /// Whether a track so kept has lyrics that are not held.
+        missing: bool,
+    },
+}
+
+impl MissedLyrics {
+    /// Whether a track `plan` keeps, as `kept` keeps it, has lyrics that are not held, in
+    /// `library`. A search that keeps the tracks the memo was made for is answered from it, as is
+    /// every search once it says the library holds every lyric.
+    fn missing(
+        &self,
+        conn: &Connection,
+        library: i64,
+        plan: &LyricPlan,
+        kept: &Kept,
+    ) -> Result<bool, Error> {
+        let asked = (conn.total_changes(), sidecar_attached(conn)?, library);
+        if let Some(memo) = &*self.0.borrow()
+            && memo.asked == asked
+        {
+            match &memo.found {
+                MissedFound::AllHeld => return Ok(false),
+                MissedFound::Kept { exclude, include, missing }
+                    if *exclude == plan.exclude && *include == plan.include =>
+                {
+                    return Ok(*missing);
+                }
+                MissedFound::Kept { .. } => {}
+            }
+        }
+        let keep = kept.keep();
+        let found = lyric_tracks(conn, library, true, |track| keep.keeps(Kind::Track, track))?;
+        let missing = found == Found::Kept;
+        let found = match found {
+            Found::Nothing => MissedFound::AllHeld,
+            _ => MissedFound::Kept {
+                exclude: plan.exclude.clone(),
+                include: plan.include.clone(),
+                missing,
+            },
+        };
+        *self.0.borrow_mut() = Some(MissedMemo { asked, found });
+        Ok(missing)
     }
 }
 
@@ -463,22 +604,64 @@ pub struct LyricsFound<'a> {
     pub texts: &'a HashMap<i64, Stored>,
 }
 
-/// [`answer`] for `search` or `searchSection` with what a device's lyric index found, `found`:
-/// the answer the server gives, its lyrics shown as the server shows them. Any other name is an
-/// error.
+/// How a search's lyrics stand for its answer, as a device's caller says when it asks for one.
+pub enum LyricOutcome<'a> {
+    /// The index was searched. The answer says `partial` when some track the search keeps has
+    /// lyrics the device does not hold.
+    Searched(LyricsFound<'a>),
+    /// The index is still being built: the answer is the names alone, saying `indexing`.
+    Indexing,
+    /// The index could not be built, or no key is kept to read the lyrics with: the answer is the
+    /// names alone, saying `partial` when some track the search keeps has lyrics.
+    NotSearched,
+}
+
+/// What a planned search's answer takes from its plan and its outcome: what the search keeps, the
+/// lyrics found if any, and what it says of those it did not search.
+struct Planned<'a> {
+    /// What the search keeps, as its plan read it.
+    kept: &'a Kept,
+    /// What the lyric index found, if it was searched.
+    found: Option<LyricsFound<'a>>,
+    /// What the answer says of the lyrics it did not search.
+    coverage: Option<LyricCoverage>,
+}
+
+/// [`answer`] for the search `plan` planned, with `outcome`, how its lyrics stand: when the
+/// lyric index was searched, the answer the server gives, its lyrics shown as the server shows
+/// them; otherwise the names alone. Either way it says what was not searched ([`LyricCoverage`]),
+/// where the search searches lyrics. What the plan read is not read again, so the file must be as
+/// it was when the plan was made. `missed` keeps what is missing, beside the
+/// connection; a caller without one passes `None`. A plan that searches no lyrics is answered as
+/// [`answer`] answers it, with no field.
 pub fn answer_lyrics(
     conn: &Connection,
-    user: i64,
-    library: i64,
-    name: &str,
-    params: &str,
+    plan: &LyricPlan,
     index: Option<&Index>,
-    found: LyricsFound,
+    outcome: LyricOutcome,
+    missed: Option<&MissedLyrics>,
 ) -> Result<String, Error> {
+    let Asked { user, library, name, ref params, ref kept } = plan.asked;
+    let Some(kept) = kept else { return answer(conn, user, library, name, params, index, None) };
+    let (found, coverage) = match outcome {
+        LyricOutcome::Searched(found) => {
+            let missing = match missed {
+                Some(missed) => missed.missing(conn, library, plan, kept)?,
+                None => MissedLyrics::default().missing(conn, library, plan, kept)?,
+            };
+            (Some(found), missing.then_some(LyricCoverage::Partial))
+        }
+        LyricOutcome::Indexing => (None, Some(LyricCoverage::Indexing)),
+        LyricOutcome::NotSearched => {
+            let keep = kept.keep();
+            let found = lyric_tracks(conn, library, false, |track| keep.keeps(Kind::Track, track))?;
+            (None, (found == Found::Kept).then_some(LyricCoverage::Partial))
+        }
+    };
+    let planned = Some(Planned { kept, found, coverage });
     match name {
-        "search" => search(conn, user, library, params, index, Some(found)),
-        "searchSection" => section(conn, user, library, params, index, Some(found)),
-        _ => Err(Error(format!("{name} searches no lyrics"))),
+        "search" => search(conn, user, library, params, index, planned),
+        _ => section(conn, user, library, params, index, planned),
     }
 }
 
@@ -495,19 +678,26 @@ fn ranked(q: &str, window: Window, texts: &HashMap<i64, Stored>) -> RankedLyrics
     }
 }
 
-/// The answer to `search` with `params`, with the lyrics `lyrics` found, if a device's lyric index
-/// was asked.
+/// The answer to `search` with `params`, with what its plan read and its lyrics found, if it was
+/// planned.
 fn search(
     conn: &Connection,
     user: i64,
     library: i64,
     params: &str,
     index: Option<&Index>,
-    lyrics: Option<LyricsFound>,
+    planned: Option<Planned>,
 ) -> Result<String, Error> {
     let searching = Searching::read(params)?;
-    let kinds = searching.kept_kinds();
-    let kept = Kept::read(conn, user, library, &searching.filter, &kinds, searching.within)?;
+    let read;
+    let (kept, lyrics_found, coverage) = match planned {
+        Some(Planned { kept, found, coverage }) => (kept, found, coverage),
+        None => {
+            let kinds = searching.kept_kinds();
+            read = Kept::read(conn, user, library, &searching.filter, &kinds, searching.within)?;
+            (&read, None, None)
+        }
+    };
     let Searching { p, limit, kinds, .. } = &searching;
     // And the caller's own playlists, which no one else's search finds.
     let mine = if kinds.contains(&Kind::Playlist) {
@@ -520,7 +710,7 @@ fn search(
     let found = both.search_within(&p.q, kinds, *limit, |kind, id| keep.keeps(kind, id));
     let tag_type = p.tag_type.as_deref();
     let found = search::of_tag_type(found, tag_type);
-    let lyrics = match lyrics.filter(|_| searching.searches_lyrics()) {
+    let lyrics = match lyrics_found {
         Some(LyricsFound { window, texts }) => {
             let total = window.total;
             let show = |hits: &[_]| search::lyric_matches(conn, user, library, hits, texts);
@@ -535,23 +725,23 @@ fn search(
         Vec::new()
     };
     let search = search::Search { user, library, q: p.q.clone(), keep };
-    json(search::response(conn, search, found, &misses, lyrics)?)
+    json(search::response(conn, search, found, &misses, lyrics)?.covering(coverage))
 }
 
-/// The answer to `searchSection` with `params`, with the lyrics `lyrics` found, if a device's
-/// lyric index was asked.
+/// The answer to `searchSection` with `params`, with what its plan read and its lyrics found, if
+/// it was planned.
 fn section(
     conn: &Connection,
     user: i64,
     library: i64,
     params: &str,
     index: Option<&Index>,
-    lyrics: Option<LyricsFound>,
+    planned: Option<Planned>,
 ) -> Result<String, Error> {
     let (p, section) = section_params(params)?;
     let kind = match section {
         search::SectionType::Kind(kind) => kind,
-        search::SectionType::Lyrics => return lyric_section(conn, user, library, p, lyrics),
+        search::SectionType::Lyrics => return lyric_section(conn, user, library, p, planned),
     };
     // Each type of tag is a section of its own, so the tags section is one type.
     let group = match kind {
@@ -570,27 +760,33 @@ fn section(
     json(search::section(conn, search, kind, group, reading, &both)?)
 }
 
-/// A page of the lyrics section for `p`, from what a device's lyric index found, `lyrics`: none
-/// without it. Refuses what the server would, a container out of reach among it.
+/// A page of the lyrics section for `p`, from what its plan read and its lyrics found, if it was
+/// planned: no matches without them. Refuses what the server would, a container out of reach
+/// among it.
 fn lyric_section(
     conn: &Connection,
     user: i64,
     library: i64,
     p: SectionParams,
-    lyrics: Option<LyricsFound>,
+    planned: Option<Planned>,
 ) -> Result<String, Error> {
     let LyricReading { q, limit, after, filter, within } = LyricReading::read(p)?;
-    let hid = search::Hid::read(conn, user, library, &filter, within)?;
-    held(conn, user, library, within, &hid)?;
-    let Some(LyricsFound { window, texts }) = lyrics.filter(|_| searches_lyrics(&q)) else {
-        return json(search::SectionPage::lyrics(q, Vec::new(), None, 0));
+    let (found, coverage) = match planned {
+        Some(Planned { found, coverage, .. }) => (found, coverage),
+        None => {
+            Kept::read(conn, user, library, &filter, &[Kind::Track], within)?;
+            (None, None)
+        }
+    };
+    let Some(LyricsFound { window, texts }) = found else {
+        return json(search::SectionPage::lyrics(q, Vec::new(), None, 0).covering(coverage));
     };
     let (at, total) = (window.at, window.total);
     let ranked = ranked(&q, window, texts);
     let (page, next_cursor) =
         search::lyric_page(&ranked, at, total, after.as_ref(), limit as usize);
     let matches = search::lyric_matches(conn, user, library, page, texts)?;
-    json(search::SectionPage::lyrics(q, matches, next_cursor, total))
+    json(search::SectionPage::lyrics(q, matches, next_cursor, total).covering(coverage))
 }
 
 /// Answers the operation `name` (an API operation's ID, such as `listTracks`) with `params`, the
