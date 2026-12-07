@@ -73,9 +73,14 @@ for (const { name, label, throttled } of runs) {
 				(message) => message.text().startsWith('progress') && console.log(message.text())
 			);
 			// `SCALE_PHASES=import,downloads` runs only those; a later phase needs `import`'s file,
-			// but for `lyrics`, which makes its own lyrics and fails over its memory bound.
+			// but for `lyrics`, which makes its own lyrics and fails over its memory bound, and `lyricSlice`,
+			// which makes its own sidecar.
 			const phases = process.env.SCALE_PHASES;
-			await page.goto(`http://localhost:${PORT}/${phases ? `?phases=${phases}` : ''}`);
+			const query = new URLSearchParams({
+				...(phases && { phases }),
+				...(throttled && { throttled: '1' })
+			});
+			await page.goto(`http://localhost:${PORT}/?${query}`);
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			const results = await page.evaluate(() => (window as any).runBench());
 			console.log(`\n=== ${label} ===\n${results}\n`);

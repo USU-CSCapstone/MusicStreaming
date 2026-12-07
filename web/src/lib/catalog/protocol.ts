@@ -120,8 +120,18 @@ export type CatalogState = {
 
 /** From the page. */
 export type ToWorker =
-	/** Loads the module and says where the API is and who is signed in; sent first. */
-	| { type: 'init'; api: string; wasm: string; user: string }
+	/**
+	 * Loads the module and says where the API is and who is signed in; sent first. `lyricWorker` and
+	 * `lyricModule` are where the lyric worker's script and the module it loads are.
+	 */
+	| {
+			type: 'init';
+			api: string;
+			wasm: string;
+			lyricWorker: string;
+			lyricModule: string;
+			user: string;
+	  }
 	/** Opens the files and pulls; answered with `started`. */
 	| { type: 'start' }
 	/** A message from the realtime connection. */

@@ -883,6 +883,118 @@ async function extrasPhase(rows) {
 	);
 }
 
+/** The lyrics a lyric build reads, and those of one slice of it, as the sync's build does. */
+const SLICE_LYRICS = 10_000;
+const LYRIC_SLICE = 100;
+/** The longest a lyric build slice may hold the catalog worker with the CPU throttled. */
+const LYRIC_SLICE_BOUND = 100;
+
+/**
+ * Measures what one slice of a lyric index's build costs the catalog worker (A17): reading a page of
+ * 100 sealed lyrics from a sidecar on OPFS (`lyrics`), opening each (decrypt, decode, parse) and
+ * writing it as JSON again, as `heldLyrics` and the sync's build do, and posting the slice to a
+ * lyric worker that acknowledges it, which the next slice waits for. The bodies are the extras
+ * phase's synced lyrics of about 2 KB. Fails over `LYRIC_SLICE_BOUND` ms with the CPU `throttled`.
+ */
+async function lyricSlicePhase(rows, throttled) {
+	const section = 'a lyric build slice in the catalog worker';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = Catalog.openInMemory();
+	const attached = catalog.attachDownloads('lyric-slice-dl.db');
+	if (attached !== 'ok') throw new Error(`the sidecar would not attach: ${attached}`);
+	const key = await crypto.subtle.generateKey({ name: 'AES-CTR', length: 256 }, false, [
+		'encrypt',
+		'decrypt'
+	]);
+	const lines = Array.from({ length: 24 }, (_, i) => ({
+		startMs: i * 4000,
+		text: `Line ${i} of a song, sung at about the length of a real one`
+	}));
+	const json = new TextEncoder().encode(JSON.stringify({ kind: 'synced', lines, plain: null }));
+	const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+	catalog.sql('DELETE FROM dl.lyrics');
+	for (let at = 0; at < SLICE_LYRICS; at += 500) {
+		const values = [];
+		for (let track = at + 1; track <= at + 500; track++) {
+			const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+			const body = await crypto.subtle.encrypt(
+				{ name: 'AES-CTR', counter: counter(nonce), length: 64 },
+				key,
+				json
+			);
+			values.push(`(${track}, X'${hex(nonce)}${hex(new Uint8Array(body))}')`);
+		}
+		catalog.sql(`INSERT INTO dl.lyrics (track_id, body) VALUES ${values.join(', ')}`);
+	}
+	// The lyric worker's stand-in: it acknowledges each slice, as the lyric worker does once added.
+	const script = 'onmessage = ({ data }) => postMessage(data.id);';
+	const lyricWorker = new Worker(
+		URL.createObjectURL(new Blob([script], { type: 'text/javascript' }))
+	);
+	const acknowledged = (id) =>
+		new Promise((resolve) => {
+			lyricWorker.onmessage = ({ data }) => data === id && resolve();
+		});
+	/** Opens one body as `openBody` and `heldLyrics` do. */
+	const open = async (body) => {
+		const plain = await crypto.subtle.decrypt(
+			{ name: 'AES-CTR', counter: counter(body.subarray(0, NONCE_BYTES)), length: 64 },
+			key,
+			body.subarray(NONCE_BYTES)
+		);
+		return JSON.parse(new TextDecoder().decode(plain));
+	};
+	const reads = [];
+	const slices = [];
+	let added = 0;
+	for (let after = '0', id = 0; ; id++) {
+		const begun = now();
+		const page = catalog.lyrics(after, LYRIC_SLICE);
+		const [tracks, lengths, bodies] = [page.tracks, page.lengths, page.bodies];
+		page.free();
+		reads.push(now() - begun);
+		let at = 0;
+		const opened = await Promise.all(
+			tracks.map((track, i) => open(bodies.slice(at, (at += lengths[i]))))
+		);
+		lyricWorker.postMessage({
+			type: 'add',
+			id,
+			tracks,
+			lyrics: opened.map((lyrics) => JSON.stringify(lyrics))
+		});
+		slices.push(now() - begun);
+		added += tracks.length;
+		await acknowledged(id);
+		if (tracks.length < LYRIC_SLICE) break;
+		after = tracks.at(-1);
+		await new Promise((resolve) => setTimeout(resolve));
+	}
+	lyricWorker.terminate();
+	if (added !== SLICE_LYRICS) throw new Error(`read ${added} lyrics of ${SLICE_LYRICS}`);
+	const slowest = Math.max(...slices);
+	rows.push(
+		[section, `${SLICE_LYRICS} lyrics of ${json.length} bytes, slices`, String(slices.length)],
+		[section, `reading a page of ${LYRIC_SLICE}: median`, ms(median(reads))],
+		[section, `reading a page of ${LYRIC_SLICE}: slowest`, ms(Math.max(...reads))],
+		[section, 'a slice (read, open, post): median', ms(median(slices))],
+		[section, 'a slice (read, open, post): slowest', ms(slowest)],
+		[
+			section,
+			`bound: a slice under ${LYRIC_SLICE_BOUND} ms with the CPU throttled`,
+			!throttled
+				? 'not throttled: not checked'
+				: slowest < LYRIC_SLICE_BOUND
+					? 'met'
+					: `NOT MET: ${ms(slowest)}`
+		],
+		[section, 'CPU calibration (100M integer steps)', ms(spin().ms)]
+	);
+	catalog.detachDownloads();
+	catalog.free();
+}
+
 /** The rows a slice of the art recompute gathers, and the keys a slice of its settle reads. */
 const ART_GATHER = 1000;
 const ART_SETTLE = 2000;
@@ -1209,7 +1321,7 @@ function usageCases(rows, catalog, library) {
 }
 
 /** Runs the phase a message names and posts its table rows, or the error with the rows so far. */
-self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
+self.onmessage = async ({ data: { phase, spawned, db, library, throttled } }) => {
 	const rows = [];
 	try {
 		if (phase === 'import') {
@@ -1231,6 +1343,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await unpinPhase(rows, library);
 		} else if (phase === 'extras') {
 			await extrasPhase(rows);
+		} else if (phase === 'lyricSlice') {
+			await lyricSlicePhase(rows, throttled);
 		} else if (phase === 'art') {
 			await artPhase(rows, library);
 		} else if (phase === 'coverage') {

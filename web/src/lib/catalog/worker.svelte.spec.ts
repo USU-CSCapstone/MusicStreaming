@@ -70,7 +70,7 @@ it('answers whether a download is under way while a start is still running, and 
 	const send = (message: ToWorker) =>
 		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'start' });
 	await vi.waitFor(() => expect(work.running).toBe(true));
 	send({ type: 'busy', id: 2 });
@@ -103,7 +103,7 @@ it('answers a request it does not know, as from a newer build, with an error, an
 	const send = (message: ToWorker) =>
 		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'newer', id: 4 } as unknown as ToWorker);
 	await vi.waitFor(() =>
 		expect(said).toContainEqual({ type: 'answer', id: 4, error: expect.any(String) })
@@ -119,7 +119,7 @@ it('says it started before the sync sweeps the downloads', async () => {
 	const send = (message: ToWorker) =>
 		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'start' });
 	await vi.waitFor(() => expect(work.running).toBe(true));
 	work.swept = [];
@@ -132,7 +132,7 @@ it('takes a library it loses out of those the service worker plays', async () =>
 	work.lost = undefined as never;
 	await import('./worker');
 	(window.onmessage as unknown as (e: { data: ToWorker }) => void)({
-		data: { type: 'init', api: '/api', wasm: '', user: '1' }
+		data: { type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' }
 	});
 	await keepListed('1', ['11', '12']);
 	await vi.waitFor(() => expect(work.lost).toBeDefined());
@@ -147,7 +147,7 @@ it('gives the sync the budget the page sends, and tells it when it changes', asy
 	const send = (message: ToWorker) =>
 		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'start' });
 	await vi.waitFor(() => expect(work.running).toBe(true));
 	work.budgetChanged = 0;
@@ -164,7 +164,7 @@ it('tells the sync when a stream starts and stops waiting, and answers whether o
 	const send = (message: ToWorker) =>
 		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'start' });
 	await vi.waitFor(() => expect(work.running).toBe(true));
 	work.streamingChanged = 0;

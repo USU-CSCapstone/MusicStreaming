@@ -45,7 +45,7 @@ it('answers other libraries’ reads and a pause while one read waits, and leave
 		offline: true
 	});
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'start' });
 	send(query(1, '1'));
 	send(query(2, '2'));
@@ -65,7 +65,7 @@ it('answers a download request with its sync’s answer in JSON, a pin’s entit
 	const send = (message: ToWorker) =>
 		(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
 
-	send({ type: 'init', api: '/api', wasm: '', user: '1' });
+	send({ type: 'init', api: '/api', wasm: '', lyricWorker: '', lyricModule: '', user: '1' });
 	send({ type: 'start' });
 	send({
 		type: 'download',

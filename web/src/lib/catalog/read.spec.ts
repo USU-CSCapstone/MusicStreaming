@@ -348,6 +348,41 @@ describe('readSearch', () => {
 			expect(await result).toEqual(ON_DEVICE);
 		});
 
+		it('asks the device for a search’s name sections alone, its lyrics left out of the types', async () => {
+			const { server } = hanging();
+			const result = readSearch('search', '1', { q: 'never', types: 'tracks,lyrics' }, server);
+			await vi.advanceTimersByTimeAsync(SLOW_MS);
+			expect(await result).toEqual(ON_DEVICE);
+			expect(device.query).toHaveBeenCalledWith(
+				'1',
+				'search',
+				{ q: 'never', types: 'tracks' },
+				true
+			);
+		});
+
+		it('asks the device for every name section of a search that gives no types', async () => {
+			const { server } = hanging();
+			const result = readSearch('search', '1', { q: 'never' }, server);
+			await vi.advanceTimersByTimeAsync(SLOW_MS);
+			expect(await result).toEqual(ON_DEVICE);
+			expect(device.query).toHaveBeenCalledWith(
+				'1',
+				'search',
+				{ q: 'never', types: 'tracks,albums,artists,playlists,tags' },
+				true
+			);
+		});
+
+		it('with a search for lyrics alone it keeps waiting for the server', async () => {
+			const { server, answer } = hanging();
+			const result = readSearch('search', '1', { q: 'never', types: 'lyrics' }, server);
+			await vi.advanceTimersByTimeAsync(SLOW_MS * 4);
+			answer(ON_SERVER);
+			expect(await result).toEqual(ON_SERVER);
+			expect(device.query).not.toHaveBeenCalled();
+		});
+
 		it('hands off on the index alone, though a read just asked found no owner in time', async () => {
 			has(false);
 			const { server } = hanging();

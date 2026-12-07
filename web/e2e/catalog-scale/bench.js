@@ -119,7 +119,10 @@ window.runBench = async () => {
 	rows.push(...env);
 	const library = (await (await fetch('/data/library')).text()).trim();
 	// The phases the page's address names (`?phases=import,downloads`), or all of them.
-	const only = new URLSearchParams(location.search).get('phases')?.split(',');
+	const asked = new URLSearchParams(location.search);
+	const only = asked.get('phases')?.split(',');
+	// Whether the browser is held to a quarter of one CPU, which the bounds that need it read.
+	const throttled = asked.has('throttled');
 	for (const message of [
 		{ phase: 'import' },
 		{ phase: 'query', db: 'import.db' },
@@ -131,12 +134,13 @@ window.runBench = async () => {
 		{ phase: 'repair' },
 		{ phase: 'unpin' },
 		{ phase: 'extras' },
+		{ phase: 'lyricSlice' },
 		{ phase: 'art' },
 		{ phase: 'status' },
 		{ phase: 'lyrics' }
 	].filter(({ phase }) => !only || only.includes(phase))) {
 		if (message.phase !== 'lyrics') {
-			rows.push(...(await phase({ ...message, library })));
+			rows.push(...(await phase({ ...message, library, throttled })));
 			continue;
 		}
 		for (const tracks of LYRIC_TRACKS) {

@@ -161,6 +161,11 @@ export type Host = {
 	downloadsLost(library: string): void;
 	/** Told of a library whose download rows changed. */
 	changed(library: string): void;
+	/**
+	 * Told of a library whose lyric text or key may have changed: a request's extras were stored, or
+	 * its rows were queued again.
+	 */
+	lyricsChanged(library: string): void;
 };
 
 /** The server would not give the key. */
@@ -461,7 +466,8 @@ export class Engine {
 	 * request. A track the answer leaves out is stored empty at the catalog's revision, so it is
 	 * asked for again only when that moves. A request that fails leaves every row as it was and is
 	 * not made again for `EXTRAS_BACKOFF_MS`, or the `Retry-After` of a `5xx`; the audio goes on, and
-	 * meets what stops the whole queue by itself. Answers whether it stored a request.
+	 * meets what stops the whole queue by itself. The host is told once a request is stored. Answers
+	 * whether it stored a request.
 	 */
 	async #extras(id: string, key: KeyRecord) {
 		const host = this.#host;
@@ -503,6 +509,7 @@ export class Engine {
 					: { track, rev: null, lyrics: null, waveform: null };
 			})
 		);
+		host.lyricsChanged(id);
 		this.#extrasAt.delete(id);
 		// Rows the catalog moved ahead of meanwhile are asked for again, once their backoff is over.
 		const left = new Set((await host.catalog(id))?.needsExtras(EXTRAS_SLICE));
@@ -792,14 +799,16 @@ export class Engine {
 
 	/**
 	 * Queues every row of library `id` again in slices, the worker answering between them, until
-	 * the key's check value is gone with the last. False where the library is gone or the sync
-	 * closed first.
+	 * the key's check value is gone with the last, and tells the host after each slice, which drops
+	 * lyrics. False where the library is gone or the sync closed first.
 	 */
 	async #requeueAll(id: string) {
 		for (;;) {
 			const catalog = await this.#host.catalog(id);
 			if (!catalog) return false;
-			if (catalog.requeueAll(REKEY_SLICE) === 0) {
+			const left = catalog.requeueAll(REKEY_SLICE);
+			this.#host.lyricsChanged(id);
+			if (left === 0) {
 				// The art is marked not held with the rest, to be found again by a recompute's scan.
 				this.#artStale.add(id);
 				return true;

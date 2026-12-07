@@ -103,6 +103,25 @@ async function track({ server }: Device, title: string, file: string) {
 	};
 }
 
+test('the installed app’s offline shell holds the lyric worker’s script and the lyric module', async ({
+	device
+}) => {
+	const { page } = device;
+	await page.goto('/');
+	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+	const held = await page.evaluate(async () => {
+		const shell = (await caches.keys()).find((name) => name.startsWith('shell-'));
+		const requests = shell ? await (await caches.open(shell)).keys() : [];
+		return requests.map((request) => new URL(request.url).pathname);
+	});
+	expect(held).toContainEqual(expect.stringMatching(/\/workers\/lyrics-worker-[\w-]+\.js$/));
+	// The page's own copy of the module, which the lyric worker is told of: not the build's second
+	// copy under `workers/assets`, which the shell leaves out.
+	expect(held).toContainEqual(
+		expect.stringMatching(/\/immutable\/assets\/jewelcase_core_wasm_bg\.[\w-]+\.wasm$/)
+	);
+});
+
 test('an album downloaded with its button is held sealed and plays once the server stops', async ({
 	device
 }) => {

@@ -18,10 +18,11 @@ import {
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
 import { Engine, retryAfterMs } from '$lib/downloads/engine';
-import { readExtras } from '$lib/downloads/extras';
+import { heldLyrics, readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { ALL, collect, told, type Kind } from './kinds';
+import { LyricWorker, type LyricAsk, type LyricPort, type LyricState } from './lyrics';
 import {
 	STATUS_IDS,
 	type GonePin,
@@ -29,6 +30,7 @@ import {
 	type PinKind,
 	type Progress
 } from './protocol';
+import { realClock, type Clock } from './router';
 import { onlyOnServer } from './server-only';
 import { slice } from './slice';
 
@@ -155,6 +157,10 @@ const SIDECARS = /^dl-(\d+)-(\d+)\.db(-journal)?$/;
 const SWEEP = (id: string) => `dl:${id}`;
 /** The name the download engine runs under. */
 const ENGINE = 'engine';
+/** The name the build of library `id`'s lyric index runs under ([`#run`](#run)). */
+const LYRICS = (id: string) => `lyrics:${id}`;
+/** The lyrics read, opened and given to a lyric worker in one slice of its build. */
+const LYRICS_SLICE = 100;
 
 /** One entry of a feed: `rows` are the entity's rows, by table, for anything but a delete. */
 type Change = { position: number; op: string; kind: string; id: string; rows?: Rows };
@@ -245,7 +251,22 @@ export type Options = {
 	 * device shows over the server's rows until each is answered (`$lib/sync`).
 	 */
 	pending?: (libraryId: string) => Promise<Call[]>;
+	/**
+	 * Starts a lyric worker (`lyrics-worker.ts`), as `new Worker(url, { type: 'module' })` does;
+	 * tests pass a fake. With none no lyric index is ever built.
+	 */
+	lyricWorker?: () => LyricPort;
+	/** Where the lyric module a lyric worker loads is. */
+	lyricModule?: string;
+	/** The timers of a lyric index's idle time; tests pass a fake. */
+	clock?: Clock;
 };
+
+/**
+ * A library's lyric index: what it stands at, the file it is built from, and its worker, from the
+ * build's start.
+ */
+type Lyrics = { state: LyricState; catalog: Catalog; worker?: LyricWorker };
 
 /** A rebuild of a search index waits this many times as long as the last build took. */
 const INDEX_SPACING = 10;
@@ -388,6 +409,18 @@ export class CatalogSync {
 	#swept = false;
 	/** When the engine is to run again unless asked first. */
 	#wake?: ReturnType<typeof setTimeout>;
+	/**
+	 * The lyric index of each library a lyric search asked for, by library; a library with none is
+	 * `none`. A failed one stays until its lyrics change or the worker starts again.
+	 */
+	#lyrics = new Map<string, Lyrics>();
+	/** The libraries whose sidecar was found to hold no lyric, until their lyrics may have changed. */
+	#noLyrics = new Set<string>();
+	/** What starts a lyric worker, if anything does, and where the module it loads is. */
+	#lyricWorker?: () => LyricPort;
+	#lyricModule: string;
+	/** The timers of the lyric indexes' idle time. */
+	#clock: Clock;
 
 	/** Makes an inert sync; nothing is read or fetched until [`start`](#start). */
 	constructor({
@@ -406,7 +439,10 @@ export class CatalogSync {
 		pinsGone = () => {},
 		progress = () => {},
 		rekeyed = () => {},
-		pending = async () => []
+		pending = async () => [],
+		lyricWorker,
+		lyricModule = '',
+		clock = realClock
 	}: Options) {
 		this.#api = api;
 		this.#user = user;
@@ -421,6 +457,9 @@ export class CatalogSync {
 		this.#downloadsLost = downloadsLost;
 		this.#pinsGone = pinsGone;
 		this.#pending = pending;
+		this.#lyricWorker = lyricWorker;
+		this.#lyricModule = lyricModule;
+		this.#clock = clock;
 		this.#engine = new Engine({
 			user,
 			libraries: () => [...this.catalogs.keys()],
@@ -446,7 +485,8 @@ export class CatalogSync {
 			progress,
 			rekeyed,
 			downloadsLost: (library) => this.#downloadsLost(library),
-			changed: (library) => this.#changed(library, ['downloads'])
+			changed: (library) => this.#changed(library, ['downloads']),
+			lyricsChanged: (library) => this.#endLyrics(library)
 		});
 	}
 
@@ -729,7 +769,9 @@ export class CatalogSync {
 					await building;
 					continue;
 				}
-				return catalog.query(this.#user, library, name, JSON.stringify(params));
+				const answer = catalog.query(this.#user, library, name, JSON.stringify(params));
+				this.#wantLyrics(library, catalog, name, params);
+				return answer;
 			} catch (error) {
 				if (damaged(error)) void this.#run(`lib:${library}`, () => this.#rebuild(library));
 				throw error;
@@ -866,6 +908,128 @@ export class CatalogSync {
 		});
 	}
 
+	/** What `library`'s lyric index stands at on this device. */
+	lyricState(library: string): LyricState {
+		return this.#lyrics.get(library)?.state ?? 'none';
+	}
+
+	/**
+	 * Step one of a search of `library`'s lyric index, as `LyricSearch.search` answers `ask`: the
+	 * window's JSON. Rejects where the index is not ready, or its worker ends before it answers.
+	 * Moves the index's idle time. The buffers of `ask`'s sets are handed over.
+	 */
+	async matchLyrics(library: string, ask: LyricAsk): Promise<string> {
+		const index = this.#lyrics.get(library);
+		if (index?.state !== 'ready') throw new Error('the lyrics of this library are not indexed');
+		return index.worker!.search(ask);
+	}
+
+	/**
+	 * Starts the build of `library`'s lyric index in the background, where `name` with `params`,
+	 * just answered from `catalog`, searches lyrics, the library has no index, and its sidecar
+	 * holds a lyric. A sync with no way to start a lyric worker builds none. What fails here is
+	 * reported, and the answer stands.
+	 */
+	#wantLyrics(library: string, catalog: Catalog, name: string, params: object) {
+		if (
+			!this.#lyricWorker ||
+			this.#lyrics.has(library) ||
+			this.#noLyrics.has(library) ||
+			this.sidecars.get(library) !== 'ok' ||
+			(name !== 'search' && name !== 'searchSection')
+		)
+			return;
+		try {
+			// One row read first: a plan works out the tracks a search keeps.
+			const held = catalog.lyrics('0', 1);
+			const any = held.tracks.length > 0;
+			held.free();
+			if (!any) {
+				this.#noLyrics.add(library);
+				return;
+			}
+			const plan = catalog.lyricPlan(this.#user, library, name, JSON.stringify(params));
+			const searches = plan.searches;
+			plan.free();
+			if (!searches) return;
+		} catch (error) {
+			this.#fail(error);
+			return;
+		}
+		this.#lyrics.set(library, { state: 'building', catalog });
+		void this.#run(LYRICS(library), () => this.#buildLyrics(library), true);
+	}
+
+	/**
+	 * Builds `library`'s lyric index, where one is waiting to be built: a lyric worker of its own is
+	 * given every lyric the sidecar holds, opened, a slice at a time, the catalog worker answering
+	 * between slices, and told to finish. A build ended meanwhile stops at its next step, before any
+	 * call on the file; one that fails, or that finds no key kept, leaves the index `failed`. Each
+	 * build's end is announced for the library, however it ended.
+	 */
+	async #buildLyrics(library: string) {
+		const index = this.#lyrics.get(library);
+		if (index?.state !== 'building' || index.worker) return;
+		/** Whether the file is gone or this build was ended, so nothing more is to be done. */
+		const stale = () => this.#gone(library, index.catalog) || this.#lyrics.get(library) !== index;
+		try {
+			const key = await loadKey(this.#user);
+			if (stale()) return;
+			if (!key) {
+				index.state = 'failed';
+				return;
+			}
+			const worker = (index.worker = new LyricWorker({
+				start: this.#lyricWorker!,
+				module: this.#lyricModule,
+				clock: this.#clock,
+				failed: () => {
+					if (this.#lyrics.get(library) === index) index.state = 'failed';
+				},
+				idle: () => {
+					if (this.#lyrics.get(library) === index) this.#lyrics.delete(library);
+				}
+			}));
+			for (let after = '0'; ;) {
+				// Each slice reads the file as the engine does: after the pool's work.
+				await this.#queue;
+				if (stale()) return;
+				const page = await heldLyrics(index.catalog, key.key, after, LYRICS_SLICE);
+				if (stale()) return;
+				await worker.add(
+					page.map((held) => held.track),
+					page.map((held) => JSON.stringify(held.lyrics))
+				);
+				if (stale()) return;
+				if (page.length < LYRICS_SLICE) break;
+				after = page.at(-1)!.track;
+				await new Promise((resolve) => setTimeout(resolve));
+			}
+			await worker.finish();
+			if (stale()) return;
+			index.state = 'ready';
+			worker.ready();
+		} catch {
+			// What failed may quote a lyric, so it is not reported: the index is not there to search.
+			if (this.#lyrics.get(library) === index) {
+				index.state = 'failed';
+				index.worker?.end();
+			}
+		} finally {
+			this.#changed(library, ['downloads']);
+		}
+	}
+
+	/**
+	 * Ends `library`'s lyric index and its worker, if it has one, and forgets that its sidecar held
+	 * no lyric: the next lyric search looks again and builds it.
+	 */
+	#endLyrics(library: string) {
+		this.#lyrics.get(library)?.worker?.end();
+		this.#lyrics.delete(library);
+		this.#noLyrics.delete(library);
+	}
+
 	/**
 	 * What each library on the device stands at, as the page is told whenever it changes: whether
 	 * it answers, is part-way through an apply, and has its search index built, and, for a
@@ -932,6 +1096,7 @@ export class CatalogSync {
 		this.#closed = true;
 		clearTimeout(this.#wake);
 		this.#abort.abort();
+		for (const library of [...this.#lyrics.keys()]) this.#endLyrics(library);
 		await this.idle();
 		for (const catalog of this.catalogs.values()) catalog.free();
 		this.catalogs.clear();
@@ -1788,6 +1953,8 @@ export class CatalogSync {
 	async #sidecarDamaged(id: string, catalog: Catalog, known = false) {
 		const replaced = await this.#pool(async () => {
 			if (this.#gone(id, catalog) || !(known || catalog.downloadsDamaged())) return false;
+			// The lyrics it held are gone with it.
+			this.#endLyrics(id);
 			catalog.detachDownloads();
 			const sidecar = SIDECAR(this.#user, id);
 			await storeRemove(sidecar);
@@ -1823,6 +1990,7 @@ export class CatalogSync {
 
 	/** Lets go of a library and deletes its files. Its sidecar stays. */
 	async #discard(id: string) {
+		this.#endLyrics(id);
 		this.catalogs.get(id)?.free();
 		this.catalogs.delete(id);
 		this.sidecars.delete(id);
@@ -1972,6 +2140,7 @@ export class CatalogSync {
 			throw error;
 		}
 		// The old file lets go of the sidecar before the new one attaches it, in one turn.
+		this.#endLyrics(id);
 		this.catalogs.get(id)?.free();
 		this.catalogs.set(id, catalog);
 		this.#attach(id, catalog, names);
