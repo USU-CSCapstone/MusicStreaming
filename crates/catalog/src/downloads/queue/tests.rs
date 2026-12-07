@@ -314,12 +314,12 @@ fn put_extras_stores_a_request_whole_and_the_bodies_read_back() {
     assert_eq!(column(&conn, 1, "extras_rev"), "0");
     assert_eq!(column(&conn, 2, "extras_rev"), "3");
     assert_eq!(needs_extras(&conn, 10).unwrap(), Vec::<i64>::new());
-    assert_eq!(extras(&conn, 1).unwrap(), Some((b"ly1".to_vec(), b"wf1".to_vec())));
-    assert_eq!(extras(&conn, 2).unwrap(), Some((vec![], b"wf2".to_vec())));
-    assert_eq!(extras(&conn, 3).unwrap(), None);
+    assert_eq!(extras(&conn, 1, false).unwrap(), Some((b"ly1".to_vec(), b"wf1".to_vec())));
+    assert_eq!(extras(&conn, 2, false).unwrap(), Some((vec![], b"wf2".to_vec())));
+    assert_eq!(extras(&conn, 3, false).unwrap(), None);
     // A second answer replaces the bodies.
     put_extras(&conn, &[item(1, 0, b"new", b"")]).unwrap();
-    assert_eq!(extras(&conn, 1).unwrap(), Some((b"new".to_vec(), vec![])));
+    assert_eq!(extras(&conn, 1, false).unwrap(), Some((b"new".to_vec(), vec![])));
     assert_totals(&conn);
 }
 
@@ -336,8 +336,8 @@ fn put_extras_gives_nothing_to_a_row_forgotten_or_unwanted_meanwhile() {
     put_extras(&conn, &[item(1, 0, b"a", b"b"), item(2, 0, b"c", b"d")]).unwrap();
     assert_eq!(rows(&conn), [2]);
     assert_eq!(column(&conn, 2, "extras_rev"), "NULL");
-    assert_eq!(extras(&conn, 1).unwrap(), None);
-    assert_eq!(extras(&conn, 2).unwrap(), None);
+    assert_eq!(extras(&conn, 1, false).unwrap(), None);
+    assert_eq!(extras(&conn, 2, false).unwrap(), None);
 }
 
 #[test]
@@ -349,10 +349,32 @@ fn put_extras_keeps_the_row_asking_where_the_catalog_moved_ahead() {
     put_extras(&conn, &[item(1, 1, b"old", b"old")]).unwrap();
     assert_eq!(column(&conn, 1, "extras_rev"), "NULL");
     assert_eq!(needs_extras(&conn, 10).unwrap(), [1]);
-    assert_eq!(extras(&conn, 1).unwrap(), Some((b"old".to_vec(), b"old".to_vec())));
+    assert_eq!(extras(&conn, 1, false).unwrap(), Some((b"old".to_vec(), b"old".to_vec())));
     // An answer at the catalog's revision, or beyond, is kept.
     put_extras(&conn, &[item(1, 5, b"new", b"new")]).unwrap();
     assert_eq!(column(&conn, 1, "extras_rev"), "5");
+}
+
+#[test]
+fn extras_known_to_be_behind_answer_only_where_current_is_not_asked() {
+    let conn = device();
+    for track in [1, 2] {
+        add(&conn, track, true, "done");
+        pin(&conn, Kind::Track, track, 0).unwrap();
+    }
+    put_extras(&conn, &[item(1, 0, b"ly", b"wf"), item(2, 0, b"", b"")]).unwrap();
+    for track in [1, 2] {
+        assert!(extras(&conn, track, true).unwrap().is_some(), "track {track} current");
+        assert!(extras(&conn, track, false).unwrap().is_some(), "track {track} held");
+    }
+    // The catalog moves ahead of both, the full body and the empty one.
+    conn.execute("UPDATE tracks SET extras_rev = 1 WHERE id IN (1, 2)", []).unwrap();
+    reconcile(&conn, &Touched { tracks: vec![1, 2], ..Touched::default() }, 0).unwrap();
+    assert_eq!(column(&conn, 1, "extras_rev"), "NULL");
+    assert_eq!(extras(&conn, 1, true).unwrap(), None);
+    assert_eq!(extras(&conn, 1, false).unwrap(), Some((b"ly".to_vec(), b"wf".to_vec())));
+    assert_eq!(extras(&conn, 2, true).unwrap(), None);
+    assert_eq!(extras(&conn, 2, false).unwrap(), Some((vec![], vec![])));
 }
 
 #[test]
@@ -411,9 +433,9 @@ fn forgetting_a_row_takes_its_extras_with_it_and_a_re_key_empties_them() {
     )
     .unwrap();
     forget(&conn, &[1]).unwrap();
-    assert_eq!(extras(&conn, 1).unwrap(), None);
+    assert_eq!(extras(&conn, 1, false).unwrap(), None);
     while requeue_all(&conn, 10).unwrap() > 0 {}
-    assert_eq!(extras(&conn, 2).unwrap(), None);
+    assert_eq!(extras(&conn, 2, false).unwrap(), None);
     assert_eq!(needs_extras(&conn, 10).unwrap(), [2]);
 }
 

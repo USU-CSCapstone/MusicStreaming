@@ -345,14 +345,20 @@ pub fn put_extras(conn: &Connection, items: &[ExtrasItem]) -> rusqlite::Result<(
     tx.commit()
 }
 
-/// The lyrics and waveform bodies held for the track, whatever its `extras_rev` says, or nothing
-/// where it holds none.
-pub fn extras(conn: &Connection, track: i64) -> rusqlite::Result<Option<(Vec<u8>, Vec<u8>)>> {
+/// The lyrics and waveform bodies held for the track, or nothing where it holds none. With
+/// `current`, only bodies the row's `extras_rev` says are current answer: one known to be behind,
+/// empty or not, answers nothing.
+pub fn extras(
+    conn: &Connection,
+    track: i64,
+    current: bool,
+) -> rusqlite::Result<Option<(Vec<u8>, Vec<u8>)>> {
     conn.prepare_cached(
         "SELECT l.body, w.body FROM dl.lyrics l JOIN dl.waveforms w USING (track_id) \
-         WHERE track_id = ?1",
+         WHERE track_id = ?1 AND (NOT ?2 OR EXISTS (SELECT 1 FROM dl.downloads \
+             WHERE track_id = ?1 AND extras_rev IS NOT NULL))",
     )?
-    .query_row([track], |row| Ok((row.get(0)?, row.get(1)?)))
+    .query_row(params![track, current], |row| Ok((row.get(0)?, row.get(1)?)))
     .optional()
 }
 

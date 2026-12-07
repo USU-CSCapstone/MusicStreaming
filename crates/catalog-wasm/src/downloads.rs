@@ -541,9 +541,10 @@ impl Catalog {
         Ok(downloads::forget_art(&self.conn, &keys)?)
     }
 
-    /// The bodies held for the track, as [`downloads::extras`] reads them, or nothing.
-    pub fn extras(&self, track: &str) -> Result<Option<HeldExtras>, JsError> {
-        Ok(downloads::extras(&self.conn, number(track, "track")?)?
+    /// The bodies held for the track, as [`downloads::extras`] reads them, or nothing: with
+    /// `current`, only bodies that are not behind count.
+    pub fn extras(&self, track: &str, current: bool) -> Result<Option<HeldExtras>, JsError> {
+        Ok(downloads::extras(&self.conn, number(track, "track")?, current)?
             .map(|(lyrics, waveform)| HeldExtras { lyrics, waveform }))
     }
 

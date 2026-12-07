@@ -686,12 +686,13 @@ export class CatalogSync {
 
 	/**
 	 * The lyrics and waveform of `track` of `library` the device holds, opened; null where it holds
-	 * none, or no key is kept to open them.
+	 * none, or no key is kept to open them, or, online, where they are known to be behind the
+	 * server's, so the page asks the server.
 	 */
 	async extras(library: string, track: string) {
 		const key = await loadKey(this.#user);
 		if (!key) return null;
-		return readExtras(await this.#sidecar(library), key.key, track);
+		return readExtras(await this.#sidecar(library), key.key, track, this.#online());
 	}
 
 	/**
