@@ -1,0 +1,36 @@
+{
+  "1001": {
+    "kind": "synced",
+    "lines": [
+      {
+        "startMs": 0,
+        "text": "Hello from the other side"
+      },
+      {
+        "startMs": 4000,
+        "text": "I must have called a thousand times"
+      }
+    ],
+    "plain": null
+  },
+  "1003": {
+    "kind": "plain",
+    "lines": null,
+    "plain": "Lights off\nOther side of the world"
+  },
+  "1004": {
+    "kind": "plain",
+    "lines": null,
+    "plain": "Over to the other side we go"
+  },
+  "1005": {
+    "kind": "plain",
+    "lines": null,
+    "plain": "Side the other way\nSomething in the way"
+  },
+  "1007": {
+    "kind": "plain",
+    "lines": null,
+    "plain": "[Verse]\nUndone\n\nCome undone, falling down"
+  }
+}

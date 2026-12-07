@@ -365,6 +365,17 @@ pub fn lyrics(conn: &Connection, after: i64, n: u32) -> rusqlite::Result<Vec<(i6
     .collect()
 }
 
+/// The lyrics bodies held of the tracks `ids` names, by track, in one statement: an empty body, a
+/// track with none and an ID named twice are left out or read once.
+pub fn lyrics_by_ids(conn: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<(i64, Vec<u8>)>> {
+    conn.prepare_cached(
+        "SELECT track_id, body FROM dl.lyrics \
+         WHERE track_id IN (SELECT value FROM json_each(?1)) AND length(body) > 0",
+    )?
+    .query_map([Json(ids)], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
+}
+
 /// The check value of the key the library's files and bodies were written under, if one was set.
 pub fn key_check(conn: &Connection) -> rusqlite::Result<Option<Vec<u8>>> {
     let value = conn

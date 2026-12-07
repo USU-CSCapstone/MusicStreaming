@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
+import { LyricSearch } from '$lib/core-wasm/jewelcase_core_wasm.js';
 
 test('catalog-wasm opens an in-memory database and creates the schema', () => {
 	const catalog = Catalog.openInMemory();
@@ -120,6 +121,59 @@ test('catalog-wasm reproduces the golden parity file', () => {
 		}
 	}
 	expect(cases).toBeGreaterThan(200);
+	catalog.free();
+});
+
+test('catalog-wasm answers the golden lyric searches in steps with a lyric index of every lyric', () => {
+	const catalog = device();
+	const lyrics = parity('lyrics.json') as Record<string, unknown>;
+	const index = new LyricSearch();
+	for (const [id, held] of Object.entries(lyrics)) index.add(id, JSON.stringify(held));
+	index.finish();
+	let cases = 0;
+	for (const golden of parity('lyric-search.json') as Case[]) {
+		const params = JSON.stringify(golden.params);
+		const plan = catalog.lyricPlan('1', '1', golden.query, params);
+		expect(plan.searches).toBe(true);
+		const window = index.search(
+			golden.params.q as string,
+			plan.exclude,
+			plan.include,
+			plan.phrase,
+			plan.after,
+			plan.limit
+		);
+		plan.free();
+		const tracks = [
+			...new Set((JSON.parse(window) as { hits: { track: string }[] }).hits.map((h) => h.track))
+		];
+		const texts = tracks.map((id) => JSON.stringify(lyrics[id]));
+		const answer = catalog.lyricAnswer('1', '1', golden.query, params, window, tracks, texts);
+		expect(JSON.parse(answer), `${golden.query} ${params}`).toEqual(golden.answer);
+		cases++;
+	}
+	expect(cases).toBeGreaterThan(10);
+	index.free();
+	catalog.free();
+});
+
+test('the lyric bindings throw a message that never quotes a lyric text', () => {
+	const wrongShape = '{"lines":"MARKER-TEXT"}';
+	const index = new LyricSearch();
+	const catalog = device();
+	const window = '{"total":1,"at":0,"hits":[]}';
+	for (const call of [
+		() => index.add('1', wrongShape),
+		() => catalog.lyricAnswer('1', '1', 'search', '{"q":"red sky"}', window, ['1'], [wrongShape])
+	]) {
+		expect(call).toThrow();
+		try {
+			call();
+		} catch (error) {
+			expect(String(error)).not.toContain('MARKER-TEXT');
+		}
+	}
+	index.free();
 	catalog.free();
 });
 

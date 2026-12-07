@@ -91,6 +91,17 @@ pub struct LyricsPage {
     pub bodies: Vec<u8>,
 }
 
+impl From<Vec<(i64, Vec<u8>)>> for LyricsPage {
+    /// The page of `rows`, each a track and its body, in their order.
+    fn from(rows: Vec<(i64, Vec<u8>)>) -> Self {
+        LyricsPage {
+            tracks: rows.iter().map(|(track, _)| track.to_string()).collect(),
+            lengths: rows.iter().map(|(_, body)| body.len() as u32).collect(),
+            bodies: rows.into_iter().flat_map(|(_, body)| body).collect(),
+        }
+    }
+}
+
 /// A bounded read of the art keys: those found, and the last key read, for the next read to go on
 /// after, or nothing once it reached the end.
 #[wasm_bindgen(getter_with_clone)]
@@ -550,10 +561,14 @@ impl Catalog {
     /// [`downloads::lyrics`] pages them.
     pub fn lyrics(&self, after: &str, n: u32) -> Result<LyricsPage, JsError> {
         let rows = downloads::lyrics(&self.conn, number(after, "after")?, n)?;
-        Ok(LyricsPage {
-            tracks: rows.iter().map(|(track, _)| track.to_string()).collect(),
-            lengths: rows.iter().map(|(_, body)| body.len() as u32).collect(),
-            bodies: rows.into_iter().flat_map(|(_, body)| body).collect(),
-        })
+        Ok(LyricsPage::from(rows))
+    }
+
+    /// The held lyrics bodies of the tracks `ids` names (decimal IDs), as
+    /// [`downloads::lyrics_by_ids`] reads them: a track with none, or an empty one, is left out.
+    #[wasm_bindgen(js_name = lyricsByIds)]
+    pub fn lyrics_by_ids(&self, ids: Vec<String>) -> Result<LyricsPage, JsError> {
+        let ids = ids.iter().map(|id| number(id, "track")).collect::<Result<Vec<_>, _>>()?;
+        Ok(LyricsPage::from(downloads::lyrics_by_ids(&self.conn, &ids)?))
     }
 }

@@ -26,13 +26,16 @@ impl LyricSearch {
     }
 
     /// Adds track `id`, a decimal string, with `lyrics_json`, its lyrics as the API's `Lyrics`
-    /// JSON. Throws on a malformed ID or lyrics, and once the index is built.
+    /// JSON. Throws on a malformed ID or lyrics, and once the index is built. The error never quotes
+    /// the lyrics.
     pub fn add(&mut self, id: &str, lyrics_json: &str) -> Result<(), JsError> {
         if self.index.is_some() {
             return Err(JsError::new("the lyric index is built"));
         }
         let id: i64 = id.parse()?;
-        self.builder.add(id, Stored::from_json(lyrics_json)?.lines);
+        let stored = Stored::from_json(lyrics_json)
+            .map_err(|_| JsError::new("the lyrics are not the API's Lyrics JSON"))?;
+        self.builder.add(id, stored.lines);
         Ok(())
     }
 

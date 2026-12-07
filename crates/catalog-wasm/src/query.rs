@@ -1,12 +1,33 @@
 //! The catalog's shared queries by name ([`jewelcase_catalog::query`]), answered from the device
-//! database with the search index built from its documents.
+//! database with the search index built from its documents, and with what a lyric index of the
+//! lyrics the device holds found.
 
-use jewelcase_catalog::query::{self, number};
+use std::collections::HashMap;
+
+use jewelcase_catalog::query::{self, LyricsFound, number};
 use jewelcase_catalog::search;
-use jewelcase_core::{Finishing, IndexBuilder};
+use jewelcase_core::{Finishing, IndexBuilder, Stored, Window};
 use wasm_bindgen::prelude::*;
 
 use super::Catalog;
+
+/// What a lyric index is asked for a search's lyrics, as `LyricSearch.search` takes it: see
+/// [`query::LyricPlan`].
+#[wasm_bindgen(getter_with_clone)]
+pub struct LyricPlan {
+    /// Whether the search searches lyrics; when it does not, the rest is left empty.
+    pub searches: bool,
+    /// Whether the query can be a phrase.
+    pub phrase: bool,
+    /// The tracks left out for being hidden, ascending.
+    pub exclude: Vec<i64>,
+    /// Under a tag filter or narrowed to a container, the only tracks kept, ascending.
+    pub include: Option<Vec<i64>>,
+    /// The place the page continues after, as `[rest, hit]` JSON.
+    pub after: Option<String>,
+    /// How many matches are shown.
+    pub limit: u32,
+}
 
 /// A search index under construction: the documents read into a builder, then the builder's sorts.
 pub(crate) enum Building {
@@ -82,6 +103,71 @@ impl Catalog {
     pub fn drop_index(&mut self) {
         self.index = None;
         self.building = None;
+    }
+
+    /// What a lyric index is asked for the operation `name`, `search` or `searchSection`, with
+    /// `params` as `query` takes them, for `user` in `library` (decimal IDs), as
+    /// [`query::lyric_plan`] plans it. Throws for another name and for parameters the server
+    /// would refuse, a cursor of another section among them.
+    #[wasm_bindgen(js_name = lyricPlan)]
+    pub fn lyric_plan(
+        &self,
+        user: &str,
+        library: &str,
+        name: &str,
+        params: &str,
+    ) -> Result<LyricPlan, JsError> {
+        let (user, library) = (number(user, "user")?, number(library, "library")?);
+        let plan = query::lyric_plan(&self.conn, user, library, name, params)?;
+        Ok(LyricPlan {
+            searches: plan.searches,
+            phrase: plan.phrase,
+            exclude: plan.exclude,
+            include: plan.include,
+            after: plan.after.as_ref().map(serde_json::to_string).transpose()?,
+            limit: u32::try_from(plan.limit)?,
+        })
+    }
+
+    /// The answer `query` gives `name` (`search` or `searchSection`) with `params`, with what a
+    /// lyric index found for its `lyricPlan`: `window`, the JSON text `LyricSearch.search`
+    /// returned, and `texts`, the lyrics of the tracks `tracks` (decimal IDs) names, one for one,
+    /// each the API's `Lyrics` JSON. A track of the window whose lyrics are not given is not
+    /// lifted, and its match is left out. The texts are read for this answer and not kept.
+    /// Throws as `query` does, for another name, and on a malformed window, ID or text, whose error never quotes the text.
+    #[wasm_bindgen(js_name = lyricAnswer)]
+    #[expect(clippy::too_many_arguments, reason = "query's own, and what the lyric index found")]
+    pub fn lyric_answer(
+        &self,
+        user: &str,
+        library: &str,
+        name: &str,
+        params: &str,
+        window: &str,
+        tracks: Vec<String>,
+        texts: Vec<String>,
+    ) -> Result<String, JsError> {
+        let (user, library) = (number(user, "user")?, number(library, "library")?);
+        if tracks.len() != texts.len() {
+            return Err(JsError::new("tracks and texts must be as many"));
+        }
+        let window: Window = serde_json::from_str(window)?;
+        let mut stored = HashMap::with_capacity(tracks.len());
+        for (track, text) in tracks.iter().zip(&texts) {
+            let text = Stored::from_json(text)
+                .map_err(|_| JsError::new("the lyrics are not the API's Lyrics JSON"))?;
+            stored.insert(number(track, "track")?, text);
+        }
+        let found = LyricsFound { window, texts: &stored };
+        Ok(query::answer_lyrics(
+            &self.conn,
+            user,
+            library,
+            name,
+            params,
+            self.index.as_ref(),
+            found,
+        )?)
     }
 
     /// Answers the operation `name` (an API operation's ID, such as `listTracks`) with `params`,

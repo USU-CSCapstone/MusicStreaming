@@ -1,7 +1,7 @@
 //! Search: `search` and `searchSection` (`api/openapi.yaml`), over the core's indexes of names
 //! (`jewelcase_core::Index`) and lyrics (`jewelcase_core::LyricIndex`, the section `lyrics`
-//! shows), which each library keeps in memory (`indexes`). Names are the catalog's to search, as a
-//! device does; lyrics are the server's alone (`design/search.md` §2.6).
+//! shows), which each library keeps in memory (`indexes`). What is found is shown by the
+//! catalog's code, as a device shows what its own indexes find (`design/search.md` §2.6).
 
 mod cache;
 mod indexes;
@@ -19,7 +19,7 @@ use jewelcase_catalog::search::{
     SectionType, kinds, response, section_limit,
 };
 use jewelcase_catalog::within::{self as container, Within};
-use jewelcase_core::{Index, Kind, RankedLyrics, Union};
+use jewelcase_core::{Index, Kind, Union};
 use serde::Deserialize;
 
 pub use indexes::Indexes;
@@ -130,13 +130,12 @@ pub async fn search(
     let response = db
         .read(move |conn| {
             let lyrics = match lyrics {
-                Some(RankedLyrics { mut hits, .. }) if !hits.is_empty() => {
-                    let (total, first) = (hits.len(), hits[0].clone());
-                    hits.truncate(limit);
-                    let matches = lyrics::matches(conn, user, library, &hits)?;
-                    Some(Lyrics { matches, total, first })
+                Some(ranked) => {
+                    let total = ranked.hits.len();
+                    let show = |hits: &[_]| lyrics::matches(conn, user, library, hits);
+                    Lyrics::best(ranked, total, limit, show)?
                 }
-                _ => None,
+                None => None,
             };
             let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
             let search = Search { user, library, q: query.q, keep };
@@ -217,10 +216,9 @@ pub async fn section(
 }
 
 /// The spec's `searchSection` of `lyrics`: in the section's ranking only, a page continuing after
-/// the last match of the one before. Only the server searches lyrics. Which tracks lead for
-/// holding the query as a phrase depends on which come first of those the search keeps, so one
-/// hidden or added between pages can move a match not yet shown ahead of the page, which then
-/// passes over it.
+/// the last match of the one before. Which tracks lead for holding the query as a phrase depends
+/// on which come first of those the search keeps, so one hidden or added between pages can move a
+/// match not yet shown ahead of the page, which then passes over it.
 async fn lyric_section(
     db: Arc<Database>,
     indexes: Arc<Indexes>,
@@ -242,13 +240,11 @@ async fn lyric_section(
     let keep = Keep::new(&hid, tagged.as_deref(), held.as_deref());
     let keep = |id| keep.keeps(Kind::Track, id);
     let ranked = lyrics::ranked(&db, &indexes, library, &query.q, Unbuilt::Wait, keep).await?;
-    let start = after.map_or(0, |place| ranked.after(&place));
-    let end = ranked.hits.len().min(start + limit as usize);
-    let next_cursor =
-        (end < ranked.hits.len()).then(|| search::lyric_cursor(&ranked.place(end - 1)));
-    let page = ranked.hits[start..end].to_vec();
+    let total = ranked.hits.len();
+    let (page, next_cursor) = search::lyric_page(&ranked, 0, total, after.as_ref(), limit as usize);
+    let page = page.to_vec();
     let matches = db.read(move |conn| lyrics::matches(conn, user, library, &page)).await?;
-    Ok(SectionPage::lyrics(query.q, matches, next_cursor, ranked.hits.len()))
+    Ok(SectionPage::lyrics(query.q, matches, next_cursor, total))
 }
 
 /// The container `within` names, if any: one that names nothing there could be is `404`, as one
