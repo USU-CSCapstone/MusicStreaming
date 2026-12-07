@@ -20,6 +20,10 @@ import {
 import type { Local } from '$lib/sync/mutation';
 import { DISCARDED, IdbPort, unsent, wipeDatabases } from '$lib/sync/store';
 import wasmUrl from '$lib/catalog-wasm/jewelcase_catalog_wasm_bg.wasm?url';
+// Imported here, not where the worker starts it, so the build lists them with the page's files and
+// the offline shell holds them.
+import lyricWorkerUrl from './lyrics-worker.ts?worker&url';
+import lyricModuleUrl from '$lib/core-wasm/jewelcase_core_wasm_bg.wasm?url';
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Realtime, Revoked } from '$lib/realtime.svelte';
 import { toast } from '$lib/toast.svelte';
@@ -840,7 +844,14 @@ export class CatalogClient {
 	#launch(user: string) {
 		const worker = (this.#worker = this.#spawn());
 		worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.#heard(data);
-		this.#send({ type: 'init', api: API, wasm: wasmUrl, user });
+		this.#send({
+			type: 'init',
+			api: API,
+			wasm: wasmUrl,
+			lyricWorker: lyricWorkerUrl,
+			lyricModule: lyricModuleUrl,
+			user
+		});
 		if (connectivity.workOffline) this.#send({ type: 'offline', value: true });
 		if (deviceBudget.value !== null) this.#send({ type: 'budget', value: deviceBudget.value });
 		const streaming = this.#router?.streams ?? 'none';

@@ -13,11 +13,13 @@ import { CatalogSync, type Report } from './sync';
 import type { Kind } from './kinds';
 import type { LibraryState, PinKind, Progress, Streaming } from './protocol';
 import { FakeApi, imageOf } from './fake-api';
-import { HEADER_BYTES, crypt, readHeader } from '$lib/downloads/cipher';
+import { HEADER_BYTES, crypt, readHeader, sealBody } from '$lib/downloads/cipher';
 import { AudioFiles, path } from '$lib/downloads/files';
 import { ART_SIZES, artPath, heldArt } from '$lib/downloads/art';
 import { forgetKeys, loadKey } from '$lib/downloads/key';
 import { heldLyrics } from '$lib/downloads/extras';
+import { FakeClock } from './fake-clock';
+import type { FromLyrics, LyricAsk, LyricPort, ToLyrics } from './lyrics';
 
 /** A sync access handle as the harness wraps it (the DOM typings leave it out). */
 type AccessHandle = {
@@ -147,6 +149,35 @@ export class Harness {
 	/** How many times a library's downloads were summed, and asked whether it holds none. */
 	summaryReads = 0;
 	idleReads = 0;
+	/** The timers of the sync's lyric indexes, which pass only as a test says. */
+	clock = new FakeClock();
+	/** The fake lyric workers the sync started, in order. */
+	lyricWorkers: FakeLyrics[] = [];
+	/**
+	 * What the fake lyric workers do with a request: answer it, hold its answer until
+	 * `answerLyrics`, fail at an add by saying so (`failed`) or with an `error` event, or fail at
+	 * the `init` that loads the module, with nothing yet asked.
+	 */
+	lyricMode: 'answer' | 'hold' | 'failed' | 'error' | 'init' = 'answer';
+	/** The real lyric worker's script and module, to start real ones in place of fakes. */
+	realLyrics?: { worker: string; module: string };
+	/** What the real lyric workers said, each message and error as JSON, in order. */
+	lyricMessages: string[] = [];
+	/** Whether the sync closes once a fake lyric worker has answered its first add. */
+	closeAfterLyricSlice = false;
+	/** Whether the sync has been closed by `closeAfterLyricSlice`. */
+	closedInBuild = false;
+	/** The library whose file the sync lets go of a task after a fake lyric worker has answered its first add. */
+	discardAfterLyricSlice?: string;
+	/** The errors that reached the catalog worker's own global, as the page would take them. */
+	workerErrors: string[] = [];
+	/** The calls to `lyrics` and `lyricPlan` made after that close, and those on a freed file. */
+	readsAfterClose = 0;
+	freedCalls = 0;
+	/** How many bodies were sealed or opened: each is one call to the browser's AES. */
+	crypts = 0;
+	/** How many pages of lyrics were read from a file's sidecar. */
+	lyricPages = 0;
 	#sync: CatalogSync | undefined;
 	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
@@ -217,6 +248,19 @@ export class Harness {
 		this.gateReads = 0;
 		this.summaryReads = 0;
 		this.idleReads = 0;
+		this.clock = new FakeClock();
+		this.lyricWorkers = [];
+		this.lyricMode = 'answer';
+		this.realLyrics = undefined;
+		this.lyricMessages = [];
+		this.closeAfterLyricSlice = false;
+		this.discardAfterLyricSlice = undefined;
+		this.workerErrors = [];
+		this.closedInBuild = false;
+		this.readsAfterClose = 0;
+		this.freedCalls = 0;
+		this.crypts = 0;
+		this.lyricPages = 0;
 		await forgetKeys();
 	}
 
@@ -247,7 +291,10 @@ export class Harness {
 			online: () => this.onlineNow,
 			waiting: () => this.waitingNow,
 			budget: () => this.budget,
-			pending: async (library) => this.log.get(library) ?? []
+			pending: async (library) => this.log.get(library) ?? [],
+			lyricWorker: () => this.#startLyrics(),
+			lyricModule: this.realLyrics?.module ?? '',
+			clock: this.clock
 		});
 		// The engine reads the gate through the sync's own method.
 		const sync = this.#sync;
@@ -260,6 +307,154 @@ export class Harness {
 		this.listings.push('started');
 		if (sweep) void this.#sync.sweep();
 		return found;
+	}
+
+	/**
+	 * Starts a lyric worker for the sync: a real one, as the catalog worker starts it, where
+	 * `useRealLyrics` said so, its messages noted; else a fake.
+	 */
+	#startLyrics(): LyricPort {
+		if (!this.realLyrics) {
+			const fake = new FakeLyrics(this);
+			this.lyricWorkers.push(fake);
+			return fake;
+		}
+		const worker = new Worker(this.realLyrics.worker, { type: 'module' });
+		worker.addEventListener('message', ({ data }) => this.lyricMessages.push(JSON.stringify(data)));
+		worker.addEventListener('error', (event) =>
+			this.lyricMessages.push(JSON.stringify(event.message))
+		);
+		return worker;
+	}
+
+	/** Has the next sync start real lyric workers from `worker`, the module at `module`. */
+	useRealLyrics(worker: string, module: string) {
+		this.realLyrics = { worker, module };
+	}
+
+	/** What the sync says of the library's lyric index. */
+	lyricState(library: string) {
+		return this.#sync!.lyricState(library);
+	}
+
+	/** Asks the sync's lyric index of `library` step one of a search, as the window's JSON parsed. */
+	async matchLyrics(library: string, ask: LyricAsk) {
+		return JSON.parse(await this.#sync!.matchLyrics(library, ask));
+	}
+
+	/** What each fake lyric worker was given and whether it was ended, in the order they started. */
+	lyrics() {
+		return this.lyricWorkers.map(({ tracks, slices, finished, asks, terminated }) => ({
+			tracks,
+			slices,
+			finished,
+			asks: asks.length,
+			terminated
+		}));
+	}
+
+	/** Gives the answers the fake lyric workers hold, in order. */
+	answerLyrics() {
+		for (const fake of this.lyricWorkers) fake.release();
+	}
+
+	/** Passes `ms` of the lyric indexes' time. */
+	passLyricTime(ms: number) {
+		return this.clock.advance(ms);
+	}
+
+	/**
+	 * Holds `lyrics` for the library's tracks, by track ID, sealed under the account's key in its
+	 * sidecar as the engine stores them, with no download row.
+	 */
+	async holdLyrics(library: string, lyrics: Record<string, object>) {
+		const key = (await loadKey('1'))!;
+		const values = [];
+		for (const [track, body] of Object.entries(lyrics)) {
+			const sealed = await sealBody(key.key, new TextEncoder().encode(JSON.stringify(body)));
+			values.push(`(${Number(track)}, X'${hex(sealed)}')`);
+		}
+		this.sql(library, `INSERT INTO dl.lyrics (track_id, body) VALUES ${values.join(', ')}`);
+	}
+
+	/**
+	 * The reads of lyrics and lyric plans, those after a close in a build and those on a freed file,
+	 * the uses of the browser's AES, and what real lyric workers said.
+	 */
+	lyricCounts() {
+		return {
+			readsAfterClose: this.readsAfterClose,
+			freedCalls: this.freedCalls,
+			crypts: this.crypts,
+			reads: this.lyricPages,
+			closedInBuild: this.closedInBuild,
+			messages: this.lyricMessages
+		};
+	}
+
+	/** Has the fake lyric workers answer, hold their answers or fail from now on. */
+	setLyricMode(mode: Harness['lyricMode']) {
+		this.lyricMode = mode;
+	}
+
+	/** Has the next sync close once a fake lyric worker has answered its first add. */
+	closeInFirstLyricSlice() {
+		this.closeAfterLyricSlice = true;
+	}
+
+	/** Has the sync let go of `library`'s file, as a swap does, a task after a fake lyric worker has answered its first add. */
+	discardInFirstLyricSlice(library: string) {
+		this.discardAfterLyricSlice = library;
+	}
+
+	/** Has every fake lyric worker say it failed, as one that threw would. */
+	failLyricWorkers() {
+		for (const fake of this.lyricWorkers) fake.fail();
+	}
+
+	/** Has the next sync start lyric workers from a script that throws at its first message. */
+	useThrowingLyrics() {
+		const script = 'onmessage = () => { throw new Error("thrown"); };';
+		this.realLyrics = {
+			worker: URL.createObjectURL(new Blob([script], { type: 'text/javascript' })),
+			module: ''
+		};
+	}
+
+	/** The errors that reached the catalog worker's own global. */
+	pageErrors() {
+		return this.workerErrors;
+	}
+
+	/** Asks the sync `query`, and closes it in the same turn, before a build it began has read the key. */
+	async queryAndClose(library: string, name: string, params: object) {
+		await this.#sync!.query(library, name, params);
+		void this.#sync!.close();
+	}
+
+	/** Overwrites every page of `library`'s sidecar with random bytes, under the sync that has it attached. */
+	garbleLiveSidecar(library: string) {
+		this.#sync!.catalogs
+			.get(library)!
+			.sql("UPDATE sqlite_dbpage SET data = randomblob(length(data)) WHERE schema = 'dl'");
+	}
+
+	/** Lets go of `library`'s file as a swap does. */
+	discardInBuild(library: string) {
+		const catalog = this.#sync!.catalogs.get(library)!;
+		this.#sync!.catalogs.delete(library);
+		catalog.free();
+	}
+
+	/** Marks the library's sidecar just created, as one replaced is, for the engine's next run. */
+	markJustCreated(library: string) {
+		this.#sync!.catalogs.get(library)!.setJustCreated(true);
+	}
+
+	/** Closes the sync from inside a lyric build, as a tab closed then does. */
+	closeInBuild() {
+		this.closedInBuild = true;
+		void this.#sync!.close();
 	}
 
 	/** Asks the sync for the sweep a start asks for once it has said it started. */
@@ -1518,6 +1713,8 @@ const settings = (catalog: Catalog) =>
 	);
 
 const harness = new Harness();
+// What reaches the worker's own global is what the page would take for the catalog failing.
+addEventListener('error', (event) => harness.workerErrors.push(event.message));
 
 // The worker's clock, set back by what each commit a test timed took beyond the time it was to
 // seem to take, so the sizes of slices do not hang on the machine running the test.
@@ -1775,4 +1972,136 @@ directory.values = function () {
 directory.removeEntry = async function (name, options) {
 	await removeEntry.call(this, name, options);
 	if (/^\d+$/.test(name)) await harness.removed();
+};
+
+/** The window a fake lyric worker answers every search with. */
+const WINDOW = '{"total":0,"at":0,"hits":[]}';
+
+/**
+ * A lyric worker's fake, in the catalog worker's own thread: notes what it is given and whether it
+ * was ended, and answers as the harness's `lyricMode` says, a task later as a worker would.
+ */
+class FakeLyrics implements LyricPort {
+	/** The tracks added, the slices they came in, whether it was told to finish, the searches. */
+	tracks: string[] = [];
+	slices = 0;
+	finished = false;
+	asks: LyricAsk[] = [];
+	/** Whether it was ended. */
+	terminated = false;
+	/** The harness whose `lyricMode` it follows. */
+	#harness: Harness;
+	/** The listeners added, with the type of event each is for. */
+	#listeners: { type: string; listener: (event: Event) => void }[] = [];
+	/** The answers held back, in order. */
+	#held: (() => void)[] = [];
+
+	/** A fake for `harness`'s sync. */
+	constructor(harness: Harness) {
+		this.#harness = harness;
+	}
+
+	/** Listens as a worker's `addEventListener` does. */
+	addEventListener(type: string, listener: (event: Event) => void) {
+		this.#listeners.push({ type, listener });
+	}
+
+	/** Takes a request and answers it, holds its answer or fails, as the harness says. */
+	postMessage(message: ToLyrics) {
+		if (this.terminated) return;
+		const mode = this.#harness.lyricMode;
+		if (message.type === 'init') {
+			// Before the build's first request, which waits on the file: nothing is asked yet.
+			if (mode === 'init') queueMicrotask(() => this.fail());
+			return;
+		}
+		if (message.type === 'add') {
+			this.slices++;
+			this.tracks.push(...message.tracks);
+			if (mode === 'failed') return this.#later(() => this.#say({ type: 'failed' }));
+			if (mode === 'error') return this.#later(() => this.#emit('error', new Event('error')));
+		} else if (message.type === 'finish') this.finished = true;
+		else this.asks.push(message.ask);
+		const answer = () => {
+			if (this.terminated) return;
+			const result = message.type === 'search' ? WINDOW : undefined;
+			this.#say({ type: 'done', id: message.id, result });
+			if (message.type === 'add' && this.#harness.closeAfterLyricSlice) {
+				this.#harness.closeAfterLyricSlice = false;
+				this.#harness.closeInBuild();
+			}
+			const discard = this.#harness.discardAfterLyricSlice;
+			if (message.type === 'add' && discard) {
+				this.#harness.discardAfterLyricSlice = undefined;
+				// A task later, while the build yields to the event loop between its slices.
+				setTimeout(() => this.#harness.discardInBuild(discard));
+			}
+		};
+		if (mode === 'hold') this.#held.push(answer);
+		else this.#later(answer);
+	}
+
+	/** Says it failed, as a worker that threw does, unless it is ended. */
+	fail() {
+		if (!this.terminated) this.#say({ type: 'failed' });
+	}
+
+	/** Gives the answers held back. */
+	release() {
+		const held = this.#held;
+		this.#held = [];
+		for (const answer of held) answer();
+	}
+
+	/** Ends it: it says nothing more. */
+	terminate() {
+		this.terminated = true;
+	}
+
+	/** Runs `fn` a task later, unless ended by then. */
+	#later(fn: () => void) {
+		setTimeout(() => {
+			if (!this.terminated) fn();
+		});
+	}
+
+	/** Sends `message` to the listeners, as a worker's message. */
+	#say(message: FromLyrics) {
+		this.#emit('message', new MessageEvent('message', { data: message }));
+	}
+
+	/** Gives `event` to the listeners of `type`. */
+	#emit(type: string, event: Event) {
+		for (const each of this.#listeners) if (each.type === type) each.listener(event);
+	}
+}
+
+// The harness counts the reads of lyrics and lyric plans, those on a freed file and those after a
+// close in a build, and every use of the browser's AES, which each sealed or opened body makes.
+/** The files let go of. */
+const freed = new WeakSet<Catalog>();
+const { lyrics, lyricPlan } = Catalog.prototype;
+/** Notes a read of `catalog`'s lyrics. */
+function lyricRead(catalog: Catalog) {
+	if (freed.has(catalog)) harness.freedCalls++;
+	if (harness.closedInBuild) harness.readsAfterClose++;
+}
+Catalog.prototype.lyrics = function (after, n) {
+	harness.lyricPages++;
+	lyricRead(this);
+	return lyrics.call(this, after, n);
+};
+Catalog.prototype.lyricPlan = function (user, library, name, params) {
+	lyricRead(this);
+	return lyricPlan.call(this, user, library, name, params);
+};
+const noteFree = Catalog.prototype.free;
+Catalog.prototype.free = function () {
+	freed.add(this);
+	noteFree.call(this);
+};
+const { encrypt } = SubtleCrypto.prototype;
+SubtleCrypto.prototype.encrypt = function (...args: Parameters<typeof encrypt>) {
+	harness.crypts++;
+	return encrypt.apply(this, args);
 };

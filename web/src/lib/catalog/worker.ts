@@ -92,7 +92,9 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 						await dropLibraryImages(data.user, libraryId, data.api);
 						await dropLibraryLists(data.user, libraryId);
 					},
-					pending: (libraryId) => pending(data.user, libraryId)
+					pending: (libraryId) => pending(data.user, libraryId),
+					lyricWorker: () => new Worker(data.lyricWorker, { type: 'module' }),
+					lyricModule: data.lyricModule
 				})),
 			(error) => {
 				post({ type: 'error', ...describe(error) });
