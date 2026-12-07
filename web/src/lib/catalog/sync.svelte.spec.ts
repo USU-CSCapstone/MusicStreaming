@@ -879,6 +879,19 @@ describe('catalog sync', () => {
 		expect(await h.lost()).toEqual(['2']);
 	});
 
+	it('a lost library is reported while its files are still on the device, so a loss cut short is found again', async () => {
+		await started('1', '2');
+		await h.api.setLibraries(['1']);
+		await h.message({ type: 'accountChanged', position: accountHead + 1 });
+		await h.idle();
+
+		const ofLost = (names: string[]) =>
+			names.filter((name) => /^\/?(lib-2-|dl-\d+-2\.db)/.test(name));
+		const [held] = await h.heldAtLoss();
+		expect(ofLost(held)).not.toEqual([]);
+		expect(ofLost(await h.files())).toEqual([]);
+	});
+
 	it('a library whose snapshot the server refuses is reported lost', async () => {
 		await started('1');
 		await serve('1', '2');

@@ -2082,10 +2082,12 @@ export class CatalogSync {
 	}
 
 	/**
-	 * Deletes a library the account no longer reaches, its sidecar, audio and art with it, and tells
-	 * `lost` so what else is kept for it goes too.
+	 * Tells `lost` of a library the account no longer reaches, so what else is kept for it goes, then
+	 * deletes it, its sidecar, audio and art with it. `lost` comes first: a loss cut short then leaves
+	 * a file of the library on the device, which the next pull of the account loses again.
 	 */
 	async #lose(id: string) {
+		await this.#lost(id);
 		await this.#discard(id);
 		const sidecar = SIDECAR(this.#user, id);
 		await this.#remove(sidecar);
@@ -2100,7 +2102,6 @@ export class CatalogSync {
 				})
 				.catch(() => {});
 		});
-		await this.#lost(id);
 	}
 
 	/** Deletes the files of library `id`, journals included, except `keep` and its journal. */
