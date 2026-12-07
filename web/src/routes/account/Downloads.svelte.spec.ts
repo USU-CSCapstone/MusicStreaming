@@ -1,9 +1,8 @@
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import type { PinUsage, Progress } from '$lib/catalog/protocol';
+import type { DownloadsSummary, PinUsage, Progress } from '$lib/catalog/protocol';
 import { toaster } from '$lib/toast.svelte';
-import type { Summary } from '$lib/downloads/downloads.svelte';
 
 const fake = vi.hoisted(() => ({
 	usage: vi.fn(),
@@ -55,7 +54,7 @@ const { default: Downloads } = await import('./Downloads.svelte');
 const { deviceBudget } = await import('$lib/downloads/device-budget.svelte');
 
 const count = (items: number, bytes: number) => ({ items, bytes });
-const summaryOf = (over: Partial<Summary> = {}): Summary => ({
+const summaryOf = (over: Partial<DownloadsSummary> = {}): DownloadsSummary => ({
 	queued: count(0, 0),
 	downloading: count(0, 0),
 	done: count(0, 0),

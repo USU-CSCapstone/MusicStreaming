@@ -3,7 +3,7 @@
 // one's, so it starts over as whoever the cookie says (`design/web.md`, "Device data belongs to
 // one account").
 
-import { mayActFor, owner, ownedByAnother } from '$lib/last-known';
+import { mayActFor, owner } from '$lib/last-known';
 
 /**
  * Calls `again` when the device's owner becomes another account than `account()` gives, checked
@@ -27,7 +27,8 @@ export function reloadWhenStale(
 		const changed = now !== seen;
 		seen = now;
 		const me = account();
-		if (changed && me && ownedByAnother(me)) again();
+		// No owner, or storage that cannot be read, is no one else's.
+		if (changed && me && now !== null && now !== me) again();
 	};
 	const onPageshow = (e: PageTransitionEvent) => e.persisted && check();
 	const onVisibility = () => document.visibilityState === 'visible' && check();

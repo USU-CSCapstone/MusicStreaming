@@ -9,7 +9,7 @@
 // a download never costs a listener their stream.
 
 import type { Catalog } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
-import type { Pause, PauseReason, Progress } from '$lib/catalog/protocol';
+import type { DownloadsSummary, Pause, PauseReason, Progress } from '$lib/catalog/protocol';
 import { slice } from '$lib/catalog/slice';
 import type { TrackExtrasList } from '$lib/api/types';
 import { ART_SIZES, removeArt, writeArt } from './art';
@@ -87,20 +87,6 @@ export function retryAfterMs(response: Response, fallback: number) {
 type Stop = { reason?: PauseReason; need?: number; free?: number; after?: number };
 /** What a deletion pass did: files went, it only has more art to look through, or neither. */
 type Deleted = 'freed' | 'more' | false;
-/** The bytes a count of rows holds. */
-type Count = { items: number; bytes: number };
-/** The counts of a library's downloads the progress and the room read. */
-type Totals = {
-	wanted: number;
-	wantedDone: number;
-	wantedUnplayable: number;
-	queued: Count;
-	downloading: Count;
-	done: Count;
-	failed: Count;
-	unplayable: Count;
-	art: Count;
-};
 
 /**
  * The bytes the browser still lets the origin write, its quota less its usage, or null where it
@@ -905,7 +891,7 @@ export class Engine {
 		for (const id of host.libraries()) {
 			const summary = (await host.catalog(id))?.summary();
 			if (!summary) continue;
-			const totals = JSON.parse(summary) as Totals;
+			const totals = JSON.parse(summary) as DownloadsSummary;
 			const { queued, downloading, done, failed, unplayable, art } = totals;
 			for (const count of [queued, downloading, done, failed, unplayable, art]) held += count.bytes;
 		}
@@ -1121,7 +1107,7 @@ export class Engine {
 		for (const id of host.libraries()) {
 			const catalog = await host.catalog(id);
 			if (!catalog) continue;
-			const totals = JSON.parse(catalog.summary()) as Totals;
+			const totals = JSON.parse(catalog.summary()) as DownloadsSummary;
 			done += totals.wantedDone;
 			if (totals.done.items > 0) holdsFile = true;
 			total += totals.wanted - totals.wantedUnplayable;
