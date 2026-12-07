@@ -77,8 +77,8 @@ export type LyricStart = {
 /**
  * One library's lyric worker, from its start to its end. Each request is answered in turn, and
  * every request still waiting rejects once it fails or is ended. Once its index is built
- * ([`ready`](#ready)) it ends itself `LYRICS_IDLE_MS` after that or after its last search,
- * whichever is later.
+ * ([`ready`](#ready)) it ends itself `LYRICS_IDLE_MS` after that or after its last search that
+ * was not a slow one, whichever is later.
  */
 export class LyricWorker {
 	/** The worker. */
@@ -132,9 +132,12 @@ export class LyricWorker {
 		this.#rest();
 	}
 
-	/** Step one of a search, as `LyricSearch.search` answers it: the window's JSON. */
-	async search(ask: LyricAsk) {
-		this.#rest();
+	/**
+	 * Step one of a search, as `LyricSearch.search` answers it: the window's JSON. Starts the idle
+	 * time again, unless the search is `slow`, asked for a server that is only slow.
+	 */
+	async search(ask: LyricAsk, slow = false) {
+		if (!slow) this.#rest();
 		const transfer = [ask.exclude.buffer, ...(ask.include ? [ask.include.buffer] : [])];
 		return (await this.#ask((id) => ({ type: 'search', id, ask }), transfer)) as string;
 	}

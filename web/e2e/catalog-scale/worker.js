@@ -995,6 +995,168 @@ async function lyricSlicePhase(rows, throttled) {
 	catalog.free();
 }
 
+/** How many matches a search shows, and how many tracks a phrase's window names: 200 and a page. */
+const SEARCH_LIMIT = 12;
+const SEARCH_WINDOW = 200 + SEARCH_LIMIT;
+/** The tag the lyric search phase files most tracks under, and the share of tracks it keeps. */
+const MOST_TAG = 9_000_001;
+/** How many times each step of the lyric search is timed. */
+const SEARCH_RUNS = 10;
+
+/**
+ * Measures the catalog worker's part of one lyric `search` on `import.db` (A17), as the sync's
+ * steps make it, under a tag filter that keeps nine tracks in ten, since the plan reads the kept
+ * sets: the plan (`lyricPlan`, its sets read), the window's 212 sealed lyrics read by ID and
+ * opened (decrypt, decode, parse) as `lyricTexts` does, and the answer from the plan
+ * (`lyricAnswer`, the shortfall included, over tracks whose `lyrics_kind` is `none` as the file
+ * has them), beside the names alone for the same parameters. Then, with every track given lyrics,
+ * the answer of a device asked for a slow server with no lyric index (`lyricPlan` and
+ * `lyricUnsearched`: the names and `partial`). The lyric worker's window is made up: it names the
+ * first kept tracks. The tag, the lyrics and the tracks' lyric kinds are put back after.
+ */
+async function lyricSearchPhase(rows, library) {
+	const section = 'a lyric search on import.db, a tag keeping 9 tracks in 10';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	const attached = catalog.attachDownloads('dl-lyric-search.db');
+	if (attached !== 'ok') throw new Error(`the sidecar would not attach: ${attached}`);
+	catalog.buildIndex(library);
+	catalog.sql(
+		`INSERT INTO track_tags (library_id, track_id, tag_id, tag_name)
+		 SELECT library_id, id, ${MOST_TAG}, 'Most' FROM tracks WHERE library_id = ${library} AND id % 10 <> 0;
+		 INSERT INTO tags (id, library_id, type, name, sort_key, track_count)
+		 SELECT ${MOST_TAG}, ${library}, 'mood', 'Most', x'00', count(*) FROM track_tags WHERE tag_id = ${MOST_TAG}`
+	);
+	const kept = catalog.value(`SELECT track_count FROM tags WHERE id = ${MOST_TAG}`);
+	const ids = JSON.parse(
+		catalog.value(
+			`SELECT json_group_array(CAST(track_id AS TEXT)) FROM (SELECT track_id FROM track_tags WHERE tag_id = ${MOST_TAG} ORDER BY track_id LIMIT ${SEARCH_WINDOW})`
+		)
+	);
+	const key = await crypto.subtle.generateKey({ name: 'AES-CTR', length: 256 }, false, [
+		'encrypt',
+		'decrypt'
+	]);
+	const lines = Array.from({ length: 24 }, (_, i) => ({
+		startMs: i * 4000,
+		text: `Line ${i} of a song, sung at about the length of a real one`
+	}));
+	const json = new TextEncoder().encode(JSON.stringify({ kind: 'synced', lines, plain: null }));
+	const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+	const values = [];
+	for (const id of ids) {
+		const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+		const body = await crypto.subtle.encrypt(
+			{ name: 'AES-CTR', counter: counter(nonce), length: 64 },
+			key,
+			json
+		);
+		values.push(`(${id}, X'${hex(nonce)}${hex(new Uint8Array(body))}')`);
+	}
+	catalog.sql(
+		`DELETE FROM dl.lyrics; INSERT INTO dl.lyrics (track_id, body) VALUES ${values.join(', ')}`
+	);
+	const score = { typos: 0, skipped: false, prefixes: 0, extraWords: 8 };
+	const window = JSON.stringify({
+		total: ids.length,
+		at: 0,
+		hits: ids.map((track) => ({ score, track, line: 3 }))
+	});
+	const params = JSON.stringify({
+		q: 'song sung',
+		sectionLimit: SEARCH_LIMIT,
+		tagAll: String(MOST_TAG)
+	});
+	const decoder = new TextDecoder();
+	/** Opens one body as `lyricTexts` does. */
+	const open = async (body) => {
+		const plain = await crypto.subtle.decrypt(
+			{ name: 'AES-CTR', counter: counter(body.subarray(0, NONCE_BYTES)), length: 64 },
+			key,
+			body.subarray(NONCE_BYTES)
+		);
+		const text = decoder.decode(plain);
+		JSON.parse(text);
+		return text;
+	};
+	const [plans, opens, answers, wholes, names] = [[], [], [], [], []];
+	let shown = 0;
+	for (let run = 0; run < SEARCH_RUNS; run++) {
+		const begun = now();
+		const plan = catalog.lyricPlan('1', library, 'search', params);
+		const sets = [plan.searches, plan.exclude, plan.include, plan.phrase, plan.after, plan.limit];
+		plans.push(now() - begun);
+		if (!sets[0] || sets[2].length !== Number(kept))
+			throw new Error('the plan keeps the wrong tracks');
+		const read = now();
+		const page = catalog.lyricsByIds(ids);
+		const [tracks, lengths, bodies] = [page.tracks, page.lengths, page.bodies];
+		page.free();
+		let at = 0;
+		const texts = await Promise.all(
+			tracks.map((_, i) => open(bodies.subarray(at, (at += lengths[i]))))
+		);
+		opens.push(now() - read);
+		const asked = now();
+		const answer = catalog.lyricAnswer(plan, window, tracks, texts);
+		plan.free();
+		answers.push(now() - asked);
+		wholes.push(now() - begun);
+		shown = JSON.parse(answer).sections.find(({ type }) => type === 'lyrics')?.items.length ?? 0;
+		const named = now();
+		catalog.query('1', library, 'search', params);
+		names.push(now() - named);
+		await new Promise((resolve) => setTimeout(resolve));
+	}
+	/** The first run, the median and the slowest of `all`. */
+	const spread = (all) =>
+		`first ${ms(all[0])}, median ${ms(median(all))}, max ${ms(Math.max(...all))}`;
+	rows.push(
+		[section, 'tracks kept by the tag filter', kept],
+		[section, 'lyric matches shown', String(shown)],
+		[section, 'plan (lyricPlan, its sets read)', spread(plans)],
+		[
+			section,
+			`opening the window's ${ids.length} bodies (read by ID, decrypt, decode, parse)`,
+			spread(opens)
+		],
+		[section, 'answer (lyricAnswer, the shortfall included)', spread(answers)],
+		[section, 'whole: plan, bodies, answer', spread(wholes)],
+		[section, 'for comparison, the names alone (query, the same parameters)', spread(names)]
+	);
+	catalog.sql(`UPDATE tracks SET lyrics_kind = 'plain' WHERE library_id = ${library}`);
+	const [unsearched, alone] = [[], []];
+	let coverage;
+	for (let run = 0; run < SEARCH_RUNS; run++) {
+		const begun = now();
+		const plan = catalog.lyricPlan('1', library, 'search', params);
+		coverage = JSON.parse(catalog.lyricUnsearched(plan, false)).lyricCoverage;
+		plan.free();
+		unsearched.push(now() - begun);
+		const named = now();
+		catalog.query('1', library, 'search', params);
+		alone.push(now() - named);
+		await new Promise((resolve) => setTimeout(resolve));
+	}
+	if (coverage !== 'partial') throw new Error(`a slow search with no index said ${coverage}`);
+	rows.push(
+		[
+			section,
+			'every track with lyrics, a slow server and no lyric index (plan, names and partial)',
+			spread(unsearched)
+		],
+		[section, 'for comparison, the names alone then', spread(alone)],
+		[section, 'CPU calibration (100M integer steps)', ms(spin().ms)]
+	);
+	catalog.sql(
+		`DELETE FROM dl.lyrics; DELETE FROM track_tags WHERE tag_id = ${MOST_TAG}; DELETE FROM tags WHERE id = ${MOST_TAG};
+		 UPDATE tracks SET lyrics_kind = 'none' WHERE library_id = ${library}`
+	);
+	catalog.detachDownloads();
+	catalog.free();
+}
+
 /** The rows a slice of the art recompute gathers, and the keys a slice of its settle reads. */
 const ART_GATHER = 1000;
 const ART_SETTLE = 2000;
@@ -1345,6 +1507,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library, throttled } }) =>
 			await extrasPhase(rows);
 		} else if (phase === 'lyricSlice') {
 			await lyricSlicePhase(rows, throttled);
+		} else if (phase === 'lyricSearch') {
+			await lyricSearchPhase(rows, library);
 		} else if (phase === 'art') {
 			await artPhase(rows, library);
 		} else if (phase === 'coverage') {

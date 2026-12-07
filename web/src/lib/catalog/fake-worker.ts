@@ -5,6 +5,7 @@
 import init, {
 	Catalog,
 	Import,
+	LyricPlan,
 	storeNames,
 	storeRemove
 } from '$lib/catalog-wasm/jewelcase_catalog_wasm.js';
@@ -19,13 +20,22 @@ import { ART_SIZES, artPath, heldArt } from '$lib/downloads/art';
 import { forgetKeys, loadKey } from '$lib/downloads/key';
 import { heldLyrics } from '$lib/downloads/extras';
 import { FakeClock } from './fake-clock';
-import type { FromLyrics, LyricAsk, LyricPort, ToLyrics } from './lyrics';
+import {
+	LYRICS_IDLE_MS,
+	type FromLyrics,
+	type LyricAsk,
+	type LyricPort,
+	type ToLyrics
+} from './lyrics';
 
 /** A sync access handle as the harness wraps it (the DOM typings leave it out). */
 type AccessHandle = {
 	write(buffer: Uint8Array, options: { at: number }): number;
 	close(): void;
 };
+
+/** The window a fake lyric worker answers every search with, unless a test sets another. */
+const WINDOW = '{"total":0,"at":0,"hits":[]}';
 
 /** Hex of `bytes`. */
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -144,6 +154,8 @@ export class Harness {
 	 */
 	quota?: { at: 'directory' | 'file' | 'handle'; art: boolean };
 	quotaRefusals = 0;
+	/** The feed whose next commit finds the device full, once. */
+	commitFull?: string;
 	/** How many times the engine read a library's deletion gate. */
 	gateReads = 0;
 	/** How many times a library's downloads were summed, and asked whether it holds none. */
@@ -171,13 +183,30 @@ export class Harness {
 	discardAfterLyricSlice?: string;
 	/** The errors that reached the catalog worker's own global, as the page would take them. */
 	workerErrors: string[] = [];
-	/** The calls to `lyrics` and `lyricPlan` made after that close, and those on a freed file. */
+	/**
+	 * The calls to `lyrics`, `lyricPlan`, `lyricsByIds` and the lyric answers made after that close,
+	 * and those on a freed file.
+	 */
 	readsAfterClose = 0;
 	freedCalls = 0;
+	/** How many lyric plans the files made. */
+	plansMade = 0;
+	/** How many lyric plans were freed. */
+	plansFreed = 0;
 	/** How many bodies were sealed or opened: each is one call to the browser's AES. */
 	crypts = 0;
 	/** How many pages of lyrics were read from a file's sidecar. */
 	lyricPages = 0;
+	/** The window the fake lyric workers answer every search with. */
+	lyricWindow = WINDOW;
+	/** The track IDs of each read of lyrics by ID, in order. */
+	bodyReads: string[][] = [];
+	/** The calls to the catalog's `query` and its lyric answers, by name, in order. */
+	answerCalls: string[] = [];
+	/** What the next read of lyrics by ID does to the sync once it is in, before they are opened. */
+	inBodies?: 'close' | 'discard' | 'end' | 'idle';
+	/** The device's own writes waiting to be read, held until `releasePending`. */
+	#pendingHeld?: { promise: Promise<void>; release: () => void };
 	#sync: CatalogSync | undefined;
 	#removeEntry: FileSystemDirectoryHandle['removeEntry'] | undefined;
 
@@ -245,6 +274,7 @@ export class Harness {
 		this.onEstimate = undefined;
 		this.quota = undefined;
 		this.quotaRefusals = 0;
+		this.commitFull = undefined;
 		this.gateReads = 0;
 		this.summaryReads = 0;
 		this.idleReads = 0;
@@ -259,8 +289,15 @@ export class Harness {
 		this.closedInBuild = false;
 		this.readsAfterClose = 0;
 		this.freedCalls = 0;
+		this.plansMade = 0;
+		this.plansFreed = 0;
 		this.crypts = 0;
 		this.lyricPages = 0;
+		this.lyricWindow = WINDOW;
+		this.bodyReads = [];
+		this.answerCalls = [];
+		this.inBodies = undefined;
+		this.releasePending();
 		await forgetKeys();
 	}
 
@@ -291,7 +328,10 @@ export class Harness {
 			online: () => this.onlineNow,
 			waiting: () => this.waitingNow,
 			budget: () => this.budget,
-			pending: async (library) => this.log.get(library) ?? [],
+			pending: async (library) => {
+				await this.#pendingHeld?.promise;
+				return this.log.get(library) ?? [];
+			},
 			lyricWorker: () => this.#startLyrics(),
 			lyricModule: this.realLyrics?.module ?? '',
 			clock: this.clock
@@ -365,7 +405,7 @@ export class Harness {
 
 	/**
 	 * Holds `lyrics` for the library's tracks, by track ID, sealed under the account's key in its
-	 * sidecar as the engine stores them, with no download row.
+	 * sidecar as the engine stores them, each track's download row saying its extras are held.
 	 */
 	async holdLyrics(library: string, lyrics: Record<string, object>) {
 		const key = (await loadKey('1'))!;
@@ -374,17 +414,25 @@ export class Harness {
 			const sealed = await sealBody(key.key, new TextEncoder().encode(JSON.stringify(body)));
 			values.push(`(${Number(track)}, X'${hex(sealed)}')`);
 		}
-		this.sql(library, `INSERT INTO dl.lyrics (track_id, body) VALUES ${values.join(', ')}`);
+		const rows = Object.keys(lyrics).map((track) => `(${Number(track)}, 1, 'done', 0)`);
+		this.sql(
+			library,
+			`INSERT OR REPLACE INTO dl.downloads (track_id, wanted, state, extras_rev) VALUES ${rows.join(', ')};
+			INSERT INTO dl.lyrics (track_id, body) VALUES ${values.join(', ')}`
+		);
 	}
 
 	/**
 	 * The reads of lyrics and lyric plans, those after a close in a build and those on a freed file,
-	 * the uses of the browser's AES, and what real lyric workers said.
+	 * the lyric plans made and freed, the uses of the browser's AES, and what real lyric workers
+	 * said.
 	 */
 	lyricCounts() {
 		return {
 			readsAfterClose: this.readsAfterClose,
 			freedCalls: this.freedCalls,
+			plansMade: this.plansMade,
+			plansFreed: this.plansFreed,
 			crypts: this.crypts,
 			reads: this.lyricPages,
 			closedInBuild: this.closedInBuild,
@@ -410,6 +458,76 @@ export class Harness {
 	/** Has every fake lyric worker say it failed, as one that threw would. */
 	failLyricWorkers() {
 		for (const fake of this.lyricWorkers) fake.fail();
+	}
+
+	/** Has the fake lyric workers answer every search with `window`, the window's JSON. */
+	setLyricWindow(window: string) {
+		this.lyricWindow = window;
+	}
+
+	/**
+	 * The track IDs of each read of lyrics by ID and the calls to the catalog's `query` and lyric
+	 * answers since the last `clearLyricReads`, and the uses of the browser's AES since the reset.
+	 */
+	lyricReads() {
+		return { bodies: this.bodyReads, answers: this.answerCalls, crypts: this.crypts };
+	}
+
+	/** Forgets the reads that `lyricReads` gives. */
+	clearLyricReads() {
+		this.bodyReads = [];
+		this.answerCalls = [];
+	}
+
+	/**
+	 * Has the next read of lyrics by ID close the sync, let go of library 1's file as a swap does,
+	 * have the fake lyric workers fail, or pass the lyric indexes' idle time, once it is in and before
+	 * the bodies are opened.
+	 */
+	actInBodies(act: Harness['inBodies']) {
+		this.inBodies = act;
+	}
+
+	/** Does what `actInBodies` asked, once. */
+	bodiesRead() {
+		const act = this.inBodies;
+		this.inBodies = undefined;
+		if (act === 'close') void this.#sync!.close();
+		else if (act === 'discard') this.discardInBuild('1');
+		else if (act === 'end') this.failLyricWorkers();
+		// The first timer due fires before the advance first yields.
+		else if (act === 'idle') void this.clock.advance(LYRICS_IDLE_MS);
+	}
+
+	/**
+	 * Forgets `track` of `library`, held and no longer wanted, as the engine's deletion pass does,
+	 * which deletes its lyrics with it.
+	 */
+	forgetTrack(library: string, track: string) {
+		const catalog = this.#sync!.catalogs.get(library)!;
+		catalog.sql(
+			`INSERT OR REPLACE INTO dl.downloads (track_id, wanted, state, size, bytes, etag, unwanted_at) VALUES (${Number(track)}, 0, 'done', 36, 36, 'e', 0)`
+		);
+		catalog.forget([track]);
+	}
+
+	/**
+	 * Has the sync take back its writes to `library` and make the log's again, holding it part-way,
+	 * the file kept from readers as during an apply, until `releasePending`; resolves once it is.
+	 */
+	async holdRebase(library: string) {
+		let release = () => {};
+		const promise = new Promise<void>((resolve) => (release = resolve));
+		this.#pendingHeld = { promise, release };
+		void this.#sync!.rebase(library);
+		while (!this.#sync!.state()[library]?.applying)
+			await new Promise((resolve) => setTimeout(resolve));
+	}
+
+	/** Lets a rebase that `holdRebase` held go on. */
+	releasePending() {
+		this.#pendingHeld?.release();
+		this.#pendingHeld = undefined;
 	}
 
 	/** Has the next sync start lyric workers from a script that throws at its first message. */
@@ -871,6 +989,11 @@ export class Harness {
 	 */
 	failCreate(at?: 'directory' | 'file' | 'handle', art = false) {
 		this.quota = at && { at, art };
+	}
+
+	/** Has the next commit of `feed`'s staged changes find the device full, part-way, once. */
+	failCommit(feed: string) {
+		this.commitFull = feed;
 	}
 
 	/** How many times creating a file or its directory found the device full. */
@@ -1471,9 +1594,12 @@ export class Harness {
 		return [...(this.#sync?.catalogs.keys() ?? [])].sort();
 	}
 
-	/** The answer to a query of the library's file, as a person's page would ask it. */
-	async query(library: string, name: string, params: object, offline = false) {
-		return JSON.parse(await this.#sync!.query(library, name, params, offline));
+	/**
+	 * The answer to a query of the library's file, as a person's page would ask it: `offline`, or
+	 * `slow` for a server that is only slow.
+	 */
+	async query(library: string, name: string, params: object, offline = false, slow = false) {
+		return JSON.parse(await this.#sync!.query(library, name, params, offline, slow));
 	}
 
 	/** The `limit` each `commit` was given, in order. */
@@ -1725,6 +1851,10 @@ performance.now = () => now() - behind;
 // The harness records the catalog's long calls, and a test can time or slice them.
 const { commit, indexBegin, indexStep } = Catalog.prototype;
 Catalog.prototype.commit = function (feed, through, limit) {
+	if (harness.commitFull === feed) {
+		harness.commitFull = undefined;
+		throw new DOMException('the device is full', 'QuotaExceededError');
+	}
 	const seems = harness.beforeCommit(limit);
 	const started = now();
 	let done: boolean;
@@ -1974,9 +2104,6 @@ directory.removeEntry = async function (name, options) {
 	if (/^\d+$/.test(name)) await harness.removed();
 };
 
-/** The window a fake lyric worker answers every search with. */
-const WINDOW = '{"total":0,"at":0,"hits":[]}';
-
 /**
  * A lyric worker's fake, in the catalog worker's own thread: notes what it is given and whether it
  * was ended, and answers as the harness's `lyricMode` says, a task later as a worker would.
@@ -2024,7 +2151,7 @@ class FakeLyrics implements LyricPort {
 		else this.asks.push(message.ask);
 		const answer = () => {
 			if (this.terminated) return;
-			const result = message.type === 'search' ? WINDOW : undefined;
+			const result = message.type === 'search' ? this.#harness.lyricWindow : undefined;
 			this.#say({ type: 'done', id: message.id, result });
 			if (message.type === 'add' && this.#harness.closeAfterLyricSlice) {
 				this.#harness.closeAfterLyricSlice = false;
@@ -2076,11 +2203,12 @@ class FakeLyrics implements LyricPort {
 	}
 }
 
-// The harness counts the reads of lyrics and lyric plans, those on a freed file and those after a
-// close in a build, and every use of the browser's AES, which each sealed or opened body makes.
+// The harness counts the reads of lyrics, lyric plans and lyric answers, those on a freed file and
+// those after a close in a build, the lyric plans made and freed, notes the lyrics read by ID and the
+// answers made, and counts every use of the browser's AES, which each sealed or opened body makes.
 /** The files let go of. */
 const freed = new WeakSet<Catalog>();
-const { lyrics, lyricPlan } = Catalog.prototype;
+const { lyrics, lyricPlan, lyricsByIds, lyricAnswer, lyricUnsearched, query } = Catalog.prototype;
 /** Notes a read of `catalog`'s lyrics. */
 function lyricRead(catalog: Catalog) {
 	if (freed.has(catalog)) harness.freedCalls++;
@@ -2093,7 +2221,35 @@ Catalog.prototype.lyrics = function (after, n) {
 };
 Catalog.prototype.lyricPlan = function (user, library, name, params) {
 	lyricRead(this);
-	return lyricPlan.call(this, user, library, name, params);
+	const plan = lyricPlan.call(this, user, library, name, params);
+	harness.plansMade++;
+	return plan;
+};
+const freePlan = LyricPlan.prototype.free;
+LyricPlan.prototype.free = function () {
+	harness.plansFreed++;
+	freePlan.call(this);
+};
+Catalog.prototype.lyricsByIds = function (ids) {
+	lyricRead(this);
+	harness.bodyReads.push(ids);
+	const page = lyricsByIds.call(this, ids);
+	harness.bodiesRead();
+	return page;
+};
+Catalog.prototype.lyricAnswer = function (plan, window, tracks, texts) {
+	lyricRead(this);
+	harness.answerCalls.push('lyricAnswer');
+	return lyricAnswer.call(this, plan, window, tracks, texts);
+};
+Catalog.prototype.lyricUnsearched = function (plan, indexing) {
+	lyricRead(this);
+	harness.answerCalls.push('lyricUnsearched');
+	return lyricUnsearched.call(this, plan, indexing);
+};
+Catalog.prototype.query = function (user, library, name, params) {
+	harness.answerCalls.push('query');
+	return query.call(this, user, library, name, params);
 };
 const noteFree = Catalog.prototype.free;
 Catalog.prototype.free = function () {

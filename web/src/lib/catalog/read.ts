@@ -15,7 +15,7 @@
 import { ApiError, UNAVAILABLE_OFFLINE } from '$lib/api/root';
 import { connectivity } from '$lib/connectivity.svelte';
 import { catalog } from './client.svelte';
-import { onlyOnServer } from './server-only';
+import { lyricsSection } from './lyrics-section';
 
 /**
  * How long a server search may take before the device answers instead, where its search index
@@ -107,23 +107,6 @@ const SLOW = Symbol('slow');
 const LOST = Symbol('lost');
 /** How often a search waiting on a slow server looks whether the device is still online. */
 const LOST_POLL_MS = 250;
-/** A search's sections that name things, which a device finds as the server does: all but lyrics. */
-const NAMES = ['tracks', 'albums', 'artists', 'playlists', 'tags'];
-
-/**
- * `params` of the operation `name` asking for its name sections alone: a search's `types` without
- * lyrics, every name type where it gives none; undefined where it asks for none but lyrics, as a
- * lyrics section does.
- */
-function namesOnly(name: string, params: object) {
-	if (onlyOnServer(name, params)) return undefined;
-	if (name !== 'search') return params;
-	const types = ((params as { types?: string }).types?.split(',') ?? NAMES).filter(
-		(type) => type !== 'lyrics'
-	);
-	return types.length > 0 ? { ...params, types: types.join(',') } : undefined;
-}
-
 /**
  * Resolves with `LOST` once the device is no longer online, as the realtime connection finds a
  * server that has stopped answering; looks no more once `settled` settles.
@@ -150,9 +133,10 @@ export const unreachable = (error: unknown) =>
 /**
  * The answer to the API operation `name` of `library` with `params`, for a read the server
  * answers whenever it can be reached: the device answers when this one is offline, the server
- * fails, or the server is slow (`SLOW_MS`) and the device's search index is built, for the name
- * sections alone, which the device finds as the server does, and only if the library is on it. A
- * refusal by the server (a request it finds invalid) is never the device's to second-guess.
+ * fails, or the server is slow (`SLOW_MS`) and the device's search index is built, and only if the
+ * library is on it. Asked for a slow server, the device starts no lyric index and says what it did
+ * with lyrics; a lyrics section is left to the slow server. A refusal by the server (a request it
+ * finds invalid) is never the device's to second-guess.
  */
 export async function readSearch<T>(
 	name: string,
@@ -163,9 +147,8 @@ export async function readSearch<T>(
 	let failure: unknown;
 	// The server's answer, once the device answers in its place for being slow.
 	let late: Promise<T> | undefined;
-	// What the device is asked: while the server is only slow, the name sections alone, so that a
-	// device is asked for lyrics only where the server cannot be.
-	let asking = params;
+	// Whether the device answers for a server that is only slow, not one it found unreachable.
+	let onlySlow = false;
 	if (connectivity.state === 'online') {
 		const asked = server();
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -178,14 +161,13 @@ export async function readSearch<T>(
 			// Nothing on the device ready to hand off to: the server is all there is. A device
 			// without the index would build it first, holding up every tab's reads and keeping its
 			// memory, for a server that is only slow; one the server answers before is not waited for.
-			// Nor is a device asked for nothing but lyrics, which it searches only for a server that
-			// cannot be asked. A server that has stopped answering, which the device then is no longer
-			// online for, is the device's to answer for, as offline.
-			const names = namesOnly(name, params);
-			if (!catalog.indexed(library) || !names) {
+			// Nor is a device asked for a lyrics section, which has no names to answer with while it
+			// leaves the lyrics to the server. A server that has stopped answering, which the device
+			// then is no longer online for, is the device's to answer for, as offline.
+			if (!catalog.indexed(library) || lyricsSection(name, params)) {
 				const after = await Promise.race([asked, lost(asked)]);
 				if (after !== LOST) return after;
-			} else asking = names;
+			} else onlySlow = true;
 			late = asked;
 		} catch (error) {
 			if (!unreachable(error)) throw error;
@@ -208,8 +190,11 @@ export async function readSearch<T>(
 	}
 	try {
 		// Reached only with the server offline, failing or slow, so the device waits for an
-		// update under way, or answers from a copy that is not updating, as it does offline.
-		const device = catalog.query(library, name, asking, true).then((json) => JSON.parse(json) as T);
+		// update under way, or answers from a copy that is not updating, as it does offline. For a
+		// server that is only slow it says so, and starts no lyric index for it.
+		const device = catalog
+			.query(library, name, params, true, onlySlow)
+			.then((json) => JSON.parse(json) as T);
 		// Whichever answers first wins: the slow server may still beat a device that is busy.
 		return await (late ? Promise.any([device, late]) : device);
 	} catch (error) {

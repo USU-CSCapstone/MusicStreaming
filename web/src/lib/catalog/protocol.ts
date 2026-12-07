@@ -14,7 +14,7 @@ import type { Kind } from './kinds';
  * across versions, so two builds never open the pool together. Raised by one whenever an ask
  * or a message between tabs is added or changes shape.
  */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /**
  * What a tab's player is doing with a stream from the server: `waiting` for it to load or buffer,
@@ -206,8 +206,9 @@ export type Ask =
 export type Request =
 	/**
 	 * Answers the API operation `name` for the library from its file on the device; `offline`
-	 * waits for an apply under way rather than failing at once. `user` is who the asking tab is
-	 * signed in as; an owner started for someone else gives the catalog up instead of answering.
+	 * waits for an apply under way rather than failing at once, and `slow` says the server is only
+	 * slow, so a search starts no lyric index and moves no idle time. `user` is who the asking tab
+	 * is signed in as; an owner started for someone else gives the catalog up instead of answering.
 	 */
 	| {
 			type: 'query';
@@ -215,6 +216,7 @@ export type Request =
 			name: string;
 			params: object;
 			offline?: boolean;
+			slow?: boolean;
 			user?: string;
 	  }
 	/**

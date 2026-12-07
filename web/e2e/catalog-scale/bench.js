@@ -135,6 +135,7 @@ window.runBench = async () => {
 		{ phase: 'unpin' },
 		{ phase: 'extras' },
 		{ phase: 'lyricSlice' },
+		{ phase: 'lyricSearch' },
 		{ phase: 'art' },
 		{ phase: 'status' },
 		{ phase: 'lyrics' }

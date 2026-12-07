@@ -88,6 +88,36 @@ export async function readExtras(
 }
 
 /**
+ * The lyrics `catalog`'s sidecar holds for `ids` (decimal track IDs), opened with `key`: `tracks`
+ * and, one for one, `texts`, each the JSON text of the API's `Lyrics`. Tracks it holds none for,
+ * and any whose body does not open to JSON, are left out; nothing opened is thrown or kept.
+ */
+export async function lyricTexts(catalog: Catalog, key: CryptoKey, ids: string[]) {
+	const page = catalog.lyricsByIds(ids);
+	const [held, lengths, bodies] = [
+		page.tracks,
+		page.lengths,
+		page.bodies as Uint8Array<ArrayBuffer>
+	];
+	page.free();
+	let at = 0;
+	const opened = await Promise.all(
+		held.map(async (track, i) => {
+			const body = bodies.subarray(at, (at += lengths[i]));
+			try {
+				const text = decoder.decode(await openBody(key, body));
+				JSON.parse(text);
+				return { track, text };
+			} catch {
+				return undefined;
+			}
+		})
+	);
+	const found = opened.filter((each) => each !== undefined);
+	return { tracks: found.map(({ track }) => track), texts: found.map(({ text }) => text) };
+}
+
+/**
  * Up to `n` tracks' lyrics after `after` (a decimal ID, `'0'` to begin), opened with `key`, by
  * track, empty ones left out; a page shorter than `n` is the last.
  */

@@ -273,15 +273,16 @@ describe('readSearch', () => {
 		link.offline = true;
 		const { server, result } = search();
 		expect(await result).toEqual(ON_DEVICE);
-		expect(device.query).toHaveBeenCalledWith('1', 'search', { q: 'a' }, true);
+		expect(device.query).toHaveBeenCalledWith('1', 'search', { q: 'a' }, true, false);
 		expect(server).not.toHaveBeenCalled();
 	});
 
 	it.each([new TypeError('Failed to fetch'), new ApiError(502, undefined, 'bad gateway')])(
-		'a server that fails is answered by the device: %s',
+		'a server that fails is answered by the device, not as a slow one: %s',
 		async (failure) => {
 			const { result } = search(vi.fn().mockRejectedValue(failure));
 			expect(await result).toEqual(ON_DEVICE);
+			expect(device.query).toHaveBeenCalledWith('1', 'search', { q: 'a' }, true, false);
 		}
 	);
 
@@ -348,40 +349,20 @@ describe('readSearch', () => {
 			expect(await result).toEqual(ON_DEVICE);
 		});
 
-		it('asks the device for a search’s name sections alone, its lyrics left out of the types', async () => {
-			const { server } = hanging();
-			const result = readSearch('search', '1', { q: 'never', types: 'tracks,lyrics' }, server);
-			await vi.advanceTimersByTimeAsync(SLOW_MS);
-			expect(await result).toEqual(ON_DEVICE);
-			expect(device.query).toHaveBeenCalledWith(
-				'1',
-				'search',
-				{ q: 'never', types: 'tracks' },
-				true
-			);
-		});
-
-		it('asks the device for every name section of a search that gives no types', async () => {
-			const { server } = hanging();
-			const result = readSearch('search', '1', { q: 'never' }, server);
-			await vi.advanceTimersByTimeAsync(SLOW_MS);
-			expect(await result).toEqual(ON_DEVICE);
-			expect(device.query).toHaveBeenCalledWith(
-				'1',
-				'search',
-				{ q: 'never', types: 'tracks,albums,artists,playlists,tags' },
-				true
-			);
-		});
-
-		it('with a search for lyrics alone it keeps waiting for the server', async () => {
-			const { server, answer } = hanging();
-			const result = readSearch('search', '1', { q: 'never', types: 'lyrics' }, server);
-			await vi.advanceTimersByTimeAsync(SLOW_MS * 4);
-			answer(ON_SERVER);
-			expect(await result).toEqual(ON_SERVER);
-			expect(device.query).not.toHaveBeenCalled();
-		});
+		it.each([
+			{ q: 'never', types: 'tracks,lyrics' },
+			{ q: 'never' },
+			{ q: 'never', types: 'lyrics' }
+		])(
+			'asks the device the search’s own parameters, saying the server is slow: %o',
+			async (params) => {
+				const { server } = hanging();
+				const result = readSearch('search', '1', params, server);
+				await vi.advanceTimersByTimeAsync(SLOW_MS);
+				expect(await result).toEqual(ON_DEVICE);
+				expect(device.query).toHaveBeenCalledWith('1', 'search', params, true, true);
+			}
+		);
 
 		it('hands off on the index alone, though a read just asked found no owner in time', async () => {
 			has(false);
@@ -433,7 +414,7 @@ describe('readSearch', () => {
 			expect(device.query).not.toHaveBeenCalled();
 		});
 
-		it('with a lyrics section, which a device answers empty, it keeps waiting for the server, and the device answers once it is found unreachable', async () => {
+		it('with a lyrics section, which a device searches only among its downloads, it keeps waiting for the server, and the device answers once it is found unreachable', async () => {
 			const params = { section: 'lyrics', q: 'other side' };
 			const { server, answer } = hanging();
 			const result = readSearch('searchSection', '1', params, server);
@@ -449,6 +430,7 @@ describe('readSearch', () => {
 			link.offline = true;
 			await vi.advanceTimersByTimeAsync(SLOW_MS);
 			expect(await offline).toEqual(ON_DEVICE);
+			expect(device.query).toHaveBeenCalledWith('1', 'searchSection', params, true, false);
 		});
 
 		it('with the index not built, a server that stops answering is the device’s to answer once it is found unreachable', async () => {
@@ -461,7 +443,7 @@ describe('readSearch', () => {
 			link.offline = true;
 			await vi.advanceTimersByTimeAsync(SLOW_MS);
 			expect(await result).toEqual(ON_DEVICE);
-			expect(device.query).toHaveBeenCalledWith('1', 'search', { q: 'a' }, true);
+			expect(device.query).toHaveBeenCalledWith('1', 'search', { q: 'a' }, true, false);
 		});
 
 		it('with the index not built and the library not on the device, a server found unreachable is still waited for', async () => {

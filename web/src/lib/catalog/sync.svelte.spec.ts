@@ -236,6 +236,13 @@ async function answer(library: string, name: string, params: object) {
 	}
 }
 
+/**
+ * Has library `library`'s tracks hold no lyrics, so a device that downloaded none misses none and
+ * answers a search as the server does, saying nothing of lyrics it did not search.
+ */
+const noLyricsMissed = (library: string) =>
+	h.sql(library, "UPDATE tracks SET lyrics_kind = 'none'");
+
 /** The total of the device's catalog answer to the list query `name`. */
 const total = async (name: string) =>
 	((await h.query('1', name, { limit: 1 })) as { total: number }).total;
@@ -1837,6 +1844,7 @@ describe('catalog sync', () => {
 
 	it('device search equals the golden server results', async () => {
 		await started('1');
+		await noLyricsMissed('1');
 		// Recipes first, so a search recipe is what builds the index.
 		const searches = [
 			...recipeCases.filter((c) => c.params.recipe?.type === 'search'),
@@ -1862,8 +1870,9 @@ describe('catalog sync', () => {
 		expect(await h.indexed('1')).toBe(true);
 	});
 
-	it('a lyrics section, which a device answers empty, builds no index for it', async () => {
+	it('a lyrics section builds no names index for it', async () => {
 		await started('1');
+		await noLyricsMissed('1');
 		const [golden] = searchCases.filter(
 			(c) =>
 				c.query === 'searchSection' &&
@@ -1888,6 +1897,7 @@ describe('catalog sync', () => {
 
 	it('an index built a few documents at a time answers as the golden server does', async () => {
 		await started('1');
+		await noLyricsMissed('1');
 		await h.sliceIndexBy(1);
 		for (const golden of searchCases)
 			expect(await answer('1', golden.query, golden.params), JSON.stringify(golden.params)).toEqual(

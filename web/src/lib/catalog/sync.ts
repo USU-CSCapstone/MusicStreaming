@@ -18,11 +18,12 @@ import {
 import type { RealtimeServerMessage } from '$lib/api/types';
 import type { Call } from '$lib/sync/mutation';
 import { Engine, retryAfterMs } from '$lib/downloads/engine';
-import { heldLyrics, readExtras } from '$lib/downloads/extras';
+import { heldLyrics, lyricTexts, readExtras } from '$lib/downloads/extras';
 import { AudioFiles } from '$lib/downloads/files';
 import { loadKey } from '$lib/downloads/key';
 import { ALL, collect, told, type Kind } from './kinds';
-import { LyricWorker, type LyricAsk, type LyricPort, type LyricState } from './lyrics';
+import { LyricWorker, LyricsEnded, type LyricAsk, type LyricPort, type LyricState } from './lyrics';
+import { lyricsSection } from './lyrics-section';
 import {
 	STATUS_IDS,
 	type GonePin,
@@ -31,7 +32,6 @@ import {
 	type Progress
 } from './protocol';
 import { realClock, type Clock } from './router';
-import { onlyOnServer } from './server-only';
 import { slice } from './slice';
 
 /** The page size asked of both feeds: the API's largest. */
@@ -161,6 +161,8 @@ const ENGINE = 'engine';
 const LYRICS = (id: string) => `lyrics:${id}`;
 /** The lyrics read, opened and given to a lyric worker in one slice of its build. */
 const LYRICS_SLICE = 100;
+/** The window of a library with no lyric index: no match, as `lyricAnswer` takes it. */
+const NO_WINDOW = '{"total":0,"at":0,"hits":[]}';
 
 /** One entry of a feed: `rows` are the entity's rows, by table, for anything but a delete. */
 type Change = { position: number; op: string; kind: string; id: string; rows?: Rows };
@@ -272,12 +274,12 @@ type Lyrics = { state: LyricState; catalog: Catalog; worker?: LyricWorker };
 const INDEX_SPACING = 10;
 
 /**
- * Whether the query `name` reads the search index: a search, a section of one but lyrics, which a
- * device answers empty, or a recipe that starts from one.
+ * Whether the query `name` reads the search index: a search, a section of one but lyrics, which
+ * the lyric index answers, or a recipe that starts from one.
  */
 const usesIndex = (name: string, params: object) =>
 	name === 'search' ||
-	(name === 'searchSection' && !onlyOnServer(name, params)) ||
+	(name === 'searchSection' && !lyricsSection(name, params)) ||
 	(name === 'resolveRecipe' &&
 		(params as { recipe?: { type?: string } }).recipe?.type === 'search');
 
@@ -744,10 +746,12 @@ export class CatalogSync {
 	 * once where the file is part-way through an apply or no longer kept current (another schema
 	 * version), so the caller asks the server; offline, it waits for the apply and answers from
 	 * the copy. A search waits for the file's index to be built, and for the apply that comes
-	 * while it is. A file found damaged is deleted and downloaded again in the background, and
-	 * the error is still thrown.
+	 * while it is; one that searches lyrics is answered as [`#search`](#search) says, `slow` where
+	 * it is asked for a server that is only slow, and looked at again from the start whenever the
+	 * file or the lyric index changes while it waits. A file found damaged is deleted and downloaded
+	 * again in the background, and the error is still thrown.
 	 */
-	async query(library: string, name: string, params: object, offline = false) {
+	async query(library: string, name: string, params: object, offline = false, slow = false) {
 		for (;;) {
 			await this.#queue;
 			// Closing: the files are being let go of, and a build started now would end at once.
@@ -769,9 +773,10 @@ export class CatalogSync {
 					await building;
 					continue;
 				}
-				const answer = catalog.query(this.#user, library, name, JSON.stringify(params));
-				this.#wantLyrics(library, catalog, name, params);
-				return answer;
+				if (name !== 'search' && name !== 'searchSection')
+					return catalog.query(this.#user, library, name, JSON.stringify(params));
+				const answer = await this.#search(library, catalog, name, params, slow);
+				if (answer !== undefined) return answer;
 			} catch (error) {
 				if (damaged(error)) void this.#run(`lib:${library}`, () => this.#rebuild(library));
 				throw error;
@@ -916,48 +921,124 @@ export class CatalogSync {
 	/**
 	 * Step one of a search of `library`'s lyric index, as `LyricSearch.search` answers `ask`: the
 	 * window's JSON. Rejects where the index is not ready, or its worker ends before it answers.
-	 * Moves the index's idle time. The buffers of `ask`'s sets are handed over.
+	 * Moves the index's idle time, unless the search is `slow`, asked for a server that is only
+	 * slow. The buffers of `ask`'s sets are handed over.
 	 */
-	async matchLyrics(library: string, ask: LyricAsk): Promise<string> {
+	async matchLyrics(library: string, ask: LyricAsk, slow = false): Promise<string> {
 		const index = this.#lyrics.get(library);
 		if (index?.state !== 'ready') throw new Error('the lyrics of this library are not indexed');
-		return index.worker!.search(ask);
+		return index.worker!.search(ask, slow);
 	}
 
 	/**
-	 * Starts the build of `library`'s lyric index in the background, where `name` with `params`,
-	 * just answered from `catalog`, searches lyrics, the library has no index, and its sidecar
-	 * holds a lyric. A sync with no way to start a lyric worker builds none. What fails here is
-	 * reported, and the answer stands.
+	 * Answers the search or search section `name` with `params` from `catalog`, the library's file.
+	 * One that searches no lyrics is answered as any query is. One that does starts the library's
+	 * lyric index where it is wanted ([`#wantLyrics`](#wantLyrics)), and is answered as the index
+	 * stands: ready, in steps (the plan of what the search keeps, the index's window of matches,
+	 * the lyrics of the window's tracks opened, the answer from those); building, with the names
+	 * and `indexing`; failed, or with no key kept to open lyrics with, with the names and
+	 * `partial`; with none, with the names and `partial` where the search keeps a track whose
+	 * lyrics the device does not hold. One that is `slow`, asked for a server that is only slow,
+	 * starts nothing and moves no idle time: with the index ready it is answered in the same steps,
+	 * and otherwise with the names and `partial` where the search keeps a track with lyrics. After
+	 * each wait it reads the file only where the file is still the library's, no apply has begun or
+	 * committed, and the lyric index is the one it asked and still ready; otherwise it resolves
+	 * undefined, for the caller to look again. A search whose names index was let go of meanwhile,
+	 * as another library's search does, has it built again before the answer and keeps what it
+	 * has: started again from the top, two libraries' searches could each undo the other's without
+	 * end. The plan is of the file as it was made, so it answers only where the file is unchanged,
+	 * and is freed however the search ends. Nothing opened is kept past the answer.
 	 */
-	#wantLyrics(library: string, catalog: Catalog, name: string, params: object) {
-		if (
-			!this.#lyricWorker ||
-			this.#lyrics.has(library) ||
-			this.#noLyrics.has(library) ||
-			this.sidecars.get(library) !== 'ok' ||
-			(name !== 'search' && name !== 'searchSection')
-		)
-			return;
+	async #search(library: string, catalog: Catalog, name: string, params: object, slow: boolean) {
+		const [user, text] = [this.#user, JSON.stringify(params)];
+		const plan = catalog.lyricPlan(user, library, name, text);
 		try {
-			// One row read first: a plan works out the tracks a search keeps.
+			if (!plan.searches) return catalog.query(user, library, name, text);
+			const index = slow ? this.#lyrics.get(library) : this.#wantLyrics(library, catalog);
+			if (index?.state !== 'ready') {
+				if (slow) return catalog.lyricUnsearched(plan, false);
+				if (!index) return catalog.lyricAnswer(plan, NO_WINDOW, [], []);
+				return catalog.lyricUnsearched(plan, index.state === 'building');
+			}
+			const ask: LyricAsk = {
+				q: (params as { q?: string }).q ?? '',
+				exclude: plan.exclude,
+				include: plan.include,
+				phrase: plan.phrase,
+				after: plan.after,
+				limit: plan.limit
+			};
+			const commits = this.#commits.get(catalog);
+			/** Whether the file or the lyric index is no longer what the search began with. */
+			const changed = () =>
+				this.#gone(library, catalog) ||
+				this.#broken.has(catalog) ||
+				this.#applying.has(catalog) ||
+				this.#commits.get(catalog) !== commits ||
+				this.#lyrics.get(library) !== index ||
+				index.state !== 'ready';
+			let window: string;
+			let key: Awaited<ReturnType<typeof loadKey>>;
+			try {
+				[window, key] = await Promise.all([this.matchLyrics(library, ask, slow), loadKey(user)]);
+			} catch (error) {
+				if (error instanceof LyricsEnded) return undefined;
+				throw error;
+			}
+			await this.#queue;
+			if (changed()) return undefined;
+			let opened: Awaited<ReturnType<typeof lyricTexts>> | undefined;
+			if (key) {
+				const hits = (JSON.parse(window) as { hits: { track: string }[] }).hits;
+				opened = await lyricTexts(catalog, key.key, [...new Set(hits.map((hit) => hit.track))]);
+			}
+			// A lyrics section needs no names index. Nothing is waited for between the index found
+			// built and the answer.
+			for (;;) {
+				await this.#queue;
+				if (changed()) return undefined;
+				if (name !== 'search' || this.#index?.catalog === catalog) break;
+				await this.#ensureIndex(library, catalog);
+			}
+			if (!opened) return catalog.lyricUnsearched(plan, false);
+			return catalog.lyricAnswer(plan, window, opened.tracks, opened.texts);
+		} finally {
+			plan.free();
+		}
+	}
+
+	/**
+	 * `library`'s lyric index, after starting its build in the background where a search of
+	 * `catalog`, the library's file, wants one: the library has none, its sidecar is attached and
+	 * holds a lyric, and the sync can start a lyric worker. Undefined where it has none. What fails
+	 * here is reported, and the search is answered without an index.
+	 */
+	#wantLyrics(library: string, catalog: Catalog) {
+		const index = this.#lyrics.get(library);
+		if (
+			index ||
+			this.#noLyrics.has(library) ||
+			!this.#lyricWorker ||
+			this.sidecars.get(library) !== 'ok'
+		)
+			return index;
+		try {
+			// One row read, no body opened.
 			const held = catalog.lyrics('0', 1);
 			const any = held.tracks.length > 0;
 			held.free();
 			if (!any) {
 				this.#noLyrics.add(library);
-				return;
+				return undefined;
 			}
-			const plan = catalog.lyricPlan(this.#user, library, name, JSON.stringify(params));
-			const searches = plan.searches;
-			plan.free();
-			if (!searches) return;
 		} catch (error) {
 			this.#fail(error);
-			return;
+			return undefined;
 		}
-		this.#lyrics.set(library, { state: 'building', catalog });
+		const started: Lyrics = { state: 'building', catalog };
+		this.#lyrics.set(library, started);
 		void this.#run(LYRICS(library), () => this.#buildLyrics(library), true);
+		return started;
 	}
 
 	/**

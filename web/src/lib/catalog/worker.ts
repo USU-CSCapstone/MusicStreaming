@@ -129,7 +129,7 @@ onmessage = ({ data }: MessageEvent<ToWorker>) => {
 				post({ type: 'answer', id: data.id, result: '' });
 			} else if (data.type === 'query') {
 				const { id } = data;
-				sync.query(data.library, data.name, data.params, data.offline).then(
+				sync.query(data.library, data.name, data.params, data.offline, data.slow).then(
 					(result) => post({ type: 'answer', id, result }),
 					(error) => {
 						if (!pausing) post({ type: 'answer', id, error: describe(error).message });
