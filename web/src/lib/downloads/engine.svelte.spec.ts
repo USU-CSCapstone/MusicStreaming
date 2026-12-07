@@ -2413,9 +2413,12 @@ describe('what the engine asks of the network', () => {
 
 	it('asks for the key, extras, art and audio at low priority and kept out of the browser’s cache, and pulls the catalog as before', async () => {
 		await allDue();
+		const before = await counts();
 		await h.start();
+		await until(askedEach(before));
 		await until(all('done'));
 		await until(artHeld);
+		await h.idle();
 		for (const path of ENGINE) {
 			const asked = await h.api.asked(path);
 			expect(asked.length, path).toBeGreaterThan(0);
