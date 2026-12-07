@@ -93,15 +93,6 @@ export function owner(): string | null {
 }
 
 /**
- * Whether another account than `user` owns the device, which a page of `user` reloads for. No
- * owner, or storage that cannot be read, is no one else's.
- */
-export function ownedByAnother(user: string): boolean {
-	const now = owner();
-	return now !== null && now !== user;
-}
-
-/**
  * Whether a page may act for `user`, sending its log or logging it out, which the browser's cookie
  * would do as whoever signed in last: while the device is `user`'s, or no one's and this page has
  * never seen it `user`'s, as in a browser with no storage, or before the page's own claim.

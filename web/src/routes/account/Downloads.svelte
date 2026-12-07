@@ -6,9 +6,9 @@
 	import { onMount, untrack } from 'svelte';
 	import { getAlbum, getArtist, getPlaylist, getTrack } from '$lib/api/client';
 	import { catalog } from '$lib/catalog/client.svelte';
-	import type { PinKind, PinUsage } from '$lib/catalog/protocol';
+	import type { DownloadsSummary, PinKind, PinUsage } from '$lib/catalog/protocol';
 	import { deviceBudget } from '$lib/downloads/device-budget.svelte';
-	import { progress, summary, unpin, usage, type Summary } from '$lib/downloads/downloads.svelte';
+	import { progress, summary, unpin, usage } from '$lib/downloads/downloads.svelte';
 	import { limits, readEnv } from '$lib/downloads/limits';
 	import { plural } from '$lib/format';
 	import { RELOAD_MS } from '$lib/live.svelte';
@@ -22,7 +22,7 @@
 	const PINS_SHOWN = 50;
 
 	/** What the device holds of each library, as last read. */
-	let held = $state<Record<string, { pins: PinUsage[]; summary: Summary }>>({});
+	let held = $state<Record<string, { pins: PinUsage[]; summary: DownloadsSummary }>>({});
 	/** The most the browser allows this site to store, or null where it does not say. */
 	let quota = $state<number | null>(null);
 	/** What the platform limits, as sentences. */

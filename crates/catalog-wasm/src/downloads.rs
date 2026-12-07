@@ -37,15 +37,6 @@ fn pin_kind(name: &str) -> Result<Kind, JsError> {
 }
 
 impl Catalog {
-    /// Whether a sidecar is attached as `dl`.
-    fn downloads_attached(&self) -> rusqlite::Result<bool> {
-        self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM pragma_database_list WHERE name = 'dl')",
-            [],
-            |row| row.get(0),
-        )
-    }
-
     /// Sets the sidecar just attached up as `tune` sets `main` (its journal settings and
     /// `synchronous` are not inherited), and creates or checks its schema.
     fn ready_downloads(&self) -> rusqlite::Result<Migrated> {
@@ -163,7 +154,7 @@ impl Catalog {
     /// Detaches the sidecar, if one is attached, so its file can be deleted.
     #[wasm_bindgen(js_name = detachDownloads)]
     pub fn detach_downloads(&self) -> Result<(), JsError> {
-        if self.downloads_attached()? {
+        if downloads::sidecar_attached(&self.conn)? {
             self.conn.execute_batch("DETACH DATABASE dl")?;
         }
         Ok(())
@@ -245,8 +236,7 @@ impl Catalog {
     /// the marked sets, as [`downloads::scope_reconcile`] does, and answers how many remain.
     #[wasm_bindgen(js_name = scopeReconcile)]
     pub fn scope_reconcile(&self, limit: u32) -> Result<u32, JsError> {
-        let remaining = downloads::scope_reconcile(&self.conn, limit)?;
-        Ok(u32::try_from(remaining).unwrap_or(u32::MAX))
+        Ok(downloads::scope_reconcile(&self.conn, limit)?)
     }
 
     /// Keeps the pins on their entities as [`downloads::follow_pins`] does, marking one gone only

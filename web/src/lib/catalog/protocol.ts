@@ -45,6 +45,26 @@ export type DownloadStatus = {
 	unplayable: number;
 };
 
+/** A count of downloads and the bytes they hold. */
+export type DownloadCount = { items: number; bytes: number };
+
+/** A library's downloads in numbers, as the catalog's `summary` and the `downloadsSummary` ask give them. */
+export type DownloadsSummary = {
+	queued: DownloadCount;
+	downloading: DownloadCount;
+	done: DownloadCount;
+	failed: DownloadCount;
+	unplayable: DownloadCount;
+	/** The tracks in any state that are wanted. */
+	wanted: number;
+	/** The wanted tracks that are done. */
+	wantedDone: number;
+	/** The wanted tracks this browser cannot play, which never become done. */
+	wantedUnplayable: number;
+	/** The art held. */
+	art: DownloadCount;
+};
+
 /**
  * What the device holds for one pin: of the tracks it reaches that the device should hold, those
  * held whole or being fetched, and the bytes held of their files, a file paused part-way included.

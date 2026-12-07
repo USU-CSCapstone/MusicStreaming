@@ -933,13 +933,11 @@ class Player {
 			controlled: !!navigator.serviceWorker?.controller,
 			connectivity
 		});
-		if (where === 'local' && copy) {
+		if (where === 'absent') return this.#cannot(item);
+		if (where === 'local' && copy)
 			this.#playLocal({ ...loaded, load, item, ...copy, retried: false });
-			this.#loadWaveform(load, loaded);
-		} else if (where === 'stream') {
-			this.#stream(load, loaded, item);
-			this.#loadWaveform(load, loaded);
-		} else this.#cannot(item);
+		else this.#stream(load, loaded, item);
+		this.#loadWaveform(load, loaded);
 	}
 
 	/** Plays the device's copy `local`; a failure to play it goes to `#localFailed`. */

@@ -5,30 +5,10 @@
 
 import type { Lyrics, Waveform } from '$lib/api/types';
 import { catalog } from '$lib/catalog/client.svelte';
-import type { PinKind, PinUsage, Streaming } from '$lib/catalog/protocol';
+import type { DownloadsSummary, PinKind, PinUsage, Streaming } from '$lib/catalog/protocol';
 import { toast } from '$lib/toast.svelte';
 
 import { acted } from './states.svelte';
-
-/** A count of downloads and the bytes they hold. */
-type Count = { items: number; bytes: number };
-
-/** A library's downloads in numbers. */
-export type Summary = {
-	queued: Count;
-	downloading: Count;
-	done: Count;
-	failed: Count;
-	unplayable: Count;
-	/** The tracks in any state that are wanted. */
-	wanted: number;
-	/** The wanted tracks that are done. */
-	wantedDone: number;
-	/** The wanted tracks this browser cannot play, which never become done. */
-	wantedUnplayable: number;
-	/** The art held. */
-	art: Count;
-};
 
 /** What happened to a track's file that would not play. */
 export type Repair = 'repaired' | 'unplayable' | 'stale';
@@ -56,7 +36,7 @@ export const unpin = (kind: PinKind, library: string, id: string) =>
 
 /** `library`'s downloads in numbers. */
 export const summary = async (library: string) =>
-	JSON.parse(await catalog.download({ type: 'downloadsSummary', library })) as Summary;
+	JSON.parse(await catalog.download({ type: 'downloadsSummary', library })) as DownloadsSummary;
 
 /**
  * What the device holds for each of `library`'s pins. It reads every pin and the rows each reaches,
