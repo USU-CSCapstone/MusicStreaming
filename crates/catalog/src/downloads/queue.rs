@@ -31,14 +31,21 @@ const HELD: &str = "\
     UNION SELECT track_id FROM (SELECT track_id FROM dl.waveforms LIMIT ?1) \
     LIMIT ?1";
 
+/// Whether the row `d` holds a file the device can play: `done`, or queued again or failed while
+/// it still holds the whole file of a previous fetch, whose audio the server has since replaced
+/// ([`begin`] gives up its bytes before anything can cut the file short).
+pub(super) const PLAYABLE: &str = "(d.state = 'done' OR d.state IN ('queued', 'failed') \
+     AND d.bytes > 0 AND d.bytes = d.size AND d.etag IS NOT NULL)";
+
 /// What [`undecodable`] did about a file that would not decode.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Undecodable {
-    /// The first failure: the row is queued again, to fetch the file anew.
+    /// The first failure, or a file whose audio the server has replaced: the row is queued again,
+    /// to fetch the file anew.
     Repair,
     /// The file fetched anew failed the same way: the row is `unplayable`.
     Unplayable,
-    /// The row is no longer `done` with that ETag, and is untouched.
+    /// The row no longer holds the file of that ETag, and is untouched.
     Stale,
 }
 
@@ -138,10 +145,12 @@ pub fn began(conn: &Connection, track: i64, etag: &str, total: i64) -> rusqlite:
     Ok(())
 }
 
-/// Marks the row as being fetched.
+/// Marks the row as being fetched, holding no bytes: the fetch may cut short a file it held whole.
 pub fn begin(conn: &Connection, track: i64) -> rusqlite::Result<()> {
-    conn.prepare_cached("UPDATE dl.downloads SET state = 'downloading' WHERE track_id = ?1")?
-        .execute([track])?;
+    conn.prepare_cached(
+        "UPDATE dl.downloads SET state = 'downloading', bytes = 0 WHERE track_id = ?1",
+    )?
+    .execute([track])?;
     Ok(())
 }
 
@@ -176,7 +185,8 @@ pub fn fail(conn: &Connection, track: i64, error: &str, now: i64) -> rusqlite::R
     Ok(())
 }
 
-/// Records that the file of `etag` held for the row would not decode. The caller deletes the
+/// Records that the file of `etag` held for the row would not decode. A file whose audio the
+/// server has replaced is given up, the row already queued for the new one. The caller deletes the
 /// file whatever is answered.
 pub fn undecodable(conn: &Connection, track: i64, etag: &str) -> rusqlite::Result<Undecodable> {
     let tx = conn.unchecked_transaction()?;
@@ -192,31 +202,42 @@ pub fn undecodable(conn: &Connection, track: i64, etag: &str) -> rusqlite::Resul
              WHERE track_id = ?1 AND state = 'done' AND etag IS ?2 AND error = 'decode'",
         )?
         .execute(params![track, etag])?;
+    let replaced = tx
+        .prepare_cached(&format!(
+            "UPDATE dl.downloads AS d SET bytes = 0 \
+             WHERE track_id = ?1 AND state <> 'done' AND etag IS ?2 AND {PLAYABLE}"
+        ))?
+        .execute(params![track, etag])?;
     tx.commit()?;
-    Ok(match (first, again) {
-        (1, _) => Undecodable::Repair,
-        (_, 1) => Undecodable::Unplayable,
+    Ok(match (first, again, replaced) {
+        (1, _, _) | (_, _, 1) => Undecodable::Repair,
+        (_, 1, _) => Undecodable::Unplayable,
         _ => Undecodable::Stale,
     })
 }
 
-/// The ETag of the file the row holds whole, if the row is `done`.
-pub fn held(conn: &Connection, track: i64) -> rusqlite::Result<Option<String>> {
+/// The ETag of the file the row holds whole and playable: `done`, or queued again or failed with
+/// the whole file of a previous fetch still held. With `current`, only a `done` row's: a copy
+/// known to be behind the server's does not count.
+pub fn held(conn: &Connection, track: i64, current: bool) -> rusqlite::Result<Option<String>> {
     let etag = conn
-        .prepare_cached("SELECT etag FROM dl.downloads WHERE track_id = ?1 AND state = 'done'")?
-        .query_row([track], |row| row.get::<_, Option<String>>(0))
+        .prepare_cached(&format!(
+            "SELECT etag FROM dl.downloads d \
+             WHERE track_id = ?1 AND {PLAYABLE} AND (NOT ?2 OR state = 'done')"
+        ))?
+        .query_row(params![track, current], |row| row.get::<_, Option<String>>(0))
         .optional()?;
     Ok(etag.flatten())
 }
 
-/// Queues the row again, to fetch its file anew, if it is still `done` with the file of `etag`,
-/// and answers whether it did. Nothing else in the row changes.
+/// Queues the row again, to fetch its file anew, if [`held`] still answers it with the file of
+/// `etag`, and answers whether it did. Nothing else in the row changes.
 pub fn repair(conn: &Connection, track: i64, etag: &str) -> rusqlite::Result<bool> {
     let queued = conn
-        .prepare_cached(
-            "UPDATE dl.downloads SET state = 'queued', bytes = 0 \
-             WHERE track_id = ?1 AND state = 'done' AND etag IS ?2",
-        )?
+        .prepare_cached(&format!(
+            "UPDATE dl.downloads AS d SET state = 'queued', bytes = 0 \
+             WHERE track_id = ?1 AND etag IS ?2 AND {PLAYABLE}"
+        ))?
         .execute(params![track, etag])?;
     Ok(queued == 1)
 }
@@ -246,15 +267,15 @@ pub fn unwanted(conn: &Connection, n: u32, before: i64, now: i64) -> rusqlite::R
     .collect()
 }
 
-/// A row [`held`] answers for: its track and the ETag of its whole file.
+/// A `done` row: its track and the ETag of its whole file.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Done {
     pub track: i64,
     pub etag: String,
 }
 
-/// Up to `n` of the rows [`held`] answers for whose track is after `after`, by track, for the start
-/// repair to check against the files on disk.
+/// Up to `n` of the `done` rows whose track is after `after`, by track, for the start repair to
+/// check against the files on disk.
 pub fn done_after(conn: &Connection, after: i64, n: u32) -> rusqlite::Result<Vec<Done>> {
     // The index's predicate restated, so the planner may read the rows through it.
     conn.prepare_cached(

@@ -3712,7 +3712,7 @@ describe('download asks', () => {
 		}
 	};
 
-	it('says the ETag of a done row and nothing for the rows without a whole copy', async () => {
+	it('says the ETag of a done row, offline also of a whole one queued again or failed, and nothing for the rows without a whole copy', async () => {
 		await held();
 		await h.sql('1', "UPDATE dl.downloads SET state = 'queued' WHERE track_id = 1002");
 		await h.sql('1', "UPDATE dl.downloads SET state = 'downloading' WHERE track_id = 1003");
@@ -3725,16 +3725,26 @@ describe('download asks', () => {
 		expect(await h.local('1', '1001')).toEqual({ etag: 'e1001' });
 		for (const track of ['1002', '1003', '1004', '1005', '9999'])
 			expect(await h.local('1', track)).toBeNull();
+		await h.setOnline(false);
+		for (const track of ['1001', '1002', '1004'])
+			expect(await h.local('1', track)).toEqual({ etag: `e${track}` });
+		for (const track of ['1003', '1005', '9999']) expect(await h.local('1', track)).toBeNull();
 	});
 
-	it('repairs a done row of that ETag: queued again and its file removed, and a row moved on is stale and keeps its file', async () => {
+	it('repairs a held row of that ETag: queued again and its file removed, and a row moved on is stale and keeps its file', async () => {
 		await held();
 		expect(await h.repair('1', '1001', 'other', false)).toBe('stale');
 		expect(await h.hasAudio('1', '1001')).toBe(true);
 		expect((await h.downloadRows('1'))['1001']).toMatchObject({ state: 'done' });
-		await h.sql('1', "UPDATE dl.downloads SET state = 'failed' WHERE track_id = 1002");
+		// Failed once its fetch began, it holds no whole file.
+		await h.sql('1', "UPDATE dl.downloads SET state = 'failed', bytes = 0 WHERE track_id = 1002");
 		expect(await h.repair('1', '1002', 'e1002', false)).toBe('stale');
 		expect(await h.hasAudio('1', '1002')).toBe(true);
+		// Failed with its whole file still held, as one whose audio was replaced is.
+		await h.sql('1', "UPDATE dl.downloads SET state = 'failed' WHERE track_id = 1004");
+		expect(await h.repair('1', '1004', 'e1004', false)).toBe('repaired');
+		expect(await h.hasAudio('1', '1004')).toBe(false);
+		expect((await h.downloadRows('1'))['1004']).toEqual({ wanted: 1, state: 'queued', bytes: 0 });
 
 		expect(await h.repair('1', '1001', 'e1001', false)).toBe('repaired');
 		expect(await h.hasAudio('1', '1001')).toBe(false);

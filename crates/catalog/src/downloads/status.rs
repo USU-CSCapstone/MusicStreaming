@@ -6,6 +6,7 @@
 use rusqlite::Connection;
 
 use super::Kind;
+use super::queue::PLAYABLE;
 use crate::Json;
 
 #[cfg(test)]
@@ -22,7 +23,8 @@ pub struct Status {
     pub total: i64,
     /// Those of `total` the device should hold.
     pub wanted: i64,
-    /// Those of `wanted` held whole.
+    /// Those of `wanted` held whole and playable, a file whose audio the server has replaced
+    /// since included.
     pub done: i64,
     /// Those of `wanted` being fetched.
     pub active: i64,
@@ -96,7 +98,7 @@ fn statement(kind: Kind) -> String {
          counting AS (SELECT a.n, a.id FROM asked a WHERE {PINNED} OR {ANY_WANTED}), \
          counted AS (SELECT a.n AS n, count(*) AS total, \
              count(*) FILTER (WHERE d.wanted = 1) AS wanted, \
-             count(*) FILTER (WHERE d.wanted = 1 AND d.state = 'done') AS done, \
+             count(*) FILTER (WHERE d.wanted = 1 AND {PLAYABLE}) AS done, \
              count(*) FILTER (WHERE d.wanted = 1 AND d.state = 'downloading') AS active, \
              count(*) FILTER (WHERE d.wanted = 1 AND d.state = 'unplayable') AS unplayable \
              FROM {from} LEFT JOIN dl.downloads d ON d.track_id = t.id \

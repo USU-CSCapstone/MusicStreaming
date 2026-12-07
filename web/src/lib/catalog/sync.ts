@@ -678,9 +678,12 @@ export class CatalogSync {
 		return (await this.#sidecar(library)).usage();
 	}
 
-	/** The ETag of the whole file the device holds for `track` of `library`, or null. */
+	/**
+	 * The ETag of the whole file the device holds for `track` of `library`, or null: online, null
+	 * too where the server has replaced its audio since, so the player streams the new audio.
+	 */
 	async local(library: string, track: string) {
-		const etag = (await this.#sidecar(library)).held(track);
+		const etag = (await this.#sidecar(library)).held(track, this.#online());
 		return etag === undefined ? null : { etag };
 	}
 
@@ -703,7 +706,7 @@ export class CatalogSync {
 	 */
 	async repair(library: string, track: string, etag: string, decode: boolean) {
 		const catalog = await this.#sidecar(library);
-		if (catalog.held(track) !== etag) return 'stale';
+		if (catalog.held(track, false) !== etag) return 'stale';
 		await (await this.#files()).remove({ user: this.#user, library, track });
 		const answer = decode
 			? (catalog.undecodable(track, etag) as 'repaired' | 'unplayable' | 'stale')

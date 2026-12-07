@@ -297,12 +297,12 @@ impl Catalog {
     }
 
     /// The ETag of the file the track's row holds whole, as [`downloads::held`] reads it, or
-    /// nothing if the row is not `done`.
-    pub fn held(&self, track: &str) -> Result<Option<String>, JsError> {
-        Ok(downloads::held(&self.conn, number(track, "track")?)?)
+    /// nothing: with `current`, only a copy that is not behind counts.
+    pub fn held(&self, track: &str, current: bool) -> Result<Option<String>, JsError> {
+        Ok(downloads::held(&self.conn, number(track, "track")?, current)?)
     }
 
-    /// Queues the track's row again if it is still `done` with `etag`, as [`downloads::repair`]
+    /// Queues the track's row again if it still holds the file of `etag`, as [`downloads::repair`]
     /// does, and answers whether it did.
     pub fn repair(&self, track: &str, etag: &str) -> Result<bool, JsError> {
         Ok(downloads::repair(&self.conn, number(track, "track")?, etag)?)
@@ -310,7 +310,7 @@ impl Catalog {
 
     /// Records that the file of `etag` held for the track would not decode, as
     /// [`downloads::undecodable`] does, and answers `repaired` (queued again), `unplayable` or
-    /// `stale` (the row is no longer `done` with that ETag, and is untouched).
+    /// `stale` (the row no longer holds the file of that ETag, and is untouched).
     pub fn undecodable(&self, track: &str, etag: &str) -> Result<String, JsError> {
         let answer = match downloads::undecodable(&self.conn, number(track, "track")?, etag)? {
             Undecodable::Repair => "repaired",
