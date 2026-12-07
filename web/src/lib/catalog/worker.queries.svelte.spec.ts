@@ -1,23 +1,34 @@
 import { expect, it, vi } from 'vitest';
+import type { Realtime } from '$lib/realtime.svelte';
+import { claim } from '$lib/last-known';
+import { CatalogClient } from './client.svelte';
+import { FakeClock } from './fake-clock';
 import type { FromWorker, ToWorker } from './protocol';
 
 /**
  * A read of library 1 waits, as a search waits for its index build or an offline read for an apply,
- * until the pause cuts it short.
+ * until the pause cuts it short; one of library 3 is noted by its arguments and answered with
+ * `answer`.
  */
 const work = vi.hoisted(() => ({
 	cut: (() => {}) as (error: Error) => void,
-	downloads: [] as unknown[][]
+	downloads: [] as unknown[][],
+	asked: [] as unknown[][],
+	answer: ''
 }));
 vi.mock('$lib/catalog-wasm/jewelcase_catalog_wasm.js', () => ({ default: async () => {} }));
 vi.mock('./sync', () => ({
 	describe: (error: Error) => ({ message: String(error), quota: false }),
 	CatalogSync: class {
 		start = async () => [];
-		query = (library: string) =>
-			library === '1'
+		sweep = async () => {};
+		query = (...args: [string, ...unknown[]]) => {
+			const library = args[0];
+			if (library === '3') work.asked.push(args);
+			return library === '1'
 				? new Promise<string>((_, reject) => (work.cut = reject))
-				: Promise.resolve(`answer${library}`);
+				: Promise.resolve(library === '3' ? work.answer : `answer${library}`);
+		};
 		pin = async (...args: unknown[]) => void work.downloads.push(['pin', ...args]);
 		downloadsSummary = async (library: string) => `{"library":"${library}"}`;
 		local = async (...args: unknown[]) => (work.downloads.push(['local', ...args]), { etag: 'e' });
@@ -103,4 +114,60 @@ it('answers a download request with its sync’s answer in JSON, a pin’s entit
 		['local', '2', '4'],
 		['repair', '2', '4', 'e', true]
 	]);
+});
+
+it('takes a second tab’s slow search through its router and the owning tab to the sync as slow, and brings back what it did with lyrics', async () => {
+	const answer = {
+		query: 'never',
+		sections: [],
+		nearMisses: [],
+		libraryEmpty: false,
+		lyricCoverage: 'partial'
+	};
+	work.answer = JSON.stringify(answer);
+	// The owning tab's worker is this page's `worker.ts`, its messages to the page relayed back.
+	const owner = {
+		sent: [] as ToWorker[],
+		onmessage: null as ((event: MessageEvent<FromWorker>) => void) | null,
+		onerror: null,
+		postMessage(message: ToWorker) {
+			this.sent.push(message);
+			(window.onmessage as unknown as (e: { data: ToWorker }) => void)({ data: message });
+		},
+		terminate: () => {}
+	};
+	vi.spyOn(window, 'postMessage').mockImplementation(((message: FromWorker) =>
+		queueMicrotask(() =>
+			owner.onmessage?.({ data: message } as MessageEvent<FromWorker>)
+		)) as never);
+	await import('./worker');
+	localStorage.clear();
+	claim('7');
+	const name = `catalog-relay-${Math.random()}`;
+	const clock = new FakeClock();
+	const realtime = { on: () => () => {} } as unknown as Realtime;
+	const first = new CatalogClient(
+		() => owner as unknown as Worker,
+		name,
+		() => false,
+		clock
+	);
+	const second = new CatalogClient(
+		() => {
+			throw new Error('only the owning tab starts a worker');
+		},
+		name,
+		() => false,
+		clock
+	);
+	first.connect(realtime, '7');
+	await vi.waitFor(() => expect(owner.sent.map((m) => m.type)).toContain('start'));
+	second.connect(realtime, '7');
+
+	const params = { q: 'never', sectionLimit: 5 };
+	expect(JSON.parse(await second.query('3', 'search', params, true, true))).toEqual(answer);
+	expect(work.asked).toEqual([['3', 'search', params, true, true]]);
+	first.disconnect();
+	second.disconnect();
+	localStorage.clear();
 });

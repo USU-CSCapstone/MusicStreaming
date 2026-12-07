@@ -65,6 +65,8 @@ class FakeWorker {
 			 * null, as a failed start says.
 			 */
 			found?: string[] | null;
+			/** What it answers every query with, in place of its tab's name. */
+			answer?: string;
 		}
 	) {}
 
@@ -96,7 +98,7 @@ class FakeWorker {
 			this.say({
 				type: 'answer',
 				id: message.id,
-				result: JSON.stringify({ tab: this.tab })
+				result: this.flags.answer ?? JSON.stringify({ tab: this.tab })
 			});
 	}
 
@@ -154,6 +156,7 @@ function browser() {
 		fail: false,
 		libraries: HERE,
 		found: undefined as string[] | null | undefined,
+		answer: undefined as string | undefined,
 		beforeSignOut: undefined as (() => Promise<unknown>) | undefined
 	};
 	let hear: (message: RealtimeServerMessage) => void = () => {};
@@ -659,6 +662,54 @@ describe('CatalogClient', () => {
 			tab: 'first'
 		});
 		expect(first.workers[0].sent.filter((m) => m.type === 'query')).toHaveLength(2);
+		first.client.disconnect();
+		second.client.disconnect();
+	});
+
+	it('a second tab’s slow search reaches the owner’s worker as slow, and its lyric matches and what it did not search come back', async () => {
+		const b = browser();
+		const answer = {
+			query: 'never',
+			sections: [
+				{
+					type: 'lyrics',
+					total: 1,
+					items: [
+						{
+							type: 'lyric',
+							lyric: {
+								track: { id: '1001', title: 'Come Together' },
+								line: { startMs: 0, text: 'Never gonna give you up' },
+								before: [],
+								after: []
+							}
+						}
+					]
+				}
+			],
+			nearMisses: [],
+			libraryEmpty: false,
+			lyricCoverage: 'partial'
+		};
+		b.flags.answer = JSON.stringify(answer);
+		const first = b.tab('first');
+		const second = b.tab('second');
+		first.client.connect(b.realtime, '7');
+		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		second.client.connect(b.realtime, '7');
+
+		const params = { q: 'never', sectionLimit: 5 };
+		expect(JSON.parse(await second.client.query('1', 'search', params, true, true))).toEqual(
+			answer
+		);
+		expect(second.workers).toHaveLength(0);
+		expect(first.workers[0].sent.find((m) => m.type === 'query')).toMatchObject({
+			library: '1',
+			name: 'search',
+			params,
+			offline: true,
+			slow: true
+		});
 		first.client.disconnect();
 		second.client.disconnect();
 	});

@@ -282,14 +282,15 @@ export class CatalogClient {
 	 * the device, nobody answers or the browser has no Web Locks, and, unless this device is
 	 * `offline`, at once while the library's copy is being updated and after `DEVICE_MS` with no
 	 * answer, so the caller asks the server. An owner that did not answer is not asked again
-	 * until it says it is there.
+	 * until it says it is there. `slow` says the server is only slow, which a search's lyrics are
+	 * answered for as [`CatalogSync.query`](./sync.ts) says.
 	 */
-	async query(library: string, name: string, params: object = {}, offline = false) {
+	async query(library: string, name: string, params: object = {}, offline = false, slow = false) {
 		if (!available()) throw new Error('the catalog is not available');
 		const user = this.#user || undefined;
 		try {
 			return await this.#route().ask(
-				{ type: 'query', library, name, params, offline, user },
+				{ type: 'query', library, name, params, offline, slow, user },
 				offline ? undefined : DEVICE_MS
 			);
 		} catch (error) {
