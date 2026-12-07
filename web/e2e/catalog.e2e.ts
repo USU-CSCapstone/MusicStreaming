@@ -10,6 +10,7 @@ import {
 	createPlaylist,
 	downloaded,
 	expect,
+	fromDevice,
 	listsKept,
 	login,
 	putList,
@@ -123,7 +124,7 @@ test('two pages answer catalog queries with one database', async ({ page, contex
 
 	/** The titles of the tracks `page` gets from the catalog's owner. */
 	const titles = async (page: Page) =>
-		(await query<{ items: { title: string }[] }>(page, library, 'listTracks')).items.map(
+		(await fromDevice<{ items: { title: string }[] }>(page, library, 'listTracks')).items.map(
 			(t) => t.title
 		);
 	const fromFirst = await titles(page);
@@ -637,10 +638,14 @@ test.describe('the device belongs to one account', () => {
 		});
 		expect(res.status).toBe(401);
 
-		// The library's file went with the rest: signing in again downloads it anew.
+		// The library's file went with the rest: signing in again downloads it anew. How often is
+		// not counted: one change of the library that reaches the device after the download, as a
+		// restarted server's scan can make, is more than the tenth of a library this small that a
+		// device downloads the file again for.
+		const before = made.length;
 		await signIn(page, server.username, server.password);
 		await synced(page, library);
-		expect(made).toHaveLength(2);
+		expect(made.length).toBeGreaterThan(before);
 	});
 
 	/**

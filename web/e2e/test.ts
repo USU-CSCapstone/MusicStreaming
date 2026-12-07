@@ -104,6 +104,18 @@ export function ask(page: Page, request: object) {
 	);
 }
 
+/**
+ * `library`'s answer to the query `name`, from the catalog's owner. Asked as a reader that is
+ * offline asks: the owner waits for an apply under way and answers from the file, where it refuses
+ * a reader that is online, which asks the server instead.
+ */
+export const fromDevice = async <T>(
+	page: Page,
+	library: string,
+	name: string,
+	params: object = {}
+) => JSON.parse(await ask(page, { type: 'query', library, name, params, offline: true })) as T;
+
 /** Whether the catalog's owner says `library` is on the device. */
 export const onDevice = (page: Page, library: string) =>
 	page.evaluate(
