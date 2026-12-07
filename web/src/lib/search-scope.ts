@@ -18,6 +18,9 @@ export type Container = { within: string; kind: ContainerKind; name: string };
 export const FROM_PARAM = 'from';
 export const WITHIN_PARAM = 'within';
 
+/** What the search page's load depends on, which invalidating runs the search again. */
+export const SEARCH_DEPENDENCY = 'app:search';
+
 /** The pages of containers, by the kind each is. */
 const PAGES: Record<string, ContainerKind> = {
 	'/albums/[id]': 'album',

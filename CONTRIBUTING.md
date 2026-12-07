@@ -221,6 +221,12 @@ device" before you start.
 13. **A stream that breaks off part-way.** As in step 11 of the Safari group, with every download
     removed from the phone first: stop the server for ten seconds a minute into a long song.
     *Expect:* it goes on from the same place once the server is back.
+14. **A line of a lyric, found with no network.** Download an album whose songs have lyrics, and
+    leave out another album whose songs have lyrics too. Turn on Airplane Mode, open the app, and
+    search a line of a downloaded song's lyrics. *Expect:* the song shows with that line and the
+    lines around it within a few seconds, with no further typing, and playing it plays the
+    downloaded copy; the Lyrics section says that some lyrics were not searched on this device.
+    Write down how long the first search took.
 
 #### On a plain-HTTP address
 

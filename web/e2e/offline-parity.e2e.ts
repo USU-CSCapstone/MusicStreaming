@@ -2,21 +2,24 @@ import type { Page } from '@playwright/test';
 import { createPlaylist, downloaded, expect, go, onDevice, test } from './test';
 
 // The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
-// album downloaded first is what plays), done with Work offline on and the server stopped, then once online again:
+// album downloaded first is what plays, and its lyrics are what a lyric search finds), done with Work offline on and the server stopped, then once online again:
 // the server holds each thing that was done, and nothing was refused on the way. The details of each feature are in its own spec
 // (`queue-offline`, `playlists-offline`, `searches-offline`, `set-aside`); this is the whole.
 
 /**
  * Types `query` in the search box, which opens its results, waits for the result titled `result`,
- * then submits it, which keeps it, and empties the box.
+ * runs `shown` on the results if given, then submits the search, which keeps it, and empties the
+ * box.
  */
-async function search(page: Page, query: string, result: string) {
+async function search(page: Page, query: string, result: string, shown?: () => Promise<void>) {
 	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
 	await box.fill('');
 	await box.pressSequentially(query);
 	await expect(page).toHaveURL(new RegExp(`/search\\?q=${query}$`));
 	// Results come from the device when offline, which builds its index for the first search.
 	await expect(page.locator('main').getByText(result).first()).toBeVisible({ timeout: 15_000 });
+	// What else the results are to show is looked at here, before the box is emptied.
+	await shown?.();
 	await box.press('Enter');
 	await box.fill('');
 }
@@ -156,6 +159,13 @@ test('everything offline.md says works offline works with Work offline on and th
 		page.getByRole('region', { name: 'Recent searches' }).locator('.query').first()
 	).toHaveText('remix');
 
+	// A line of a downloaded song's lyrics finds it, with the lines around it, the device making
+	// its lyrics ready for the first search of them; nothing was left out, so nothing says so.
+	await search(page, 'second', 'Second line of the song', async () => {
+		await expect(main.getByText('First line of the song')).toBeVisible();
+		await expect(main.getByText(/lyrics were not searched on this device/i)).toHaveCount(0);
+	});
+
 	// A queue: the one playing is adjusted, then replaced by another start, which keeps it as it
 	// is online and shows it in Kept at once; the new one is shuffled and unshuffled; and the kept
 	// queue the device read online is restored with no connection. (Restoring the queue replaced
@@ -268,7 +278,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect
 		.poll(async () => (await flagged('hidden-tracks'))!.map((t) => t.id), { timeout: 30_000 })
 		.toEqual([tracks['Signal Remix']]);
-	await expect.poll(searchesOnServer, { timeout: 30_000 }).toEqual(['remix', 'signal']);
+	await expect.poll(searchesOnServer, { timeout: 30_000 }).toEqual(['second', 'remix', 'signal']);
 	// The restored queue is the active one, and the one it replaced, adjusted, is kept.
 	await expect.poll(active, { timeout: 60_000 }).toBe(signal);
 	await expect

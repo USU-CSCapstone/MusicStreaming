@@ -208,17 +208,23 @@ test('searching offline finds a synced track', async ({ device }) => {
 	expect(failed.slice(searches).filter((path) => path.endsWith('/search'))).toEqual([]);
 });
 
-test('the Lyrics tab offline finds none, with the search still there', async ({ device }) => {
+test('the Lyrics tab of a device holding no lyrics finds none, says so, and keeps the search', async ({
+	device
+}) => {
 	const { page, context, server } = device;
 	const failed = failures(context);
 	await visit(page, server.ids.library);
 	await server.halt();
 	await context.setOffline(true);
 	await workersAreCutOff(page, failed);
-	// Only the server searches lyrics: the device answers the tab with none, not an error.
+	// The device searches the lyrics it holds, which are none: it answers the tab with no match and
+	// says the library's lyrics were not searched, not an error.
 	await go(page, '/search?q=second%20line&type=lyrics');
 	await expect(
 		page.getByRole('main').getByRole('heading', { name: 'No lyrics match “second line”' })
+	).toBeVisible();
+	await expect(
+		page.getByRole('main').getByText(/lyrics were not searched on this device/i)
 	).toBeVisible();
 	await expect(page.getByRole('searchbox', { name: 'Search the library' }).first()).toHaveValue(
 		'second line'

@@ -2,8 +2,9 @@
 	import { marks } from '$lib/marks.svelte';
 	import { onMount } from 'svelte';
 	import type { NavigationTarget } from '@sveltejs/kit';
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { navigating } from '$app/state';
 	import { view } from '$lib/adding.svelte';
 	import { searchSection } from '$lib/api/client';
 	import type { LyricMatch, PlayContext, SearchSectionType } from '$lib/api/types';
@@ -17,12 +18,12 @@
 	import SearchTabs from '$lib/components/SearchTabs.svelte';
 	import TopResult from '$lib/components/TopResult.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
-	import { DEPENDS } from '$lib/live.svelte';
+	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
 	import { tagTypePlural } from '$lib/tags';
 	import type { Selected } from '$lib/recent';
 	import { searchRecipe, type PlayFrom } from '$lib/queue';
-	import { HELD, scopeParams } from '$lib/search-scope';
+	import { HELD, SEARCH_DEPENDENCY, scopeParams } from '$lib/search-scope';
 	import { tabHref, tabLabel, type Tab } from '$lib/search-tabs';
 	import { currentSort, showSorted } from '$lib/sort-url';
 	import { FIELDS, serverSort } from '$lib/sorting';
@@ -61,6 +62,33 @@
 		);
 	});
 	const searched = $derived(Boolean(data.results || data.section));
+
+	/** What a device's answer says of the lyrics it did not search, each in its own words. */
+	const NOTICES = {
+		partial: 'Some lyrics were not searched on this device.',
+		indexing: 'Lyrics are being made ready to search.'
+	};
+	// A tab's answer is its first page's. Only a device's answer says it.
+	const coverage = $derived(data.results?.lyricCoverage ?? data.section?.first.lyricCoverage);
+	const lyricNotice = $derived(coverage ? NOTICES[coverage] : null);
+	// The Lyrics tab does not say nothing matched while the lyrics are not yet searched.
+	const tabIndexing = $derived(data.tab?.type === 'lyrics' && coverage === 'indexing');
+	// While lyrics are being made ready, the search is asked again once a build ends (and a download
+	// pass, which announces the same), so its matches show with no keystroke. Asking again while a
+	// navigation is pending would take the navigation over and drop the newer query or click, so
+	// it asks nothing then: the pending load reads `since` before it searches, and finds any build
+	// that ended meanwhile itself.
+	$effect(() => {
+		if (coverage !== 'indexing') return;
+		return reloadOnChange(
+			data.lib,
+			['downloads'],
+			async () => {
+				if (!navigating.to) await invalidate(SEARCH_DEPENDENCY);
+			},
+			data.since
+		);
+	});
 	// The container the search was started from, which every link keeps, and the one it keeps
 	// to, which what it plays keeps to as well (`requirements/search.md` §5).
 	const scope = $derived(scopeParams(data.container?.within ?? null, data.within));
@@ -231,7 +259,9 @@
 {:else if sections.length === 0}
 	<!-- "No music yet" and "nothing matches" call for different responses (`requirements/search.md` §8). -->
 	<div class="state">
-		{#if libraryEmpty}
+		{#if tabIndexing}
+			<p class="muted">{lyricNotice}</p>
+		{:else if libraryEmpty}
 			<h2>You have no music yet</h2>
 			<p class="muted">Songs appear here once the library has been scanned.</p>
 		{:else}
@@ -248,6 +278,7 @@
 			{:else}
 				<p class="muted">Check the spelling, or try fewer words.</p>
 			{/if}
+			{#if lyricNotice}<p class="muted">{lyricNotice}</p>{/if}
 		{/if}
 	</div>
 {:else}
@@ -280,6 +311,7 @@
 					{#if section.type !== 'tracks' && section.type !== 'lyrics'}<ViewToggle />{/if}
 				</div>
 			</header>
+			{#if section.type === 'lyrics' && lyricNotice}<p class="muted">{lyricNotice}</p>{/if}
 			{#if section.type === 'tracks'}
 				<TrackList
 					tracks={marks.unhidden(data.lib, songs)}
@@ -305,6 +337,13 @@
 			{/if}
 		</section>
 	{/each}
+	<!-- With no lyric matches, All has no Lyrics section to say what was not searched in. -->
+	{#if lyricNotice && !data.tab && !sections.some((s) => s.type === 'lyrics')}
+		<section>
+			<header><h2>Lyrics</h2></header>
+			<p class="muted">{lyricNotice}</p>
+		</section>
+	{/if}
 {/if}
 
 <style>
