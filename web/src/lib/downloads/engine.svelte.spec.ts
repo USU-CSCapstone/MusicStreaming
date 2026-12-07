@@ -2351,7 +2351,7 @@ describe('what the engine asks of the network', () => {
 		await until(artHeld);
 	});
 
-	it('asks for the key, extras, art and audio at low priority, and pulls the catalog as before', async () => {
+	it('asks for the key, extras, art and audio at low priority and kept out of the browser’s cache, and pulls the catalog as before', async () => {
 		await allDue();
 		await h.start();
 		await until(all('done'));
@@ -2360,9 +2360,11 @@ describe('what the engine asks of the network', () => {
 			const asked = await h.api.asked(path);
 			expect(asked.length, path).toBeGreaterThan(0);
 			expect(await h.api.askedLow(path)).toEqual(asked);
+			expect(await h.api.askedUnkept(path)).toEqual(asked);
 		}
 		expect(await h.api.asked('changes')).not.toEqual([]);
 		expect(await h.api.askedLow('changes')).toEqual([]);
+		expect(await h.api.askedUnkept('changes')).toEqual([]);
 	});
 
 	describe('while a player waits on a stream', () => {

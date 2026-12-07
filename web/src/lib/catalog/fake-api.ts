@@ -92,6 +92,8 @@ export class FakeApi {
 	#unreachable: string | undefined;
 	/** The paths asked at `priority: 'low'`, in order. */
 	#low: string[] = [];
+	/** The paths asked with `cache: 'no-store'`, in order. */
+	#unkept: string[] = [];
 
 	/** Serves the database `bytes`, gzipped, as every library's snapshot. */
 	async setSnapshot(bytes: Uint8Array) {
@@ -309,6 +311,11 @@ export class FakeApi {
 		return this.#low.filter((path) => path.includes(match));
 	}
 
+	/** The paths asked with `cache: 'no-store'` that contain `match`. */
+	askedUnkept(match: string) {
+		return this.#unkept.filter((path) => path.includes(match));
+	}
+
 	/** Answers a request as the API would; the signature is `fetch`'s. */
 	fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
 		const url = new URL(String(input), 'http://localhost');
@@ -319,6 +326,7 @@ export class FakeApi {
 		}
 		this.requests.push(path);
 		if (init?.priority === 'low') this.#low.push(path);
+		if (init?.cache === 'no-store') this.#unkept.push(path);
 		if (this.#unreachable !== undefined && path.includes(this.#unreachable))
 			throw new TypeError('Failed to fetch');
 		const failure = this.#failures.find(
