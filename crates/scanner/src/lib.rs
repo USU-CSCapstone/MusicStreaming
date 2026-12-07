@@ -12,6 +12,7 @@
 //! them for every library on one set of threads, and `worker` runs each background thread until
 //! its owner drops it.
 //! `confine` refuses paths through symlinks, which are never followed.
+//! `audio_key` keys a file by its audio alone, so a retag or a move keeps its track.
 //! [`TagSet`] and [`AudioProperties`] are what `tags` reads from every file,
 //! and `lrc` turns synced lyrics into timed lines.
 
@@ -20,6 +21,7 @@ compile_error!("the scanner turns parser panics into problems and needs unwindin
 
 mod analysis;
 mod audio;
+mod audio_key;
 mod clock;
 mod confine;
 mod discover;
@@ -47,6 +49,7 @@ mod worker;
 
 pub use analysis::{ANALYZER_VERSION, AnalysisResult, Analyzer};
 pub use audio::AudioProperties;
+pub use audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
 pub use clock::now_ms;
 pub use confine::without_links;
 pub use image::{ImageInfo, describe as describe_image};

@@ -45,7 +45,7 @@ Matching a library to external services, and merging results across plugins, is 
 |---|---|
 | MPEG, ADTS | from the first frame sync within a bounded window after any ID3v2 tags, to the start of ID3v1, APE or Lyrics3 at the tail |
 | FLAC | the frames after the metadata blocks |
-| MP4 | the `mdat` payload |
+| MP4 | the `mdat` payload; a fragmented file (one with `moof`, `sidx` or more than one `mdat`) has no key |
 | WAV, AIFF | the `data` chunk, `SSND` |
 | Ogg | from the first page after the header packets end (3 for Vorbis, 2 for Opus) to the end of the file |
 
