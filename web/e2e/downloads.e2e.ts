@@ -531,6 +531,8 @@ test('a song added to a downloaded playlist is downloaded, and one removed is fr
 	const patched = server.requests(patch);
 	const release = server.hold(patch);
 	await go(page, `/playlists/${mix}`);
+	// The album's page has a row of the same name until the playlist's is shown, where a click plays.
+	await expect(page.getByRole('heading', { name: 'Kept Mix' })).toBeVisible();
 	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 	await page
 		.getByRole('toolbar', { name: 'Selected songs' })
