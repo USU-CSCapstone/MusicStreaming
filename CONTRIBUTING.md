@@ -328,10 +328,11 @@ cargo test --release -p jewelcase-server write_device_scale_files -- --ignored -
 cd web && pnpm wasm && pnpm exec playwright test catalog-scale
 ```
 
-`SCALE_PHASES` runs only the phases it names (`import`, `query`, `index`, `recipe`, `catchUp`,
-`downloads`, `repair`, `unpin`, `extras`, `art`, `status`), such as `SCALE_PHASES=import,downloads`; every
-phase after `import` reads the file it imports, and `status`, the last, leaves it reshaped to
-ordinary albums and artists. `-g "a quarter"` runs only the throttled browser.
+`SCALE_PHASES` runs only the phases it names (`import`, `query`, `index`, `coverage`, `recipe`,
+`catchUp`, `downloads`, `repair`, `unpin`, `extras`, `lyricSlice`, `lyricSearch`, `art`, `status`,
+`lyrics`), such as `SCALE_PHASES=import,downloads`; every phase after `import` reads the file it
+imports, but for `lyricSlice` and `lyrics`, the last, which make their own, and `status` leaves the
+file reshaped to ordinary albums and artists. `-g "a quarter"` runs only the throttled browser.
 
 The same files feed two native benchmarks of the shared queries' costs. One covers tag-filtered
 pages, counted totals, leading pages and recipes from a large tag; the other the downloads'
