@@ -43,7 +43,7 @@ Matching a library to external services, and merging results across plugins, is 
 
 | Container | Region |
 |---|---|
-| MPEG, ADTS | from the first frame sync within a bounded window after any ID3v2 tags, to the start of ID3v1, APE or Lyrics3 at the tail |
+| MPEG, ADTS | from the first frame sync within a bounded window after any ID3v2 tags, to the start of ID3v1, APE, Lyrics3 or an appended ID3v2 tag at the tail |
 | FLAC | the frames after the metadata blocks |
 | MP4 | the `mdat` payload; a fragmented file (one with `moof`, `sidx` or more than one `mdat`) has no key |
 | WAV, AIFF | the `data` chunk, `SSND` |
@@ -51,7 +51,7 @@ Matching a library to external services, and merging results across plugins, is 
 
 - Ogg: the length counts whole pages; the sample is page payloads only, from the first page at or after the sample offset whose CRC checks, so renumbered pages change nothing (retagging rewrites page headers). For Opus the hash also takes the identification header packet (`OpusHead`): it holds the output gain a decoder applies, so a gain rewrite changes what is heard and must change the key.
 - All arithmetic on sizes read from a file is checked. A file whose region cannot be located has no key (`None`): it is bound by path as today and never matched by content.
-- A read costs at most the sample plus 32 KiB plus fixed-size header reads.
+- A read costs at most the sample, plus a 32 KiB window in which the first MPEG or ADTS frame, or the first whole Ogg page after the sample's offset, is looked for, plus header reads (chunk, atom, block, page and tail tag headers), which stop at 32 KiB: a walk that would read more gives no key.
 
 **Candidates and "gone".** For a file's key the store returns every track of the same library holding that key (`Store::with_key`), each with its root, path, size, mtime, missing mark and tie-break tags. The scanner, which owns file access, calls a candidate **gone** when:
 

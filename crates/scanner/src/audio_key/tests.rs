@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use lofty::config::WriteOptions;
+use lofty::prelude::*;
+use lofty::tag::{Tag, TagType};
+
 use super::*;
 use crate::testing::{encode, noise, retag, strip_tags, write_sine_wav};
 
@@ -10,17 +14,31 @@ use crate::testing::{encode, noise, retag, strip_tags, write_sine_wav};
 /// sample, so the sample is taken from the middle.
 const SECONDS: f32 = 5.0;
 
-/// Each format keyed so far, as a fixture name and the ffmpeg arguments that encode it. AAC is
+/// Each format keyed, as a fixture name and the ffmpeg arguments that encode it. AAC in MP4 is
 /// there twice: as ffmpeg writes it, with `moov` after `mdat`, and with `moov` first, where a
-/// retag that grows `moov` moves `mdat`.
-const FORMATS: [(&str, &[&str]); 6] = [
+/// retag that grows `moov` moves `mdat`. The lossy formats are encoded at a bitrate or quality
+/// that makes their region longer than the sample.
+const FORMATS: [(&str, &[&str]); 10] = [
     ("flac.flac", &["-c:a", "flac"]),
     ("alac.m4a", &["-c:a", "alac"]),
     ("aac.m4a", &["-c:a", "aac", "-b:a", "256k"]),
     ("aac-moov-first.m4a", &["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]),
     ("wav.wav", &["-c:a", "pcm_s16le"]),
     ("aiff.aiff", &["-c:a", "pcm_s16be"]),
+    ("mp3.mp3", MP3),
+    ("adts.aac", &["-c:a", "aac", "-b:a", "256k", "-f", "adts"]),
+    ("vorbis.ogg", VORBIS),
+    ("opus.opus", OPUS),
 ];
+
+/// The ffmpeg arguments of an MP3 fixture.
+const MP3: &[&str] = &["-c:a", "libmp3lame", "-b:a", "192k"];
+
+/// The ffmpeg arguments of an Ogg Vorbis fixture.
+const VORBIS: &[&str] = &["-c:a", "libvorbis", "-q:a", "10"];
+
+/// The ffmpeg arguments of an Ogg Opus fixture.
+const OPUS: &[&str] = &["-c:a", "libopus", "-b:a", "256k"];
 
 /// A sine at `hz` encoded into `dir` as `name` with ffmpeg's `args`.
 fn encoded(dir: &Path, name: &str, args: &[&str], hz: f32) -> PathBuf {
@@ -58,6 +76,28 @@ fn sampled(audio: &[u8]) -> AudioKey {
     let skip = audio.len().saturating_sub(64 * 1024) / 2;
     let sample = &audio[skip..audio.len().min(skip + 64 * 1024)];
     expected(SAMPLED_RECIPE, audio.len(), sample)
+}
+
+/// The key of an Ogg region `len` bytes long whose page payloads are `payload`, by `recipe`,
+/// with the Opus identification header `opus_head` when there is one.
+fn ogg_key(recipe: &[u8], len: usize, opus_head: Option<&[u8]>, payload: &[u8]) -> AudioKey {
+    let mut hasher = Sha256::new();
+    hasher.update(recipe);
+    hasher.update(u64::try_from(len).unwrap().to_le_bytes());
+    if let Some(head) = opus_head {
+        hasher.update(u64::try_from(head.len()).unwrap().to_le_bytes());
+        hasher.update(head);
+    }
+    hasher.update(payload);
+    AudioKey::from_bytes(hasher.finalize()[..16].try_into().unwrap())
+}
+
+/// The sequence number of the first audio page of the Ogg file at `path`.
+fn first_audio_page_number(path: &Path) -> u32 {
+    let Basis::OggPages { region, .. } = basis(path) else { panic!("{} is Ogg", path.display()) };
+    let at = usize::try_from(region.start).unwrap();
+    let bytes = fs::read(path).unwrap();
+    u32::from_le_bytes(bytes[at + 18..at + 22].try_into().unwrap())
 }
 
 /// A retag, named for messages.
@@ -185,6 +225,87 @@ fn a_long_region_is_sampled_from_its_middle() {
 }
 
 #[test]
+fn tail_tags_are_skipped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = encoded(tmp.path(), "mp3.mp3", MP3, 440.0);
+    let bare = fs::read(&path).unwrap();
+    let want = key(&path);
+
+    let id3v1 = [&b"TAG"[..], &[b' '; 125]].concat();
+    let enhanced = [&b"TAG+"[..], &[b' '; 223]].concat();
+    let lyrics3v1 = [&b"LYRICSBEGIN"[..], b"some words", b"LYRICSEND"].concat();
+    let fields = [&b"LYRICSBEGIN"[..], b"IND0000210", b"LYR00005words"].concat();
+    let lyrics3v2 = [&fields[..], format!("{:06}", fields.len()).as_bytes(), b"LYRICS200"].concat();
+    let appended_id3v2 =
+        [&b"ID3"[..], &[4, 0, 0x10, 0, 0, 0, 12], &[0; 12], b"3DI", &[4, 0, 0x10, 0, 0, 0, 12]]
+            .concat();
+    let (ape, ape_without_header) = (ape(true), ape(false));
+    let cases: [(&str, Vec<&[u8]>); 10] = [
+        ("ID3v1", vec![&id3v1]),
+        ("ID3v1 with TAG+", vec![&enhanced, &id3v1]),
+        ("APEv2 with a header", vec![&ape]),
+        ("APEv2 without a header", vec![&ape_without_header]),
+        ("Lyrics3 v1 and ID3v1", vec![&lyrics3v1, &id3v1]),
+        ("Lyrics3 v2 and ID3v1", vec![&lyrics3v2, &id3v1]),
+        ("APEv2, Lyrics3 v2 and ID3v1", vec![&ape, &lyrics3v2, &id3v1]),
+        ("Lyrics3 v2, APEv2 and ID3v1", vec![&lyrics3v2, &ape_without_header, &id3v1]),
+        ("an ID3v2 tag with a footer", vec![&appended_id3v2]),
+        ("all of them", vec![&appended_id3v2, &ape, &lyrics3v2, &enhanced, &id3v1]),
+    ];
+    for (name, tails) in cases {
+        fs::write(&path, [vec![&bare[..]], tails].concat().concat()).unwrap();
+        assert_eq!(key(&path), want, "{name}");
+    }
+
+    // As lofty writes them.
+    fs::write(&path, &bare).unwrap();
+    for scheme in [TagType::Ape, TagType::Id3v1] {
+        let mut tag = Tag::new(scheme);
+        tag.insert_text(ItemKey::TrackTitle, "A title".into());
+        tag.save_to_path(&path, WriteOptions::default()).unwrap();
+    }
+    let tagged = fs::read(&path).unwrap();
+    assert_eq!(&tagged[tagged.len() - 128..tagged.len() - 125], b"TAG");
+    assert!(tagged.windows(8).any(|w| w == b"APETAGEX"));
+    assert_eq!(key(&path), want, "lofty's APEv2 and ID3v1");
+}
+
+#[test]
+fn an_opus_gain_change_changes_the_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = encoded(tmp.path(), "opus.opus", OPUS, 440.0);
+    let before = fs::read(&path).unwrap();
+    let want = key(&path);
+
+    // The identification header is the first page's one packet; its output gain is at 16.
+    let head = 27 + usize::from(before[26]);
+    let page_len = head + before[27..head].iter().map(|&v| usize::from(v)).sum::<usize>();
+    assert_eq!(&before[head..head + 8], b"OpusHead");
+    assert_eq!(before[22..26], ogg::crc(&before[..page_len]).to_le_bytes(), "the CRC is Ogg's");
+    let mut after = before.clone();
+    after[head + 16] ^= 0x10;
+    let crc = ogg::crc(&after[..page_len]);
+    after[22..26].copy_from_slice(&crc.to_le_bytes());
+    fs::write(&path, &after).unwrap();
+
+    assert_eq!(after[page_len..], before[page_len..], "the other pages are untouched");
+    assert_ne!(key(&path), want);
+}
+
+#[test]
+fn ogg_page_renumbering_keeps_the_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (name, args) in [("vorbis.ogg", VORBIS), ("opus.opus", OPUS)] {
+        let path = encoded(tmp.path(), name, args, 440.0);
+        let want = key(&path);
+        let number = first_audio_page_number(&path);
+        retag(&path, "A", Some(&noise(300 * 1024)));
+        assert!(first_audio_page_number(&path) > number, "{name}: the cover added pages");
+        assert_eq!(key(&path), want, "{name}");
+    }
+}
+
+#[test]
 fn each_locator_finds_its_region() {
     let tmp = tempfile::tempdir().unwrap();
     let audio = noise(1001);
@@ -196,6 +317,42 @@ fn each_locator_finds_its_region() {
     let large_mdat =
         [&1u32.to_be_bytes()[..], b"mdat", &(16 + 1001u64).to_be_bytes(), &audio].concat();
     let open_mdat = [&0u32.to_be_bytes()[..], b"mdat", &audio].concat();
+    // MPEG-1 Layer III at 128 kbit/s and 44.1 kHz: 417-byte frames.
+    let mp3_frames: Vec<u8> =
+        (0..4).flat_map(|_| [&[0xFF, 0xFB, 0x90, 0x00][..], &noise(413)].concat()).collect();
+    let false_sync = [0x00, 0xFF, 0xFB, 0x90, 0x00, 0x00, 0x00];
+    let adts_frames: Vec<u8> = (0..4).flat_map(|_| adts_frame(300)).collect();
+    let packets = [noise(500), noise(700), noise(300)];
+    let audio_pages: Vec<u8> = packets
+        .iter()
+        .zip(2..)
+        .flat_map(|(p, seq)| ogg_page(0, seq, &lacing(p.len()), p))
+        .collect();
+    let pages_payload = packets.concat();
+    let vorbis_id = [&b"\x01vorbis"[..], &[0; 23]].concat();
+    let vorbis_comment = [&b"\x03vorbis"[..], &[0; 10]].concat();
+    let vorbis_setup = [&b"\x05vorbis"[..], &[0; 20]].concat();
+    let vorbis = [
+        ogg_page(0x02, 0, &lacing(vorbis_id.len()), &vorbis_id),
+        ogg_page(
+            0,
+            1,
+            &[&lacing(17)[..], &lacing(27)].concat(),
+            &[vorbis_comment, vorbis_setup].concat(),
+        ),
+        audio_pages.clone(),
+    ]
+    .concat();
+    let opus_head = [&b"OpusHead"[..], &[1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0]].concat();
+    let opus_tags = [&b"OpusTags"[..], &noise(292)].concat();
+    let opus = [
+        ogg_page(0x02, 0, &lacing(opus_head.len()), &opus_head),
+        // The comment packet runs over two pages.
+        ogg_page(0, 1, &[255], &opus_tags[..255]),
+        ogg_page(0x01, 2, &[45], &opus_tags[255..]),
+        audio_pages.clone(),
+    ]
+    .concat();
 
     let cases: Vec<(&str, Vec<u8>, AudioKey)> = vec![
         (
@@ -256,6 +413,32 @@ fn each_locator_finds_its_region() {
             "FLAC after an ID3v2 tag",
             [id3v2(20), flac(&md5, &audio)].concat(),
             expected(FLAC_MD5_RECIPE, audio.len(), &md5),
+        ),
+        ("MP3", mp3_frames.clone(), sampled(&mp3_frames)),
+        (
+            "MP3 after two ID3v2 tags, junk and a false sync, before an ID3v1 tag",
+            [
+                id3v2(20),
+                id3v2(5),
+                false_sync.to_vec(),
+                mp3_frames.clone(),
+                b"TAG".to_vec(),
+                vec![0; 125],
+            ]
+            .concat(),
+            sampled(&mp3_frames),
+        ),
+        ("ADTS", adts_frames.clone(), sampled(&adts_frames)),
+        (
+            "ADTS after an ID3v2 tag",
+            [id3v2(9), adts_frames.clone()].concat(),
+            sampled(&adts_frames),
+        ),
+        ("Ogg Vorbis", vorbis, ogg_key(OGG_RECIPE, audio_pages.len(), None, &pages_payload)),
+        (
+            "Ogg Opus, its comment packet over two pages",
+            opus,
+            ogg_key(OPUS_RECIPE, audio_pages.len(), Some(&opus_head), &pages_payload),
         ),
     ];
     for (name, bytes, want) in cases {
@@ -366,4 +549,63 @@ fn flac(md5: &[u8; 16], frames: &[u8]) -> Vec<u8> {
 /// An ID3v2.4 tag of `len` bytes after its header, all of them padding.
 fn id3v2(len: u8) -> Vec<u8> {
     [&b"ID3"[..], &[4, 0, 0, 0, 0, 0, len], &vec![0; usize::from(len)]].concat()
+}
+
+/// An ADTS frame `len` bytes long, its header without a CRC: AAC LC, 44.1 kHz, stereo.
+fn adts_frame(len: usize) -> Vec<u8> {
+    let len16 = u16::try_from(len).unwrap();
+    let header = [
+        0xFF,
+        0xF1,
+        0x50,
+        0x80 | u8::try_from(len16 >> 11).unwrap(),
+        u8::try_from((len16 >> 3) & 0xFF).unwrap(),
+        u8::try_from((len16 & 7) << 5).unwrap() | 0x1F,
+        0xFC,
+    ];
+    [&header[..], &noise(len - 7)].concat()
+}
+
+/// The segment table of one packet `len` bytes long that ends on its page.
+fn lacing(len: usize) -> Vec<u8> {
+    let mut table = vec![255; len / 255];
+    table.push(u8::try_from(len % 255).unwrap());
+    table
+}
+
+/// An Ogg page of stream 7 numbered `number`, with header flags `flags`, segment table `lacing`
+/// and payload `payload`, and its CRC.
+fn ogg_page(flags: u8, number: u32, lacing: &[u8], payload: &[u8]) -> Vec<u8> {
+    let mut page = [
+        &b"OggS"[..],
+        &[0, flags],
+        &0u64.to_le_bytes(),
+        &7u32.to_le_bytes(),
+        &number.to_le_bytes(),
+        &[0; 4],
+        &[u8::try_from(lacing.len()).unwrap()],
+        lacing,
+        payload,
+    ]
+    .concat();
+    let crc = ogg::crc(&page);
+    page[22..26].copy_from_slice(&crc.to_le_bytes());
+    page
+}
+
+/// An APEv2 tag holding a title, with a header when `header` is set.
+fn ape(header: bool) -> Vec<u8> {
+    let item = [&5u32.to_le_bytes()[..], &0u32.to_le_bytes(), b"Title\0", b"Words"].concat();
+    let size = u32::try_from(item.len() + 32).unwrap();
+    let has_header = if header { 1u32 << 31 } else { 0 };
+    let frame = |flags: u32| {
+        [&b"APETAGEX"[..], &2000u32.to_le_bytes(), &size.to_le_bytes(), &1u32.to_le_bytes()]
+            .concat()
+            .into_iter()
+            .chain(flags.to_le_bytes())
+            .chain([0; 8])
+            .collect::<Vec<u8>>()
+    };
+    let head = if header { frame(has_header | 1 << 29) } else { Vec::new() };
+    [head, item, frame(has_header)].concat()
 }

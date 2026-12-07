@@ -74,7 +74,17 @@ impl Source {
         let n = region.len.min(max);
         let skip = (region.len - n) / 2;
         let at = region.start.checked_add(skip).ok_or(Miss::NoKey)?;
-        let mut buf = vec![0; usize::try_from(n).map_err(|_| Miss::NoKey)?];
+        self.span(at, n)
+    }
+
+    /// The `len` bytes at `at`, which must lie inside the file. Not charged to the budget: the
+    /// caller bounds `len` by a constant, the sample or the sync window.
+    pub fn span(&mut self, at: u64, len: u64) -> Result<Vec<u8>, Miss> {
+        let end = at.checked_add(len).ok_or(Miss::NoKey)?;
+        if end > self.len {
+            return Err(Miss::NoKey);
+        }
+        let mut buf = vec![0; usize::try_from(len).map_err(|_| Miss::NoKey)?];
         self.read_at(at, &mut buf)?;
         Ok(buf)
     }
