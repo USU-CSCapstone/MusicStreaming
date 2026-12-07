@@ -47,6 +47,7 @@ export class Harness {
 	private changed: string[] = [];
 	private kinds: (readonly Kind[])[] = [];
 	private gone: string[] = [];
+	private heldWhenLost: string[][] = [];
 	private sidecarsLost: string[] = [];
 	/** The `free`s and `attachDownloads` of every catalog, in order, since the last reset. */
 	connections: ('free' | 'attach')[] = [];
@@ -228,6 +229,7 @@ export class Harness {
 		this.changed = [];
 		this.kinds = [];
 		this.gone = [];
+		this.heldWhenLost = [];
 		this.sidecarsLost = [];
 		this.connections = [];
 		this.refusingAttach = false;
@@ -319,7 +321,10 @@ export class Harness {
 			},
 			state: (libraries) => this.told.push(libraries),
 			heavy: (heavy) => this.heavies.push(heavy),
-			lost: (library) => void this.gone.push(library),
+			lost: async (library) => {
+				this.gone.push(library);
+				this.heldWhenLost.push(await storeNames());
+			},
 			downloadsLost: (library) => void this.sidecarsLost.push(library),
 			pinsGone: (library, pins) =>
 				this.pinsFoundGone.push(...pins.map((pin) => ({ library, ...pin }))),
@@ -1044,6 +1049,11 @@ export class Harness {
 	/** The libraries the sync has said the account no longer reaches, in order. */
 	lost() {
 		return this.gone;
+	}
+
+	/** The pool's files as each of those libraries was said lost, in the same order. */
+	heldAtLoss() {
+		return this.heldWhenLost;
 	}
 
 	/** The `free`s of catalogs and the attaches of sidecars, in order. */
