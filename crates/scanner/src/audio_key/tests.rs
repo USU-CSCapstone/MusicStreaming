@@ -1,3 +1,5 @@
+mod malformed;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

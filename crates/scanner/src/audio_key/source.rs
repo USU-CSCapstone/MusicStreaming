@@ -31,9 +31,14 @@ pub(super) struct Region {
     pub len: u64,
 }
 
+/// What a key reads from: a file, or in tests any bytes.
+pub(super) trait Input: Read + Seek {}
+
+impl<T: Read + Seek> Input for T {}
+
 /// An open file and what is left of its header budget.
 pub(super) struct Source {
-    file: File,
+    input: Box<dyn Input>,
     len: u64,
     budget: u64,
 }
@@ -43,7 +48,12 @@ impl Source {
     pub fn open(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let len = file.metadata()?.len();
-        Ok(Self { file, len, budget: HEADER_BUDGET })
+        Ok(Self::new(Box::new(file), len))
+    }
+
+    /// Reads `input`, which is `len` bytes long, with the whole header budget.
+    pub fn new(input: Box<dyn Input>, len: u64) -> Self {
+        Self { input, len, budget: HEADER_BUDGET }
     }
 
     /// The file's length when it was opened.
@@ -91,8 +101,8 @@ impl Source {
 
     /// Fills `buf` with the bytes at `at`.
     fn read_at(&mut self, at: u64, buf: &mut [u8]) -> Result<(), Miss> {
-        self.file.seek(SeekFrom::Start(at))?;
-        self.file.read_exact(buf)?;
+        self.input.seek(SeekFrom::Start(at))?;
+        self.input.read_exact(buf)?;
         Ok(())
     }
 }

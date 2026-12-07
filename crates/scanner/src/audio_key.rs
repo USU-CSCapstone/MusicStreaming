@@ -84,7 +84,11 @@ impl AudioKey {
 /// cannot be opened or read. Never panics, and reads at most a 64 KiB sample, a 32 KiB window to
 /// find a frame or page in, and 32 KiB of headers.
 pub fn audio_key(path: &Path) -> io::Result<Option<AudioKey>> {
-    let mut source = Source::open(path)?;
+    audio_key_from(Source::open(path)?)
+}
+
+/// [`audio_key`] of what `source` reads.
+fn audio_key_from(mut source: Source) -> io::Result<Option<AudioKey>> {
     match key_of(&mut source) {
         Ok(key) => Ok(Some(key)),
         Err(Miss::NoKey) => Ok(None),
