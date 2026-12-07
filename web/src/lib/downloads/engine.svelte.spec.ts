@@ -1412,7 +1412,7 @@ describe('the lyrics and waveforms the engine fetches', () => {
 		await h.sql('1', 'UPDATE main.tracks SET extras_rev = 9 WHERE id = 1003');
 		await h.api.release();
 		await h.idle();
-		await until(async () => (await h.extras('1', '1003')) !== null);
+		await until(async () => (await h.storedExtras('1', '1003')) !== null);
 
 		expect(await h.extras('1', '1001')).toBeNull();
 		expect(await h.extrasRevs('1')).not.toHaveProperty('1001', 0);
@@ -1446,6 +1446,23 @@ describe('the lyrics and waveforms the engine fetches', () => {
 			{ track: '1003', lyrics: NEW_LYRICS }
 		]);
 		expect(await h.heldLyrics('1', '1001', 10)).toEqual([{ track: '1003', lyrics: NEW_LYRICS }]);
+	});
+
+	it('known to be behind are not read online, so the page asks the server, and are read offline', async () => {
+		await started();
+		await served();
+		await h.api.setExtras('1003', 0, NONE, null);
+		await pinned();
+		await until(async () => !Object.values(await h.extrasRevs('1')).includes(null));
+		expect(await h.extras('1', '1003')).toEqual({ lyrics: NONE, waveform: null });
+
+		// The catalog moved ahead of both, as a reconcile records it, and nothing is fetched yet.
+		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
+		expect(await h.extras('1', '1001')).toBeNull();
+		expect(await h.extras('1', '1003')).toBeNull();
+		await h.setOnline(false);
+		expect(await h.extras('1', '1001')).toEqual({ lyrics: LYRICS, waveform: WAVEFORM });
+		expect(await h.extras('1', '1003')).toEqual({ lyrics: NONE, waveform: null });
 	});
 
 	it('read nothing from the sidecar once the key is gone', async () => {

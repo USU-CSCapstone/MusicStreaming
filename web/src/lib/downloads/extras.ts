@@ -68,13 +68,17 @@ export async function storeExtras(
 	);
 }
 
-/** The lyrics and waveform `catalog`'s sidecar holds for `track`, opened with `key`, or null. */
+/**
+ * The lyrics and waveform `catalog`'s sidecar holds for `track`, opened with `key`, or null: with
+ * `current`, null too where the row knows them to be behind the server's.
+ */
 export async function readExtras(
 	catalog: Catalog,
 	key: CryptoKey,
-	track: string
+	track: string,
+	current: boolean
 ): Promise<OpenExtras | null> {
-	const held = catalog.extras(track);
+	const held = catalog.extras(track, current);
 	if (!held) return null;
 	const [lyrics, waveform] = [
 		held.lyrics as Uint8Array<ArrayBuffer>,
