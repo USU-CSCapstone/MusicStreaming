@@ -4,11 +4,11 @@
 //! documents.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use jewelcase_core::{
-    Document, Index, IndexBuilder, Kind, LyricHit, LyricScore, Rank, Score, Section as Found,
-    SectionPage as FoundPage, Union, lyrics_place,
+    Document, Index, IndexBuilder, Kind, LyricHit, LyricScore, Rank, RankedLyrics, Score,
+    Section as Found, SectionPage as FoundPage, Stored, Union, is_lyric_line, lyrics_place,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -76,7 +76,8 @@ pub struct SectionPage {
 /// What a `searchSection` names: one kind's matches, or lyrics.
 pub enum SectionType {
     Kind(Kind),
-    /// Lyrics, which only the server searches (`design/search.md` §2.6): a device finds none.
+    /// Lyrics, which the server searches with its lyric index and a device with the one it builds
+    /// from the lyrics it holds (`design/search.md` §2.6).
     Lyrics,
 }
 
@@ -218,7 +219,7 @@ const LYRICS_LABEL: &str = "search.lyrics";
 const LYRIC_VALUES: usize = 7;
 
 /// The place a page of the lyrics section continues after, from its `cursor`: a cursor of another
-/// section, or none of ours, is [`Invalid`]. Only the server searches lyrics.
+/// section, or none of ours, is [`Invalid`].
 pub fn lyric_after(cursor: Option<&str>) -> Result<Option<LyricPlace>, Invalid> {
     let Some(cursor) = cursor else { return Ok(None) };
     lyric_place(&cursor::decode(cursor, LYRICS_LABEL, LYRIC_VALUES)?)
@@ -229,6 +230,26 @@ pub fn lyric_after(cursor: Option<&str>) -> Result<Option<LyricPlace>, Invalid> 
 /// The cursor of the lyrics section's page after `place`.
 pub fn lyric_cursor(place: &LyricPlace) -> String {
     cursor::encode(LYRICS_LABEL, &lyric_values(place))
+}
+
+/// The page of `limit` matches of `ranked` after `after`, and the cursor to the next if there are
+/// more. `ranked` is the search's matches from the `at`th on, of `total` in all, ranked in both
+/// steps: all of them on the server; on a device, the window its lyric index gave. A window with
+/// no hits has no last match to continue after, so it has no cursor whatever its `total`.
+pub fn lyric_page<'a>(
+    ranked: &'a RankedLyrics,
+    at: usize,
+    total: usize,
+    after: Option<&LyricPlace>,
+    limit: usize,
+) -> (&'a [LyricHit], Option<String>) {
+    let start = after.map_or(0, |place| ranked.after(place));
+    let end = ranked.hits.len().min(start + limit);
+    let next_cursor = end
+        .checked_sub(1)
+        .filter(|_| at + end < total)
+        .map(|last| lyric_cursor(&ranked.place(last)));
+    (&ranked.hits[start..end], next_cursor)
 }
 
 /// `place` as a cursor's values: past the lifted or not, the line's score, the track and the line.
@@ -455,8 +476,7 @@ enum SearchResult {
 }
 
 /// The spec's `LyricMatch`: a track found by a line of its lyrics, shown with that line and the
-/// line of lyrics on either side. Only the server searches lyrics, so a device's search has none
-/// (`design/search.md` §2.6).
+/// line of lyrics on either side.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LyricMatch {
@@ -494,6 +514,70 @@ pub struct Lyrics {
     pub matches: Vec<LyricMatch>,
     pub total: usize,
     pub first: LyricHit,
+}
+
+impl Lyrics {
+    /// The lyrics section of a search whose matches, ranked in both steps, begin with `ranked`,
+    /// of `total` in all: its first `limit`, as `show` shows them, and its first. `None` when it
+    /// found none.
+    pub fn best(
+        ranked: RankedLyrics,
+        total: usize,
+        limit: usize,
+        show: impl FnOnce(&[LyricHit]) -> rusqlite::Result<Vec<LyricMatch>>,
+    ) -> rusqlite::Result<Option<Lyrics>> {
+        let RankedLyrics { mut hits, .. } = ranked;
+        let Some(first) = hits.first().cloned() else { return Ok(None) };
+        hits.truncate(limit);
+        Ok(Some(Lyrics { matches: show(&hits)?, total, first }))
+    }
+}
+
+/// The lyric line of `lyrics` nearest line `at` in the direction `step` goes, if any: one of
+/// context.
+fn beside(lyrics: &Stored, at: usize, step: impl Fn(usize) -> Option<usize>) -> Vec<String> {
+    let mut at = at;
+    while let Some(next) = step(at).filter(|&next| next < lyrics.lines.len()) {
+        if is_lyric_line(&lyrics.lines[next]) {
+            return vec![lyrics.lines[next].clone()];
+        }
+        at = next;
+    }
+    Vec::new()
+}
+
+/// The matches `hits` in `library` as `user` sees their tracks, each with its line and one line of
+/// lyrics on either side, from `stored`, the lyrics of their tracks. A track or line gone since
+/// the index was built, or whose lyrics `stored` lacks, is left out, though the search still
+/// counts it, in its total and as its first match, so a page can hold fewer than asked.
+pub fn lyric_matches(
+    conn: &Connection,
+    user: i64,
+    library: i64,
+    hits: &[LyricHit],
+    stored: &HashMap<i64, Stored>,
+) -> rusqlite::Result<Vec<LyricMatch>> {
+    let ids: Vec<i64> = hits.iter().map(|hit| hit.track).collect();
+    let mut summaries =
+        by_ids(conn, tracks::SELECT, "tracks t", tracks::JOINS, library, &ids, |row| {
+            Ok((row.get::<_, i64>(0)?, tracks::list_summary(row)?))
+        })?;
+    tracks::mark_liked(conn, user, library, summaries.iter_mut().map(|(_, track)| track))?;
+    let mut summaries: HashMap<i64, TrackSummary> = summaries.into_iter().collect();
+    let mut found = Vec::with_capacity(hits.len());
+    for hit in hits {
+        let at = usize::from(hit.line);
+        let (Some(lyrics), Some(track)) = (stored.get(&hit.track), summaries.remove(&hit.track))
+        else {
+            continue;
+        };
+        let Some(text) = lyrics.lines.get(at) else { continue };
+        let start_ms = lyrics.starts.as_ref().and_then(|starts| starts.get(at).copied());
+        let before = beside(lyrics, at, |at| at.checked_sub(1));
+        let after = beside(lyrics, at, |at| at.checked_add(1));
+        found.push(LyricMatch::new(track, text.clone(), start_ms, before, after));
+    }
+    Ok(found)
 }
 
 /// One section's matches, as the index found them, to read as [`sections`] shows them.
@@ -675,8 +759,7 @@ pub fn section_limit(q: &str, section_limit: Option<usize>) -> Result<usize, Inv
 }
 
 /// The kinds of names to search for the comma-separated section `types`, and whether they ask
-/// for lyrics, which only the server searches (`design/search.md` §2.6): a device's search has no
-/// lyrics section either way.
+/// for lyrics.
 pub fn kinds(types: &str) -> Result<(Vec<Kind>, bool), Invalid> {
     let mut kinds = Vec::new();
     let mut lyrics = false;
@@ -808,6 +891,26 @@ impl<'a> Keep<'a> {
         !self.hid.contains(kind, id)
             && self.tagged.is_none_or(|tagged| tagged[kind as usize].contains(&id))
             && self.held.is_none_or(|held| held[kind as usize].contains(&id))
+    }
+
+    /// The tracks the search keeps, as two sets, each ascending: those it leaves out for being
+    /// hidden, and, under a tag filter or narrowed to a container, the only ones it may keep (those
+    /// both keep). A track is kept as [`keeps`](Keep::keeps) keeps it exactly when it is not in
+    /// the first and is in the second if there is one.
+    pub fn tracks(&self) -> (Vec<i64>, Option<Vec<i64>>) {
+        /// `ids`, ascending.
+        fn ascending<'s>(ids: impl Iterator<Item = &'s i64>) -> Vec<i64> {
+            let mut ids: Vec<i64> = ids.copied().collect();
+            ids.sort_unstable();
+            ids
+        }
+        let track = Kind::Track as usize;
+        let mut sets = [self.tagged, self.held].into_iter().flatten().map(|sets| &sets[track]);
+        let only = sets.next().map(|first| match sets.next() {
+            Some(second) => ascending(first.intersection(second)),
+            None => ascending(first.iter()),
+        });
+        (ascending(self.hid.sets[track].iter()), only)
     }
 }
 
@@ -1005,6 +1108,19 @@ mod tests {
         assert_eq!(lyric_after(Some(&lyric_cursor(&place()))).unwrap(), Some(place()));
         let cursor = cursor::encode(&label(Kind::Track), &rank_values(&rank()));
         assert!(lyric_after(Some(&cursor)).is_err(), "another section's");
+    }
+
+    #[test]
+    fn the_lines_beside_a_match_are_the_nearest_lyric_lines() {
+        let stored = Stored::new(Some("one\n\n[Chorus]\ntwo".to_owned()), None);
+        assert_eq!(
+            (
+                beside(&stored, 0, |at| at.checked_add(1)),
+                beside(&stored, 3, |at| at.checked_sub(1))
+            ),
+            (vec!["two".to_owned()], vec!["one".to_owned()])
+        );
+        assert!(beside(&stored, 0, |at| at.checked_sub(1)).is_empty());
     }
 
     #[test]

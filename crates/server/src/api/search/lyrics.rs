@@ -13,19 +13,17 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
 use jewelcase_core::{
-    LyricHit, LyricIndex, PHRASE_TRACKS, RankedLyrics, Recover, Stored, is_lyric_line,
-    lift_phrases, searches_lyrics, wants_phrases, words,
+    LyricHit, LyricIndex, PHRASE_TRACKS, RankedLyrics, Recover, Stored, lift_phrases,
+    searches_lyrics, wants_phrases, words,
 };
 use jewelcase_scanner::SyncedLine;
 use rusqlite::Connection;
 
-use jewelcase_catalog::by_ids::by_ids;
-use jewelcase_catalog::search::LyricMatch;
+use jewelcase_catalog::search::{self, LyricMatch};
 
 use super::Indexes;
 use crate::api::{Code, Problem};
 use crate::db::{self, Database};
-use jewelcase_catalog::tracks::{self, TrackSummary};
 
 /// How many searches' step-one matches are kept, the least recently used going first: a few,
 /// since one that matches every track of the heavy case holds about 6 MB.
@@ -134,19 +132,6 @@ pub fn from_columns(plain: Option<String>, synced: Option<db::Json<Vec<SyncedLin
     Stored::new(plain, synced)
 }
 
-/// The lyric line of `lyrics` nearest line `at` in the direction `step` goes, if any: one of
-/// context.
-fn beside(lyrics: &Stored, at: usize, step: impl Fn(usize) -> Option<usize>) -> Vec<String> {
-    let mut at = at;
-    while let Some(next) = step(at).filter(|&next| next < lyrics.lines.len()) {
-        if is_lyric_line(&lyrics.lines[next]) {
-            return vec![lyrics.lines[next].clone()];
-        }
-        at = next;
-    }
-    Vec::new()
-}
-
 /// The stored lyrics, by track, of those of `tracks` in `library` that have any.
 pub fn stored(
     conn: &Connection,
@@ -164,8 +149,9 @@ pub fn stored(
 }
 
 /// The matches `hits` as `user` sees their tracks, each with its line and one line of lyrics on
-/// either side. A track or line gone since the index was built is left out, though the search
-/// still counts it, in its total and as its first match, so a page can hold fewer than asked.
+/// either side, from the lyrics stored ([`search::lyric_matches`]). A track or line gone since the
+/// index was built is left out, though the search still counts it, in its total and as its first
+/// match, so a page can hold fewer than asked.
 pub fn matches(
     conn: &Connection,
     user: i64,
@@ -173,27 +159,7 @@ pub fn matches(
     hits: &[LyricHit],
 ) -> rusqlite::Result<Vec<LyricMatch>> {
     let ids: Vec<i64> = hits.iter().map(|hit| hit.track).collect();
-    let mut summaries =
-        by_ids(conn, tracks::SELECT, "tracks t", tracks::JOINS, library, &ids, |row| {
-            Ok((row.get::<_, i64>(0)?, tracks::list_summary(row)?))
-        })?;
-    tracks::mark_liked(conn, user, library, summaries.iter_mut().map(|(_, track)| track))?;
-    let mut summaries: HashMap<i64, TrackSummary> = summaries.into_iter().collect();
-    let stored = stored(conn, library, &ids)?;
-    let mut found = Vec::with_capacity(hits.len());
-    for hit in hits {
-        let at = usize::from(hit.line);
-        let (Some(lyrics), Some(track)) = (stored.get(&hit.track), summaries.remove(&hit.track))
-        else {
-            continue;
-        };
-        let Some(text) = lyrics.lines.get(at) else { continue };
-        let start_ms = lyrics.starts.as_ref().and_then(|starts| starts.get(at).copied());
-        let before = beside(lyrics, at, |at| at.checked_sub(1));
-        let after = beside(lyrics, at, |at| at.checked_add(1));
-        found.push(LyricMatch::new(track, text.clone(), start_ms, before, after));
-    }
-    Ok(found)
+    search::lyric_matches(conn, user, library, hits, &stored(conn, library, &ids)?)
 }
 
 #[cfg(test)]

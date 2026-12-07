@@ -320,13 +320,3 @@ async fn a_match_whose_track_or_line_is_gone_is_left_out() {
     let found: Vec<_> = found.as_array().unwrap().iter().map(matched).collect();
     assert_eq!(found, [line("1004", "Over to the other side we go")]);
 }
-
-#[test]
-fn the_lines_beside_a_match_are_the_nearest_lyric_lines() {
-    let stored = Stored::new(Some("one\n\n[Chorus]\ntwo".to_owned()), None);
-    assert_eq!(
-        (beside(&stored, 0, |at| at.checked_add(1)), beside(&stored, 3, |at| at.checked_sub(1))),
-        (vec!["two".to_owned()], vec!["one".to_owned()])
-    );
-    assert!(beside(&stored, 0, |at| at.checked_sub(1)).is_empty());
-}

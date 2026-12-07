@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use axum::Router;
 
+use jewelcase_catalog::query::LyricsFound;
 use jewelcase_catalog::sync::{Kind, Rows, apply, export, export_for};
 use jewelcase_catalog::tag_filter::MAX_TAGS;
 use jewelcase_catalog::{create_schema, mutate, query, search};
-use jewelcase_core::sort_key;
+use jewelcase_core::{Index, LyricIndex, Stored, sort_key, window};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -271,7 +272,8 @@ fn searches() -> Vec<Value> {
             searches.push(json!({ "q": q, "types": types, "sectionLimit": 1 }));
         }
     }
-    // Lyrics, which only the server searches, so a device has no section for them.
+    // Lyrics, which `query::answer` searches without a lyric index, so it has no section for
+    // them; `lyric_searches` asks a device with one.
     for types in ["lyrics,tracks", "lyrics"] {
         searches.push(json!({ "q": "come", "types": types, "sectionLimit": 5 }));
     }
@@ -402,10 +404,10 @@ fn snapshot(rows: &[Rows]) -> Vec<u8> {
 }
 
 /// The catalog of `testing::catalog` with the account's own rows added: tags of two plugin types,
-/// the account's playlists, hidden tracks and Liked Songs, and what it must not see (another
-/// account's, and another library's).
+/// the account's playlists, hidden tracks and Liked Songs, lyrics, and what it must not see
+/// (another account's, and another library's). The lyric index is built, as at startup.
 async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
-    let (temp, db, app) = catalog::app().await;
+    let (temp, db, app, indexes) = catalog::app_with_indexes().await;
     // Tags of two plugin types, which name them: one a library of the device uses, and one only
     // the other library uses. The other library's genre tag is never on the device either.
     db.write(|tx| {
@@ -487,10 +489,31 @@ async fn fixture() -> (tempfile::TempDir, Arc<Database>, Router) {
                  (602, 1, 1, 'Signal', 'signal', NULL, NULL, 200), \
                  (603, 2, 1, 'Theirs', 'theirs', NULL, NULL, 300), \
                  (604, 1, 2, 'Elsewhere', 'elsewhere', NULL, NULL, 400);",
+        )?;
+        // Lyrics, timed and plain: "other side" in order in Come Together and Her Majesty, out of
+        // order in a shorter line of Idioteque, which also sings Something's title, and in Bonus,
+        // which the account hid; a line of Come Undone, after a section's label, that holds its
+        // title alone; and library 2's.
+        tx.execute_batch(
+            r#"INSERT INTO track_lyrics (library_id, track_id, plain, synced) VALUES
+                (1, 1001, NULL, '[{"startMs":0,"text":"Hello from the other side"},
+                                  {"startMs":4000,"text":"I must have called a thousand times"}]'),
+                (1, 1003, 'Lights off
+Other side of the world', NULL),
+                (1, 1004, 'Over to the other side we go', NULL),
+                (1, 1005, 'Side the other way
+Something in the way', NULL),
+                (1, 1007, '[Verse]
+Undone
+
+Come undone, falling down', NULL),
+                (2, 2001, 'Hello from elsewhere', NULL);
+            UPDATE tracks SET lyrics_kind = 'plain' WHERE id IN (1003, 1004, 1005, 1007, 2001);"#,
         )
     })
     .await
     .unwrap();
+    indexes.lyrics(&db, LIBRARY).await.unwrap();
     (temp, db, app)
 }
 
@@ -755,7 +778,7 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
         json!({ "section": "tracks", "q": "bome together", "sort": "name" }),
         json!({ "section": "tags", "q": "bock", "tagType": "genre" }),
         json!({ "section": "tags", "q": "rock" }),
-        // Lyrics, which only the server searches: none found, but what the server refuses.
+        // Lyrics, without a lyric index: none found, but what the server refuses.
         json!({ "section": "lyrics", "q": "come" }),
         json!({ "section": "lyrics", "q": "come", "sort": "name" }),
         json!({ "section": "lyrics", "q": "come", "cursor": cursor }),
@@ -804,6 +827,174 @@ async fn every_list_sort_and_filter_and_every_get_give_identical_json_on_the_ser
     golden("playlists.json", &lines(&playlists));
     golden("search.json", &lines(&search));
     golden("recipes.json", &lines(&recipes));
+}
+
+/// The lyric searches a device answers in steps and the server's handlers answer, by operation: a
+/// phrase that lifts the tracks holding it in order over Idioteque, which holds it only scattered
+/// and step one ranks first, without Bonus, which the account hid; the same within Abbey Road and
+/// of the songs tagged Hard Rock; every section, where a lyric matches better than any name and
+/// where a name matched exactly; and the lyrics section, which is paged to its end.
+fn lyric_searches() -> Vec<(&'static str, Value)> {
+    vec![
+        ("search", json!({ "q": "other side", "types": "lyrics", "sectionLimit": 5 })),
+        ("search", json!({ "q": "we go", "types": "lyrics,tracks", "sectionLimit": 5 })),
+        (
+            "search",
+            json!({ "q": "other side", "types": "lyrics", "within": "album:101", "sectionLimit": 5 }),
+        ),
+        (
+            "search",
+            json!({ "q": "other side", "types": "lyrics", "tagAll": "36", "sectionLimit": 5 }),
+        ),
+        ("search", json!({ "q": "undone", "sectionLimit": 5 })),
+        ("search", json!({ "q": "something", "sectionLimit": 5 })),
+        ("search", json!({ "q": "other side", "sectionLimit": 1 })),
+        ("searchSection", json!({ "section": "lyrics", "q": "other side", "limit": 1 })),
+        ("searchSection", json!({ "section": "lyrics", "q": "sid", "limit": 2 })),
+        (
+            "searchSection",
+            json!({ "section": "lyrics", "q": "other side", "within": "album:101", "limit": 1 }),
+        ),
+    ]
+}
+
+/// `params` as a URI's query: each value that is not null, its bytes other than letters, digits
+/// and `-._~` percent-encoded.
+fn query_string(params: &Value) -> String {
+    let encode = |text: &str| -> String {
+        text.bytes()
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    char::from(byte).to_string()
+                }
+                _ => format!("%{byte:02X}"),
+            })
+            .collect()
+    };
+    let fields = params.as_object().unwrap().iter().filter(|(_, value)| !value.is_null());
+    let fields = fields.map(|(key, value)| match value {
+        Value::String(text) => format!("{key}={}", encode(text)),
+        other => format!("{key}={}", encode(&other.to_string())),
+    });
+    fields.collect::<Vec<_>>().join("&")
+}
+
+/// The answer of the server's own handler to `name` with `params`, called through the app.
+async fn served(app: &Router, name: &str, params: &Value) -> Value {
+    let uri = match name {
+        "search" => format!("/api/v1/libraries/{LIBRARY}/search?{}", query_string(params)),
+        _ => {
+            let mut rest = params.clone();
+            let section = rest.as_object_mut().unwrap().remove("section").unwrap();
+            let section = section.as_str().unwrap();
+            format!("/api/v1/libraries/{LIBRARY}/search/{section}?{}", query_string(&rest))
+        }
+    };
+    let (status, answer) = call(app, TOKEN, "GET", &uri, None).await;
+    assert!(status.is_success(), "{uri}: {status} {answer}");
+    answer
+}
+
+/// The answer a device gives `name` with `params` in steps: its plan, the window of `lyrics`, the
+/// index of the lyrics it holds, `texts`, and the answer with the texts of the window's tracks.
+fn on_device(
+    device: &Connection,
+    names: &Index,
+    lyrics: &LyricIndex,
+    texts: &HashMap<i64, Stored>,
+    name: &str,
+    params: &Value,
+) -> Value {
+    let params_text = params.to_string();
+    let plan = query::lyric_plan(device, USER, LIBRARY, name, &params_text).unwrap();
+    assert!(plan.searches, "{name} {params}");
+    let has = |set: &[i64], track| set.binary_search(&track).is_ok();
+    let keep = |track| {
+        !has(&plan.exclude, track) && plan.include.as_deref().is_none_or(|only| has(only, track))
+    };
+    let q = params["q"].as_str().unwrap();
+    let window = window(lyrics, q, keep, plan.phrase, plan.after.as_ref(), plan.limit);
+    let opened: HashMap<i64, Stored> =
+        window.hits.iter().map(|hit| (hit.track, texts[&hit.track].clone())).collect();
+    let found = LyricsFound { window, texts: &opened };
+    let answer =
+        query::answer_lyrics(device, USER, LIBRARY, name, &params_text, Some(names), found);
+    serde_json::from_str(&answer.unwrap()).expect("an answer is JSON")
+}
+
+/// The tracks of the lyrics section of `answer`, a search's or a section's page.
+fn lyric_tracks(answer: &Value) -> Vec<&str> {
+    let items = match answer["sections"].as_array() {
+        Some(sections) => sections.iter().find(|s| s["type"] == "lyrics").map(|s| &s["items"]),
+        None => Some(&answer["items"]),
+    };
+    let items = items.and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    items.iter().map(|item| item["lyric"]["track"]["id"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn a_device_holding_every_lyric_answers_lyric_searches_as_the_servers_handlers_do() {
+    let (_temp, db, app) = fixture().await;
+    let rows = db.read(|conn| Ok(feed(conn))).await.unwrap();
+    let device = Connection::open_in_memory().unwrap();
+    create_schema(&device).unwrap();
+    for rows in &rows {
+        apply(&device, rows).unwrap();
+    }
+    // Every lyric of the library, as `getTrackExtras` serves a device them, by track.
+    let ids: Vec<String> = device
+        .prepare("SELECT id FROM tracks ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .map(|id| id.unwrap().to_string())
+        .collect();
+    let uri = format!("/api/v1/libraries/{LIBRARY}/track-extras?ids={}", ids.join(","));
+    let (status, extras) = call(&app, TOKEN, "GET", &uri, None).await;
+    assert!(status.is_success(), "{status} {extras}");
+    let mut held = serde_json::Map::new();
+    for item in extras["items"].as_array().unwrap() {
+        if item["lyrics"]["kind"] != "none" {
+            held.insert(item["trackId"].as_str().unwrap().to_owned(), item["lyrics"].clone());
+        }
+    }
+    assert_eq!(held.len(), 5, "library 1's lyrics");
+    let texts: HashMap<i64, Stored> = held
+        .iter()
+        .map(|(id, lyrics)| (id.parse().unwrap(), Stored::from_json(&lyrics.to_string()).unwrap()))
+        .collect();
+    let lyrics = LyricIndex::build(texts.iter().map(|(&id, stored)| (id, stored.lines.clone())));
+    let names = search::index(&device, LIBRARY).unwrap();
+
+    let mut cases = Vec::new();
+    for (name, first) in lyric_searches() {
+        let mut params = first;
+        loop {
+            let on_server = served(&app, name, &params).await;
+            let answer = on_device(&device, &names, &lyrics, &texts, name, &params);
+            assert_eq!(answer, on_server, "{name} {params}");
+            let next = on_server["nextCursor"].as_str().map(str::to_owned);
+            cases.push(case(name, params.clone(), on_server));
+            let Some(next) = next else { break };
+            params["cursor"] = json!(next);
+        }
+    }
+    // What the cases are for, so a fixture that stops showing it fails here.
+    let tracks = |at: usize| lyric_tracks(&cases[at]["answer"]);
+    assert_eq!(tracks(0), ["1001", "1003", "1005"], "lifted, and Bonus hidden");
+    assert_eq!(tracks(1), Vec::<&str>::new(), "Bonus alone holds it");
+    assert_eq!(tracks(2), ["1001", "1003"], "within Abbey Road");
+    assert_eq!(tracks(3), ["1005"], "Hard Rock");
+    assert_eq!(cases[4]["answer"]["top"]["type"], "lyric", "the lyric leads");
+    assert_eq!(cases[5]["answer"]["top"]["type"], "track", "the name matched exactly leads");
+    assert!(
+        cases[5]["answer"]["sections"].as_array().unwrap().iter().any(|s| s["type"] == "lyrics")
+    );
+    let pages: Vec<Vec<&str>> = (7..10).map(tracks).collect();
+    assert_eq!(pages, [vec!["1001"], vec!["1003"], vec!["1005"]], "paged across the lift");
+
+    golden("lyrics.json", &format!("{}\n", serde_json::to_string_pretty(&held).unwrap()));
+    golden("lyric-search.json", &lines(&cases));
 }
 
 /// The account's own rows of `LIBRARY` (playlists, their items, hidden tracks, recent searches),

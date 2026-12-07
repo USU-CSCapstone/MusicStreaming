@@ -387,6 +387,20 @@ fn lyrics_pages_by_track_and_skips_empty_bodies() {
 }
 
 #[test]
+fn lyrics_by_ids_reads_the_held_bodies_of_the_tracks_named() {
+    let conn = device();
+    for track in 1..=3 {
+        add(&conn, track, true, "done");
+    }
+    put_extras(&conn, &[item(1, 0, b"a", b""), item(2, 0, b"", b""), item(3, 0, b"c", b"")])
+        .unwrap();
+    let mut read = lyrics_by_ids(&conn, &[3, 2, 1, 3, 9]).unwrap();
+    read.sort();
+    assert_eq!(read, [(1, b"a".to_vec()), (3, b"c".to_vec())], "the empty, the unheld once");
+    assert_eq!(lyrics_by_ids(&conn, &[]).unwrap(), []);
+}
+
+#[test]
 fn forgetting_a_row_takes_its_extras_with_it_and_a_re_key_empties_them() {
     let conn = device();
     add(&conn, 1, false, "done");
