@@ -3238,6 +3238,16 @@ export interface components {
             nearMisses: string[];
             /** @description Distinguishes "no music yet" from "nothing matches". */
             libraryEmpty: boolean;
+            /**
+             * @description Set only by a device answering in the server's place, never by the server: what the
+             *     device did not search of the lyrics the search asks for (`requirements/search.md`
+             *     §2.2). `indexing`: it is still building its lyric index, so no lyrics were searched
+             *     yet. `partial`: some lyrics the search covers were not searched on this device.
+             *     Absent when every such lyric was searched, and when the search searches no lyrics
+             *     (`design/search.md` §2.6).
+             * @enum {string}
+             */
+            lyricCoverage?: "indexing" | "partial";
         };
         SearchSectionPage: components["schemas"]["PageInfo"] & {
             /** @description Echo of `q`, as `SearchResponse` echoes it. */
@@ -3250,6 +3260,12 @@ export interface components {
              *     anything matched, and for lyrics, which are not names.
              */
             nearMisses: string[];
+            /**
+             * @description Set only by a device, as `SearchResponse`'s `lyricCoverage` is. `partial`: some
+             *     lyrics the search covers were not searched on this device.
+             * @enum {string}
+             */
+            lyricCoverage?: "indexing" | "partial";
         };
         RecentSearch: {
             id: components["schemas"]["Id"];

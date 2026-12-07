@@ -7,6 +7,7 @@ use std::cell::RefCell;
 
 use jewelcase_catalog::downloads::Touched;
 use jewelcase_catalog::page::Totals;
+use jewelcase_catalog::query::MissedLyrics;
 use jewelcase_catalog::{SCHEMA_VERSION, create_schema};
 use jewelcase_core::Index;
 use rusqlite::{Connection, OpenFlags};
@@ -48,6 +49,8 @@ pub struct Catalog {
     building: Option<query::Building>,
     /// The memo of counted totals, which every write to the file must clear.
     totals: Totals,
+    /// What the last lyric search found missing, kept under the connection's writes.
+    missed_lyrics: MissedLyrics,
     /// What the last `commit` touched and `reconcile` has not taken yet.
     touched: RefCell<Touched>,
 }
@@ -133,6 +136,7 @@ impl Catalog {
             index: None,
             building: None,
             totals: Totals::default(),
+            missed_lyrics: MissedLyrics::default(),
             touched: RefCell::default(),
         };
         match catalog.schema_version()? {

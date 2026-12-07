@@ -320,3 +320,19 @@ async fn a_match_whose_track_or_line_is_gone_is_left_out() {
     let found: Vec<_> = found.as_array().unwrap().iter().map(matched).collect();
     assert_eq!(found, [line("1004", "Over to the other side we go")]);
 }
+
+#[tokio::test]
+async fn no_answer_of_the_server_says_what_lyrics_a_device_did_not_search() {
+    let (_temp, _db, app) = app_with_lyrics().await;
+    for uri in [
+        "/api/v1/libraries/1/search?q=other%20side",
+        "/api/v1/libraries/1/search?q=other%20side&types=lyrics",
+        "/api/v1/libraries/1/search?q=idioteque",
+        "/api/v1/libraries/1/search/lyrics?q=other%20side",
+        "/api/v1/libraries/1/search/tracks?q=idioteque",
+    ] {
+        let (status, body) = json(&app, uri).await;
+        assert!(status.is_success(), "{uri}");
+        assert!(body.get("lyricCoverage").is_none(), "{uri}: {body}");
+    }
+}

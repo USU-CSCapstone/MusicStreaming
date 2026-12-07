@@ -187,7 +187,7 @@ fn the_device_schema_changes_only_with_its_version() {
     let hash = format!("{:x}", Sha256::digest(SCHEMA));
     assert_eq!(
         (SCHEMA_VERSION, hash.as_str()),
-        (10, "89eedfc4716cc99c4164572a5c62684974bd803e42967e84d6b21345874f3b1a"),
+        (11, "89f19f0e7fb79f654057544c6fb2ba98cb09675f57b96f4bcd0602db6128524a"),
         "schema.sql changed: raise SCHEMA_VERSION, and pin its new hash here"
     );
 }

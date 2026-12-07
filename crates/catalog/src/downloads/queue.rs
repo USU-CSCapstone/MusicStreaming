@@ -4,9 +4,10 @@
 //! ([`done_after`], [`untracked`]), the rows to delete ([`unwanted`], [`forget`]), the extras to
 //! fetch ahead of audio ([`needs_extras`]) and keep ([`put_extras`], [`extras`], [`lyrics`]), a
 //! re-key ([`requeue_all`]), the just-created mark ([`just_created`], [`set_just_created`]) and
-//! the totals a status shows ([`summary`]). Each
-//! statement reads the rows it touches through an index of `downloads/schema.sql`, never the
-//! table.
+//! the totals a status shows ([`summary`]) and the tracks with lyrics a search keeps
+//! ([`lyric_tracks`]). Each statement reads the rows it touches through an index of
+//! `downloads/schema.sql`, never the table, except [`lyric_tracks`], which reads the catalog's
+//! index of the tracks that have lyrics and probes each one's sidecar row by its key.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -374,6 +375,58 @@ pub fn lyrics_by_ids(conn: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<(i6
     )?
     .query_map([Json(ids)], |row| Ok((row.get(0)?, row.get(1)?)))?
     .collect()
+}
+
+/// Whether the downloads sidecar is attached to `conn` as `dl`.
+pub fn sidecar_attached(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_database_list WHERE name = 'dl')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// The tracks of library `?1` that have lyrics, ascending, read from index `tracks_with_lyrics`
+/// alone: a library with none reads an empty range.
+const WITH_LYRICS: &str = "SELECT t.id FROM tracks t INDEXED BY tracks_with_lyrics \
+    WHERE t.library_id = ?1 AND t.lyrics_kind <> 'none'";
+
+/// The condition, added to [`WITH_LYRICS`], that a track's lyrics are not held: its sidecar row,
+/// if any, has no `extras_rev`.
+const UNHELD: &str = " AND NOT EXISTS \
+    (SELECT 1 FROM dl.downloads d WHERE d.track_id = t.id AND d.extras_rev IS NOT NULL)";
+
+/// What [`lyric_tracks`] found of the tracks it looks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// The library has none.
+    Nothing,
+    /// The library has some, none of them kept.
+    NoneKept,
+    /// One at least is kept.
+    Kept,
+}
+
+/// Whether `keeps` accepts any track of `library` that has lyrics (`lyrics_kind` is not `none`),
+/// or, with `unheld`, any whose lyrics are also not held. It stops at the first kept. Held lyrics
+/// are those of a sidecar row whose `extras_rev` is set; with no sidecar attached none is held.
+pub fn lyric_tracks(
+    conn: &Connection,
+    library: i64,
+    unheld: bool,
+    keeps: impl Fn(i64) -> bool,
+) -> rusqlite::Result<Found> {
+    let held = if unheld && sidecar_attached(conn)? { UNHELD } else { "" };
+    let mut statement = conn.prepare_cached(&format!("{WITH_LYRICS}{held}"))?;
+    let mut rows = statement.query([library])?;
+    let mut found = Found::Nothing;
+    while let Some(row) = rows.next()? {
+        if keeps(row.get(0)?) {
+            return Ok(Found::Kept);
+        }
+        found = Found::NoneKept;
+    }
+    Ok(found)
 }
 
 /// The check value of the key the library's files and bodies were written under, if one was set.

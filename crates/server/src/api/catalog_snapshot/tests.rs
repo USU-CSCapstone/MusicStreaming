@@ -610,6 +610,8 @@ async fn the_file_has_the_device_schema_with_every_index() {
     };
     let indexes = schema(&snapshot).iter().filter(|(kind, ..)| kind == "index").count();
     assert!(indexes >= 22, "schema.sql's indexes: {indexes}");
+    let lyrics = schema(&snapshot).into_iter().find(|(_, name, _)| name == "tracks_with_lyrics");
+    assert!(lyrics.is_some(), "the tracks that have lyrics, which a device's search reads");
     assert_eq!(schema(&snapshot), schema(&device));
     assert_eq!(statistics(&snapshot), 0, "a library of a few tracks travels without statistics");
 }

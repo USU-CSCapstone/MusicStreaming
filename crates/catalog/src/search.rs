@@ -47,6 +47,28 @@ pub struct SearchResponse {
     sections: Vec<Section>,
     near_misses: Vec<String>,
     library_empty: bool,
+    /// Set only by a device answering in the server's place (`design/search.md` §2.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lyric_coverage: Option<LyricCoverage>,
+}
+
+/// The spec's `lyricCoverage`: what a device's answer says of the lyrics it did not search. It is
+/// absent when every lyric the search keeps was searched, and always from the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LyricCoverage {
+    /// The device is still building its lyric index, so no lyrics were searched.
+    Indexing,
+    /// Some of the tracks the search keeps have lyrics that were not searched.
+    Partial,
+}
+
+impl SearchResponse {
+    /// The response saying `coverage` of the lyrics it searched.
+    pub fn covering(mut self, coverage: Option<LyricCoverage>) -> SearchResponse {
+        self.lyric_coverage = coverage;
+        self
+    }
 }
 
 /// One of a `SearchResponse`'s `sections`.
@@ -71,6 +93,9 @@ pub struct SectionPage {
     next_cursor: Option<String>,
     total: usize,
     near_misses: Vec<String>,
+    /// Set only by a device answering in the server's place (`design/search.md` §2.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lyric_coverage: Option<LyricCoverage>,
 }
 
 /// What a `searchSection` names: one kind's matches, or lyrics.
@@ -351,7 +376,7 @@ pub fn section(
     } else {
         Vec::new()
     };
-    Ok(SectionPage { query: q, items, next_cursor, total, near_misses })
+    Ok(SectionPage { query: q, items, next_cursor, total, near_misses, lyric_coverage: None })
 }
 
 /// The IDs of the page `request` asks for of the matches `ids` of `kind`, of `group` for a kind
@@ -604,7 +629,20 @@ impl SectionPage {
         total: usize,
     ) -> SectionPage {
         let items = matches.into_iter().map(|lyric| SearchResult::Lyric { lyric }).collect();
-        SectionPage { query: q, items, next_cursor, total, near_misses: Vec::new() }
+        SectionPage {
+            query: q,
+            items,
+            next_cursor,
+            total,
+            near_misses: Vec::new(),
+            lyric_coverage: None,
+        }
+    }
+
+    /// The page saying `coverage` of the lyrics it searched.
+    pub fn covering(mut self, coverage: Option<LyricCoverage>) -> SectionPage {
+        self.lyric_coverage = coverage;
+        self
     }
 }
 
@@ -963,6 +1001,7 @@ pub fn response(
         sections,
         near_misses,
         library_empty,
+        lyric_coverage: None,
     })
 }
 

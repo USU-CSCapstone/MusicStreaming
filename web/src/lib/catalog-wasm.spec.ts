@@ -5,7 +5,7 @@ import { LyricSearch } from '$lib/core-wasm/jewelcase_core_wasm.js';
 
 test('catalog-wasm opens an in-memory database and creates the schema', () => {
 	const catalog = Catalog.openInMemory();
-	expect(catalog.schemaVersion()).toBe(10);
+	expect(catalog.schemaVersion()).toBe(11);
 	expect(catalog.tables()).toEqual(
 		expect.arrayContaining([
 			'albums',
@@ -94,6 +94,23 @@ function device(): Catalog {
 	return catalog;
 }
 
+/** Stores a one-byte lyrics body in the sidecar for each of `tracks`, as a device holding them does. */
+function holdLyrics(catalog: Catalog, tracks: string[]): void {
+	for (const track of tracks) {
+		catalog.sql(
+			`INSERT OR IGNORE INTO dl.downloads (track_id, wanted, state) VALUES (${track}, 1, 'done')`
+		);
+	}
+	const none = new Uint32Array(tracks.length);
+	catalog.putExtras(
+		tracks,
+		new Float64Array(tracks.length).fill(NaN),
+		new Uint32Array(tracks.length).fill(1),
+		none,
+		new Uint8Array(tracks.length).fill(1)
+	);
+}
+
 /** One golden case: a query, its parameters and the JSON the server answered. */
 type Case = { query: string; params: Record<string, unknown>; answer: unknown };
 
@@ -127,6 +144,8 @@ test('catalog-wasm reproduces the golden parity file', () => {
 test('catalog-wasm answers the golden lyric searches in steps with a lyric index of every lyric', () => {
 	const catalog = device();
 	const lyrics = parity('lyrics.json') as Record<string, unknown>;
+	expect(catalog.attachDownloads('dl-1-lyric-search.db')).toBe('ok');
+	holdLyrics(catalog, Object.keys(lyrics));
 	const index = new LyricSearch();
 	for (const [id, held] of Object.entries(lyrics)) index.add(id, JSON.stringify(held));
 	index.finish();
@@ -143,16 +162,66 @@ test('catalog-wasm answers the golden lyric searches in steps with a lyric index
 			plan.after,
 			plan.limit
 		);
-		plan.free();
 		const tracks = [
 			...new Set((JSON.parse(window) as { hits: { track: string }[] }).hits.map((h) => h.track))
 		];
 		const texts = tracks.map((id) => JSON.stringify(lyrics[id]));
-		const answer = catalog.lyricAnswer('1', '1', golden.query, params, window, tracks, texts);
+		const answer = catalog.lyricAnswer(plan, window, tracks, texts);
+		plan.free();
 		expect(JSON.parse(answer), `${golden.query} ${params}`).toEqual(golden.answer);
 		cases++;
 	}
 	expect(cases).toBeGreaterThan(10);
+	index.free();
+	catalog.free();
+});
+
+test('a device says what lyrics it did not search, in each of the three states', () => {
+	const catalog = device();
+	expect(catalog.attachDownloads('dl-1-lyric-coverage.db')).toBe('ok');
+	const lyrics = parity('lyrics.json') as Record<string, unknown>;
+	const index = new LyricSearch();
+	for (const [id, held] of Object.entries(lyrics)) index.add(id, JSON.stringify(held));
+	index.finish();
+	const params = JSON.stringify({ q: 'red sky' });
+	/** The coverage the answer says, searched with every lyric the device holds. */
+	const searched = (): string | undefined => {
+		const plan = catalog.lyricPlan('1', '1', 'search', params);
+		const window = index.search(
+			'red sky',
+			plan.exclude,
+			plan.include,
+			plan.phrase,
+			plan.after,
+			plan.limit
+		);
+		const answer = catalog.lyricAnswer(plan, window, [], []);
+		plan.free();
+		return JSON.parse(answer).lyricCoverage;
+	};
+	// Nothing is held yet, though the library has lyrics.
+	expect(searched()).toBe('partial');
+	holdLyrics(catalog, Object.keys(lyrics));
+	expect(searched()).toBeUndefined();
+	const names = (indexing: boolean, asked = params) => {
+		const plan = catalog.lyricPlan('1', '1', 'search', asked);
+		const answer = JSON.parse(catalog.lyricUnsearched(plan, indexing));
+		plan.free();
+		return answer;
+	};
+	expect(names(true).lyricCoverage).toBe('indexing');
+	expect(names(false).lyricCoverage).toBe('partial');
+	const plain = JSON.parse(catalog.query('1', '1', 'search', params));
+	expect(plain.lyricCoverage).toBeUndefined();
+	const indexing = names(true);
+	delete indexing.lyricCoverage;
+	expect(indexing).toEqual(plain);
+	// With no track it keeps having lyrics, the names alone miss none.
+	catalog.sql("UPDATE tracks SET lyrics_kind = 'none'");
+	expect(names(false).lyricCoverage).toBeUndefined();
+	// A plan that searches no lyrics is answered as `query` answers it.
+	const short = JSON.stringify({ q: 're' });
+	expect(names(true, short)).toEqual(JSON.parse(catalog.query('1', '1', 'search', short)));
 	index.free();
 	catalog.free();
 });
@@ -164,7 +233,14 @@ test('the lyric bindings throw a message that never quotes a lyric text', () => 
 	const window = '{"total":1,"at":0,"hits":[]}';
 	for (const call of [
 		() => index.add('1', wrongShape),
-		() => catalog.lyricAnswer('1', '1', 'search', '{"q":"red sky"}', window, ['1'], [wrongShape])
+		() => {
+			const plan = catalog.lyricPlan('1', '1', 'search', '{"q":"red sky"}');
+			try {
+				return catalog.lyricAnswer(plan, window, ['1'], [wrongShape]);
+			} finally {
+				plan.free();
+			}
+		}
 	]) {
 		expect(call).toThrow();
 		try {

@@ -931,6 +931,105 @@ async function artPhase(rows, library) {
 	catalog.free();
 }
 
+/** The most the first lyric search after a write may take over the next, in ms (500,000 tracks). */
+const COVERAGE_BOUND_MS = 200;
+
+/**
+ * Measures what saying which lyrics a search missed (`lyricAnswer`'s `lyricCoverage`) costs on
+ * `import.db`, a device that opened no lyric: each lyric search is a plan and its answer with an
+ * empty window, timed on the first search after a write and again with nothing written between,
+ * beside the names search of the same query. The cases: every track with lyrics and every lyric
+ * held (the scan reads every track with lyrics, then the catalog keeps that every lyric is held),
+ * the same narrowed by the largest tag, none held (the scan stops at the first track), those
+ * under the largest tag held and searched by it (the scan reads every track with lyrics and the
+ * catalog keeps the search's answer, since the library misses lyrics elsewhere), and no track with
+ * lyrics (an empty range). The bound row says `NOT MET` when, with every lyric held,
+ * the first search takes over `COVERAGE_BOUND_MS` more than the next.
+ */
+async function coveragePhase(rows, library) {
+	const section = 'lyrics missing on import.db';
+	await init({ module_or_path: WASM });
+	await storeReserve(2 * (1 + 2));
+	const catalog = await Catalog.open('import.db');
+	catalog.attachDownloads('dl-coverage.db');
+	catalog.buildIndex(library);
+	const tag = catalog.value(
+		`SELECT id FROM tags WHERE library_id = ${library} ORDER BY track_count DESC LIMIT 1`
+	);
+	const searches = [
+		['search "love"', JSON.stringify({ q: 'love', sectionLimit: 12 })],
+		[
+			'search "love" by the largest tag',
+			JSON.stringify({ q: 'love', sectionLimit: 12, tagAll: tag })
+		]
+	];
+	/** Plans and answers `params` as a device that opened no lyric does: how long it took. */
+	const ask = (params) => {
+		const before = now();
+		const plan = catalog.lyricPlan('1', library, 'search', params);
+		catalog.lyricAnswer(plan, '{"total":0,"at":0,"hits":[]}', [], []);
+		plan.free();
+		return now() - before;
+	};
+	/** Each search's names, its first lyric search after a write, and the same again, as rows. */
+	const measure = (label, check, asked = searches) => {
+		for (const [search, params] of asked) {
+			const names = median(
+				Array.from({ length: 20 }, () => {
+					const before = now();
+					catalog.query('1', library, 'search', params);
+					return now() - before;
+				})
+			);
+			const firsts = [];
+			const agains = [];
+			for (let i = 1; i <= 15; i++) {
+				// A write through the connection, as a hide is, so that the next search asks again.
+				catalog.sql(
+					`INSERT OR REPLACE INTO hidden_tracks (user_id, library_id, track_id, hidden_at) VALUES (1, ${library}, ${i}, 0)`
+				);
+				firsts.push(ask(params));
+				agains.push(ask(params));
+			}
+			catalog.sql('DELETE FROM hidden_tracks');
+			const [first, again] = [median(firsts), median(agains)];
+			rows.push(
+				[section, `${label}, ${search}: names alone, median`, ms(names)],
+				[section, `${label}, ${search}: first lyric search after a write, median`, ms(first)],
+				[section, `${label}, ${search}: the same again, median`, ms(again)]
+			);
+			if (check) check(search, first - again);
+		}
+	};
+	const slow = [];
+	catalog.sql("UPDATE tracks SET lyrics_kind = 'plain'");
+	catalog.sql(
+		"INSERT INTO dl.downloads (track_id, wanted, state, extras_rev) SELECT id, 1, 'done', 0 FROM tracks"
+	);
+	measure('every track with lyrics, every lyric held', (search, cost) => {
+		rows.push([section, `every lyric held, ${search}: first less again`, ms(cost)]);
+		if (cost > COVERAGE_BOUND_MS) slow.push(`${search}: ${ms(cost)}`);
+	});
+	catalog.sql('UPDATE dl.downloads SET extras_rev = NULL');
+	measure('every track with lyrics, none held');
+	catalog.sql(
+		`UPDATE dl.downloads SET extras_rev = 0 WHERE track_id IN (SELECT track_id FROM track_tags WHERE tag_id = ${tag})`
+	);
+	measure('every track with lyrics, those under the largest tag held', undefined, [searches[1]]);
+	catalog.sql("UPDATE tracks SET lyrics_kind = 'none'");
+	measure('no track with lyrics');
+	catalog.sql('DELETE FROM dl.downloads');
+	rows.push(
+		[
+			section,
+			`bound: every lyric held, the first search no more than ${COVERAGE_BOUND_MS} ms over the next`,
+			slow.length ? `NOT MET: ${slow.join(', ')}` : 'met'
+		],
+		[section, 'CPU calibration (100M integer steps)', ms(spin().ms)]
+	);
+	catalog.free();
+}
+
 /** The ID lists the status phase asks about, and how long each ask is repeated for its median. */
 const STATUS_ASKS = [
 	[
@@ -1134,6 +1233,8 @@ self.onmessage = async ({ data: { phase, spawned, db, library } }) => {
 			await extrasPhase(rows);
 		} else if (phase === 'art') {
 			await artPhase(rows, library);
+		} else if (phase === 'coverage') {
+			await coveragePhase(rows, library);
 		} else if (phase === 'status') {
 			await statusPhase(rows, library);
 		} else {

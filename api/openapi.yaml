@@ -4667,6 +4667,16 @@ components:
         libraryEmpty:
           type: boolean
           description: Distinguishes "no music yet" from "nothing matches".
+        lyricCoverage:
+          type: string
+          enum: [indexing, partial]
+          description: |
+            Set only by a device answering in the server's place, never by the server: what the
+            device did not search of the lyrics the search asks for (`requirements/search.md`
+            §2.2). `indexing`: it is still building its lyric index, so no lyrics were searched
+            yet. `partial`: some lyrics the search covers were not searched on this device.
+            Absent when every such lyric was searched, and when the search searches no lyrics
+            (`design/search.md` §2.6).
 
     SearchSectionPage:
       allOf:
@@ -4688,6 +4698,12 @@ components:
                 tags section only of its `tagType` (`requirements/search.md` §8). Empty when
                 anything matched, and for lyrics, which are not names.
               items: { type: string }
+            lyricCoverage:
+              type: string
+              enum: [indexing, partial]
+              description: |
+                Set only by a device, as `SearchResponse`'s `lyricCoverage` is. `partial`: some
+                lyrics the search covers were not searched on this device.
 
     RecentSearch:
       type: object
