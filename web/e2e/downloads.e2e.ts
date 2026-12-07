@@ -694,6 +694,33 @@ const keyUsers = (page: Page) =>
 		});
 	});
 
+/**
+ * What a download left readable outside its sealed files: each URL the engine asked `server` for
+ * (a track's audio, the extras, art at the two sizes it keeps) that the browser's own cache still
+ * answers with no request made, and each `/api/` answer a cache of the page's origin holds.
+ */
+async function unsealed(page: Page, server: Server) {
+	const engine = /\/tracks\/[^/?]+\/audio\?|\/track-extras\?|\/images\/[^/?]+\?size=(256|1024)$/;
+	const asked = [...new Set(server.seen.map(({ url }) => url).filter((url) => engine.test(url)))];
+	// Both were asked for, so a filter that sees nothing fails.
+	expect(asked.filter((url) => url.includes('/audio?'))).not.toEqual([]);
+	expect(asked.filter((url) => url.includes('/track-extras?'))).not.toEqual([]);
+	return page.evaluate(async (asked) => {
+		const found: string[] = [];
+		for (const url of asked) {
+			const status = await fetch(url, { cache: 'only-if-cached', mode: 'same-origin' }).then(
+				(response) => response.status,
+				() => 0
+			);
+			if (status === 200) found.push(`the browser’s cache answers ${url}`);
+		}
+		for (const name of await caches.keys())
+			for (const { url } of await (await caches.open(name)).keys())
+				if (url.includes('/api/')) found.push(`${name} holds ${url}`);
+		return found;
+	}, asked);
+}
+
 /** What [`trace`](#trace) has noted, read out once the test is over; null when nothing is traced. */
 let traced: (() => Promise<string[]>) | null = null;
 
@@ -871,6 +898,7 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 			])
 		).toEqual([]);
 		expect(await keyUsers(page)).toEqual([]);
+		expect(await unsealed(page, server)).toEqual([]);
 
 		// The same account signs in again, as the same device.
 		const held = {
@@ -1025,6 +1053,7 @@ for (const offline of [false, true]) {
 		expect(await holding(page, [utf8(`dl-${owner}-`), utf8(`lib-${server.ids.library}-`)])).toEqual(
 			[]
 		);
+		expect(await unsealed(page, server)).toEqual([]);
 	});
 }
 

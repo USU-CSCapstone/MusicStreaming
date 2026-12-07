@@ -471,8 +471,10 @@ export class CatalogSync {
 				return this.catalogs.get(id);
 			},
 			deletable: (id, unpinned) => this.deletable(id, unpinned),
-			// Behind whatever the player streams, where the browser orders requests (A11).
-			get: (path, headers, signal) => this.#get(path, headers, 'GET', { signal, priority: 'low' }),
+			// Behind whatever the player streams, where the browser orders requests (A11), and never
+			// kept in the browser's own cache, where a copy would lie unsealed past the session's end.
+			get: (path, headers, signal) =>
+				this.#get(path, headers, 'GET', { signal, priority: 'low', cache: 'no-store' }),
 			unreachable: (error) => error instanceof Offline,
 			signal: this.#abort.signal,
 			online: () => this.#online(),
