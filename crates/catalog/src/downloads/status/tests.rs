@@ -2,7 +2,7 @@ use rusqlite::{StatementStatus, params};
 
 use super::*;
 use crate::downloads::tests::{device as bare_device, pinned, plan, unpinned};
-use crate::downloads::{pin, sweep};
+use crate::downloads::{Touched, begin, complete, pin, reconcile, sweep};
 
 /// Gives each album and library its track counts, missing tracks included, as the library feed
 /// keeps them.
@@ -134,6 +134,31 @@ fn an_album_whose_last_track_is_unplayable_counts_it_apart() {
             unplayable: 1
         }
     );
+}
+
+#[test]
+fn a_track_whose_audio_was_replaced_counts_held_until_its_fetch_begins() {
+    let conn = with_album();
+    pinned(&conn, Kind::Album, ALBUM);
+    for track in TWELVE {
+        complete(&conn, track, 900, "old", 0).unwrap();
+    }
+    conn.execute("UPDATE tracks SET audio_rev = 1 WHERE id = 101", []).unwrap();
+    reconcile(&conn, &Touched { tracks: vec![101], ..Touched::default() }, 0).unwrap();
+    let album = |done, active| Status {
+        id: ALBUM,
+        pinned: true,
+        total: 12,
+        wanted: 12,
+        done,
+        active,
+        unplayable: 0,
+    };
+    assert_eq!(one(&conn, Kind::Album, ALBUM), album(12, 0));
+    assert_eq!(one(&conn, Kind::Track, 101).done, 1);
+    begin(&conn, 101).unwrap();
+    assert_eq!(one(&conn, Kind::Album, ALBUM), album(11, 1));
+    assert_eq!(one(&conn, Kind::Track, 101).done, 0);
 }
 
 #[test]

@@ -1109,7 +1109,9 @@ export class Engine {
 			if (!catalog) continue;
 			const totals = JSON.parse(catalog.summary()) as DownloadsSummary;
 			done += totals.wantedDone;
-			if (totals.done.items > 0) holdsFile = true;
+			// A queued or failed row holds bytes only while it holds a whole file whose audio was replaced.
+			if (totals.done.items > 0 || totals.queued.bytes > 0 || totals.failed.bytes > 0)
+				holdsFile = true;
 			total += totals.wanted - totals.wantedUnplayable;
 		}
 		host.progress({

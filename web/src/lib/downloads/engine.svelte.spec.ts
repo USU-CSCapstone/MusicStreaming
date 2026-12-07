@@ -538,6 +538,49 @@ describe('the download engine', () => {
 			});
 	});
 
+	describe('a whole file whose audio the server replaced', () => {
+		/** Album 101 downloaded, then, offline, both its rows queued again as a new audio revision does. */
+		async function replaced() {
+			await started();
+			await pinned();
+			await until(all('done'));
+			await h.setOnline(false);
+			await h.sql('1', "UPDATE dl.downloads SET state = 'queued'");
+		}
+
+		/** The progress the engine says once a `hello` has had it look again. */
+		async function told() {
+			const before = (await h.progress()).length;
+			await h.message({ type: 'hello', deviceId: '1', serverTime: '' });
+			await until(async () => (await h.progress()).length > before);
+			return (await lastProgress())!;
+		}
+
+		it('plays from the device offline and counts as held, and online is not offered', async () => {
+			await replaced();
+			expect(await h.local('1', '1001')).toEqual({ etag: '"a1001-0"' });
+			// Its row is not "Not on this device".
+			expect(await h.status('1', 'track', ['1001'])).toMatchObject([{ wanted: 1, done: 1 }]);
+			expect(await told()).toMatchObject({ done: 0, holdsFile: true });
+
+			// Online the copy is not offered, so the player streams the new audio. The server is out of
+			// reach here, so the engine fetches nothing and the rows keep their files: the worker still
+			// counts itself online, and the player passes the song over.
+			await h.api.unreachable('/');
+			await h.setOnline(true);
+			expect(await h.local('1', '1001')).toBeNull();
+			await h.setOnline(false);
+			expect(await h.local('1', '1001')).toEqual({ etag: '"a1001-0"' });
+		});
+
+		it('counts no file once its rows hold no bytes', async () => {
+			await replaced();
+			await h.sql('1', 'UPDATE dl.downloads SET bytes = 0');
+			expect(await h.local('1', '1001')).toBeNull();
+			expect(await told()).toMatchObject({ holdsFile: false });
+		});
+	});
+
 	describe('a key that is not the files’ own', () => {
 		/** Album 101 downloaded, then the device stopped with its sidecar's check value `check`. */
 		async function downloaded(check?: string) {

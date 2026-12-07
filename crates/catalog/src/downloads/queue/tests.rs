@@ -127,8 +127,9 @@ fn undecodable_repairs_once_then_gives_up_on_the_same_file() {
     assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "bytes")], ["unplayable", "0"]);
     assert_eq!(undecodable(&conn, 1, "e2").unwrap(), Undecodable::Stale);
 
-    // A row that failed since is not done, and is left as it is.
+    // A row fetched again since, and failed, holds the file no more, and is left as it is.
     complete(&conn, 1, 100, "e3", 0).unwrap();
+    begin(&conn, 1).unwrap();
     fail(&conn, 1, "http 503", 0).unwrap();
     assert_eq!(undecodable(&conn, 1, "e3").unwrap(), Undecodable::Stale);
     assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "error")], ["failed", "http 503"]);
@@ -690,30 +691,50 @@ fn a_row_unwanted_by_a_library_change_waits_until_its_stamp_or_a_clock_set_back(
     assert_eq!(unwanted(&conn, 10, -GRACE_MS, 0).unwrap(), [1]);
 }
 
-#[test]
-fn a_copy_is_held_only_by_a_done_row_and_gives_its_etag() {
-    let conn = device();
-    assert_eq!(held(&conn, 1).unwrap(), None, "no row");
-    add(&conn, 1, true, "queued");
-    assert_eq!(held(&conn, 1).unwrap(), None);
-    begin(&conn, 1).unwrap();
-    assert_eq!(held(&conn, 1).unwrap(), None);
-    complete(&conn, 1, 100, "e1", 0).unwrap();
-    assert_eq!(held(&conn, 1).unwrap().as_deref(), Some("e1"));
-    assert_eq!(held(&conn, 2).unwrap(), None, "another row");
+/// What [`held`] answers for the row of `track`: playable, then current.
+fn copies(conn: &Connection, track: i64) -> [Option<String>; 2] {
+    [held(conn, track, false).unwrap(), held(conn, track, true).unwrap()]
+}
 
+/// Both of [`copies`] answering `etag`, or nothing.
+fn both(etag: Option<&str>) -> [Option<String>; 2] {
+    [etag.map(str::to_owned), etag.map(str::to_owned)]
+}
+
+#[test]
+fn a_copy_is_held_by_a_done_row_or_a_whole_one_behind_and_gives_its_etag() {
+    let conn = device();
+    assert_eq!(copies(&conn, 1), both(None), "no row");
+    add(&conn, 1, true, "queued");
+    assert_eq!(copies(&conn, 1), both(None));
+    begin(&conn, 1).unwrap();
+    assert_eq!(copies(&conn, 1), both(None));
+    complete(&conn, 1, 100, "e1", 0).unwrap();
+    assert_eq!(copies(&conn, 1), both(Some("e1")));
+    assert_eq!(copies(&conn, 2), both(None), "another row");
+
+    // Failed or queued with its whole file still held, it plays, yet is not current.
     fail(&conn, 1, "http 503", 0).unwrap();
-    assert_eq!(held(&conn, 1).unwrap(), None);
+    assert_eq!(copies(&conn, 1), [Some("e1".to_owned()), None]);
+    conn.execute("UPDATE dl.downloads SET state = 'queued' WHERE track_id = 1", []).unwrap();
+    assert_eq!(copies(&conn, 1), [Some("e1".to_owned()), None]);
+    // Its fetch begun, the file may be cut short at any moment.
+    begin(&conn, 1).unwrap();
+    assert_eq!(copies(&conn, 1), both(None));
+    fail(&conn, 1, "http 503", 0).unwrap();
+    assert_eq!(copies(&conn, 1), both(None));
+
     complete(&conn, 1, 100, "e1", 0).unwrap();
     undecodable(&conn, 1, "e1").unwrap();
     complete(&conn, 1, 100, "e1", 0).unwrap();
     undecodable(&conn, 1, "e1").unwrap();
     assert_eq!(column(&conn, 1, "state"), "unplayable");
-    assert_eq!(held(&conn, 1).unwrap(), None);
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_totals(&conn);
 }
 
 #[test]
-fn a_repair_queues_a_done_row_of_that_etag_and_nothing_else() {
+fn a_repair_queues_a_held_row_of_that_etag_and_nothing_else() {
     let conn = device();
     add(&conn, 1, true, "queued");
     add(&conn, 2, true, "queued");
@@ -737,10 +758,99 @@ fn a_repair_queues_a_done_row_of_that_etag_and_nothing_else() {
     );
     assert_totals(&conn);
 
-    // Now queued, it is no longer done with that ETag.
+    // Now queued with no bytes, it no longer holds that file.
     assert!(!repair(&conn, 1, "e1").unwrap());
     fail(&conn, 1, "http 503", 0).unwrap();
     assert!(!repair(&conn, 1, "e1").unwrap());
+
+    // A whole file still held by a row failed since is repaired, its bytes given up.
+    fail(&conn, 2, "http 503", 0).unwrap();
+    assert!(repair(&conn, 2, "e1").unwrap());
+    assert_eq!([column(&conn, 2, "state"), column(&conn, 2, "bytes")], ["queued", "0"]);
+    assert_eq!(copies(&conn, 2), both(None));
+    assert_totals(&conn);
+}
+
+/// Track 1 pinned, its file of ETag `old` and 900 bytes whole, then its audio replaced on the
+/// server and reconciled, so its row is queued again holding the old file.
+fn replaced() -> Connection {
+    let conn = device();
+    pinned(&conn, Kind::Track, 1);
+    begin(&conn, 1).unwrap();
+    began(&conn, 1, "old", 900).unwrap();
+    complete(&conn, 1, 900, "old", 0).unwrap();
+    conn.execute("UPDATE tracks SET audio_rev = 1 WHERE id = 1", []).unwrap();
+    reconcile(&conn, &Touched { tracks: vec![1], ..Touched::default() }, 0).unwrap();
+    assert_eq!(
+        [column(&conn, 1, "state"), column(&conn, 1, "bytes"), column(&conn, 1, "size")],
+        ["queued", "900", "900"]
+    );
+    conn
+}
+
+#[test]
+fn a_file_whose_audio_was_replaced_plays_until_its_fetch_begins() {
+    let conn = replaced();
+    assert_eq!(copies(&conn, 1), [Some("old".to_owned()), None]);
+    assert_eq!(next(&conn, 0, 10).unwrap(), [1], "and it is fetched again");
+    assert_totals(&conn);
+    begin(&conn, 1).unwrap();
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_totals(&conn);
+}
+
+#[test]
+fn a_replaced_file_cut_short_by_its_fetch_is_never_held() {
+    // The fetch truncates the file without a `began`, then is cut for a stream or fails.
+    let conn = replaced();
+    begin(&conn, 1).unwrap();
+    requeue_on_start(&conn).unwrap();
+    assert_eq!(column(&conn, 1, "state"), "queued");
+    assert_eq!(copies(&conn, 1), both(None));
+
+    let conn = replaced();
+    begin(&conn, 1).unwrap();
+    fail(&conn, 1, "http 503", 0).unwrap();
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_totals(&conn);
+}
+
+#[test]
+fn the_players_repair_of_a_replaced_file_leaves_it_not_held() {
+    // A file not found (a repair) and one that would not decode, each deleted by the caller.
+    let conn = replaced();
+    assert!(repair(&conn, 1, "old").unwrap());
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_eq!(column(&conn, 1, "state"), "queued");
+    assert!(!repair(&conn, 1, "old").unwrap());
+
+    let conn = replaced();
+    assert_eq!(undecodable(&conn, 1, "other").unwrap(), Undecodable::Stale);
+    assert_eq!(copies(&conn, 1), [Some("old".to_owned()), None]);
+    assert_eq!(undecodable(&conn, 1, "old").unwrap(), Undecodable::Repair);
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_eq!([column(&conn, 1, "state"), column(&conn, 1, "error")], ["queued", "NULL"]);
+    assert_eq!(undecodable(&conn, 1, "old").unwrap(), Undecodable::Stale);
+    // The start repair reads only `done` rows: the route's `no-file` and the player find it.
+    assert!(done_after(&replaced(), 0, 10).unwrap().is_empty());
+    assert_totals(&conn);
+}
+
+#[test]
+fn a_replaced_file_is_never_held_after_a_re_key_and_held_until_forgotten_once_unwanted() {
+    let conn = replaced();
+    while requeue_all(&conn, 10).unwrap() > 0 {}
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_totals(&conn);
+
+    let conn = replaced();
+    unpinned(&conn, Kind::Track, 1);
+    assert_eq!(column(&conn, 1, "wanted"), "0");
+    assert_eq!(copies(&conn, 1), [Some("old".to_owned()), None], "until the deletion pass");
+    assert_eq!(unwanted(&conn, 10, 0, 0).unwrap(), [1]);
+    forget(&conn, &[1]).unwrap();
+    assert_eq!(copies(&conn, 1), both(None));
+    assert_totals(&conn);
 }
 
 #[test]
