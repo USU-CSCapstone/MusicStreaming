@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::{Inner, Queue, Scanner};
 use crate::library::LibraryConfig;
-use crate::scan::{ScanContext, ScanOptions, ScanState, run_scan};
+use crate::scan::{Disk, ScanContext, ScanOptions, ScanState, run_scan};
 use crate::store::Store;
 use crate::worker::Worker;
 use jewelcase_core::Recover;
@@ -128,6 +128,7 @@ fn run(inner: &Inner) {
             library: &inner.library,
             shutdown: &inner.shutdown,
             options: &inner.options,
+            files: &Disk,
         };
         tracing::info!(scan = scan.id, trigger = ?scan.trigger, scopes = scan.scopes.len(), "scan starting");
         let unanswered = run_scan(&ctx, &mut scan);

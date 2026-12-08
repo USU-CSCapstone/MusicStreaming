@@ -10,7 +10,7 @@ use std::time::Duration;
 use super::{Factory, Hooked, InspectStore, library, make_album, write_small_wav};
 use crate::library::LibraryConfig;
 use crate::scan::{
-    Cursor, Scan, ScanContext, ScanOptions, ScanProgress, ScanState, Trigger, run_scan,
+    Cursor, Disk, Scan, ScanContext, ScanOptions, ScanProgress, ScanState, Trigger, run_scan,
 };
 use crate::scope::Scope;
 use crate::store::{Batch, Store, StoreError};
@@ -54,7 +54,7 @@ fn run(
     options: &ScanOptions,
     stops: &Stops,
 ) -> Vec<Scope> {
-    let ctx = ScanContext { store, library: lib, shutdown: &stops.shutdown, options };
+    let ctx = ScanContext { store, library: lib, shutdown: &stops.shutdown, options, files: &Disk };
     run_scan(&ctx, scan)
 }
 

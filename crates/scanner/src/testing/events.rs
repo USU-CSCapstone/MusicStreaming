@@ -38,7 +38,7 @@ fn indexed(store: &dyn InspectStore) -> Vec<(PathBuf, bool)> {
     tracks
 }
 
-/// A folder renamed, with the events a Linux watcher reports for `mv A B`.
+/// A folder renamed, with the events a Linux watcher reports for `mv A B`: its tracks move with it.
 pub fn a_renamed_folder_moves_its_tracks<S: InspectStore>(make: Factory<S>) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("lib");
@@ -46,6 +46,12 @@ pub fn a_renamed_folder_moves_its_tracks<S: InspectStore>(make: Factory<S>) {
     let store = make(&library(&root));
     scan_library(&store, &library(&root));
     let (a, b) = (root.join("Artist/A"), root.join("Artist/B"));
+    let track = |dir: &Path, n: u32| dir.join(format!("{n:02} - Track {n}.wav"));
+    let ids = |dir: &Path| {
+        let tracks = store.inspect_tracks(1);
+        [1, 2].map(|n| tracks.iter().find(|t| t.path == track(dir, n)).map(|t| t.id))
+    };
+    let before = ids(&a);
     fs::rename(&a, &b).unwrap();
 
     let name = |mode| EventKind::Modify(ModifyKind::Name(mode));
@@ -58,11 +64,8 @@ pub fn a_renamed_folder_moves_its_tracks<S: InspectStore>(make: Factory<S>) {
             (name(RenameMode::Both), vec![a.clone(), b.clone()]),
         ],
     );
-    let track = |dir: &Path, n: u32| dir.join(format!("{n:02} - Track {n}.wav"));
-    assert_eq!(
-        indexed(&store),
-        [(track(&a, 1), true), (track(&a, 2), true), (track(&b, 1), false), (track(&b, 2), false)]
-    );
+    assert_eq!(indexed(&store), [(track(&b, 1), false), (track(&b, 2), false)]);
+    assert_eq!(ids(&b), before);
 }
 
 /// A file renamed is a change to its folder only, as a file has no subtree to mark missing.

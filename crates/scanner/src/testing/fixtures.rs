@@ -17,7 +17,7 @@ use lofty::tag::{ItemKey, ItemValue, Tag, TagItem, TagType};
 use super::{InspectStore, InspectTrack};
 use crate::library::LibraryConfig;
 use crate::queue::Scanner;
-use crate::scan::{Scan, ScanContext, ScanId, ScanOptions, Trigger, run_scan};
+use crate::scan::{Disk, Files, Scan, ScanContext, ScanId, ScanOptions, Trigger, run_scan};
 use crate::scope::Scope;
 use crate::sidecar::{SidecarResolver, SidecarStamp};
 use crate::store::Store;
@@ -178,10 +178,21 @@ pub fn scan_once(
     trigger: Trigger,
     scopes: Vec<Scope>,
 ) -> Scan {
+    scan_through(store, lib, trigger, scopes, &Disk)
+}
+
+/// [`scan_once`], reaching files to key and test them through `files` (`crate::scan::Files`).
+pub(super) fn scan_through(
+    store: &dyn Store,
+    lib: &LibraryConfig,
+    trigger: Trigger,
+    scopes: Vec<Scope>,
+    files: &dyn Files,
+) -> Scan {
     let options = ScanOptions::default();
     let mut scan = store.create_scan(lib.id, trigger, &scopes).unwrap();
-    let ctx =
-        ScanContext { store, library: lib, shutdown: &AtomicBool::new(false), options: &options };
+    let shutdown = AtomicBool::new(false);
+    let ctx = ScanContext { store, library: lib, shutdown: &shutdown, options: &options, files };
     run_scan(&ctx, &mut scan);
     scan
 }

@@ -1,11 +1,13 @@
 //! The batch a scan fills, and the checkpoint before each directory, file and missing mark where
 //! the batch is flushed and the scan stops if asked (`design/scanning.md` §7, §9).
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use super::{Cursor, Scan, ScanContext, ScanProgress, ScanState};
 use crate::clock::now_ms;
 use crate::store::{Batch, StoreError};
+use crate::track::TrackId;
 
 /// Why a scan leaves its walk early.
 pub(super) enum Halt {
@@ -22,10 +24,15 @@ pub(super) enum Halt {
 /// The cursor and progress the store holds for a scan.
 type Persisted = (Option<Cursor>, ScanProgress);
 
-/// The batch a scan fills, when it was last flushed, and the cursor and progress the store
-/// holds, where the scan ends if a batch fails or it panics.
+/// The batch a scan fills, when it was last flushed, the cursor and progress the store holds,
+/// where the scan ends if a batch fails or it panics, and the tracks the scan has moved.
 pub(super) struct Writer {
     pub batch: Batch,
+    /// The tracks this scan has bound to a file at a new path, flushed or not, so no other file
+    /// takes one again while the store may still show it at its old path (`design/identity.md`
+    /// §1, "What the scan remembers"). In memory only: a scan resumed reads the store afresh, which
+    /// holds every flushed move.
+    pub moved: HashSet<TrackId>,
     last_flush: Instant,
     persisted: Persisted,
 }
@@ -35,6 +42,7 @@ impl Writer {
     pub fn new(scan: &Scan) -> Writer {
         Writer {
             batch: Batch::default(),
+            moved: HashSet::new(),
             last_flush: Instant::now(),
             persisted: (scan.cursor.clone(), scan.progress.clone()),
         }

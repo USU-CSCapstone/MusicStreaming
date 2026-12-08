@@ -17,14 +17,17 @@ use crate::scope::Scope;
 use crate::sidecar::SidecarResolver;
 use crate::store::{Store, StoreError};
 use crate::tags::TagTypes;
-use file::{FileOutcome, process_file};
+use file::{FileOutcome, Visit, process_file};
 use writer::{Halt, Writer};
 
+mod bind;
 mod file;
+mod files;
 mod reconcile;
 mod row;
 mod writer;
 
+pub use files::{Disk, Files};
 pub use row::{Cursor, Scan, ScanId, ScanProgress, ScanState, Trigger};
 
 /// When a scan flushes its batch and when one that found a root unavailable is retried. The
@@ -62,6 +65,9 @@ pub struct ScanContext<'a> {
     /// flushed cursor, so the next start resumes it.
     pub shutdown: &'a AtomicBool,
     pub options: &'a ScanOptions,
+    /// How the scan keys files and tests the files of tracks a file may have moved from: [`Disk`],
+    /// but in a test that counts them.
+    pub files: &'a dyn Files,
 }
 
 impl ScanContext<'_> {
@@ -289,7 +295,9 @@ fn process_directory(
         }
         scan.progress.files_seen += 1;
         let known = indexed.take(&candidate.path);
-        let outcome = process_file(scope, dir, candidate, known, types, sidecars, &mut resolved);
+        let visit = Visit { ctx, scope, types, moved: &writer.moved, pending: &writer.batch };
+        let outcome = process_file(&visit, dir, candidate, known, sidecars, &mut resolved)
+            .map_err(|e| writer.fail(ctx, scan, &e))?;
         let batch = &mut writer.batch;
         match outcome {
             FileOutcome::Unchanged => {}
@@ -307,6 +315,16 @@ fn process_directory(
                 scan.progress.files_processed += 1;
                 scan.progress.updated += 1;
                 batch.cleared.push(candidate.path.clone());
+                batch.upserts.push(*record);
+            }
+            FileOutcome::Moved(record) => {
+                scan.progress.files_processed += 1;
+                batch.cleared.push(candidate.path.clone());
+                // Taken once: no other file of this scan binds it. A mark this batch put on it
+                // where its old folder no longer listed it is taken back, since the store applies
+                // marks after upserts; one already applied is cleared by the upsert.
+                batch.missing.retain(|&id| Some(id) != record.id);
+                writer.moved.extend(record.id);
                 batch.upserts.push(*record);
             }
             FileOutcome::Reread(reread, rekey) => {
