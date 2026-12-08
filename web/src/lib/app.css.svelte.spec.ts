@@ -20,6 +20,17 @@ function resolved(token: string): string {
 	return colour;
 }
 
+/** The ambient tint an element carrying `data-ambient` resolves when its hue is set to `hue`. */
+function ambientTint(hue: number): string {
+	const probe = document.createElement('div');
+	probe.dataset.ambient = '';
+	probe.style.cssText = `--ambient-hue: ${hue}; background-color: var(--ambient-tint); forced-color-adjust: none`;
+	document.body.append(probe);
+	const colour = getComputedStyle(probe).backgroundColor;
+	probe.remove();
+	return colour;
+}
+
 /** The pixel left by painting each colour, translucent ones included, over the one before. */
 function stacked(...layers: string[]): Rgba {
 	paint.clearRect(0, 0, 1, 1);
@@ -67,7 +78,6 @@ afterEach(async () => {
 	delete root.dataset.theme;
 	delete root.dataset.accent;
 	delete root.dataset.transparency;
-	root.style.removeProperty('--ambient-hue');
 	await emulate({});
 });
 
@@ -84,8 +94,7 @@ describe.each(THEMES)('the %s theme', (theme) => {
 	it('text and muted text reach 4.5:1 on base and chrome over the ambient layer at its most saturated', async () => {
 		await use();
 		for (const hue of HUES) {
-			root.style.setProperty('--ambient-hue', String(hue));
-			const base = [resolved('--material-base'), resolved('--ambient-tint')];
+			const base = [resolved('--material-base'), ambientTint(hue)];
 			const surfaces = {
 				base: stacked(...base),
 				chrome: stacked(...base, resolved('--material-chrome')),
@@ -126,6 +135,12 @@ describe.each(THEMES)('the %s theme', (theme) => {
 			const ratio = contrast(stacked(resolved(status)), stacked(resolved('--material-base')));
 			expect(ratio, status).toBeGreaterThanOrEqual(4.5);
 		}
+	});
+});
+
+describe('the ambient layer', () => {
+	it('an element carrying data-ambient resolves its tint from the hue set on it', () => {
+		expect(ambientTint(30)).not.toBe(ambientTint(200));
 	});
 });
 

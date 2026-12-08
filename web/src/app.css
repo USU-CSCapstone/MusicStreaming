@@ -33,15 +33,6 @@
 	--warn: light-dark(oklch(0.52 0.15 45), oklch(0.78 0.15 55));
 	--ok: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
 
-	/* The ambient layer: the playing track's colour behind the app. Its hue is set from the
-	   artwork; the chroma is the most it may take, which the contrast tests sweep. */
-	--ambient-hue: 285;
-	--ambient-chroma: 0.2;
-	--ambient-tint: light-dark(
-		oklch(0.75 var(--ambient-chroma) var(--ambient-hue) / 0.55),
-		oklch(0.5 var(--ambient-chroma) var(--ambient-hue) / 0.5)
-	);
-
 	--shadow-colour: light-dark(oklch(0 0 0 / 0.06), oklch(0 0 0 / 0.25));
 	--shadow: 0 1px 2px var(--shadow-colour), 0 4px 16px var(--shadow-colour);
 
@@ -76,6 +67,19 @@
 	--accent-soft: color-mix(in oklch, var(--accent) 14%, transparent);
 	--wave-rest: color-mix(in oklch, var(--text) 22%, transparent);
 	--sidebar-width: 240px;
+}
+
+/* The ambient layer: the playing track's colour behind the app. Its hue is set from the
+   artwork on the element carrying `data-ambient`, which resolves the tint from it; the chroma is
+   the most it may take, which the contrast tests sweep. */
+:root,
+[data-ambient] {
+	--ambient-hue: 285;
+	--ambient-chroma: 0.2;
+	--ambient-tint: light-dark(
+		oklch(0.75 var(--ambient-chroma) var(--ambient-hue) / 0.55),
+		oklch(0.5 var(--ambient-chroma) var(--ambient-hue) / 0.5)
+	);
 }
 
 :root[data-theme='dark'] {
