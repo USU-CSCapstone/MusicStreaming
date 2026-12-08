@@ -4,10 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
+use crate::audio_key::AudioKey;
 use crate::library::LibraryId;
 use crate::scan::{Scan, ScanState, Trigger};
 use crate::scope::Scope;
-use crate::store::{Batch, IndexedFolder, Store, StoreError};
+use crate::store::{Batch, IndexedFolder, KeyedTrack, Store, StoreError};
 use crate::tags::TagTypes;
 
 /// A hook run before a call.
@@ -124,6 +125,10 @@ impl Store for Hooked<'_> {
     fn indexed_in(&self, library: LibraryId, dir: &Path) -> Result<IndexedFolder, StoreError> {
         (self.on_folder)(dir)?;
         self.inner.indexed_in(library, dir)
+    }
+    /// The inner store's, with no hook.
+    fn with_key(&self, library: LibraryId, key: AudioKey) -> Result<Vec<KeyedTrack>, StoreError> {
+        self.inner.with_key(library, key)
     }
     /// Applies `batch` to the inner store once the apply hook passes it.
     fn apply(&self, library: LibraryId, batch: Batch) -> Result<i64, StoreError> {

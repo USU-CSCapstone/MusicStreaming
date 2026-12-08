@@ -61,6 +61,27 @@ impl IndexedFolder {
     }
 }
 
+/// A track holding an audio key ([`Store::with_key`]): where its file was last found, what it was
+/// then, and the tags a tie between several holders is broken on (`design/identity.md` §1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyedTrack {
+    pub track_id: TrackId,
+    /// The library root its file lies under, as the library's config names it.
+    pub root: PathBuf,
+    /// Its file's path relative to `root`.
+    pub path: PathBuf,
+    pub size: u64,
+    pub mtime_ms: u64,
+    pub missing: bool,
+    /// The album title as the file was tagged.
+    pub album: Option<String>,
+    /// Its disc number, 0 when the file had none.
+    pub disc: u32,
+    pub track_number: Option<u32>,
+    /// Its display title ([`TrackRecord::display_title`]).
+    pub title: String,
+}
+
 /// The tags read again from an unchanged file whose track was read with an older generation of
 /// tag types ([`IndexedFile::tags_generation`]). The file is as it was, so only its tags are
 /// written, of every type, with the generation they were read with.
@@ -192,6 +213,10 @@ pub trait Store: Send + Sync {
     /// What the index holds directly in the folder `dir`, read in one pass however much lies
     /// below it; nothing when no root of `library` holds `dir`.
     fn indexed_in(&self, library: LibraryId, dir: &Path) -> Result<IndexedFolder, StoreError>;
+    /// Every track of `library` holding audio key `key`, present and missing, in no particular
+    /// order; never another library's, and none whose root is no longer one of `library`'s. A
+    /// scan asks this once per file it reads, so it costs a seek, however large the library.
+    fn with_key(&self, library: LibraryId, key: AudioKey) -> Result<Vec<KeyedTrack>, StoreError>;
     /// Apply one batch atomically, with the scan row it carries, and append its net effect to the
     /// change feed, and return how many tracks it marked missing that were not already. An
     /// upserted track keeps its analysis only while its file's size and mtime are unchanged. A

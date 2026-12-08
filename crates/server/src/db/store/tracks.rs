@@ -1,7 +1,10 @@
-//! Tracks as the scanner sees them: applying a batch.
+//! Tracks as the scanner sees them: applying a batch, and finding a library's tracks by audio
+//! key.
 
-use jewelcase_scanner::{Batch, UNREAD};
-use rusqlite::{Result, Transaction, params};
+use std::path::PathBuf;
+
+use jewelcase_scanner::{AudioKey, Batch, KeyedTrack, UNREAD};
+use rusqlite::{Connection, Result, Row, Transaction, params};
 
 use super::SqliteStore;
 use super::problems::{clear_problem, clear_problem_of, record_problem};
@@ -81,6 +84,51 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<i64, DbError
     })
 }
 
+/// Library `?1`'s tracks holding audio key `?2`, present and missing, with where each one's file
+/// was and the tags a tie is broken on: one seek of `tracks_by_audio_key`.
+const WITH_KEY: &str = "SELECT id, root_id, path, file_size, file_mtime, \
+     missing_since IS NOT NULL, album_title, disc_number, track_number, title \
+     FROM tracks WHERE library_id = ?1 AND audio_key = ?2";
+
+/// Every track of `lib` holding `key`, present and missing. A track whose root is no longer one
+/// of `lib`'s active roots is left out: the scanner could not reach its file.
+pub fn with_key(store: &SqliteStore, lib: i64, key: AudioKey) -> Result<Vec<KeyedTrack>, DbError> {
+    let found = store.db.read_blocking(move |conn| holders(conn, lib, key))?;
+    Ok(found
+        .into_iter()
+        .filter_map(|(root_id, mut track)| {
+            track.root = store.roots.root(lib, root_id)?;
+            Some(track)
+        })
+        .collect())
+}
+
+/// The rows of [`WITH_KEY`] for `lib` and `key`, each with its root's ID and its `root` left
+/// empty for the caller to fill.
+fn holders(conn: &Connection, lib: i64, key: AudioKey) -> Result<Vec<(i64, KeyedTrack)>> {
+    conn.prepare_cached(WITH_KEY)?
+        .query_map(params![lib, key.as_bytes().as_slice()], |row| {
+            Ok((row.get(1)?, keyed_track(row)?))
+        })?
+        .collect()
+}
+
+/// The [`KeyedTrack`] in a row of [`WITH_KEY`], with no root.
+fn keyed_track(row: &Row<'_>) -> Result<KeyedTrack> {
+    Ok(KeyedTrack {
+        track_id: row.get(0)?,
+        root: PathBuf::new(),
+        path: PathBuf::from(row.get::<_, String>(2)?),
+        size: row.get(3)?,
+        mtime_ms: row.get(4)?,
+        missing: row.get(5)?,
+        album: row.get(6)?,
+        disc: row.get(7)?,
+        track_number: row.get(8)?,
+        title: row.get(9)?,
+    })
+}
+
 /// Records in the feed at `now` that track `id` of `lib` changed, and adds what it points at to
 /// `touched`, so the albums, artists and tags it counts toward follow.
 fn track_changed(
@@ -93,3 +141,6 @@ fn track_changed(
     touched.track(tx, lib, id)?;
     feed::record(tx, lib, Entity::Track, id, Op::Upsert, now)
 }
+
+#[cfg(test)]
+mod tests;

@@ -4,13 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::analysis::AnalysisResult;
+use crate::audio_key::AudioKey;
 use crate::library::LibraryId;
 use crate::problems::Problem;
 use crate::scan::{Scan, ScanId, Trigger};
 use crate::scope::Scope;
 use crate::store::{
-    AnalysisStore, Batch, FileToDecode, IndexedFolder, PickedTrack, PlaceholderStore, ProblemLog,
-    Store, StoreError,
+    AnalysisStore, Batch, FileToDecode, IndexedFolder, KeyedTrack, PickedTrack, PlaceholderStore,
+    ProblemLog, Store, StoreError,
 };
 use crate::tags::TagTypes;
 
@@ -72,6 +73,11 @@ impl Store for BareStore {
     /// Nothing: it holds no track.
     fn indexed_in(&self, _: LibraryId, _: &Path) -> Result<IndexedFolder, StoreError> {
         Ok(IndexedFolder::default())
+    }
+
+    /// None: it holds no track.
+    fn with_key(&self, _: LibraryId, _: AudioKey) -> Result<Vec<KeyedTrack>, StoreError> {
+        Ok(Vec::new())
     }
 
     /// Drops the batch, marking nothing missing.
