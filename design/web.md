@@ -81,8 +81,9 @@ their own sections and do not change.
   colours, the accents, radii, a z-index scale and the focus ring, in OKLCH. Each token is
   written once with `light-dark()`, so dark and light follow the system (`color-scheme`) until
   `data-theme` chooses one; `data-accent` picks one of four accents. The ambient layer's most
-  saturated tint is `--ambient-tint` (hue `--ambient-hue`, chroma `--ambient-chroma`), which the
-  contrast tests sweep. The preferences (theme, accent, the ambient colour, reduced
+  saturated tint is `--ambient-tint` (hue `--ambient-hue`, chroma `--ambient-chroma`), declared on `:root` and on
+  `[data-ambient]`, so the element carrying `data-ambient` sets the hue and resolves the tint from
+  it; the contrast tests sweep it. The preferences (theme, accent, the ambient colour, reduced
   transparency) are per browser, in
   `prefs.svelte.ts` through `stored()`, and `applyAppearance` writes them onto the document root.
   `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors` and
