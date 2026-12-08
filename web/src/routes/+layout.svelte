@@ -27,6 +27,8 @@
 	import { browserEnv } from '$lib/sync/store';
 	import { checkForUpdate } from '$lib/app-update';
 	import { MAX_RETRY_MS, realtime } from '$lib/realtime.svelte';
+	import { applyAppearance } from '$lib/appearance';
+	import { prefs } from '$lib/prefs.svelte';
 
 	let { data, children } = $props();
 
@@ -40,6 +42,14 @@
 	// A page of an account the device no longer belongs to starts over as whoever signed in.
 	// Nothing the start reads is tracked: a load run again must not start the rule over.
 	$effect(() => untrack(() => reloadWhenStale(() => data.me?.id, data.claimed)));
+
+	$effect(() =>
+		applyAppearance(document.documentElement, {
+			theme: prefs.theme,
+			accent: prefs.accent,
+			reduceTransparency: prefs.reduceTransparency
+		})
+	);
 
 	$effect.pre(() => {
 		player.libraryId = data.library?.id ?? '';
