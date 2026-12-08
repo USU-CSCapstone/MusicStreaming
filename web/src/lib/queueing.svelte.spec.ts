@@ -12,7 +12,7 @@ vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 
 const { cardAdding } = await import('./adding.svelte');
 const { addToQueue, placing, startPlacing } = await import('./queueing.svelte');
-const { panels } = await import('./panels.svelte');
+const { shell } = await import('./shell.svelte');
 const { toaster } = await import('./toast.svelte');
 
 const track = (id: string) => ({ id }) as TrackSummary;
@@ -45,7 +45,7 @@ beforeEach(() => {
 		lengths.push(length);
 	};
 	placing.what = null;
-	panels.queue = false;
+	shell.close();
 });
 
 afterEach(() => toaster.dismiss());
@@ -146,17 +146,18 @@ describe('addToQueue', () => {
 });
 
 describe('startPlacing', () => {
-	it('opens the queue panel with what is to be placed', () => {
+	it('opens the queue panel with what is to be placed, closing the lyrics', () => {
+		shell.open('lyrics');
 		startPlacing(album, '11');
 		expect(placing).toMatchObject({ what: album, libraryId: '11' });
-		expect(panels.queue).toBe(true);
+		expect(shell.panel).toBe('queue');
 	});
 
 	it('does nothing but say so when there is no queue', () => {
 		fake.queue.queueId = null;
 		startPlacing(album, '11');
 		expect(placing.what).toBeNull();
-		expect(panels.queue).toBe(false);
+		expect(shell.panel).not.toBe('queue');
 		expect(toaster.current?.message).toBe('Start something playing first, then queue more.');
 	});
 });
