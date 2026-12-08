@@ -56,8 +56,8 @@ and commit the result.
 | `src/lib/queue.ts`         | What a start from a view sends (`PlayFrom`), and when Previous restarts rather than steps back                                                          |
 | `src/lib/sorting.ts`       | What each track list sorts by, and each sort's name in the API (`listTracks`' names, and `addedToPlaylist`) |
 | `src/lib/track-sort.ts`    | Sorting a list the page holds by the core's comparator through `core-wasm`, the order the server reproduces for a recipe (`design/general.md` §3). Only the pages that sort locally import it, so no other page waits for the core; they and the queue worker download the one WebAssembly file between them (`design/general.md` §7.1) |
-| `src/lib/components/`      | Shell (sidebar, tab bar, player), collection and track views, waveform                                                                                  |
-| `src/routes/`              | One route per view: `/albums`, `/albums/[id]`, `/artists/…`, `/playlists/…`, `/songs`, `/search`, `/account`; the public pages `/setup`, `/login`, `/invite` and `/reset` without the shell   |
+| `src/lib/components/`      | Shell (sidebar, tab bar, player), collection and track views, waveform (*Interface* below)                                                              |
+| `src/routes/`              | One route per view: `/albums`, `/albums/[id]`, `/artists/…`, `/playlists/…`, `/songs`, `/search`, `/account`; the public pages `/setup`, `/login`, `/invite` and `/reset` without the shell (*Interface* below)   |
 | `src/routes/admin/accounts/` | The Accounts page: lists accounts by `AdminList` with Load more; a search submits to `?q=` so the load runs again and the page starts from the new first page. Each row shows role, suspended and reset pending, and offers Suspend (through `ConfirmDialog`; it drops a reset link shown for the account) or Restore (at once), and Reset password (through `ConfirmDialog` with the admin's password; the link, built as `{origin}{base}/reset#{code}`, shows once inline above the list until Done, another link, or leaving the page), and, for the owner only, Make admin (on an active user), Remove admin and Make owner (on an active admin), each through `ConfirmDialog` with the owner's password and a plain account of what changes (Make admin and Remove admin replace the row with the server's answer; Make owner says the viewer becomes an admin and cannot undo it alone, and then runs `invalidateAll()` so the page shows what an admin sees, and drops a shown reset link and the selection), and Delete (through `ConfirmDialog`, `danger`, with the admin's password and a plain account of what goes and what stays; the row then leaves the list with `AdminList.remove`, the selection, and any reset link shown for it), only on an account the viewer outranks (owner over admin over user), as the server decides. A row also opens a Libraries panel (the account's grants, saved together; on an admin's row it says admins reach every library and the grants are what the account keeps if made a user again) and a Devices panel (its signed-in devices, each signed out singly), and a row can be selected for a bulk Grant or Revoke of one library from a bar above the list. The panels are route-local components (`AccountLibraries.svelte`, `AccountDevices.svelte`), the first under `src/routes/`; a bulk change refreshes an open Libraries panel to what the server answered |
 | `src/lib/components/ConfirmDialog.svelte` | The shared confirmation: a modal `<dialog>` with a title, body, Cancel and a confirm button (`danger` styles it), and with `password` a labelled `current-password` field whose value `action` receives. A throw from `action` keeps it open and shows the message; success calls `onclose`, as Cancel and Escape do |
 | `src/routes/admin/invites/` | The Invites page: make an invite with its libraries and expiry, copy its link once (built in the browser as `{origin}{base}/invite#{code}`, held only in component state, with a note that it works only where that address does), and list, page and revoke invites |
@@ -69,11 +69,141 @@ and commit the result.
 | `src/lib/components/CopyLink.svelte` | A link shown whole and selectable with a Copy button; where the clipboard is out of reach it selects the text instead |
 | `static/`                  | The web manifest and the app's icons                                                                                                                    |
 
+## Interface
+
+The look and the arrangement of the app. Everything here is presentation over the reads and writes
+the client already has: no API, worker or server change, and no new dependency. The stores the
+interface binds to (`player`, `controls`, `queue`, `playback`, `connectivity`) are described in
+their own sections and do not change.
+
+- **Tokens, not a library.** `app.css` holds the materials (`--material-base`, `-chrome`,
+  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-edge`), the text, muted and line
+  colours, the accents, radii, a z-index scale and the focus ring, in OKLCH, for `[data-theme]`
+  dark and light. Dark and light follow the system until chosen; there are four accents. The
+  preferences (theme, accent, the ambient colour, reduced transparency) are per browser, in
+  `prefs.svelte.ts` through `stored()`, and `applyAppearance` writes them onto the document root.
+  `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors` and
+  `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap
+  every material for a solid one. Text is 4.5:1 on every material in both themes. The old token
+  names stay as aliases until the clean-up, so a component not yet restyled keeps working.
+- **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
+  mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
+  under them, and a blur there costs a frame on a low-power client. Real blur is for transient
+  overlays (menus, popovers, sheets, the palette, dialogs), where `--overlay-filter` is the one
+  switch. A panel that overlays the page on a narrow window is solid for the same reason. An
+  ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
+  hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
+  it off.
+- **The shell is a grid around `<main>`, which stays the one page scroller.** Artwork's lazy
+  decode, the track list's sticky head (`--page-top`), `Paged`'s sentinel and the e2e locators all
+  depend on it. `Shell` lays out the sidebar, the main column (top bar over the page), the right
+  panel and a full-width player bar. A panel is a grid column, so it pushes the page rather than
+  covering it; the track count is constant and `grid-template-columns` is set on the grid element
+  itself. **A resize or a panel toggle relayouts the page at most once per gesture:** measured, a
+  per-frame relayout costs 19 to 100 ms on a desktop and 130 to 950 ms on Pi-class hardware with a
+  few thousand rows mounted. While an edge is dragged, the column follows the pointer but `<main>`
+  keeps the width it had (its cell clips it) and reflows once on release; a panel opens with one
+  relayout and its contents slide in by `transform`; cards and rows use `content-visibility: auto`
+  with an intrinsic size. There are no route groups, since route IDs are matched as literals.
+- **The shell's state has one owner.** `shell` holds the sidebar's width and rail, the open panel
+  (`'queue' | 'lyrics' | null`, one at a time by construction), the panel's width, the player
+  artwork's size and whether it is raised, and whether the sidebar's playlists are shown. Each is
+  clamped in its setter and persisted on release through `stored()`. `viewport.size` names the
+  window (`phone` up to 767px, `narrow` under 900, `medium` under 1100, `wide`); on a window too
+  narrow for the stored widths the shell lays out a narrower arrangement without overwriting the
+  preference (`railShown`, `panelOverlays`). Dragging a sidebar below 130px makes it a 56px icon
+  rail that hugs its content; there is no collapse button. `Resizer` is a focusable separator that
+  also takes arrow keys; `pointerDrag` reports a drag from one element.
+- **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
+  bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
+  reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
+  now-playing section and no text headings: one line carrying the Queue last icon sits between the
+  Manual Queue and the context's items, where Queue last inserts. A row dragged out of the queue
+  removes it.
+- **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
+  track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
+  (up to 440px, a smooth outline from `wavePath`) and the duration in the centre; Shuffle and
+  Repeat, then Lyrics, Queue and Devices, then Mute and the volume with the connectivity status on
+  the right. The artist's name goes to the artist and the artwork to the album. The artwork
+  (`PlayerArt`) is anchored in the bar and rises above it, resized from a corner handle (96 to
+  340px, independent of the sidebar), and shrinks to a 48px thumb inside the bar; a large one
+  shifts the centre group, and the waveform gives way before anything overflows. On a phone,
+  `MiniPlayer` docks above the tab bar and opens `NowPlaying`, which is shallow routing
+  (`pushState`), so Back closes it and so does a tab. It has nothing above the artwork, a ⋯
+  under Play/Pause, and Up Next, History, Kept and Lyrics as tabs below the fold. All three share
+  `Transport`, `Modes`, `PlayerStatus` and `Waveform`.
+- **One action list, several presenters.** `actionsFor(target, ctx)` returns the items for a
+  `Target`: a track, a selection, a card (album, artist, playlist or tag) or a whole view. `ActionMenu`,
+  one host in the shell, presents them in a `Popover` on desktop and a bottom sheet with the
+  entity's header on a phone. A ⋯ (`MoreButton`), a right-click, a long press and the keyboard's
+  menu key (`contextMenu`) and the palette's Shift and Alt Enter all go through it, so every way in
+  offers the same items: Play, Queue next, Queue last, Add to Up Next…, Add to or Remove from Liked
+  Songs, Hide song, Download or Remove download, Go to album, Go to artist, Copy link and Add to
+  playlist. Overlays use the Popover API (`popover="auto"`: the top layer, light dismiss) placed by
+  measuring the anchor, not CSS anchor positioning, so there is one code path in every browser. A
+  modal opened from a popover closes it unless it is inside it; `Popover` consumes Escape, so the
+  page's Space and Escape handlers do not also act. Every accessible name the tests rely on is kept.
+- **Collections are data.** `COLLECTIONS[kind]` describes albums, artists, playlists and tags: the
+  noun, the sorts the API has, the default sort, whether tag filters apply, the list call and the
+  card. `/albums`, `/artists`, `/playlists` and `/tags` are a load and `CollectionPage`: a title
+  and count, then a toolbar (Sort, tag-type filters with the active ones as removable chips,
+  Cards or List). The same toolbar sits on song lists. Sort and filter live in the URL
+  (`?sort=&order=`, `?tagAll=&tagAny=`) and are answered by the server or the device through the
+  same `list*` calls; Cards or List is a per-kind, per-browser preference. A shape says what a
+  card is: an album a square, an artist a circle, a playlist a rounded square with a stack
+  peeking above, a tag a hexagon, a track a row with a small rounded thumbnail. A tile grows on
+  hover and shows Play on its artwork, and anywhere else on it opens its page; tiles have no ⋯,
+  list rows do, and right-click and long press open the menu on either.
+- **Song lists.** A row shows the title over its artists, which link to them, and the album in its
+  own column, linked; there are no genre or year columns. A click on an empty part of a row
+  selects it, Shift and Ctrl or Cmd extend and toggle the selection (`Selection`, in every list),
+  and the row's Play button and links act instead. Double-click, Enter or Play plays; on touch a
+  tap plays and a hold opens the menu. A selection drags onto a playlist in the sidebar or into
+  the queue. On a phone a swipe right on a song queues it last and a swipe left queues it next; in
+  the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
+  at the screen's left edge is left to the browser's back gesture, swipes are horizontal only
+  (`touch-action: pan-y`), and every swipe's action is also in the row's menu.
+- **Settings are routes.** `/settings` is a hub listing the sections at every size, and
+  `/settings/<section>` shows one; on desktop the sidebar swaps the library's navigation for the
+  settings' ("Back to library"). `SETTINGS` lists them: for everyone, Profile, Appearance,
+  Devices, Offline and downloads, Hidden songs and Connections; for admins, Libraries, Accounts,
+  Invites and Plugins, and the Audit log for the owner. The server's `403` still decides who may do
+  what: the nav hides only what a role cannot use, and the sections that need the server stay
+  listed offline. The account and admin pages move under it with their loads unchanged; the old
+  addresses are removed outright. The avatar menu (`AccountMenu`) reaches settings, the shortcuts
+  and signing out. The sidebar no longer shows the library's name, song count or scanning: Home
+  greets with the first two and Libraries shows the third.
+- **Home** (`/`) greets with the library's name and song count, shows the recently changed
+  playlists as quick tiles, and has shelves: Recently added (albums), Jump back in (kept queues)
+  and Browse by genre (the tags of the first tag type). It uses only reads the API has.
+- **Search has one model.** The recent-search `settler` is shared, and `QuickSearch` (debounced,
+  the latest answer wins) feeds the palette from the same `search()` call the page uses, so
+  both work offline as search does. Ctrl or Cmd+K, or the top bar's field, opens the palette: chips
+  for kinds, a top result, songs, "Albums, artists and playlists", "In the lyrics", and "All N
+  results", which opens `/search`; empty, it shows recent searches and browse tiles from the tag
+  types. `/search` stays the full page and the phone's search.
+- **Keyboard.** No key is printed on a control. `SHORTCUTS` lists each with its label and group, one
+  `window` listener runs them, and a dialog draws the same list: Space, `/` and Ctrl or Cmd+K for
+  search, `?` for the list, Escape, and the list keys.
+- **Phones** (up to 767px). The tab bar is Home, Search, Library and the avatar, which opens `/me`
+  (the user's playlists, New playlist, and a gear to `/settings`); `/library` lists destinations
+  only. There is no top bar. The mini-player sits above the tab bar, and panels and menus are
+  full-width sheets. Nothing is only for touch or only for a mouse.
+- **Left out.** Windowing of long lists (they page in as before), preferences that follow the
+  account (the API has none), play-history shelves and recommendations, View Transitions, a song
+  page, dragging the phone's player closed, and any new dependency.
+
+Expected variants, and what each costs: a **collection kind** is one entry in `COLLECTIONS` and a
+two-file route; an **action target or action** is a `Target` case and entries in `actionsFor`'s
+registry; a **settings section** is one `SETTINGS` entry and a route folder; a **theme or accent**
+is one token block in `app.css` and its name; a **card shape** is one `Shape` and its CSS in
+`Artwork`; a **right panel** is one panel name and its component in `Shell`.
+
 ## Not built yet
 
 These are client work still to do: virtualized lists beyond the queue panel's (the other long
 lists page in as you scroll), loudness normalization, and account preferences.
-Grid/list view and theme are per-browser for now.
+Grid/list view, theme and the other appearance preferences (*Interface* above) are per-browser for now.
 
 ## Catalog worker
 
