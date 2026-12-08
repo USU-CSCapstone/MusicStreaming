@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::{
-    Factory, InspectStore, library, live, make_album, scan_library, tag_wav, write_sine_wav,
+    Factory, InspectStore, InspectTrack, ItemKey, PNG, library, live, make_album, scan_library,
+    tag_wav, tag_wav_with_art, write_sine_wav,
 };
 use crate::analysis::{ANALYZER_VERSION, AnalysisResult};
 use crate::audio_key::{AUDIO_KEY_VERSION, audio_key};
@@ -200,4 +201,196 @@ pub fn an_unchanged_file_is_reread_and_rekeyed_in_one_visit<S: InspectStore>(mak
     assert!(store.inspect_problems(lib.id).is_empty());
     assert!(live(&store, &lib).iter().all(|t| t.audio_key_version == AUDIO_KEY_VERSION));
     assert_eq!(scan_library(&store, &lib).progress.files_processed, 0);
+}
+
+/// An album of three tracks under `A/X`, scanned, and every track given a measured result with
+/// an audio hash, a loudness, a peak and a waveform, as the analysis queue leaves it.
+fn measured_album<S: InspectStore>(
+    make: Factory<S>,
+) -> (tempfile::TempDir, S, LibraryConfig, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    make_album(&root, "A", "X", 3);
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    measure_all(&store, &lib);
+    let tracks = live(&store, &lib);
+    assert!(tracks.iter().all(|t| t.measured && t.has_waveform && t.peak.is_some()));
+    (tmp, store, lib, root.join("A/X"))
+}
+
+/// Gives every track of `lib` waiting for analysis a measured result with an audio hash, a
+/// loudness, a peak and a waveform.
+fn measure_all(store: &dyn InspectStore, lib: &LibraryConfig) {
+    for (i, (track, _)) in
+        store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap().into_iter().enumerate()
+    {
+        let result = AnalysisResult {
+            integrated_lufs: Some(-10.0),
+            true_peak_dbtp: Some(-1.5),
+            waveform: vec![30; 16],
+            audio_hash: Some([u8::try_from(i).unwrap() + 1; 32]),
+            ..AnalysisResult::empty(ANALYZER_VERSION)
+        };
+        store.store_analysis(lib.id, track, result).unwrap();
+    }
+}
+
+/// What a track keeps of its analysis: its analyzer version (whether it has one), loudness, peak
+/// and waveform, and its album's loudness.
+fn analysis_of(t: &InspectTrack) -> (bool, Option<f64>, Option<f64>, bool, Option<f64>) {
+    (t.analyzed, t.loudness, t.peak, t.has_waveform, t.album_loudness)
+}
+
+/// The track at `path` among the library's live ones.
+fn at(store: &dyn InspectStore, lib: &LibraryConfig, path: &Path) -> InspectTrack {
+    live(store, lib).into_iter().find(|t| t.path == path).unwrap()
+}
+
+/// Whether `path` is queued for analysis.
+fn queued(store: &dyn InspectStore, lib: &LibraryConfig, path: &Path) -> bool {
+    let queue = store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap();
+    queue.iter().any(|(_, file)| file.path == path)
+}
+
+/// Retags the track at `path` as `title`, leaving its audio: its size and mtime change.
+fn retitle(path: &Path, title: &str) {
+    let at = modified(path) + Duration::from_secs(5);
+    tag_wav(path, title, "A", "X");
+    set_modified(path, at);
+}
+
+/// A retag, whose title changed with the audio key the same, keeps the track's analyzer version,
+/// loudness, peak and waveform, and its album its loudness; it is not queued for analysis.
+pub fn a_retag_keeps_its_analysis<S: InspectStore>(make: Factory<S>) {
+    let (_tmp, store, lib, dir) = measured_album(make);
+    let path = dir.join("01 - Track 1.wav");
+    let before = at(&store, &lib, &path);
+    assert!(before.album_loudness.is_some());
+
+    retitle(&path, "Renamed");
+    assert_eq!(scan_library(&store, &lib).progress.updated, 1);
+    let after = at(&store, &lib, &path);
+    assert_eq!(after.title, "Renamed");
+    assert_eq!(analysis_of(&after), analysis_of(&before));
+    assert!(store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap().is_empty());
+}
+
+/// That retag leaves the track's audio and extras revisions alone, so no device fetches the file
+/// again.
+pub fn a_retag_does_not_raise_the_audio_revision<S: InspectStore>(make: Factory<S>) {
+    let (_tmp, store, lib, dir) = measured_album(make);
+    let path = dir.join("01 - Track 1.wav");
+    let before = at(&store, &lib, &path);
+
+    retitle(&path, "Renamed");
+    scan_library(&store, &lib);
+    let after = at(&store, &lib, &path);
+    assert_eq!(after.title, "Renamed");
+    assert_eq!((after.audio_rev, after.extras_rev), (before.audio_rev, before.extras_rev));
+}
+
+/// Asserts that the track at `path` has lost its analysis and is queued for another.
+fn assert_analysed_again(store: &dyn InspectStore, lib: &LibraryConfig, path: &Path, case: &str) {
+    let track = at(store, lib, path);
+    assert!(
+        !track.analyzed && track.loudness.is_none() && track.peak.is_none() && !track.has_waveform,
+        "{case}: {track:?}"
+    );
+    assert!(queued(store, lib, path), "{case}: queued");
+}
+
+/// A file whose audio changed, or whose key is absent on either side, or whose stored result
+/// holds a loudness and no audio hash, loses its analysis when its file changes with its title.
+pub fn changed_audio_is_analysed_again<S: InspectStore>(make: Factory<S>) {
+    let file = |dir: &Path| dir.join("01 - Track 1.wav");
+
+    // The key changed.
+    let (_tmp, store, lib, dir) = measured_album(make);
+    super::reanalysis::replace_audio(&file(&dir), "Renamed");
+    scan_library(&store, &lib);
+    assert_analysed_again(&store, &lib, &file(&dir), "the key changed");
+
+    // The key is absent on the old side.
+    let (_tmp, store, lib, dir) = measured_album(make);
+    store.age_audio_keys(lib.id);
+    retitle(&file(&dir), "Renamed");
+    scan_library(&store, &lib);
+    assert_analysed_again(&store, &lib, &file(&dir), "the key is absent on the old side");
+
+    // The key is absent on the new side: a WAV whose first `data` chunk is empty, which the key
+    // takes for no audio, though the file reads.
+    let (_tmp, store, lib, dir) = measured_album(make);
+    retitle(&file(&dir), "Renamed");
+    let bytes = fs::read(file(&dir)).unwrap();
+    let (head, rest) = bytes.split_at(36);
+    let mut bytes = [head, b"data\0\0\0\0", rest].concat();
+    let riff = u32::try_from(bytes.len() - 8).unwrap().to_le_bytes();
+    bytes[4..8].copy_from_slice(&riff);
+    let at_time = modified(&file(&dir)) + Duration::from_secs(5);
+    fs::write(file(&dir), bytes).unwrap();
+    set_modified(&file(&dir), at_time);
+    let scan = scan_library(&store, &lib);
+    assert_eq!(scan.progress.updated, 1, "{:?}", store.inspect_problems(lib.id));
+    assert!(at(&store, &lib, &file(&dir)).audio_key.is_none(), "the new key is absent");
+    assert_analysed_again(&store, &lib, &file(&dir), "the key is absent on the new side");
+
+    // The row holds a loudness and no audio hash, as one analysed before audio hashes does.
+    let (_tmp, store, lib, dir) = analyzed_album(make, 1);
+    retitle(&file(&dir), "Renamed");
+    scan_library(&store, &lib);
+    assert_analysed_again(&store, &lib, &file(&dir), "a loudness and no audio hash");
+}
+
+/// A track whose stored analysis failed, an empty result with no audio hash, is queued again when
+/// its file changes, though its key is the same.
+pub fn a_failed_analysis_is_retried_on_change<S: InspectStore>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    make_album(&root, "A", "X", 1);
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    for (track, _) in store.next_unanalyzed(lib.id, ANALYZER_VERSION, 1).unwrap() {
+        store.store_analysis(lib.id, track, AnalysisResult::empty(ANALYZER_VERSION)).unwrap();
+    }
+    let path = root.join("A/X/01 - Track 1.wav");
+    assert!(at(&store, &lib, &path).analyzed);
+    assert!(!queued(&store, &lib, &path));
+
+    retitle(&path, "Renamed");
+    scan_library(&store, &lib);
+    assert!(at(&store, &lib, &path).audio_key.is_some());
+    assert!(queued(&store, &lib, &path), "queued again");
+    assert!(!at(&store, &lib, &path).analyzed);
+}
+
+/// A file whose size or mtime changed with its key and its tags the same, or with only its cover
+/// or a sidecar changed, was not retagged, so it is analysed again.
+pub fn a_change_that_is_not_a_retag_is_analysed_again<S: InspectStore>(make: Factory<S>) {
+    let file = |dir: &Path| dir.join("01 - Track 1.wav");
+    let items =
+        [(ItemKey::TrackTitle, "Track 1"), (ItemKey::TrackArtist, "A"), (ItemKey::AlbumTitle, "X")];
+
+    // Its mtime alone.
+    let (_tmp, store, lib, dir) = measured_album(make);
+    set_modified(&file(&dir), modified(&file(&dir)) + Duration::from_secs(5));
+    scan_library(&store, &lib);
+    assert_analysed_again(&store, &lib, &file(&dir), "the mtime alone");
+
+    // Only its cover, which changes its size.
+    let (_tmp, store, lib, dir) = measured_album(make);
+    let at_time = modified(&file(&dir)) + Duration::from_secs(5);
+    tag_wav_with_art(&file(&dir), &items, PNG);
+    set_modified(&file(&dir), at_time);
+    scan_library(&store, &lib);
+    assert_analysed_again(&store, &lib, &file(&dir), "only the cover");
+
+    // Only a sidecar, written as the file's mtime moves.
+    let (_tmp, store, lib, dir) = measured_album(make);
+    fs::write(dir.join("cover.png"), PNG).unwrap();
+    set_modified(&file(&dir), modified(&file(&dir)) + Duration::from_secs(5));
+    scan_library(&store, &lib);
+    assert_analysed_again(&store, &lib, &file(&dir), "only a sidecar");
 }

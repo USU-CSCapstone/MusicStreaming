@@ -84,7 +84,7 @@ A candidate under a root that does not answer is never gone: an unmounted share 
 
 1. the stored key is not null and equals the new one;
 2. the stored analysis measured something, which is to say the row holds an audio hash (a failed result stores none);
-3. the same read changed a value that comes from the file's own tags: title, album, numbers, date, flags, labels, ISRC, identifiers, the file's artist sort keys (`TAG_COLUMNS`, which leaves out images, sidecars, paths, stamps and the codec's own figures, and so names `album_title` and not `album_id`, and neither `lyrics_kind`, which a sidecar can change, nor `tags_generation`).
+3. the same read changed a value that comes from the file's own tags: title, album, numbers, date, flags, labels, ISRC, identifiers, the file's own sort keys (title, artist, album artist, album; `TAG_COLUMNS`, which leaves out images, sidecars, paths, stamps and the codec's own figures, and so names `album_title` and not `album_id`, and neither `lyrics_kind`, which a sidecar can change, nor `tags_generation`).
 
 The last clause is what makes the change a retag. A file whose bytes changed with its key and its tags the same was changed somewhere the key does not look, such as a download laid down at full size and filled in afterwards, and is analysed again, as is a `touch`. A null key on either side, or a failed result, falls back to today's rule, so a broken file replaced by a good copy is analysed again. Testing the hash, not the loudness, keeps the downloads' audio revision still: its rule keeps `audio_rev` only where a hash is stored, and a track analysed before that has a loudness and no hash, so it is analysed once more at its next change and holds a hash from then on.
 

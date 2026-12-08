@@ -13,7 +13,7 @@ use crate::store::{AnalysisStore, PlaceholderStore, Store};
 use crate::track::TrackId;
 
 /// A store-agnostic view of one indexed track, for assertions.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InspectTrack {
     pub id: TrackId,
     pub path: PathBuf,
@@ -36,6 +36,15 @@ pub struct InspectTrack {
     pub analyzed: bool,
     /// Whether its analysis measured a loudness.
     pub measured: bool,
+    /// Its measured loudness in LUFS and true peak in dBTP, when it has them.
+    pub loudness: Option<f64>,
+    pub peak: Option<f64>,
+    /// Whether it has a waveform.
+    pub has_waveform: bool,
+    /// Its album's loudness, when the album has one.
+    pub album_loudness: Option<f64>,
+    /// How many times its extras (lyrics, waveform) changed.
+    pub extras_rev: i64,
     /// How many times its audio was found or assumed replaced.
     pub audio_rev: i64,
     /// Its stored audio key, if it has one, and the recipe version that made it.
