@@ -64,8 +64,8 @@ pub use scan::{Cursor, Scan, ScanId, ScanOptions, ScanProgress, ScanState, Trigg
 pub use scope::{Depth, Scope};
 pub use sidecar::{Biography, SidecarImage, SidecarStamp};
 pub use store::{
-    AnalysisStore, Batch, FileToDecode, IndexedFile, IndexedFolder, KeyedTrack, PickedTrack,
-    PlaceholderStore, ProblemLog, Rekey, Store, StoreError, TagsReread,
+    AnalysisStore, Applied, Batch, FileToDecode, IndexedFile, IndexedFolder, KeyedTrack,
+    PickedTrack, PlaceholderStore, ProblemLog, Rekey, Store, StoreError, TagsReread,
 };
 pub use tag_set::{Lyrics, PartialDate, TagSet, release_kind};
 pub use tags::{

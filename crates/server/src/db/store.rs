@@ -96,7 +96,7 @@ impl Store for SqliteStore {
         Ok(tracks::with_key(self, library, key)?)
     }
 
-    fn apply(&self, library: LibraryId, batch: Batch) -> Result<i64, StoreError> {
+    fn apply(&self, library: LibraryId, batch: Batch) -> Result<Applied, StoreError> {
         Ok(tracks::apply(self, library, batch)?)
     }
 

@@ -108,7 +108,11 @@ pub struct Rekey {
 /// of them, so a folder of unchanged files writes nothing.
 #[derive(Debug, Default, Clone)]
 pub struct Batch {
-    /// New and updated tracks.
+    /// New and updated tracks, written in this order. Before each is written, any other present
+    /// track whose file is at its path goes missing where it stood, as one in `missing` does: the
+    /// scan never names it, and its own file binds it again when the scan reaches it
+    /// (`design/identity.md` §1). One naming a track that no longer exists is refused
+    /// ([`Applied::refused`]).
     pub upserts: Vec<TrackRecord>,
     /// Unchanged files whose tags were read again for tag types added since their last read.
     pub rereads: Vec<TagsReread>,
@@ -131,7 +135,7 @@ pub struct Batch {
     pub cleared_unread: Vec<PathBuf>,
     /// The scan row to save in the same transaction, so its cursor and progress always agree
     /// with what the store holds. Its missing count is saved raised by the tracks the batch marks
-    /// missing that were not already.
+    /// missing that were not already ([`Applied::missing`]).
     pub scan: Option<Scan>,
 }
 
@@ -145,6 +149,20 @@ impl Batch {
             + self.missing.len()
             + self.problems.len()
     }
+}
+
+/// What applying a [`Batch`] did that the scan goes on from ([`Store::apply`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Applied {
+    /// How many tracks it marked missing that were not already: those in [`Batch::missing`], and
+    /// those an upsert displaced from its path that the batch leaves missing, so a swap applied in
+    /// one batch counts none.
+    pub missing: i64,
+    /// The track IDs of upserts it refused, writing nothing for them, because no such track exists
+    /// any longer: it was purged while the scan held it. An ID that is gone stays gone
+    /// (`design/identity.md` §1). The index holds no row for the file, so the next scan reads it as
+    /// new.
+    pub refused: Vec<TrackId>,
 }
 
 /// A persistence failure. A scan that hits one suspends at its last persisted cursor, and a
@@ -218,12 +236,14 @@ pub trait Store: Send + Sync {
     /// scan asks this once per file it reads, so it costs a seek, however large the library.
     fn with_key(&self, library: LibraryId, key: AudioKey) -> Result<Vec<KeyedTrack>, StoreError>;
     /// Apply one batch atomically, with the scan row it carries, and append its net effect to the
-    /// change feed, and return how many tracks it marked missing that were not already. An
-    /// upserted track keeps its analysis only while its file's size and mtime are unchanged. A
-    /// track whose tags were read again keeps everything but its tags, and is in the feed only
-    /// when they changed. Both record the generation of tag types they were read with. An
-    /// error means nothing in the batch, its scan row included, was persisted.
-    fn apply(&self, library: LibraryId, batch: Batch) -> Result<i64, StoreError>;
+    /// change feed, and return how many tracks it marked missing that were not already and which
+    /// upserts it refused ([`Applied`]). Upserts are written in order, each displacing any other
+    /// present track at its path ([`Batch::upserts`]). An upserted track keeps its analysis only
+    /// while its file's size and mtime are unchanged. A track whose tags were read again keeps
+    /// everything but its tags, and is in the feed only when they changed. Both record the
+    /// generation of tag types they were read with. An error means nothing in the batch, its scan
+    /// row included, was persisted.
+    fn apply(&self, library: LibraryId, batch: Batch) -> Result<Applied, StoreError>;
     /// The paths with a recorded problem that `scope` reaches: under it, or for a Directory
     /// scope directly in it ([`Scope::contains_file`]).
     fn problems_under(&self, library: LibraryId, scope: &Scope)

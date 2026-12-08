@@ -53,12 +53,14 @@ impl Writer {
     }
 
     /// Persists the batch, even an empty one, and the scan row in one transaction, the row's
-    /// missing count raised by what the batch marked missing. On a store failure nothing is
-    /// persisted, and the scan ends through [`Writer::fail`] and the error is [`Halt::Ended`].
+    /// missing count raised by what the batch marked missing. An upsert the store refused, its
+    /// track gone, needs nothing more: no row holds its file, so the next scan reads it as new.
+    /// On a store failure nothing is persisted, and the scan ends through [`Writer::fail`] and
+    /// the error is [`Halt::Ended`].
     pub fn flush(&mut self, ctx: &ScanContext<'_>, scan: &mut Scan) -> Result<(), Halt> {
         let full = Batch { scan: Some(scan.clone()), ..std::mem::take(&mut self.batch) };
         let applied = ctx.store.apply(ctx.library.id, full);
-        scan.progress.missing += applied.map_err(|e| self.fail(ctx, scan, &e))?;
+        scan.progress.missing += applied.map_err(|e| self.fail(ctx, scan, &e))?.missing;
         self.persisted = (scan.cursor.clone(), scan.progress.clone());
         self.last_flush = Instant::now();
         Ok(())

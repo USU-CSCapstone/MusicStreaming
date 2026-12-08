@@ -10,8 +10,8 @@ use crate::problems::Problem;
 use crate::scan::{Scan, ScanId, Trigger};
 use crate::scope::Scope;
 use crate::store::{
-    AnalysisStore, Batch, FileToDecode, IndexedFolder, KeyedTrack, PickedTrack, PlaceholderStore,
-    ProblemLog, Store, StoreError,
+    AnalysisStore, Applied, Batch, FileToDecode, IndexedFolder, KeyedTrack, PickedTrack,
+    PlaceholderStore, ProblemLog, Store, StoreError,
 };
 use crate::tags::TagTypes;
 
@@ -80,9 +80,9 @@ impl Store for BareStore {
         Ok(Vec::new())
     }
 
-    /// Drops the batch, marking nothing missing.
-    fn apply(&self, _: LibraryId, _: Batch) -> Result<i64, StoreError> {
-        Ok(0)
+    /// Drops the batch, marking nothing missing and refusing nothing.
+    fn apply(&self, _: LibraryId, _: Batch) -> Result<Applied, StoreError> {
+        Ok(Applied::default())
     }
 
     /// None, though it keeps the problems recorded through [`ProblemLog`].

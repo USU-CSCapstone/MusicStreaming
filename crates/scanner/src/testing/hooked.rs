@@ -8,7 +8,7 @@ use crate::audio_key::AudioKey;
 use crate::library::LibraryId;
 use crate::scan::{Scan, ScanState, Trigger};
 use crate::scope::Scope;
-use crate::store::{Batch, IndexedFolder, KeyedTrack, Store, StoreError};
+use crate::store::{Applied, Batch, IndexedFolder, KeyedTrack, Store, StoreError};
 use crate::tags::TagTypes;
 
 /// A hook run before a call.
@@ -131,7 +131,7 @@ impl Store for Hooked<'_> {
         self.inner.with_key(library, key)
     }
     /// Applies `batch` to the inner store once the apply hook passes it.
-    fn apply(&self, library: LibraryId, batch: Batch) -> Result<i64, StoreError> {
+    fn apply(&self, library: LibraryId, batch: Batch) -> Result<Applied, StoreError> {
         (self.on_apply)(&batch)?;
         self.inner.apply(library, batch)
     }

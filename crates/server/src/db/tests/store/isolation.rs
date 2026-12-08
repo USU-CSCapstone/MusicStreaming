@@ -80,7 +80,7 @@ fn another_librarys_batch_marks_nothing_missing() {
         (scalar(&store, "SELECT id FROM tracks").unwrap(), store.feed_head(lib.id));
 
     let batch = Batch { missing: vec![track], ..Batch::default() };
-    assert_eq!(store.apply(2, batch).unwrap(), 0);
+    assert_eq!(store.apply(2, batch).unwrap().missing, 0);
     assert!(store.inspect_tracks(lib.id).iter().all(|t| !t.missing));
     assert_eq!((store.feed_head(lib.id), store.feed_head(2)), (head, 0));
 }
@@ -121,6 +121,43 @@ fn an_upsert_naming_another_librarys_track_is_skipped() {
                  OR (c.entity_type = 'tag' AND c.entity_id IN (SELECT id FROM tags WHERE library_id = 1)) \
                  OR (c.entity_type = 'album' AND c.entity_id IN (SELECT id FROM albums WHERE library_id = 1)))";
     assert_eq!(count(&store, named), 0, "library 2's feed names nothing of library 1's");
+}
+
+/// A record naming another library's track, at a path where a track of the applying library is
+/// present, displaces nothing: the present track stays as it was and its library's feed names no
+/// track. (The album, artist and genre the skipped record was credited with are recomputed and
+/// fed, as for any skipped record.)
+#[test]
+fn an_upsert_naming_another_librarys_track_displaces_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    std::fs::create_dir_all(&root).unwrap();
+    let store = make(&root);
+    let lib = testing::library(&root);
+    store.apply(lib.id, Batch { upserts: vec![record(&root, 0)], ..Batch::default() }).unwrap();
+    let other_root = tmp.path().join("other");
+    let created = other_root.clone();
+    store
+        .db()
+        .write_blocking(move |tx| libraries::create(tx, Some(2), "Other", &[&created], &[]))
+        .unwrap();
+    store.refresh_roots().unwrap();
+    let other: LibraryId = 2;
+    store
+        .apply(other, Batch { upserts: vec![record(&other_root, 0)], ..Batch::default() })
+        .unwrap();
+    let (mine, theirs) = (store.inspect_tracks(lib.id), store.inspect_tracks(other));
+    assert!(!theirs[0].missing);
+    let head = store.feed_head(other);
+
+    // A record for library 2's track's file that carries library 1's track ID.
+    let foreign = TrackRecord { id: Some(mine[0].id), ..record(&other_root, 0) };
+    let applied = store.apply(other, Batch { upserts: vec![foreign], ..Batch::default() });
+
+    assert_eq!(applied.unwrap(), Applied::default());
+    assert_eq!(store.inspect_tracks(other), theirs);
+    assert_eq!(store.inspect_tracks(lib.id), mine);
+    assert_eq!(store.feed_tracks_after(other, head), Vec::<TrackId>::new());
 }
 
 /// Two libraries holding an artist, album and genre of the same names keep a row of each per
