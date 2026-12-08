@@ -1,0 +1,111 @@
+import { stored } from './stored.svelte';
+import { viewport } from './viewport.svelte';
+
+/** The panels that open beside the page, one at a time. */
+export type PanelName = 'queue' | 'lyrics' | 'devices';
+
+type Range = { min: number; max: number; start: number };
+
+/** The width of the sidebar when it shows only icons. */
+export const RAIL = 56;
+/** A sidebar dragged narrower than this becomes the rail. */
+const RAIL_BELOW = 130;
+export const SIDEBAR: Range = { min: 190, max: 420, start: 248 };
+export const PANEL: Range = { min: 290, max: 600, start: 360 };
+export const ART: Range = { min: 96, max: 340, start: 172 };
+
+const clamp = (px: number, { min, max }: Range) => Math.min(max, Math.max(min, Math.round(px)));
+
+/** Reads a stored size, clamped, so a value written by another version cannot break the layout. */
+const sizeOf = (range: Range) => (raw: unknown) =>
+	typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, range) : undefined;
+
+const flag = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
+
+const sidebarWidth = stored('jewelcase.shell.sidebar', SIDEBAR.start, (raw) =>
+	raw === RAIL ? RAIL : sizeOf(SIDEBAR)(raw)
+);
+const panelWidth = stored('jewelcase.shell.panel', PANEL.start, sizeOf(PANEL));
+const artSize = stored('jewelcase.shell.art', ART.start, sizeOf(ART));
+const artExpanded = stored('jewelcase.shell.artExpanded', true, flag);
+const playlistsOpen = stored('jewelcase.shell.playlists', true, flag);
+
+let panel = $state<PanelName | null>(null);
+
+/**
+ * How the user has arranged the shell: the open panel (one at a time), and the sizes and
+ * toggles kept in this browser. The `resize*` setters clamp and are the only writers of the
+ * stored sizes, so a drag that previews elsewhere writes storage once, when it is committed.
+ * A window too narrow for the stored arrangement changes what is shown (`railShown`,
+ * `panelOverlays`), never what is stored.
+ */
+export const shell = {
+	get sidebarWidth(): number {
+		return sidebarWidth.value;
+	},
+	/** Whether the sidebar is kept as the icon rail. */
+	get rail(): boolean {
+		return sidebarWidth.value === RAIL;
+	},
+	/** Whether the sidebar is drawn as the rail: the kept rail, or a window short of `wide`. */
+	get railShown(): boolean {
+		return this.rail || viewport.size !== 'wide';
+	},
+	/** The width a key step of `delta` px leads to: from the narrowest sidebar to the rail and back. */
+	stepSidebar(px: number, delta: number): number {
+		if (px === RAIL && delta > 0) return SIDEBAR.min;
+		if (px === SIDEBAR.min && delta < 0) return RAIL;
+		return px + delta;
+	},
+	/** Sets the sidebar's width; below 130px it becomes the rail. */
+	resizeSidebar(px: number) {
+		sidebarWidth.value = px < RAIL_BELOW ? RAIL : clamp(px, SIDEBAR);
+	},
+
+	get panel(): PanelName | null {
+		return panel;
+	},
+	/** Whether the open panel covers the page instead of pushing it. */
+	get panelOverlays(): boolean {
+		return viewport.size === 'narrow' || viewport.size === 'phone';
+	},
+	/** Opens `p`, closing whichever panel was open. */
+	open(p: PanelName) {
+		panel = p;
+	},
+	close() {
+		panel = null;
+	},
+	/** Closes `p` if it is the open panel, else opens it. */
+	toggle(p: PanelName) {
+		panel = panel === p ? null : p;
+	},
+	get panelWidth(): number {
+		return panelWidth.value;
+	},
+	resizePanel(px: number) {
+		panelWidth.value = clamp(px, PANEL);
+	},
+
+	/** Whether the player's artwork is raised to its larger size. */
+	get artExpanded(): boolean {
+		return artExpanded.value;
+	},
+	get artSize(): number {
+		return artSize.value;
+	},
+	setArtExpanded(expanded: boolean) {
+		artExpanded.value = expanded;
+	},
+	resizeArt(px: number) {
+		artSize.value = clamp(px, ART);
+	},
+
+	/** Whether the sidebar lists the playlists. */
+	get playlistsOpen(): boolean {
+		return playlistsOpen.value;
+	},
+	setPlaylistsOpen(open: boolean) {
+		playlistsOpen.value = open;
+	}
+};

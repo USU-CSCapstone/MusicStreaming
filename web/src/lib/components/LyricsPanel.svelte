@@ -3,7 +3,7 @@
 	import { getLyrics } from '$lib/api/client';
 	import type { Lyrics } from '$lib/api/types';
 	import { artistName } from '$lib/format';
-	import { panels } from '$lib/panels.svelte';
+	import { shell } from '$lib/shell.svelte';
 	import { controls } from '$lib/controls.svelte';
 	import Panel from './Panel.svelte';
 
@@ -18,7 +18,7 @@
 	$effect(() => {
 		const t = track;
 		const libraryId = page.data.library?.id;
-		if (!panels.lyrics || !t || !libraryId) return;
+		if (shell.panel !== 'lyrics' || !t || !libraryId) return;
 		let current = true;
 		lyrics = null;
 		failed = false;
@@ -48,13 +48,13 @@
 	});
 </script>
 
-{#if panels.lyrics}
+{#if shell.panel === 'lyrics'}
 	<Panel
 		title="Lyrics"
 		subtitle={track
 			? `${track.title} · ${track.artists.map((a) => artistName(a.name)).join(', ')}`
 			: undefined}
-		onclose={() => (panels.lyrics = false)}
+		onclose={() => shell.close()}
 	>
 		{#if !track}
 			<p class="state muted">Play something to see its lyrics.</p>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { panels } from '$lib/panels.svelte';
+	import { shell } from '$lib/shell.svelte';
 	import { player } from '$lib/player.svelte';
 	import { queue } from '$lib/queue/client.svelte';
 	import { placing } from '$lib/queueing.svelte';
@@ -26,7 +26,7 @@
 		if (placing.what) tab = 'upNext';
 	});
 	$effect(() => {
-		if (!panels.queue) placing.what = null;
+		if (shell.panel !== 'queue') placing.what = null;
 	});
 	const count = $derived({ upNext: queue.counts.upNext, history: queue.counts.history });
 
@@ -59,8 +59,8 @@
 	const refusal = $derived(queue.refusal && queue.refusal !== dismissed ? queue.refusal : null);
 </script>
 
-{#if panels.queue}
-	<Panel title="Queue" onclose={() => (panels.queue = false)}>
+{#if shell.panel === 'queue'}
+	<Panel title="Queue" onclose={() => shell.close()}>
 		<div class="queue">
 			<div class="bar">
 				<div class="tabs" role="tablist" aria-label="Queue" tabindex="-1" {onkeydown}>
