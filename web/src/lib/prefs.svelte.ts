@@ -1,64 +1,89 @@
-// Appearance preferences. Per browser for now; they become account preferences
+// Appearance and view preferences. Per browser for now; they become account preferences
 // that follow the person once the API has them (`requirements/users.md` §6.1).
 
+import { stored } from './stored.svelte';
+
 export type CollectionView = 'grid' | 'list';
+export const THEMES = ['system', 'dark', 'light'] as const;
+export type Theme = (typeof THEMES)[number];
+export const ACCENTS = ['violet', 'cyan', 'rose', 'amber'] as const;
+export type Accent = (typeof ACCENTS)[number];
 
-const VIEW_KEY = 'jewelcase.view';
-const HIDDEN_TAG_COLUMNS_KEY = 'jewelcase.hiddenTagColumns';
-
-function read(key: string): string | null {
-	try {
-		return localStorage.getItem(key);
-	} catch {
-		return null;
-	}
+/** A parser for `stored` that accepts only the listed strings. */
+function oneOf<T extends string>(options: readonly T[]) {
+	return (raw: unknown): T | undefined => options.find((option) => option === raw);
 }
 
-function write(key: string, value: string) {
-	try {
-		localStorage.setItem(key, value);
-	} catch {
-		// Storage can be unavailable (private windows, blocked site data); the choice lasts the session.
-	}
-}
+const asBoolean = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
 
-/** The tag types stored as hidden: a list of keys, or none for anything unreadable. */
-function readHidden(): string[] {
-	try {
-		const stored: unknown = JSON.parse(read(HIDDEN_TAG_COLUMNS_KEY) ?? '[]');
-		return Array.isArray(stored) ? stored.filter((key) => typeof key === 'string') : [];
-	} catch {
-		return [];
-	}
-}
+/** The tag types stored as hidden: a list of keys, or nothing for anything unreadable. */
+const asKeys = (raw: unknown) =>
+	Array.isArray(raw) ? raw.filter((key) => typeof key === 'string') : undefined;
 
 class Prefs {
-	#view = $state<CollectionView>(read(VIEW_KEY) === 'list' ? 'list' : 'grid');
+	#view = stored<CollectionView>('jewelcase.view', 'grid', oneOf(['grid', 'list']));
 	/**
 	 * The tag types not shown as columns in song lists. Kept as the hidden ones, so a type the
 	 * library gains, a plugin's among them, shows until it is hidden.
 	 */
-	#hiddenTagColumns = $state<string[]>(readHidden());
+	#hiddenTagColumns = stored<string[]>('jewelcase.hiddenTagColumns', [], asKeys);
+	#theme = stored<Theme>('jewelcase.theme', 'system', oneOf(THEMES));
+	#accent = stored<Accent>('jewelcase.accent', 'violet', oneOf(ACCENTS));
+	#ambient = stored('jewelcase.ambient', true, asBoolean);
+	#reduceTransparency = stored('jewelcase.reduceTransparency', false, asBoolean);
 
 	get view(): CollectionView {
-		return this.#view;
+		return this.#view.value;
 	}
 
 	set view(v: CollectionView) {
-		this.#view = v;
-		write(VIEW_KEY, v);
+		this.#view.value = v;
+	}
+
+	/** Whether the app follows the system's light or dark scheme, or is always one of them. */
+	get theme(): Theme {
+		return this.#theme.value;
+	}
+
+	set theme(v: Theme) {
+		this.#theme.value = v;
+	}
+
+	get accent(): Accent {
+		return this.#accent.value;
+	}
+
+	set accent(v: Accent) {
+		this.#accent.value = v;
+	}
+
+	/** Whether the playing track's artwork tints the background. */
+	get ambient(): boolean {
+		return this.#ambient.value;
+	}
+
+	set ambient(v: boolean) {
+		this.#ambient.value = v;
+	}
+
+	/** Whether surfaces are solid instead of translucent, for browsers without the media query. */
+	get reduceTransparency(): boolean {
+		return this.#reduceTransparency.value;
+	}
+
+	set reduceTransparency(v: boolean) {
+		this.#reduceTransparency.value = v;
 	}
 
 	/** Whether song lists show tag type `key` as a column. */
 	showsTagColumn(key: string): boolean {
-		return !this.#hiddenTagColumns.includes(key);
+		return !this.#hiddenTagColumns.value.includes(key);
 	}
 
 	/** Shows tag type `key` as a column in song lists, or hides it. */
 	showTagColumn(key: string, shown: boolean) {
-		const others = this.#hiddenTagColumns.filter((hidden) => hidden !== key);
-		this.#hiddenTagColumns = shown ? others : [...others, key];
-		write(HIDDEN_TAG_COLUMNS_KEY, JSON.stringify(this.#hiddenTagColumns));
+		const others = this.#hiddenTagColumns.value.filter((hidden) => hidden !== key);
+		this.#hiddenTagColumns.value = shown ? others : [...others, key];
 	}
 }
 
