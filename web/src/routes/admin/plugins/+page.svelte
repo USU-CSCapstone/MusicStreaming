@@ -685,16 +685,10 @@
 
 	.error {
 		margin: var(--space-2) 0 0;
-		color: #dc2626;
+		color: var(--danger);
 	}
 
 	.empty {
 		margin: 0;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.error {
-			color: #f87171;
-		}
 	}
 </style>

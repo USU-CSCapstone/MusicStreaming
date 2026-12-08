@@ -1,27 +1,54 @@
-/* Design tokens. Theme and accent become user preferences later (`requirements/users.md` §6);
-   until then the theme follows the system. */
+/* Design tokens, in OKLCH. The theme follows the system (`color-scheme` with `light-dark()`)
+   unless `applyAppearance` sets `data-theme`; `data-accent` picks the accent and
+   `data-transparency='reduced'` makes every material solid. The first block is the names new code
+   uses; the second keeps the old names resolving, in terms of the first. */
 
 :root {
 	color-scheme: light dark;
 
-	--bg: #f6f6f8;
-	--surface: #ffffff;
-	--surface-2: #eeeef2;
-	--surface-hover: #e6e6ec;
-	--border: #e1e1e7;
-	--text: #15151a;
-	--text-muted: #666672;
-	--text-faint: #9a9aa5;
-	--accent: #6b4df5;
-	--accent-text: #ffffff;
-	--accent-soft: #6b4df51f;
-	--danger: #c62f2f;
-	--wave-rest: #c9c9d3;
-	--shadow: 0 1px 2px #0000000f, 0 4px 16px #00000010;
+	/* Materials: what a surface is made of. The base is opaque and lies under everything; the
+	   chrome (sidebar, bars, panels) is a tint with no blur, as it never sits over scrolling
+	   content; the overlay (menus, popovers, sheets, dialogs) is blurred; the scrim dims what
+	   a modal covers; the content is a faint tile. */
+	--material-base: light-dark(oklch(0.94 0.01 275), oklch(0.135 0.02 285));
+	--chrome-glass: light-dark(oklch(1 0 0 / 0.58), oklch(0.2 0.03 285 / 0.58));
+	--chrome-solid: light-dark(oklch(0.98 0.004 275), oklch(0.2 0.03 285));
+	--overlay-glass: light-dark(oklch(1 0 0 / 0.88), oklch(0.28 0.03 285 / 0.88));
+	--overlay-solid: light-dark(oklch(1 0 0), oklch(0.26 0.03 285));
+	--content-glass: light-dark(oklch(1 0 0 / 0.5), oklch(1 0 0 / 0.06));
+	--content-solid: light-dark(oklch(0.97 0.005 275), oklch(0.19 0.02 285));
+	--material-chrome: var(--chrome-glass);
+	--material-overlay: var(--overlay-glass);
+	--overlay-filter: blur(30px) saturate(170%);
+	--material-scrim: light-dark(oklch(0.2 0.02 285 / 0.4), oklch(0 0 0 / 0.5));
+	--material-content: var(--content-glass);
+	--material-edge: var(--line);
+
+	--text: light-dark(oklch(0.2 0.015 285), oklch(0.97 0.005 285));
+	--muted: light-dark(oklch(0.4 0.02 285), oklch(0.82 0.02 285));
+	--line: light-dark(oklch(0.3 0.04 275 / 0.12), oklch(1 0 0 / 0.11));
+	--accent: light-dark(oklch(0.5 0.2 285), oklch(0.74 0.14 285));
+	--on-accent: light-dark(oklch(1 0 0), oklch(0.16 0.02 285));
+	--danger: light-dark(oklch(0.52 0.19 25), oklch(0.72 0.17 22));
+	--warn: light-dark(oklch(0.52 0.15 45), oklch(0.78 0.15 55));
+	--ok: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
+
+	/* The ambient layer: the playing track's colour behind the app. Its hue is set from the
+	   artwork; the chroma is the most it may take, which the contrast tests sweep. */
+	--ambient-hue: 285;
+	--ambient-chroma: 0.2;
+	--ambient-tint: light-dark(
+		oklch(0.75 var(--ambient-chroma) var(--ambient-hue) / 0.55),
+		oklch(0.5 var(--ambient-chroma) var(--ambient-hue) / 0.5)
+	);
+
+	--shadow-colour: light-dark(oklch(0 0 0 / 0.06), oklch(0 0 0 / 0.25));
+	--shadow: 0 1px 2px var(--shadow-colour), 0 4px 16px var(--shadow-colour);
 
 	--radius-s: 6px;
 	--radius-m: 10px;
 	--radius-l: 14px;
+	--gap: 10px;
 	--space-1: 4px;
 	--space-2: 8px;
 	--space-3: 12px;
@@ -29,27 +56,72 @@
 	--space-5: 24px;
 	--space-6: 32px;
 
-	--sidebar-width: 240px;
+	--z-sticky: 5;
+	--z-panel: 10;
+	--z-toast: 20;
+	--focus-ring: 2px solid var(--accent);
+
 	--font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
 	--font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+	/* The old names. */
+	--bg: var(--material-base);
+	--surface: light-dark(oklch(1 0 0), oklch(0.19 0.02 285));
+	--surface-2: color-mix(in oklch, var(--surface), var(--text) 5%);
+	--surface-hover: color-mix(in oklch, var(--surface), var(--text) 9%);
+	--border: var(--line);
+	--text-muted: var(--muted);
+	--text-faint: color-mix(in oklch, var(--muted), var(--material-base) 35%);
+	--accent-text: var(--on-accent);
+	--accent-soft: color-mix(in oklch, var(--accent) 14%, transparent);
+	--wave-rest: color-mix(in oklch, var(--text) 22%, transparent);
+	--sidebar-width: 240px;
 }
 
-@media (prefers-color-scheme: dark) {
+:root[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+
+:root[data-accent='cyan'] {
+	--accent: light-dark(oklch(0.48 0.1 215), oklch(0.8 0.11 210));
+}
+
+:root[data-accent='rose'] {
+	--accent: light-dark(oklch(0.52 0.2 5), oklch(0.78 0.13 5));
+}
+
+:root[data-accent='amber'] {
+	--accent: light-dark(oklch(0.5 0.1 65), oklch(0.82 0.13 80));
+}
+
+/* Solid materials, for a person who asked for less transparency (by the system or in the app) or
+   more contrast. The media query is not in every browser, so the app has its own switch. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
 	:root {
-		--bg: #0e0e12;
-		--surface: #16161c;
-		--surface-2: #1e1e26;
-		--surface-hover: #262630;
-		--border: #2a2a34;
-		--text: #f1f1f5;
-		--text-muted: #a0a0ac;
-		--text-faint: #6c6c78;
-		--accent: #9a85ff;
-		--accent-text: #0e0e12;
-		--accent-soft: #9a85ff26;
-		--danger: #ff7070;
-		--wave-rest: #3a3a46;
-		--shadow: 0 1px 2px #00000040, 0 4px 16px #00000040;
+		--material-chrome: var(--chrome-solid);
+		--material-overlay: var(--overlay-solid);
+		--material-content: var(--content-solid);
+		--overlay-filter: none;
+	}
+}
+
+:root[data-transparency='reduced'] {
+	--material-chrome: var(--chrome-solid);
+	--material-overlay: var(--overlay-solid);
+	--material-content: var(--content-solid);
+	--overlay-filter: none;
+}
+
+@media (forced-colors: active) {
+	:root {
+		--material-chrome: Canvas;
+		--material-overlay: Canvas;
+		--material-content: Canvas;
+		--material-edge: CanvasText;
 	}
 }
 
@@ -96,7 +168,7 @@ h3 {
 }
 
 :focus-visible {
-	outline: 2px solid var(--accent);
+	outline: var(--focus-ring);
 	outline-offset: 2px;
 }
 
