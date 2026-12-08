@@ -188,7 +188,7 @@
 				panels.devices = false;
 			}}
 		>
-			<Icon name="list" size={18} />
+			<Icon name="queue" size={18} />
 		</button>
 		<!-- Marked while another device plays, where the music can be taken back from. -->
 		<button
