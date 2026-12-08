@@ -30,7 +30,10 @@
 
 {#if word !== 'none'}
 	<span class="state {word}" class:warn={status && status.unplayable > 0} title={label}>
-		<Icon name={word === 'queued' ? 'clock' : word === 'downloaded' ? 'check' : 'down'} size={13} />
+		<Icon
+			name={word === 'queued' ? 'clock' : word === 'downloaded' ? 'check' : 'download'}
+			size={13}
+		/>
 		<span class:visually-hidden={!text}>{label}</span>
 	</span>
 {/if}

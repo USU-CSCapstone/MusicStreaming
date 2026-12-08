@@ -181,6 +181,58 @@
 		clock: [
 			['circle', { cx: 12, cy: 12, r: 9 }],
 			['path', { d: 'M12 7v5l3 2' }]
+		],
+		home: [['path', { d: 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z' }]],
+		settings: [
+			['circle', { cx: 12, cy: 12, r: 3 }],
+			[
+				'path',
+				{
+					d: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1'
+				}
+			]
+		],
+		download: [['path', { d: 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14' }]],
+		queue: [['path', { d: 'M4 6h16M4 11h10M4 16h10M17 12.5v6l4.5-3z' }]],
+		queueNext: [['path', { d: 'M4 8h7M4 13h11M4 18h11M18.5 12V4M15.5 7l3-3 3 3' }]],
+		queueLast: [['path', { d: 'M4 6h11M4 11h11M4 16h7M18.5 12v8M15.5 17l3 3 3-3' }]],
+		back: [['path', { d: 'M15 6l-6 6 6 6' }]],
+		forward: [['path', { d: 'M9 6l6 6-6 6' }]],
+		sort: [['path', { d: 'M7 5v14M4 16l3 3 3-3M14 7h6M14 12h4.5M14 17h3' }]],
+		filter: [['path', { d: 'M4 5h16l-6 7.5V19l-4 2v-8.5L4 5Z' }]],
+		link: [
+			[
+				'path',
+				{
+					d: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'
+				}
+			]
+		],
+		sun: [
+			['circle', { cx: 12, cy: 12, r: 4 }],
+			[
+				'path',
+				{
+					d: 'M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4'
+				}
+			]
+		],
+		moon: [['path', { d: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z' }]],
+		logout: [
+			[
+				'path',
+				{ d: 'M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4M15 8l4 4-4 4M19 12H9.5' }
+			]
+		],
+		history: [
+			['path', { d: 'M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5M3.5 4v4.5H8' }],
+			['path', { d: 'M12 8v4.5l3 1.5' }]
+		],
+		library: [['path', { d: 'M5 4v16M10 4v16M15.5 5l4 14' }]],
+		resize: [['path', { d: 'M9 4v16M4 9l-1 3 1 3M20 9l1 3-1 3' }]],
+		info: [
+			['circle', { cx: 12, cy: 12, r: 9 }],
+			['path', { d: 'M12 11v6M12 7.5h.01' }]
 		]
 	} satisfies Record<string, Shape[]>;
 
@@ -188,6 +240,9 @@
 	const filled = new Set(['play', 'pause', 'next', 'previous', 'more', 'liked']);
 
 	export type IconName = keyof typeof icons;
+
+	/** Every icon name, for specs that draw the whole set. */
+	export const iconNames = Object.keys(icons) as IconName[];
 </script>
 
 <script lang="ts">
