@@ -1,7 +1,8 @@
 //! The batch a scan fills, and the checkpoint before each directory, file and missing mark where
 //! the batch is flushed and the scan stops if asked (`design/scanning.md` §7, §9).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use super::{Cursor, Scan, ScanContext, ScanProgress, ScanState};
@@ -25,14 +26,23 @@ pub(super) enum Halt {
 type Persisted = (Option<Cursor>, ScanProgress);
 
 /// The batch a scan fills, when it was last flushed, the cursor and progress the store holds,
-/// where the scan ends if a batch fails or it panics, and the tracks the scan has moved.
+/// where the scan ends if a batch fails or it panics, the tracks the scan has moved, and those its
+/// flushed batches marked missing.
 pub(super) struct Writer {
     pub batch: Batch,
-    /// The tracks this scan has bound to a file at a new path, flushed or not, so no other file
-    /// takes one again while the store may still show it at its old path (`design/identity.md`
-    /// §1, "What the scan remembers"). In memory only: a scan resumed reads the store afresh, which
-    /// holds every flushed move.
-    pub moved: HashSet<TrackId>,
+    /// The tracks this scan has bound to a file at a new path, flushed or not, each with that
+    /// file's path, so no other file takes one again while the store may still show it at its old
+    /// path, and that old path neither binds it nor marks it missing ([`Writer::moved_away`];
+    /// `design/identity.md` §1, "What the scan remembers"). It grows with the scan's moves, not
+    /// with the library. In memory only: a scan resumed reads the store afresh, which holds every
+    /// flushed move.
+    pub moved: HashMap<TrackId, PathBuf>,
+    /// The tracks this scan's flushed batches marked missing that were not already, counted in
+    /// its missing count, until a file binds one at a new path ([`Writer::unmark`]). It grows with
+    /// the scan's marks, not with the library. In memory only, as `moved` is: a scan resumed
+    /// counts a track it marked before it stopped, and binds after, as missing still
+    /// (`design/scanning.md` §13).
+    marked: HashSet<TrackId>,
     last_flush: Instant,
     persisted: Persisted,
 }
@@ -42,7 +52,8 @@ impl Writer {
     pub fn new(scan: &Scan) -> Writer {
         Writer {
             batch: Batch::default(),
-            moved: HashSet::new(),
+            moved: HashMap::new(),
+            marked: HashSet::new(),
             last_flush: Instant::now(),
             persisted: (scan.cursor.clone(), scan.progress.clone()),
         }
@@ -61,17 +72,39 @@ impl Writer {
     }
 
     /// Persists the batch, even an empty one, and the scan row in one transaction, the row's
-    /// missing count raised by what the batch marked missing. An upsert the store refused, its
+    /// missing count raised by what the batch marked missing, which the writer remembers so a
+    /// move of one of those tracks takes it off the count again. An upsert the store refused, its
     /// track gone, needs nothing more: no row holds its file, so the next scan reads it as new.
     /// On a store failure nothing is persisted, and the scan ends through [`Writer::fail`] and
     /// the error is [`Halt::Ended`].
     pub fn flush(&mut self, ctx: &ScanContext<'_>, scan: &mut Scan) -> Result<(), Halt> {
         let full = Batch { scan: Some(scan.clone()), ..std::mem::take(&mut self.batch) };
         let applied = ctx.store.apply(ctx.library.id, full);
-        scan.progress.missing += applied.map_err(|e| self.fail(ctx, scan, &e))?.missing;
+        let marked = applied.map_err(|e| self.fail(ctx, scan, &e))?.missing;
+        scan.progress.missing += i64::try_from(marked.len()).unwrap_or(i64::MAX);
+        self.marked.extend(marked);
         self.persisted = (scan.cursor.clone(), scan.progress.clone());
         self.last_flush = Instant::now();
         Ok(())
+    }
+
+    /// Whether this scan has moved track `id`, which the index holds at the file `name` in the
+    /// folder `dir`, to a file at another path: then that row is stale, a read of the folder made
+    /// before the move or before its flush, and the track is no longer there. A row at the path
+    /// the track moved to is not stale. `name` is as the store keeps it, any sequence that was not
+    /// UTF-8 replaced ([`crate::IndexedFolder`]).
+    pub fn moved_away(&self, id: TrackId, dir: &Path, name: &str) -> bool {
+        self.moved.get(&id).is_some_and(|to| {
+            to.parent() != Some(dir) || to.file_name().is_none_or(|n| n.to_string_lossy() != name)
+        })
+    }
+
+    /// Whether track `id`, which a file of this scan has just bound at a new path, is one this
+    /// scan's flushed batches marked missing, and is counted missing: then it is no longer. A
+    /// track the batch in hand marks is not counted yet, and a move takes its mark back
+    /// (`design/scanning.md` §6).
+    pub fn unmark(&mut self, id: TrackId) -> bool {
+        self.marked.remove(&id)
     }
 
     /// Saves the scan row. On a store failure the scan ends through [`Writer::fail`] and the

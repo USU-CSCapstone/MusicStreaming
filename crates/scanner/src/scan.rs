@@ -252,14 +252,17 @@ fn root_answers(root: &Path) -> bool {
 }
 
 /// Runs every audio candidate in `dir` through stages 2 to 5 with tag types `types` into the
-/// writer's batch, with a
-/// checkpoint before each, against what the index holds in `dir`, read once for all of them.
-/// Then reconciles `dir` (stage 7): the tracks in it whose files it no longer lists, and every
-/// track under a folder it no longer lists, go missing through the batch ([`reconcile::mark`]),
-/// once the root is found still answering. Clears any problem on `dir` itself if it listed, and
-/// records a problem for each symlink the walk skipped and each entry it could not read. Returns
-/// [`Halt::Stop`] if the scan is asked to stop partway, [`Halt::Unanswered`] if the root no
-/// longer answers, or [`Halt::Ended`] once a store failure has ended it.
+/// writer's batch, with a checkpoint before each, against what the index holds in `dir`, read once
+/// for all of them. A track this scan has moved away is not what the index holds at its old path,
+/// though the read may show it there, made before the move or before its flush
+/// (`design/identity.md` §1, "What the scan remembers"): no file there takes it, and reconcile
+/// does not mark it. Then reconciles `dir` (stage 7): the tracks in it whose files it no longer
+/// lists, and every track under a folder it no longer lists, go missing through the batch
+/// ([`reconcile::mark`]), once the root is found still answering. Clears any problem on `dir`
+/// itself if it listed, and records a problem for each symlink the walk skipped and each entry it
+/// could not read. Returns [`Halt::Stop`] if the scan is asked to stop partway,
+/// [`Halt::Unanswered`] if the root no longer answers, or [`Halt::Ended`] once a store failure has
+/// ended it.
 ///
 /// The caller moves the cursor past `dir` only once all of it is processed, so a scan stopped
 /// partway walks and reconciles it again from the start on resume. Everything is counted as it
@@ -294,7 +297,11 @@ fn process_directory(
             break;
         }
         scan.progress.files_seen += 1;
-        let known = indexed.take(&candidate.path);
+        // A file met earlier, of this folder or another, may have moved the track found here.
+        let name = candidate.path.file_name().map(|n| n.to_string_lossy());
+        let known = indexed.take(&candidate.path).filter(|ix| {
+            !name.as_ref().is_some_and(|n| writer.moved_away(ix.track_id, &dir.path, n))
+        });
         let visit = Visit { ctx, scope, types, moved: &writer.moved, pending: &writer.batch };
         let outcome = process_file(&visit, dir, candidate, known, sidecars, &mut resolved)
             .map_err(|e| writer.fail(ctx, scan, &e))?;
@@ -319,13 +326,20 @@ fn process_directory(
             }
             FileOutcome::Moved(record) => {
                 scan.progress.files_processed += 1;
+                scan.progress.moved += 1;
                 batch.cleared.push(candidate.path.clone());
                 // Taken once: no other file of this scan binds it. A mark this batch put on it
                 // where its old folder no longer listed it is taken back, since the store applies
-                // marks after upserts; one already applied is cleared by the upsert.
-                batch.missing.retain(|&id| Some(id) != record.id);
-                writer.moved.extend(record.id);
-                batch.upserts.push(*record);
+                // marks after upserts; one already applied is cleared by the upsert, and taken
+                // off the count.
+                if let Some(id) = record.id {
+                    batch.missing.retain(|&marked| marked != id);
+                    if writer.unmark(id) {
+                        scan.progress.missing -= 1;
+                    }
+                    writer.moved.insert(id, record.path.clone());
+                }
+                writer.batch.upserts.push(*record);
             }
             FileOutcome::Reread(reread, rekey) => {
                 scan.progress.files_processed += 1;
@@ -345,6 +359,7 @@ fn process_directory(
         }
     }
     if halted.is_ok() {
+        indexed.files.retain(|name, file| !writer.moved_away(file.track_id, &dir.path, name));
         let (missing, vanished) = reconcile::unlisted(dir, indexed);
         // A root that went during the walk lists every folder after it as gone, so nothing is
         // marked missing unless it still answers (`requirements/scanning.md` §7).

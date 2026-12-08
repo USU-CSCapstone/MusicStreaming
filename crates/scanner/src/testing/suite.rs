@@ -110,6 +110,14 @@ macro_rules! store_suite {
             a_track_updated_in_place_is_not_moved_too,
             a_returned_track_is_not_moved_too,
             a_holder_behind_a_link_is_not_read,
+            an_old_audio_met_first_takes_its_track,
+            a_rename_chain_keeps_each_track,
+            a_chain_walked_from_its_new_name_keeps_each_track,
+            a_swap_keeps_each_track,
+            a_move_is_recognised_before_its_old_folder_is_walked,
+            a_rename_inside_a_folder_larger_than_a_batch_stays_present,
+            a_scan_counts_its_moves,
+            a_scan_stopped_mid_chain_resumes,
         );
     };
     (@tests $make:expr; $($scenario:ident,)*) => {

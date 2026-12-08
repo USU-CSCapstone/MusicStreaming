@@ -33,11 +33,11 @@ fn marks(store: &SqliteStore) -> Vec<Option<i64>> {
 /// is applied again, leaving each track's time.
 fn marks_once(store: &SqliteStore, batch: impl Fn() -> Batch, n: i64) {
     let head = store.feed_head(1);
-    assert_eq!(store.apply(1, batch()).unwrap().missing, n);
+    assert_eq!(store.apply(1, batch()).unwrap().missing.len(), usize::try_from(n).unwrap());
     let (marked, fed) = (marks(store), store.feed_head(1));
     assert_eq!(marked.iter().flatten().count(), usize::try_from(n).unwrap(), "{marked:?}");
     assert!(fed > head);
-    assert_eq!(store.apply(1, batch()).unwrap().missing, 0);
+    assert!(store.apply(1, batch()).unwrap().missing.is_empty());
     assert_eq!((marks(store), store.feed_head(1)), (marked, fed));
 }
 

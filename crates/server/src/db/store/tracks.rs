@@ -20,7 +20,7 @@ use crate::db::{DbError, now_ms};
 /// returned files, tracks gone, problems, the derived data they touch, and the scan row it
 /// carries, with the row's missing count raised by the tracks the batch marked missing that were
 /// not already. A displaced track counts among them only when the batch leaves it missing, so a
-/// swap applied in one batch counts none. Returns that number and the upserts refused because
+/// swap applied in one batch counts none. Returns those tracks and the upserts refused because
 /// their track no longer exists.
 pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbError> {
     let roots = store.roots.clone();
@@ -38,9 +38,11 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
                 Upserted::Gone(id) => refused.push(id),
             }
         }
-        let mut marked = 0;
+        let mut marked = Vec::new();
         for &id in &displaced {
-            marked += i64::from(is_missing(tx, id)?);
+            if is_missing(tx, id)? {
+                marked.push(id);
+            }
         }
         for reread in &batch.rereads {
             reread_tags(tx, lib, reread, now, &mut touched)?;
@@ -68,7 +70,7 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
                 .execute(params![id, lib, now])?;
             if changed > 0 {
                 track_changed(tx, lib, id, now, &mut touched)?;
-                marked += 1;
+                marked.push(id);
             }
         }
         for &id in &batch.returned {
@@ -93,7 +95,7 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
         }
         catalog::recompute(tx, lib, &touched, now)?;
         if let Some(mut scan) = batch.scan {
-            scan.progress.missing += marked;
+            scan.progress.missing += i64::try_from(marked.len()).unwrap_or(i64::MAX);
             scans::save(tx, &roots, &scan)?;
         }
         Ok(Applied { missing: marked, refused })

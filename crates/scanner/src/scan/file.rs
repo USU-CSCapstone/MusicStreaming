@@ -1,7 +1,7 @@
 //! Stages 2 to 5 on one file (`design/scanning.md` §2).
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use jewelcase_core::{name_key, sort_key};
 
@@ -51,7 +51,7 @@ pub(super) struct Visit<'a> {
     pub ctx: &'a ScanContext<'a>,
     pub scope: &'a Scope,
     pub types: &'a TagTypes,
-    pub moved: &'a HashSet<TrackId>,
+    pub moved: &'a HashMap<TrackId, PathBuf>,
     pub pending: &'a Batch,
 }
 
@@ -63,7 +63,7 @@ impl Visit<'_> {
     /// holds for a file the scan found unchanged. So what the scan keeps for this grows with its
     /// moves alone, not with every file it changes.
     pub fn taken(&self, id: TrackId) -> bool {
-        self.moved.contains(&id)
+        self.moved.contains_key(&id)
             || self.pending.returned.contains(&id)
             || self.pending.upserts.iter().any(|record| record.id == Some(id))
     }

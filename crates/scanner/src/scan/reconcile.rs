@@ -44,7 +44,10 @@ pub(super) fn unlisted(dir: &Directory, indexed: IndexedFolder) -> (Vec<TrackId>
 /// Puts `missing` in the writer's batch, and every track not missing yet under each folder of
 /// `vanished`, at any depth, read from the index a folder at a time ([`crate::Store::indexed_in`]),
 /// one track at a time with a checkpoint before each. So marks fill batches as any other outcome
-/// does, however much a folder held (`design/scanning.md` §7). Fails as the checkpoint does, or
+/// does, however much a folder held (`design/scanning.md` §7). A track the index shows under a
+/// vanished folder that this scan has moved elsewhere is left out ([`Writer::moved_away`]): the
+/// move is not flushed yet, and the track is not missing (`design/identity.md` §1, "What the scan
+/// remembers"). The caller leaves such tracks out of `missing`. Fails as the checkpoint does, or
 /// with [`Halt::Ended`] once a store failure has ended the scan.
 pub(super) fn mark(
     ctx: &ScanContext<'_>,
@@ -61,7 +64,10 @@ pub(super) fn mark(
         let indexed = ctx.store.indexed_in(ctx.library.id, &folder);
         let indexed = indexed.map_err(|e| writer.fail(ctx, scan, &e))?;
         vanished.extend(indexed.folders.iter().map(|name| folder.join(name)));
-        for file in indexed.files.into_values().filter(|file| !file.missing) {
+        for (name, file) in indexed.files {
+            if file.missing || writer.moved_away(file.track_id, &folder, &name) {
+                continue;
+            }
             writer.checkpoint(ctx, scan)?;
             writer.batch.missing.push(file.track_id);
         }

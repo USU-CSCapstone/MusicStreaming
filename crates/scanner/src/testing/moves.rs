@@ -4,17 +4,20 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use super::scan::{Stops, batches_of, new_scan, run};
 use super::{
-    Factory, InspectStore, InspectTrack, encode, library, live, make_album, scan_library,
+    Factory, Hooked, InspectStore, InspectTrack, encode, library, live, make_album, scan_library,
     scan_once, scan_through, tag_wav, write_sine_wav,
 };
 use crate::audio_key::{AudioKey, audio_key};
 use crate::library::LibraryConfig;
 use crate::scan::{Disk, Files, Scan, ScanState, Trigger};
 use crate::scope::{Depth, Scope};
+use crate::store::Batch;
 use crate::track::TrackId;
 
 /// The one track [`rescan_after`] indexes, relative to the library root.
@@ -23,6 +26,8 @@ const TRACK: &str = "A/X/01 - Track 1.wav";
 const ELSEWHERE: &str = "B/Y/01 - Track 1.wav";
 /// Where a scenario keeps a copy of [`TRACK`] beside it, walked after it.
 const KEPT: &str = "A/X/01 - Track 1.zold.wav";
+/// Where a scenario keeps a copy of [`TRACK`] beside it, walked before it.
+const KEPT_FIRST: &str = "A/X/00 - Track 1.wav";
 
 /// Index one track at [`TRACK`], apply `change` to the library root, and scan again.
 /// Returns the track as first indexed, the second scan, every track after it, missing
@@ -315,6 +320,209 @@ pub fn a_track_updated_in_place_is_not_moved_too<S: InspectStore>(make: Factory<
     assert_ne!(id_at(&tracks, &root.join(KEPT)), before.id);
 }
 
+/// [`a_track_updated_in_place_is_not_moved_too`] with the old audio kept under a name walked
+/// before the track's: met first, it binds the track by its key, since the file at the track's
+/// path no longer holds it, and the file at that path, met after, is a new track. The read of the
+/// folder, made before either, still shows the track at its old path, which the file there does
+/// not take again.
+pub fn an_old_audio_met_first_takes_its_track<S: InspectStore>(make: Factory<S>) {
+    let (before, scan, tracks, _) = rescan_after(make, |root| {
+        fs::copy(root.join(TRACK), root.join(KEPT_FIRST)).unwrap();
+        write_sine_wav(&root.join(TRACK), 880.0, 0.1, 0.3);
+    });
+    let counts = (scan.progress.added, scan.progress.updated, scan.progress.moved);
+    assert_eq!(counts, (1, 0, 1), "{:?}", scan.progress);
+    assert_eq!(scan.progress.missing, 0, "{:?}", scan.progress);
+    assert_eq!(tracks.len(), 2, "{tracks:?}");
+    let root = before.path.ancestors().nth(3).unwrap();
+    // The files are gone with the scenario's folder, so the keys compared are those stored.
+    let at = |place: &str| tracks.iter().find(|t| t.path == root.join(place) && !t.missing);
+    let (kept, replaced) = (at(KEPT_FIRST).unwrap(), at(TRACK).unwrap());
+    assert_eq!((kept.id, kept.audio_key), (before.id, before.audio_key));
+    assert_ne!(replaced.id, before.id);
+    assert_ne!(replaced.audio_key, before.audio_key);
+}
+
+/// A chain of renames walked from the old names, `b` to `c` and then `a` to `b`, keeps each track:
+/// `a`'s audio, met first at `b`, takes `b`'s path from its track, which its own file then binds
+/// at `c`. Scanned in batches of one, the track displaced from `b` is missing between the two
+/// batches and is not counted missing at the end; in one batch it never goes missing.
+pub fn a_rename_chain_keeps_each_track<S: InspectStore>(make: Factory<S>) {
+    let names = ["P/a.wav", "P/b.wav"];
+    renames_keep_each_track(make, &names, &[("P/b.wav", "P/c.wav"), ("P/a.wav", "P/b.wav")]);
+}
+
+/// A chain of renames walked from the new names, `b` to `a` and then `c` to `b`, keeps each track:
+/// the file at `b` does not take the track the read of its folder shows there, which the file at
+/// `a`, met first, has moved.
+pub fn a_chain_walked_from_its_new_name_keeps_each_track<S: InspectStore>(make: Factory<S>) {
+    let names = ["P/b.wav", "P/c.wav"];
+    renames_keep_each_track(make, &names, &[("P/b.wav", "P/a.wav"), ("P/c.wav", "P/b.wav")]);
+}
+
+/// Two files that trade names keep their tracks, each displacing the other in turn.
+pub fn a_swap_keeps_each_track<S: InspectStore>(make: Factory<S>) {
+    let swap = [("P/a.wav", "P/t.wav"), ("P/b.wav", "P/a.wav"), ("P/t.wav", "P/b.wav")];
+    renames_keep_each_track(make, &["P/a.wav", "P/b.wav"], &swap);
+}
+
+/// Writes a tone of its own at each of `names` under `root`, scans it, renames the files as
+/// `renames` says, in order, and scans it again, in batches of one and of 32: every track moved,
+/// none added, updated or missing, and each ID with its audio.
+fn renames_keep_each_track<S: InspectStore>(
+    make: Factory<S>,
+    names: &[&str],
+    renames: &[(&str, &str)],
+) {
+    for batch_size in [1, 32] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("lib");
+        tones(&root, names);
+        let lib = library(&root);
+        let store = make(&lib);
+        scan_library(&store, &lib);
+        let before = store.inspect_tracks(lib.id);
+        for (from, to) in renames {
+            fs::rename(root.join(from), root.join(to)).unwrap();
+        }
+
+        let mut scan = new_scan(&store, &lib);
+        run(&store, &lib, &mut scan, &batches_of(batch_size), &Stops::default());
+        let p = &scan.progress;
+        let counts = (p.added, p.updated, p.moved, p.missing);
+        let moved = i64::try_from(names.len()).unwrap();
+        assert_eq!(counts, (0, 0, moved, 0), "batches of {batch_size}: {p:?}");
+        let tracks = store.inspect_tracks(lib.id);
+        assert_eq!(tracks.len(), names.len(), "{tracks:?}");
+        assert_ids_with_their_audio(&tracks, &before);
+    }
+}
+
+/// Files moved to a folder walked before their old ones are moves, and the old folders' reconcile,
+/// in the same batch, marks nothing, though the index still shows the tracks there, the moves not
+/// yet flushed: one from a folder that still lists another file, whose listing lacks it, and one
+/// from a folder gone from that folder's listing, whose tracks are read from the index.
+pub fn a_move_is_recognised_before_its_old_folder_is_walked<S: InspectStore + 'static>(
+    make: Factory<S>,
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    tones(&root, &["B/x.wav", "B/y.wav", "B/Gone/z.wav"]);
+    let lib = library(&root);
+    let store = Arc::new(make(&lib));
+    scan_library(store.as_ref(), &lib);
+    let before = store.inspect_tracks(lib.id);
+    fs::create_dir(root.join("A")).unwrap();
+    fs::rename(root.join("B/x.wav"), root.join("A/x.wav")).unwrap();
+    fs::rename(root.join("B/Gone/z.wav"), root.join("A/z.wav")).unwrap();
+    fs::remove_dir(root.join("B/Gone")).unwrap();
+
+    let batches = Mutex::new(Vec::new());
+    let hooked = Hooked::new(store.clone()).on_apply(|batch: &Batch| {
+        batches.lock().unwrap().push(batch.clone());
+        Ok(())
+    });
+    let mut scan = new_scan(&hooked, &lib);
+    run(&hooked, &lib, &mut scan, &batches_of(1000), &Stops::default());
+    let p = &scan.progress;
+    assert_eq!((p.added, p.moved, p.missing), (0, 2, 0), "{p:?}");
+    let batches = batches.lock().unwrap();
+    let [moves] = batches.iter().filter(|b| !b.upserts.is_empty()).collect::<Vec<_>>()[..] else {
+        panic!("one batch writes the moves: {batches:?}")
+    };
+    let written: Vec<&Path> = moves.upserts.iter().map(|t| t.path.as_path()).collect();
+    assert_eq!(written, [root.join("A/x.wav"), root.join("A/z.wav")]);
+    assert!(batches.iter().all(|b| b.missing.is_empty()), "{batches:?}");
+    assert_ids_with_their_audio(&store.inspect_tracks(lib.id), &before);
+}
+
+/// Files renamed inside a folder holding more files than a batch stay present, the move flushed
+/// before the folder is reconciled: one renamed to a name walked last, whose old name the
+/// reconcile finds unlisted, and one renamed to a name walked first.
+pub fn a_rename_inside_a_folder_larger_than_a_batch_stays_present<S: InspectStore>(
+    make: Factory<S>,
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    make_album(&root, "A", "X", 5);
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    let before = store.inspect_tracks(lib.id);
+    let folder = root.join("A/X");
+    fs::rename(folder.join("01 - Track 1.wav"), folder.join("zz - Renamed.wav")).unwrap();
+    fs::rename(folder.join("05 - Track 5.wav"), folder.join("00 - Renamed.wav")).unwrap();
+
+    let mut scan = new_scan(&store, &lib);
+    run(&store, &lib, &mut scan, &batches_of(1), &Stops::default());
+    let p = &scan.progress;
+    assert_eq!((p.added, p.moved, p.missing), (0, 2, 0), "{p:?}");
+    let tracks = store.inspect_tracks(lib.id);
+    assert_eq!(tracks.len(), 5, "{tracks:?}");
+    assert_ids_with_their_audio(&tracks, &before);
+}
+
+/// A scan counts each file it binds to a track at a new path as moved, and a track it marked
+/// missing that a file binds again is not missing: here a folder of 40 renamed, whose tracks its
+/// parent's reconcile marks missing, a batch of 32 flushed, before the walk reaches them.
+pub fn a_scan_counts_its_moves<S: InspectStore>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    make_album(&root, "A", "X", 40);
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    let before = store.inspect_tracks(lib.id);
+    fs::rename(root.join("A/X"), root.join("A/Y")).unwrap();
+
+    let scan = scan_library(&store, &lib);
+    let p = &scan.progress;
+    assert_eq!((p.added, p.updated, p.moved, p.missing), (0, 0, 40, 0), "{p:?}");
+    assert_ids_with_their_audio(&store.inspect_tracks(lib.id), &before);
+}
+
+/// A scan stopped between a rename chain's displacement and the displaced track's own move, in
+/// batches of one, resumes to the result it would have reached: the stop comes as the batch
+/// moving `a`'s audio onto `b` is stored, leaving `b`'s track missing, and the resume, which
+/// remembers nothing of the moves made before it, binds that track at `c`. Its missing count is
+/// left as the scan's counts are after a resume (`design/scanning.md` §13).
+pub fn a_scan_stopped_mid_chain_resumes<S: InspectStore + 'static>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let [a, b] = tones(&root, &["P/a.wav", "P/b.wav"]).try_into().unwrap();
+    let lib = library(&root);
+    let store = Arc::new(make(&lib));
+    scan_library(store.as_ref(), &lib);
+    let before = store.inspect_tracks(lib.id);
+    let displaced = before.iter().find(|t| t.path == b).unwrap().id;
+    fs::rename(&b, root.join("P/c.wav")).unwrap();
+    fs::rename(&a, &b).unwrap();
+
+    let stops = Stops::default();
+    let hooked = Hooked::new(store.clone()).on_apply(|batch: &Batch| {
+        if batch.upserts.iter().any(|t| t.path == b) {
+            stops.shutdown.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    });
+    let mut scan = new_scan(&hooked, &lib);
+    run(&hooked, &lib, &mut scan, &batches_of(1), &stops);
+    let row = |store: &S| store.inspect_scans(lib.id).into_iter().find(|r| r.id == scan.id);
+    let mut stopped = row(store.as_ref()).unwrap();
+    assert_eq!(stopped.state, ScanState::Running);
+    let between = store.inspect_tracks(lib.id);
+    assert!(between.iter().any(|t| t.id == displaced && t.missing), "{between:?}");
+
+    run(store.as_ref(), &lib, &mut stopped, &batches_of(1), &Stops::default());
+    let resumed = row(store.as_ref()).unwrap();
+    assert_eq!(resumed.state, ScanState::Completed);
+    let p = &resumed.progress;
+    assert_eq!((p.added, p.updated, p.moved), (0, 0, 2), "{p:?}");
+    let tracks = store.inspect_tracks(lib.id);
+    assert_eq!(tracks.len(), 2, "{tracks:?}");
+    assert_ids_with_their_audio(&tracks, &before);
+}
+
 /// A missing track whose file comes back as it was is that track again, and a copy of the file
 /// appearing in the same scan is a new one: the track bound by its path is not bound again by its
 /// key, though the store still holds it missing until the batch is flushed.
@@ -386,6 +594,33 @@ fn id_at(tracks: &[InspectTrack], path: &Path) -> TrackId {
 /// The audio key of the file at `path`.
 fn key(path: &Path) -> Option<AudioKey> {
     audio_key(path).unwrap()
+}
+
+/// Asserts that each track of `before` is present among `tracks` at a file holding the audio key
+/// it held: each ID went where its audio went.
+fn assert_ids_with_their_audio(tracks: &[InspectTrack], before: &[InspectTrack]) {
+    for was in before {
+        let now = tracks.iter().find(|t| t.id == was.id);
+        let now = now.unwrap_or_else(|| panic!("track {} is gone: {tracks:?}", was.id));
+        assert!(!now.missing, "track {} is missing: {tracks:?}", was.id);
+        assert!(was.audio_key.is_some(), "{was:?} has a key");
+        assert_eq!(key(&now.path), was.audio_key, "track {} left its audio: {tracks:?}", was.id);
+    }
+}
+
+/// Writes a tone of its own at each of `names`, relative to `root`, each with an mtime of its own,
+/// so files that trade names differ from the rows they meet by more than their content. Returns
+/// their paths.
+fn tones(root: &Path, names: &[&str]) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for (i, name) in (0u16..).zip(names) {
+        let path = root.join(name);
+        write_sine_wav(&path, 300.0 + 100.0 * f32::from(i), 0.1, 0.2);
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + u64::from(i));
+        fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        paths.push(path);
+    }
+    paths
 }
 
 /// Writes one audio, tagged alike, to `P/A/song.wav` and `P/B/song.wav` under `root`, scans `lib`

@@ -154,10 +154,11 @@ impl Batch {
 /// What applying a [`Batch`] did that the scan goes on from ([`Store::apply`]).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Applied {
-    /// How many tracks it marked missing that were not already: those in [`Batch::missing`], and
-    /// those an upsert displaced from its path that the batch leaves missing, so a swap applied in
-    /// one batch counts none.
-    pub missing: i64,
+    /// The tracks it marked missing that were not already: those in [`Batch::missing`], and those
+    /// an upsert displaced from its path that the batch leaves missing, so a swap applied in one
+    /// batch names none. The scan counts them, and takes one off the count again when it binds
+    /// the track to a file at a new path (`design/scanning.md` §13).
+    pub missing: Vec<TrackId>,
     /// The track IDs of upserts it refused, writing nothing for them, because no such track exists
     /// any longer: it was purged while the scan held it. An ID that is gone stays gone
     /// (`design/identity.md` §1). The index holds no row for the file, so the next scan reads it as
@@ -236,8 +237,8 @@ pub trait Store: Send + Sync {
     /// scan asks this once per file it reads, so it costs a seek, however large the library.
     fn with_key(&self, library: LibraryId, key: AudioKey) -> Result<Vec<KeyedTrack>, StoreError>;
     /// Apply one batch atomically, with the scan row it carries, and append its net effect to the
-    /// change feed, and return how many tracks it marked missing that were not already and which
-    /// upserts it refused ([`Applied`]). Upserts are written in order, each displacing any other
+    /// change feed, and return the tracks it marked missing that were not already and the upserts
+    /// it refused ([`Applied`]). Upserts are written in order, each displacing any other
     /// present track at its path ([`Batch::upserts`]). An upserted track keeps its analysis only
     /// while its file's size and mtime are unchanged. A track whose tags were read again keeps
     /// everything but its tags, and is in the feed only when they changed. Both record the

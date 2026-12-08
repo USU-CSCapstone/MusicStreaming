@@ -3,7 +3,7 @@
 ## Overview
 How a file is bound to a track, how the same recording is recognised across encodes, and when one track takes over from another. This file turns the identity rules of [`requirements/scanning.md`](../requirements/scanning.md) ([§6](../requirements/scanning.md#6-track-identity), [§6.1](../requirements/scanning.md#61-takeover), [§7](../requirements/scanning.md#7-change-handling), [§8](../requirements/scanning.md#8-missing-files), [§9](../requirements/scanning.md#9-duplicates)) and [`requirements/tracks.md` §6](../requirements/tracks.md#6-classification--identifiers) into recipes, tables, rules and thresholds. It builds on [`scanning.md`](scanning.md) and [`database.md`](database.md); where it conflicts with [`requirements/`](../requirements/), the requirements win.
 
-**Status: none of this is built yet.** This is the design the identity stack is building. Until a part lands, [`scanning.md` §6](scanning.md#6-track-identity) describes what the scanner does today: it keys on path, so a moved file is a new track. Parts are marked as built here as they are.
+**Status: [§1](#1-local-identity-scanner), local identity, is built**, but for what it says of takeover: a file moved, renamed or retagged keeps its track, and [`scanning.md` §6](scanning.md#6-track-identity) and [§8](scanning.md#8-reconciliation-and-missing-files) say where it sits in the scan. The rest is the design the identity stack is building. Parts are marked as built here as they are.
 
 The one thing this design exists to get right: **a join of two tracks needs audio evidence, and a wrong automatic join is worse than a missed one.** Everything else (tags, identifiers, paths) only chooses what to look at.
 
@@ -34,6 +34,8 @@ Matching a library to external services, and merging results across plugins, is 
 ---
 
 ## 1. Local Identity (Scanner)
+
+**Built**: the audio key and its version, stored on the track; analysis kept across a retag; binding by key at stage 4; displacement; the refused ID; and what the scan remembers. Not yet: a track an exact copy has absorbed, which waits for takeover (§2).
 
 **Audio key, recipe 1.** A `[u8; 16]`, about 300 lines of safe Rust with no dependency on lofty (which keeps its audio offsets private), so the region locators are the project's own:
 
@@ -72,7 +74,7 @@ A candidate under a root that does not answer is never gone: an unmounted share 
 
 **Displacement.** A move onto a path another present row holds (a rename chain or swap) is applied by the store: before it writes a present row at a root and path, any other present row there goes missing where it stood, with its feed entry. The scanner never names the displaced row. Its own file binds it again by key when the walk reaches it; until then (at most a few batches) devices see it missing.
 
-**What the scan remembers.** The set of track IDs it has moved. It serves "each track is taken once", it removes stale rows from stage 2's per-folder read, and both reconcile paths consult it before marking a track missing, so a file renamed inside a folder larger than a batch, or moved to a folder walked before its old one, is not marked missing by its old name. The set is in memory: a scan stopped and resumed reads the store afresh, which holds every flushed move.
+**What the scan remembers.** The track IDs it has moved, each with the path it moved to. It serves "each track is taken once". A row for one of them at any other path, in stage 2's per-folder read or either reconcile path, is stale, read before the move was flushed or before it was made: no file there binds it and nothing marks it missing, so a file renamed inside a folder larger than a batch, or moved to a folder walked before its old one, is not marked missing by its old name. A row at the path it moved to is not stale, so a later scope of the same scan that walks that folder again finds the file unchanged. It grows with the scan's moves, not with the library. The map is in memory: a scan stopped and resumed reads the store afresh, which holds every flushed move.
 
 **The file index.** `tracks_file` stays the full `(root_id, path)` index, no longer unique, so `indexed_in` remains one ordered pass. A partial unique index over present rows (`tracks_present_file`) keeps the invariant that one present track holds a path. `indexed_in` returns, per file name, the present row, else the row most recently gone missing. A missing row returns by path, size and mtime only when no present row holds that path.
 
@@ -88,7 +90,10 @@ A candidate under a root that does not answer is never gone: an unmounted share 
 
 The last clause is what makes the change a retag. A file whose bytes changed with its key and its tags the same was changed somewhere the key does not look, such as a download laid down at full size and filled in afterwards, and is analysed again, as is a `touch`. A null key on either side, or a failed result, falls back to today's rule, so a broken file replaced by a good copy is analysed again. Testing the hash, not the loudness, keeps the downloads' audio revision still: its rule keeps `audio_rev` only where a hash is stored, and a track analysed before that has a loudness and no hash, so it is analysed once more at its next change and holds a hash from then on.
 
-**Known limits.** Two different files with equal size and mtime that swap paths are read as each other's replacement; a file moved and remuxed in one scan interval misses the key and is caught by takeover ([§10](#10-accepted-risks)).
+**Known limits.** Two different files with equal size and mtime that swap paths are read as each other's replacement; a file moved and remuxed in one scan interval misses the key and is caught by takeover ([§10](#10-accepted-risks)). The rest:
+
+- **Read order decides a replaced file beside its old audio.** When T's path holds new audio no track holds and T's old audio sits under another name, in one scan, the file read first takes T: the file at T's path keeps it as replaced audio ([`requirements/scanning.md` §7](../requirements/scanning.md#7-change-handling)) and the copy is new, or the copy takes it as moved ([§6](../requirements/scanning.md#6-track-identity)) and the file at T's path is new. Which is read first is walk order, by name within a folder.
+- **A keyless file is not returned behind a move.** At a path whose present row this scan moved away, where an older missing row also sits, a file with no key is added, not returned.
 
 ---
 

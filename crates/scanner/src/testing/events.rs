@@ -8,7 +8,7 @@ use notify::EventKind;
 use notify::event::{ModifyKind, RemoveKind, RenameMode};
 
 use super::{Factory, InspectStore, library, make_album, scan_library, scan_once};
-use crate::scan::Trigger;
+use crate::scan::{Scan, Trigger};
 use crate::scope::{Depth, Scope};
 use crate::triggers::classify;
 
@@ -25,9 +25,13 @@ fn scopes(root: &Path, events: &[(EventKind, Vec<PathBuf>)]) -> Vec<Scope> {
 }
 
 /// Runs the scopes `classify` makes of `events` as one watcher scan of `root`'s library.
-fn scan_events(store: &dyn InspectStore, root: &Path, events: &[(EventKind, Vec<PathBuf>)]) {
+fn scan_events(
+    store: &dyn InspectStore,
+    root: &Path,
+    events: &[(EventKind, Vec<PathBuf>)],
+) -> Scan {
     let scopes = scopes(root, events);
-    scan_once(store, &library(root), Trigger::Watch, scopes);
+    scan_once(store, &library(root), Trigger::Watch, scopes)
 }
 
 /// Each track's path, and whether it is missing, sorted by path.
@@ -38,34 +42,44 @@ fn indexed(store: &dyn InspectStore) -> Vec<(PathBuf, bool)> {
     tracks
 }
 
-/// A folder renamed, with the events a Linux watcher reports for `mv A B`: its tracks move with it.
+/// A folder renamed, with the events a Linux watcher reports for `mv A B`: its tracks move with it,
+/// none added and none missing, and the scan counts them moved. The parent's scope, walked first,
+/// marks the old folder's tracks missing before the new folder's scope binds them again, so a
+/// folder larger than a batch, whose marks are flushed in between, is counted the same.
 pub fn a_renamed_folder_moves_its_tracks<S: InspectStore>(make: Factory<S>) {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("lib");
-    make_album(&root, "Artist", "A", 2);
-    let store = make(&library(&root));
-    scan_library(&store, &library(&root));
-    let (a, b) = (root.join("Artist/A"), root.join("Artist/B"));
-    let track = |dir: &Path, n: u32| dir.join(format!("{n:02} - Track {n}.wav"));
-    let ids = |dir: &Path| {
-        let tracks = store.inspect_tracks(1);
-        [1, 2].map(|n| tracks.iter().find(|t| t.path == track(dir, n)).map(|t| t.id))
-    };
-    let before = ids(&a);
-    fs::rename(&a, &b).unwrap();
+    for n in [2, 40] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("lib");
+        make_album(&root, "Artist", "A", n);
+        let store = make(&library(&root));
+        scan_library(&store, &library(&root));
+        let (a, b) = (root.join("Artist/A"), root.join("Artist/B"));
+        let track = |dir: &Path, n: usize| dir.join(format!("{n:02} - Track {n}.wav"));
+        let ids = |dir: &Path| {
+            let tracks = store.inspect_tracks(1);
+            let id = |i| tracks.iter().find(|t| t.path == track(dir, i)).map(|t| t.id);
+            (1..=n).map(id).collect::<Vec<_>>()
+        };
+        let before = ids(&a);
+        fs::rename(&a, &b).unwrap();
 
-    let name = |mode| EventKind::Modify(ModifyKind::Name(mode));
-    scan_events(
-        &store,
-        &root,
-        &[
-            (name(RenameMode::From), vec![a.clone()]),
-            (name(RenameMode::To), vec![b.clone()]),
-            (name(RenameMode::Both), vec![a.clone(), b.clone()]),
-        ],
-    );
-    assert_eq!(indexed(&store), [(track(&b, 1), false), (track(&b, 2), false)]);
-    assert_eq!(ids(&b), before);
+        let name = |mode| EventKind::Modify(ModifyKind::Name(mode));
+        let scan = scan_events(
+            &store,
+            &root,
+            &[
+                (name(RenameMode::From), vec![a.clone()]),
+                (name(RenameMode::To), vec![b.clone()]),
+                (name(RenameMode::Both), vec![a.clone(), b.clone()]),
+            ],
+        );
+        let p = &scan.progress;
+        let moved = i64::try_from(n).unwrap();
+        assert_eq!((p.added, p.moved, p.missing), (0, moved, 0), "{n} tracks: {p:?}");
+        let expected: Vec<_> = (1..=n).map(|i| (track(&b, i), false)).collect();
+        assert_eq!(indexed(&store), expected);
+        assert_eq!(ids(&b), before);
+    }
 }
 
 /// A file renamed is a change to its folder only, as a file has no subtree to mark missing.

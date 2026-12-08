@@ -80,7 +80,7 @@ fn another_librarys_batch_marks_nothing_missing() {
         (scalar(&store, "SELECT id FROM tracks").unwrap(), store.feed_head(lib.id));
 
     let batch = Batch { missing: vec![track], ..Batch::default() };
-    assert_eq!(store.apply(2, batch).unwrap().missing, 0);
+    assert!(store.apply(2, batch).unwrap().missing.is_empty());
     assert!(store.inspect_tracks(lib.id).iter().all(|t| !t.missing));
     assert_eq!((store.feed_head(lib.id), store.feed_head(2)), (head, 0));
 }
