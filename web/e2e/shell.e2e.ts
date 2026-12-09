@@ -379,6 +379,40 @@ test('Back closes the phone’s player', async ({ page, server }) => {
 	}
 });
 
+test.describe('on a touch screen', () => {
+	test.use({ hasTouch: true });
+
+	test('the playing song’s ⋯ in the phone’s player opens its sheet, and Back closes the sheet with the player', async ({
+		page,
+		context,
+		server
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		const album = `/albums/${server.ids.albums.Signal}`;
+		await openPhonePlayer(page, server);
+		const more = nowPlaying(page).getByRole('button', { name: 'Actions for the playing song' });
+		const menu = page.getByRole('menu', { name: 'Actions for “Signal Part 1”' });
+
+		// The sheet is mounted outside what the open player makes inert, so it can be used.
+		await more.tap();
+		await menu.getByRole('menuitem', { name: 'Copy album link' }).tap();
+		await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible();
+		const origin = new URL(page.url()).origin;
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}${album}`);
+		await expect(menu).toBeHidden();
+		await expect(nowPlaying(page)).toBeVisible();
+
+		// Back closes the player, and the sheet opened over it goes too rather than acting on a
+		// player no longer there.
+		await more.tap();
+		await expect(menu).toBeVisible();
+		await page.goBack();
+		await expect(nowPlaying(page)).toBeHidden();
+		await expect(page).toHaveURL(new RegExp(`${album}$`));
+		await expect(menu).toBeHidden();
+	});
+});
+
 test('a player closed by a refresh of the page’s data is not found open again by Back or a tab', async ({
 	browser,
 	server
