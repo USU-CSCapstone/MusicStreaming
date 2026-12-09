@@ -2,7 +2,7 @@ import { stored } from './stored.svelte';
 import { viewport } from './viewport.svelte';
 
 /** The panels that open beside the page, one at a time. */
-export type PanelName = 'queue' | 'lyrics' | 'devices';
+export type PanelName = 'queue' | 'lyrics';
 
 type Range = { min: number; max: number; start: number };
 
