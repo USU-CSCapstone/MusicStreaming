@@ -163,10 +163,11 @@
 {/if}
 
 <style>
+	/* Never shrinks under what follows it: the sidebar scrolls instead. */
 	section {
 		display: flex;
 		flex-direction: column;
-		min-height: 0;
+		min-height: 160px;
 	}
 
 	.head {

@@ -147,9 +147,29 @@ their own sections and do not change.
   there is less. As the bar narrows (container queries on the bar, not the window), Shuffle and
   Repeat leave it below 1000px (the queue panel has them), then the times below 900px; the volume
   stays at every desktop width. The artist's name goes to the artist and the artwork to the album.
-  The artwork (`PlayerArt`) is anchored in the bar and rises above it, resized from a corner
-  handle (96 to 340px, independent of the sidebar), and shrinks to a 48px thumb inside the bar; a
-  large one shifts the centre group, and the waveform gives way before anything overflows. On a phone,
+  The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
+  left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
+  `corner`: the larger of rightward and upward drag, Up and Right grow, 96 to 340px, independent
+  of the sidebar); "Shrink artwork" turns it into a 48px thumb in the bar and "Enlarge artwork"
+  raises it again, and the size and the choice are kept in the browser. Raised, it takes the
+  width of its drawn size from the bar's left cell, so the centre group shifts. The artwork is what
+  gives way: `PlayerBar` measures the transport, the times, the right cell and the bar, adds the
+  Seek's minimum (120px) and the title's room (120px), and tells the shell how wide the artwork
+  may be (`shell.limitArt`). It is drawn at the kept size within that limit (`shell.artDrawn`),
+  so that the transport, a Seek at least 120px wide and a title 120px wide stay in the bar and
+  nothing in it overflows or overlaps from 768px up. Where the limit is under 96px there is no
+  room for it: the artwork is the 48px thumb (`shell.artRaised` is false) with no button or
+  handle, and the kept choice and size come back with the room. Beside the thumb the title keeps
+  its 120px unless the bar cannot hold it with the Seek at 120px, and then gives up only the
+  shortfall, never going under 40px. In
+  a bar narrower than 900px the connectivity badge is a dot, its words kept as its title and for
+  screen readers, so that offline the bar still holds. A wider window
+  brings the kept size back. It lies over the sidebar and the page, so while something plays the
+  sidebar ends above it (`shell.artOverhang`, scrolling as a whole where it is then short), and
+  the page, where the artwork is wider than the sidebar, ends its content above it; both follow
+  the drawn size, so a drag moves only the artwork and the page lays out once, when it is over.
+  Where there is no hover the Shrink and Enlarge button and the corner handle's mark are always
+  shown. A phone shows the thumb only. On a phone,
   `MiniPlayer` docks above the tab bar and opens `NowPlaying`, which is shallow routing
   (`pushState`), so Back closes it and so does a tab. It has nothing above the artwork, a ⋯
   under Play/Pause, and Up Next, History, Kept and Lyrics as tabs below the fold. All three share

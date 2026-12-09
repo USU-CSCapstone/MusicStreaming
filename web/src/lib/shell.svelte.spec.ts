@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from './test-mouse';
 import Resizer from './components/shell/Resizer.svelte';
-import { PANEL, RAIL, SIDEBAR } from './shell.svelte';
+import { ART, PANEL, RAIL, SIDEBAR } from './shell.svelte';
 import type { shell as Shell } from './shell.svelte';
 
 afterEach(() => localStorage.clear());
@@ -215,3 +215,47 @@ function expected(width: number) {
 	if (width < 900) return 'narrow';
 	return width < 1100 ? 'medium' : 'wide';
 }
+
+describe('the raised artwork', () => {
+	it('clears the bar by what stands above it, and nothing when shrunk or on a phone', async () => {
+		const shell = await load();
+		shell.resizeArt(340);
+		expect(shell.artOverhang).toBe(340 - 56);
+
+		shell.resizeArt(200);
+		expect(shell.artOverhang).toBe(200 - 56);
+
+		shell.setArtExpanded(false);
+		expect(shell.artOverhang).toBe(0);
+
+		shell.setArtExpanded(true);
+		await page.viewport(390, 800);
+		expect(shell.artOverhang).toBe(0);
+		await page.viewport(1280, 800);
+	});
+
+	it('is drawn at the kept size limited by the bar, which the limit does not overwrite', async () => {
+		const shell = await load();
+		shell.resizeArt(340);
+		expect([shell.artDrawn, shell.artMax]).toEqual([340, 340]);
+
+		shell.limitArt(155);
+		expect([shell.artDrawn, shell.artMax]).toEqual([155, 155]);
+		expect(shell.artOverhang).toBe(155 - 56);
+		expect(shell.artSize).toBe(340);
+
+		// Below the least size there is no room for it: the thumb, with the choice and size kept.
+		shell.limitArt(ART.min - 1);
+		expect([shell.artRaised, shell.artDrawn, shell.artOverhang]).toEqual([false, 48, 0]);
+		expect([shell.artExpanded, shell.artSize]).toEqual([true, 340]);
+		shell.limitArt(ART.min);
+		expect([shell.artRaised, shell.artDrawn]).toEqual([true, ART.min]);
+
+		shell.limitArt(2000);
+		expect([shell.artDrawn, shell.artMax]).toEqual([340, ART.max]);
+
+		shell.limitArt(155);
+		shell.limitArt(null);
+		expect([shell.artDrawn, shell.artMax]).toEqual([340, ART.max]);
+	});
+});
