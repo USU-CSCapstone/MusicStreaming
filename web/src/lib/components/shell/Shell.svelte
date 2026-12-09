@@ -6,6 +6,7 @@
 	import { viewport } from '$lib/viewport.svelte';
 	import DevicesPanel from '../DevicesPanel.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
+	import ActionMenu from '../menu/ActionMenu.svelte';
 	import MiniPlayer from '../player/MiniPlayer.svelte';
 	import NowPlaying from '../player/NowPlaying.svelte';
 	import PlayerBar from '../player/PlayerBar.svelte';
@@ -181,6 +182,8 @@
 		<div class="now-playing"><Ambient /><NowPlaying /></div>
 	{/if}
 	<div class="tabs"><TabBar /></div>
+	<!-- Outside what the phone's player makes inert, which would reach it in the top layer. -->
+	<ActionMenu />
 </div>
 
 <style>
