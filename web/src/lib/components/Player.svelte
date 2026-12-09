@@ -4,7 +4,7 @@
 	import { formatDuration } from '$lib/format';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { controls } from '$lib/controls.svelte';
-	import { panels } from '$lib/panels.svelte';
+	import { shell } from '$lib/shell.svelte';
 	import { playback } from '$lib/playback.svelte';
 	import { player } from '$lib/player.svelte';
 	import { queue } from '$lib/queue/client.svelte';
@@ -163,30 +163,22 @@
 		<button
 			type="button"
 			class="icon-btn"
-			class:on={panels.lyrics}
+			class:on={shell.panel === 'lyrics'}
 			aria-label="Lyrics"
-			aria-pressed={panels.lyrics}
+			aria-pressed={shell.panel === 'lyrics'}
 			title="Lyrics"
-			onclick={() => {
-				panels.lyrics = !panels.lyrics;
-				panels.devices = false;
-				panels.queue = false;
-			}}
+			onclick={() => shell.toggle('lyrics')}
 		>
 			<Icon name="lyrics" size={18} />
 		</button>
 		<button
 			type="button"
 			class="icon-btn"
-			class:on={panels.queue}
+			class:on={shell.panel === 'queue'}
 			aria-label="Queue"
-			aria-pressed={panels.queue}
+			aria-pressed={shell.panel === 'queue'}
 			title="Queue"
-			onclick={() => {
-				panels.queue = !panels.queue;
-				panels.lyrics = false;
-				panels.devices = false;
-			}}
+			onclick={() => shell.toggle('queue')}
 		>
 			<Icon name="queue" size={18} />
 		</button>
@@ -194,16 +186,12 @@
 		<button
 			type="button"
 			class="icon-btn"
-			class:on={panels.devices}
+			class:on={shell.panel === 'devices'}
 			class:elsewhere={playback.elsewhere}
 			aria-label={devicesLabel}
-			aria-pressed={panels.devices}
+			aria-pressed={shell.panel === 'devices'}
 			title={devicesLabel}
-			onclick={() => {
-				panels.devices = !panels.devices;
-				panels.lyrics = false;
-				panels.queue = false;
-			}}
+			onclick={() => shell.toggle('devices')}
 		>
 			<Icon name="devices" size={18} />
 		</button>

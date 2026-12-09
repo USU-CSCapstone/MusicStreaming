@@ -13,7 +13,7 @@ vi.mock('$lib/api/client', async (actual) => ({
 	getLyrics: async () => lyrics.current
 }));
 
-const { panels } = await import('$lib/panels.svelte');
+const { shell } = await import('$lib/shell.svelte');
 const { player } = await import('$lib/player.svelte');
 const { playback } = await import('$lib/playback.svelte');
 const { default: LyricsPanel } = await import('./LyricsPanel.svelte');
@@ -40,12 +40,12 @@ function open(l: Lyrics) {
 	player.current = track;
 	player.position = 0;
 	player.duration = 193; // Seeks clamp to the duration a loaded track reports.
-	panels.lyrics = true;
+	shell.open('lyrics');
 	render(LyricsPanel);
 }
 
 afterEach(() => {
-	panels.lyrics = false;
+	shell.close();
 	playback.state = null;
 });
 
@@ -105,6 +105,6 @@ describe('LyricsPanel.svelte', () => {
 	it('closes from its button', async () => {
 		open({ kind: 'none', lines: null, plain: null });
 		await page.getByRole('button', { name: 'Close lyrics' }).click();
-		expect(panels.lyrics).toBe(false);
+		expect(shell.panel).not.toBe('lyrics');
 	});
 });
