@@ -5,9 +5,7 @@
 	import { plural } from '$lib/format';
 	import { inSection, sections } from '$lib/sections';
 	import { tagTypePlural } from '$lib/tags';
-	import AccountLink from './AccountLink.svelte';
 	import Icon from './Icon.svelte';
-	import SearchBox from './SearchBox.svelte';
 
 	const library = $derived(page.data.library);
 	const onLibraries = $derived(page.route.id?.startsWith('/admin/libraries') ?? false);
@@ -29,7 +27,6 @@
 </script>
 
 <nav class="sidebar" aria-label="Library">
-	<SearchBox />
 	<ul>
 		{#each sections as s (s.route)}
 			{@const active = inSection(page.route.id, s)}
@@ -125,7 +122,6 @@
 				</span>
 			</div>
 		{/if}
-		<AccountLink showName />
 	</footer>
 </nav>
 
