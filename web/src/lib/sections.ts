@@ -7,8 +7,8 @@ export type Section = { href: string; route: string; label: string; icon: IconNa
 export const sections: Section[] = [
 	{ href: resolve('/albums'), route: '/albums', label: 'Albums', icon: 'album' },
 	{ href: resolve('/artists'), route: '/artists', label: 'Artists', icon: 'artist' },
-	{ href: resolve('/playlists'), route: '/playlists', label: 'Playlists', icon: 'playlist' },
-	{ href: resolve('/songs'), route: '/songs', label: 'Songs', icon: 'song' }
+	{ href: resolve('/songs'), route: '/songs', label: 'Songs', icon: 'song' },
+	{ href: resolve('/playlists'), route: '/playlists', label: 'Playlists', icon: 'playlist' }
 ];
 
 /** Whether the route belongs to a section; an album page belongs to Albums. */

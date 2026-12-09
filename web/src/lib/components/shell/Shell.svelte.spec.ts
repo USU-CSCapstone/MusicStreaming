@@ -147,14 +147,17 @@ it('a window too narrow to push the page has the panel lie over it, solid', asyn
 	expect(style.backgroundColor).not.toMatch(/\/|transparent/);
 });
 
-it('has a top bar on a desktop and none on a phone', async () => {
+it('has a top bar and a sidebar on a desktop and neither on a phone', async () => {
 	await page.viewport(1280, 800);
 	const desktop = render(Shell, { children });
 	await expect.element(page.getByRole('banner')).toBeVisible();
+	expect(desktop.container.querySelectorAll('.sidebar.chrome')).toHaveLength(1);
 	desktop.unmount();
 
 	await page.viewport(390, 800);
-	render(Shell, { children });
+	const phone = render(Shell, { children });
 	await expect.element(page.getByRole('main')).toBeVisible();
 	expect(page.getByRole('banner').elements()).toHaveLength(0);
+	// Not hidden but absent, so its playlists are not read for a list no one can see.
+	expect(phone.container.querySelectorAll('.sidebar.chrome')).toHaveLength(0);
 });
