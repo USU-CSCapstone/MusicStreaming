@@ -8,6 +8,7 @@
 mod albums;
 mod analysis;
 mod bare;
+mod casefold;
 mod events;
 mod fixtures;
 mod hooked;

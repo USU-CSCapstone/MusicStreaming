@@ -22,11 +22,20 @@ pub fn not_a_file() -> io::Error {
 /// between `root` and it. The root itself may be reached through a link. A link that leads
 /// nowhere is refused too, not reported missing.
 pub fn without_links(root: &Path, path: &Path) -> io::Result<PathBuf> {
-    let real = path
-        .canonicalize()
+    without_links_through(root, path, Path::canonicalize)
+}
+
+/// [`without_links`], each real path made by `canonicalize`, so a scan's test can stand in for a
+/// filesystem the host does not have ([`crate::scan::Files`]).
+pub(crate) fn without_links_through(
+    root: &Path,
+    path: &Path,
+    canonicalize: impl Fn(&Path) -> io::Result<PathBuf>,
+) -> io::Result<PathBuf> {
+    let real = canonicalize(path)
         .map_err(|error| if path.is_symlink() { not_followed() } else { error })?;
     let rel = path.strip_prefix(root).map_err(|_| not_followed())?;
-    if real == root.canonicalize()?.join(rel) { Ok(real) } else { Err(not_followed()) }
+    if real == canonicalize(root)?.join(rel) { Ok(real) } else { Err(not_followed()) }
 }
 
 #[cfg(test)]

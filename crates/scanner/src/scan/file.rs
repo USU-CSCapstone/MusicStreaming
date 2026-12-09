@@ -67,6 +67,14 @@ impl Visit<'_> {
             || self.pending.returned.contains(&id)
             || self.pending.upserts.iter().any(|record| record.id == Some(id))
     }
+
+    /// Whether the batch in hand marks track `id` missing. Only reconcile marks, and only a track
+    /// whose file, or a folder above it, a whole listing under a root that answers lacks, so the
+    /// store holds the track missing once the batch is flushed (`design/identity.md` §1). Costs a
+    /// pass over the marks in hand, no more than a batch holds.
+    pub fn marked(&self, id: TrackId) -> bool {
+        self.pending.missing.contains(&id)
+    }
 }
 
 /// Runs `candidate`, one of `dir`'s files, through stages 2 to 5 on `visit`, given what the index
@@ -169,7 +177,7 @@ pub(super) fn process_file(
     // Stage 4: identify, by the audio key first and the path second (`design/identity.md` §1),
     // once the record is made, whose tags and path break a tie between tracks it may have moved
     // from.
-    let gone = moved_from(visit, &record, indexed.as_ref())?;
+    let gone = moved_from(visit, dir, &record, indexed.as_ref())?;
     Ok(match identity::identify(indexed.as_ref(), key, &gone) {
         Identity::New => FileOutcome::Added(Box::new(record)),
         Identity::Updated { track_id } => {

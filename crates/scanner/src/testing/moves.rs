@@ -4,10 +4,11 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use super::casefold::Casefold;
 use super::scan::{Stops, batches_of, new_scan, run};
 use super::{
     Factory, Hooked, InspectStore, InspectTrack, encode, library, live, make_album, scan_library,
@@ -15,9 +16,9 @@ use super::{
 };
 use crate::audio_key::{AudioKey, audio_key};
 use crate::library::LibraryConfig;
-use crate::scan::{Disk, Files, Scan, ScanState, Trigger};
+use crate::scan::{Disk, Files, Scan, ScanContext, ScanState, Trigger, run_scan};
 use crate::scope::{Depth, Scope};
-use crate::store::Batch;
+use crate::store::{Batch, Store};
 use crate::track::TrackId;
 
 /// The one track [`rescan_after`] indexes, relative to the library root.
@@ -585,6 +586,95 @@ pub fn a_holder_behind_a_link_is_not_read<S: InspectStore>(make: Factory<S>) {
     assert_eq!(*counted.keys.lock().unwrap(), [moved]);
 }
 
+/// A folder renamed by case alone, on a filesystem that ignores case and keeps it, moves its
+/// tracks, though a stat of each old path still finds its file there as the row has it: 40 of
+/// them, which the reconcile of the folder above marks missing across a flush of 32, so the walk
+/// reaches the folder with some marks stored and the rest in the batch in hand.
+pub fn a_case_only_folder_rename_moves_its_tracks<S: InspectStore>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    make_album(&root, "A", "X", 40);
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    let before = store.inspect_tracks(lib.id);
+    fs::rename(root.join("A/X"), root.join("A/x")).unwrap();
+
+    let scan = scan_ignoring_case(&store, &lib);
+    let p = &scan.progress;
+    assert_eq!((p.added, p.updated, p.moved, p.missing), (0, 0, 40, 0), "{p:?}");
+    let tracks = store.inspect_tracks(lib.id);
+    assert_eq!(tracks.len(), 40, "{tracks:?}");
+    assert!(tracks.iter().all(|t| t.path.starts_with(root.join("A/x"))), "{tracks:?}");
+    assert_ids_with_their_audio(&tracks, &before);
+}
+
+/// A file renamed by case alone in its folder, on a filesystem that ignores case and keeps it,
+/// moves its track, though a stat of its old path still finds it there as the row has it: its
+/// folder's listing names it in its new case alone.
+pub fn a_case_only_file_rename_moves_its_track<S: InspectStore>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let [song] = tones(&root, &["P/Song.wav"]).try_into().unwrap();
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    let before = id_at(&store.inspect_tracks(lib.id), &song);
+    let renamed = root.join("P/song.wav");
+    fs::rename(&song, &renamed).unwrap();
+
+    let scan = scan_ignoring_case(&store, &lib);
+    let p = &scan.progress;
+    assert_eq!((p.added, p.updated, p.moved, p.missing), (0, 0, 1, 0), "{p:?}");
+    let tracks = store.inspect_tracks(lib.id);
+    assert_eq!(tracks.len(), 1, "{tracks:?}");
+    assert_eq!(id_at(&tracks, &renamed), before);
+}
+
+/// A copy of a file under its name in another case, the original still listed, is a second track,
+/// and the original keeps its own: a copy in another folder, whose listing says nothing of the
+/// original's, and, where the filesystem tells the two names apart, one beside it.
+pub fn a_copy_under_another_case_is_a_second_track<S: InspectStore>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let [song] = tones(&root, &["P/Song.wav"]).try_into().unwrap();
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+    let before = id_at(&store.inspect_tracks(lib.id), &song);
+    let mut copies = vec![root.join("Q/song.wav")];
+    let beside = root.join("P/song.wav");
+    if fs::symlink_metadata(&beside).is_err() {
+        copies.push(beside);
+    }
+    for copy in &copies {
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        fs::copy(&song, copy).unwrap();
+    }
+
+    let scan = scan_ignoring_case(&store, &lib);
+    let p = &scan.progress;
+    let added = i64::try_from(copies.len()).unwrap();
+    assert_eq!((p.added, p.moved, p.missing), (added, 0, 0), "{p:?}");
+    let tracks = store.inspect_tracks(lib.id);
+    assert_eq!(tracks.len(), 1 + copies.len(), "{tracks:?}");
+    assert_eq!(id_at(&tracks, &song), before);
+    for copy in &copies {
+        assert_ne!(id_at(&tracks, copy), before);
+    }
+}
+
+/// Runs a new scan of `lib`'s one root against `store` on a filesystem that ignores case and keeps
+/// it ([`Casefold`]), in batches of 32, never flushed on a timer.
+fn scan_ignoring_case(store: &dyn Store, lib: &LibraryConfig) -> Scan {
+    let mut scan = new_scan(store, lib);
+    let (options, shutdown) = (batches_of(32), AtomicBool::new(false));
+    let files = &Casefold;
+    let ctx = ScanContext { store, library: lib, shutdown: &shutdown, options: &options, files };
+    run_scan(&ctx, &mut scan);
+    scan
+}
+
 /// The ID of the present track at `path` among `tracks`.
 fn id_at(tracks: &[InspectTrack], path: &Path) -> TrackId {
     let found = tracks.iter().find(|t| t.path == path && !t.missing);
@@ -650,6 +740,10 @@ impl Files for Counted {
     fn stat(&self, path: &Path) -> io::Result<fs::Metadata> {
         self.stats.lock().unwrap().push(path.to_path_buf());
         Disk.stat(path)
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        Disk.canonicalize(path)
     }
 
     fn audio_key(&self, path: &Path) -> io::Result<Option<AudioKey>> {

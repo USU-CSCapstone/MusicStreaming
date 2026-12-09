@@ -94,6 +94,7 @@ The last clause is what makes the change a retag. A file whose bytes changed wit
 
 - **Read order decides a replaced file beside its old audio.** When T's path holds new audio no track holds and T's old audio sits under another name, in one scan, the file read first takes T: the file at T's path keeps it as replaced audio ([`requirements/scanning.md` §7](../requirements/scanning.md#7-change-handling)) and the copy is new, or the copy takes it as moved ([§6](../requirements/scanning.md#6-track-identity)) and the file at T's path is new. Which is read first is walk order, by name within a folder.
 - **A keyless file is not returned behind a move.** At a path whose present row this scan moved away, where an older missing row also sits, a file with no key is added, not returned.
+- **A folder renamed by case alone, scanned without its parent, loses its tracks on a filesystem that ignores case.** With a scope of the new folder alone, nothing has marked the old folder's tracks missing, and a stat still finds each file under the old case, so the files are added as new tracks.
 
 ---
 

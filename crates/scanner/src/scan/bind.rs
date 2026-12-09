@@ -6,17 +6,19 @@ use std::path::Path;
 
 use super::file::Visit;
 use super::files::Files;
+use super::reconcile;
 use crate::audio_key::AudioKey;
 use crate::clock::system_time_ms;
-use crate::confine::without_links;
-use crate::discover::{check_root, gone};
+use crate::confine::without_links_through;
+use crate::discover::{Directory, check_root, gone};
 use crate::store::{IndexedFile, KeyedTrack, StoreError};
 use crate::tag_set::TagSet;
 use crate::track::TrackRecord;
 
-/// The track `record`'s file moved from, as a list of at most one for [`crate::identity::identify`]:
-/// the best of the tracks of the library holding its audio key whose files are gone
-/// ([`is_gone`]), by [`best_first`]. `indexed` is what the index holds at the file's path.
+/// The track `record`'s file, one of `dir`'s, moved from, as a list of at most one for
+/// [`crate::identity::identify`]: the best of the tracks of the library holding its audio key
+/// whose files are gone ([`known_gone`], else [`is_gone`]), by [`best_first`]. `indexed` is what
+/// the index holds at the file's path.
 ///
 /// None when the file has no key, or the row at its path holds that key, which binds it by path
 /// without asking the store. Otherwise the store is asked once ([`crate::Store::with_key`]), and
@@ -26,6 +28,7 @@ use crate::track::TrackRecord;
 /// candidate: each track is taken once.
 pub(super) fn moved_from(
     visit: &Visit<'_>,
+    dir: &Directory,
     record: &TrackRecord,
     indexed: Option<&IndexedFile>,
 ) -> Result<Vec<KeyedTrack>, StoreError> {
@@ -42,7 +45,8 @@ pub(super) fn moved_from(
     });
     let own = record.path.strip_prefix(&record.root).unwrap_or(&record.path);
     best_first(&mut holders, own, &record.tags, &record.display_title());
-    Ok(holders.into_iter().find(|held| is_gone(ctx.files, held, key)).into_iter().collect())
+    let gone = |held: &KeyedTrack| known_gone(visit, dir, held) || is_gone(ctx.files, held, key);
+    Ok(holders.into_iter().find(gone).into_iter().collect())
 }
 
 /// Orders the tracks `holders` holding a read file's key for a tie between several gone ones
@@ -66,6 +70,32 @@ fn shared_tail(a: &Path, b: &Path) -> usize {
     a.components().rev().zip(b.components().rev()).take_while(|(x, y)| x == y).count()
 }
 
+/// Whether the scan knows that the file of `held` is gone without a stat (`design/identity.md` §1,
+/// "Candidates and 'gone'"): the batch in hand marks the track missing ([`Visit::marked`]); or its
+/// file lay in `dir`, the folder being walked, whose listing lacks its name
+/// ([`reconcile::lacks`]), and whose root answers, since that folder listed. Either way the store
+/// holds the track missing once the batch is flushed, so it is gone as it would be had the batch
+/// been flushed already.
+///
+/// A stat of its path could still find the file: on a filesystem that ignores case and keeps it
+/// (exFAT, vfat, a CIFS share, ext4 with casefold), a Linux host resolves a name renamed by case
+/// alone, `Album` to `album` or `A.flac` to `a.flac`, under its old case as well, and keeps that
+/// case in the real path. The listing names the file in its new case alone, and that file is the
+/// one being read.
+fn known_gone(visit: &Visit<'_>, dir: &Directory, held: &KeyedTrack) -> bool {
+    visit.marked(held.track_id) || unlisted_in(dir, held)
+}
+
+/// Whether the file of `held` lay in `dir`, the folder being walked, and its listing lacks the
+/// file's name ([`reconcile::lacks`]). Another folder is not `dir` though it differ by case alone:
+/// its tracks are known gone through the marks of its parent's reconcile.
+fn unlisted_in(dir: &Directory, held: &KeyedTrack) -> bool {
+    let path = held.root.join(&held.path);
+    let name = path.file_name().and_then(|name| name.to_str());
+    path.parent() == Some(dir.path.as_path())
+        && name.is_some_and(|name| reconcile::lacks(dir, name))
+}
+
 /// Whether the file of `held`, a track holding `key`, is gone (`design/identity.md` §1): the
 /// track is marked missing; or its root answers and nothing is at its path; or a file is there
 /// that differs from the row in size or mtime and no longer holds `key`. A file at its path as the
@@ -74,7 +104,8 @@ fn shared_tail(a: &Path, b: &Path) -> usize {
 /// Nothing behind a symlink is read (`requirements/scanning.md` §5): a path with a link anywhere
 /// below its root is refused before either read, as the walk skips it, and so counts as absent.
 /// Both reads take the real path the check gives, and the check is made again before the key
-/// read, so a folder swapped for a link in between is not followed either.
+/// read, so a folder swapped for a link in between is not followed either. The check resolves
+/// real paths through `files` too.
 ///
 /// A file that cannot be stat'ed or read for its key for any reason but its absence is not gone,
 /// so nothing is taken from a track whose file may still be there, and neither is one under a
@@ -84,7 +115,8 @@ fn is_gone(files: &dyn Files, held: &KeyedTrack, key: AudioKey) -> bool {
         return true;
     }
     let path = held.root.join(&held.path);
-    let real = match without_links(&held.root, &path) {
+    let confined = || without_links_through(&held.root, &path, |at| files.canonicalize(at));
+    let real = match confined() {
         Ok(real) => real,
         Err(e) if gone(&e) => return absent(held),
         Err(_) => return false,
@@ -94,7 +126,7 @@ fn is_gone(files: &dyn Files, held: &KeyedTrack, key: AudioKey) -> bool {
         Ok(meta) if meta.is_file() => {
             let mtime_ms = meta.modified().map(system_time_ms).unwrap_or(0);
             let changed = meta.len() != held.size || mtime_ms != held.mtime_ms;
-            let still = || without_links(&held.root, &path).is_ok_and(|again| again == real);
+            let still = || confined().is_ok_and(|again| again == real);
             changed && still() && files.audio_key(&real).is_ok_and(|now| now != Some(key))
         }
         // A folder or a link stands where its file was, which the walk does not read as it.
@@ -121,12 +153,14 @@ fn lossy(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
     use std::io;
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 
     use super::*;
+    use crate::discover::FileStat;
     use crate::scan::files::Disk;
     use crate::track::TrackId;
 
@@ -161,6 +195,9 @@ mod tests {
         fn stat(&self, path: &Path) -> io::Result<fs::Metadata> {
             self.stats.set(self.stats.get() + 1);
             Disk.stat(path)
+        }
+        fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+            Disk.canonicalize(path)
         }
         fn audio_key(&self, _: &Path) -> io::Result<Option<AudioKey>> {
             self.reads.set(self.reads.get() + 1);
@@ -237,6 +274,27 @@ mod tests {
         assert!(is_gone(&Disk, &lost, key(1)));
         assert!(lossy(Path::new("A/\u{FFFD}/b.wav")));
         assert!(!lossy(Path::new("A/café/b.wav")));
+    }
+
+    /// A holder lies in the folder walked only where its root and path name that folder, case and
+    /// all, and that folder's listing lacks it only where it does not name its file.
+    #[test]
+    fn only_the_folder_walked_lacks_a_holder() {
+        let listing = Directory {
+            path: PathBuf::from("/m/P"),
+            listed: true,
+            candidates: Vec::new(),
+            files: BTreeMap::from([("song.wav".into(), FileStat { size: 1, mtime_ms: 1 })]),
+            folders: BTreeSet::new(),
+            skipped_links: Vec::new(),
+            unreadable: Vec::new(),
+        };
+        let (m, n) = (Path::new("/m"), Path::new("/n"));
+        assert!(unlisted_in(&listing, &held(1, m, "P/Song.wav", 1, 1)));
+        assert!(!unlisted_in(&listing, &held(1, m, "P/song.wav", 1, 1)), "listed");
+        assert!(!unlisted_in(&listing, &held(1, m, "p/Song.wav", 1, 1)), "another folder");
+        assert!(!unlisted_in(&listing, &held(1, m, "P/Sub/Song.wav", 1, 1)), "a folder below");
+        assert!(!unlisted_in(&listing, &held(1, n, "P/Song.wav", 1, 1)), "another root");
     }
 
     #[test]

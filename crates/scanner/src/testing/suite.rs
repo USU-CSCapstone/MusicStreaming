@@ -118,6 +118,9 @@ macro_rules! store_suite {
             a_rename_inside_a_folder_larger_than_a_batch_stays_present,
             a_scan_counts_its_moves,
             a_scan_stopped_mid_chain_resumes,
+            a_case_only_folder_rename_moves_its_tracks,
+            a_case_only_file_rename_moves_its_track,
+            a_copy_under_another_case_is_a_second_track,
         );
     };
     (@tests $make:expr; $($scenario:ident,)*) => {

@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use super::writer::{Halt, Writer};
@@ -17,7 +18,7 @@ use crate::track::TrackId;
 /// read may still be there, so neither includes one, and both are empty when the listing itself
 /// failed partway, which is reported on `dir`, since then any name may be absent from it.
 pub(super) fn unlisted(dir: &Directory, indexed: IndexedFolder) -> (Vec<TrackId>, Vec<PathBuf>) {
-    if dir.unreadable.iter().any(|entry| entry.path == dir.path) {
+    if partial(dir) {
         return (Vec::new(), Vec::new());
     }
     let unread: HashSet<Cow<str>> = dir
@@ -39,6 +40,28 @@ pub(super) fn unlisted(dir: &Directory, indexed: IndexedFolder) -> (Vec<TrackId>
         files.map(|(_, file)| file.track_id).collect(),
         folders.map(|name| dir.path.join(name)).collect(),
     )
+}
+
+/// Whether `dir`'s listing names no file `name`, a name as the store keeps it, where [`unlisted`]
+/// would mark a track at that name missing: the listing did not fail partway, `name` is none of
+/// its regular files, and no entry it could not read bears it. A stored name passed the extension
+/// filter, so it is among the regular files exactly when it is among the candidates. A name
+/// holding the replacement character may stand for any of several listed names, one that was not
+/// UTF-8 among them, so it is never lacking; any other is listed exactly when a listed name made
+/// text as the store makes it ([`OsStr::to_string_lossy`]) is it, so it is looked up as it is.
+pub(super) fn lacks(dir: &Directory, name: &str) -> bool {
+    if partial(dir) || name.contains(char::REPLACEMENT_CHARACTER) {
+        return false;
+    }
+    let name = OsStr::new(name);
+    !dir.files.contains_key(name)
+        && !dir.unreadable.iter().any(|entry| entry.path.file_name() == Some(name))
+}
+
+/// Whether `dir`'s listing failed partway, which is reported on `dir` itself: then any name may be
+/// absent from it.
+fn partial(dir: &Directory) -> bool {
+    dir.unreadable.iter().any(|entry| entry.path == dir.path)
 }
 
 /// Puts `missing` in the writer's batch, and every track not missing yet under each folder of
@@ -81,7 +104,7 @@ mod tests {
     use std::io;
 
     use super::*;
-    use crate::discover::WalkError;
+    use crate::discover::{FileStat, WalkError};
     use crate::store::IndexedFile;
 
     /// A listing of `/m/A` that names nothing, with `unreadable` entries.
@@ -130,5 +153,20 @@ mod tests {
         assert_eq!(unlisted(&partway, indexed()), (vec![], vec![]));
         let unread = empty_listing(vec![error("/m/A/a.flac"), error("/m/A/Sub")]);
         assert_eq!(unlisted(&unread, indexed()), (vec![], vec![]));
+    }
+
+    /// A whole listing lacks a name it does not list, in any case, but not one it lists, one it
+    /// could not read, or one that may have lost a sequence that was not UTF-8. A listing that
+    /// failed partway lacks nothing.
+    #[test]
+    fn a_whole_listing_lacks_only_what_it_does_not_name() {
+        let mut listing = empty_listing(Vec::new());
+        listing.files.insert("a.flac".into(), FileStat { size: 1, mtime_ms: 1 });
+        assert!(lacks(&listing, "A.flac"));
+        assert!(!lacks(&listing, "a.flac"));
+        assert!(!lacks(&listing, "caf\u{FFFD}.flac"));
+        listing.unreadable.push(error("/m/A/A.flac"));
+        assert!(!lacks(&listing, "A.flac"));
+        assert!(!lacks(&empty_listing(vec![error("/m/A")]), "A.flac"));
     }
 }
