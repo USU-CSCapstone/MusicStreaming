@@ -165,8 +165,10 @@ test('the lyrics and waveform of a downloaded track show once the server stops',
 	await player.getByRole('button', { name: 'Lyrics' }).click();
 	const panel = page.getByRole('complementary', { name: 'Lyrics' });
 	await expect(panel.getByRole('button', { name: 'First line of the song' })).toBeVisible();
-	// Drawn bars, not the plain strip of a track not analyzed.
-	await expect(player.getByRole('slider', { name: 'Seek' }).locator('svg')).toBeVisible();
+	// The analyzed shape, not the plain bar of a track not analyzed.
+	await expect(
+		player.getByRole('slider', { name: 'Seek' }).locator('svg:not(.plain)')
+	).toBeVisible();
 
 	await player.getByRole('button', { name: 'Next' }).click();
 	await expect(panel.getByText('No lyrics for this song.')).toBeVisible();
@@ -934,7 +936,9 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		await player.getByRole('button', { name: 'Lyrics' }).click();
 		const panel = page.getByRole('complementary', { name: 'Lyrics' });
 		await expect(panel.getByRole('button', { name: 'First line of the song' })).toBeVisible();
-		await expect(player.getByRole('slider', { name: 'Seek' }).locator('svg')).toBeVisible();
+		await expect(
+			player.getByRole('slider', { name: 'Seek' }).locator('svg:not(.plain)')
+		).toBeVisible();
 		expect({
 			audio: server.requests(audio),
 			extras: server.requests(extras),
