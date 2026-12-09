@@ -1,43 +1,68 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { PANEL, shell } from '$lib/shell.svelte';
+	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
 	import DevicesPanel from '../DevicesPanel.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
 	import Player from '../Player.svelte';
 	import QueuePanel from '../QueuePanel.svelte';
-	import Sidebar from '../Sidebar.svelte';
 	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
 	import Resizer from './Resizer.svelte';
+	import Sidebar from './Sidebar.svelte';
 	import TopBar from './TopBar.svelte';
 
-	// The app's regions: the sidebar, the page and the right panel over a full-width player bar, as
-	// floating chrome, the page under a top bar; on a phone the page over the player and the tab bar. The page is `<main>`,
-	// the one thing that scrolls. A panel is a column of the grid, so it pushes the page, except
-	// where the window is too narrow (`shell.panelOverlays`): there it lies over the page.
+	// The app's regions: the sidebar, the page and the right panel over a full-width player bar,
+	// as floating chrome, the page under a top bar; on a phone the page over the player and the
+	// tab bar. The page is `<main>`, the one thing that scrolls. A panel is a column of the grid,
+	// so it pushes the page, except where the window is too narrow (`shell.panelOverlays`): there
+	// it lies over the page.
 	let { children }: { children: Snippet } = $props();
 
 	let main = $state<HTMLElement>();
 	/** The panel's width under the pointer while its edge is dragged. */
 	let previewWidth = $state<number | null>(null);
-	/** The page's width when the drag began, which it keeps until the drag is over. */
+	/** The sidebar's width under the pointer while its edge is dragged, snapped to the rail. */
+	let previewSidebar = $state<number | null>(null);
+	/** The page's width when a drag began, which it keeps until the drag is over. */
 	let heldWidth = $state<number | null>(null);
 
 	const panelWidth = $derived(previewWidth ?? shell.panelWidth);
 	const panelTrack = $derived(shell.panel && !shell.panelOverlays ? panelWidth : 0);
-	// Always three tracks, so a change of one is a change of length, never of the grid's shape.
-	const columns = $derived(
-		`${viewport.phone ? '0px' : 'var(--sidebar-width)'} minmax(0, 1fr) ${panelTrack}px`
+	const rail = $derived(previewSidebar === null ? shell.railShown : previewSidebar === RAIL);
+	const sidebarTrack = $derived(
+		viewport.phone ? 0 : rail ? RAIL : (previewSidebar ?? shell.sidebarWidth)
 	);
+	// Where the window is short of wide the sidebar is the rail whatever its kept width, so
+	// dragging its edge would change nothing to see.
+	const sidebarResizes = $derived(viewport.size === 'wide');
+	// Always three tracks, so a change of one is a change of length, never of the grid's shape.
+	const columns = $derived(`${sidebarTrack}px minmax(0, 1fr) ${panelTrack}px`);
 
-	/** Moves the panel's edge only: the page keeps its width, so nothing in it lays out again. */
-	function preview(px: number) {
+	/** Holds the page at the width it has, so that nothing in it lays out again until the drag ends. */
+	function hold() {
 		heldWidth ??= main!.getBoundingClientRect().width;
+	}
+
+	/** Moves the panel's edge only. */
+	function preview(px: number) {
+		hold();
 		previewWidth = px;
 	}
 
+	/** Moves the sidebar's edge only, as far as the rail or its limits. */
+	function previewSide(px: number) {
+		hold();
+		previewSidebar = shell.snapSidebar(px);
+	}
+
 	/** The drag is over: the width is kept, and the page lays out once at its new width. */
+	function resizeSide(px: number) {
+		shell.resizeSidebar(px);
+		previewSidebar = null;
+		heldWidth = null;
+	}
+
 	function resize(px: number) {
 		shell.resizePanel(px);
 		previewWidth = null;
@@ -46,7 +71,23 @@
 </script>
 
 <div class="shell" style:grid-template-columns={columns}>
-	<div class="sidebar chrome"><Sidebar /></div>
+	<div class="side">
+		<div class="sidebar chrome" class:rail><Sidebar {rail} /></div>
+		{#if sidebarResizes}
+			<div class="side-edge">
+				<Resizer
+					label="Resize sidebar"
+					value={previewSidebar ?? shell.sidebarWidth}
+					min={RAIL}
+					max={SIDEBAR.max}
+					side="end"
+					step={shell.stepSidebar}
+					onpreview={previewSide}
+					onresize={resizeSide}
+				/>
+			</div>
+		{/if}
+	</div>
 	<div class="page">
 		{#if !viewport.phone}<TopBar />{/if}
 		<main bind:this={main} style:width={heldWidth === null ? null : `${heldWidth}px`}>
@@ -109,11 +150,33 @@
 		box-shadow: var(--shadow);
 	}
 
-	.sidebar {
+	.side {
 		grid-area: sidebar;
-		display: grid;
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	.sidebar {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
 		min-height: 0;
 		overflow: hidden;
+	}
+
+	/* The rail is only as tall as its content. */
+	.sidebar.rail {
+		flex: 0 1 auto;
+	}
+
+	/* The resizer sits in the gap between the sidebar and the page. */
+	.side-edge {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: calc(var(--gap) / -2);
+		z-index: 1;
 	}
 
 	/* The page's cell, which clips `<main>` while a drag holds it at its old width. */
@@ -214,7 +277,7 @@
 			box-shadow: none;
 		}
 
-		.sidebar {
+		.side {
 			display: none;
 		}
 

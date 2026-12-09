@@ -1,0 +1,296 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { newPlaylist } from '$lib/adding.svelte';
+	import { ApiError } from '$lib/api/root';
+	import { listPlaylists } from '$lib/api/client';
+	import type { Playlist } from '$lib/api/types';
+	import { catalog } from '$lib/catalog/client.svelte';
+	import { playlistCard } from '$lib/cards';
+	import { connectivity } from '$lib/connectivity.svelte';
+	import { deleted } from '$lib/deletions.svelte';
+	import { plural } from '$lib/format';
+	import { DEPENDS } from '$lib/live.svelte';
+	import { marks } from '$lib/marks.svelte';
+	import { Paged } from '$lib/paged.svelte';
+	import { shell } from '$lib/shell.svelte';
+	import Artwork from '../Artwork.svelte';
+	import Icon from '../Icon.svelte';
+	import PlaylistDetailsDialog, { type PlaylistDetails } from '../PlaylistDetailsDialog.svelte';
+
+	// The user's playlists, Liked Songs first, as many as have been scrolled to; a new one joins
+	// them as soon as the device has it. The list can be hidden, and where it cannot be read it
+	// says so in place, so nothing around it moves.
+	let { library, rail = false }: { library: string; rail?: boolean } = $props();
+
+	let list = $state<Paged<Playlist> | null>(null);
+	let unreadable = $state<'offline' | 'failed' | null>(null);
+	let creating = $state(false);
+	const headingId = $props.id();
+
+	// Deleted ones go at once, while their Undo is still on offer.
+	const cards = $derived((list?.items ?? []).filter((p) => !deleted.has(p.id)).map(playlistCard));
+	$effect(() => marks.note(list?.items ?? []));
+
+	/** Counts the tries to read again a list that could not be read. */
+	let retries = $state(0);
+
+	// A list that could not be read is read again once the server can be reached.
+	$effect(() => {
+		if (connectivity.state !== 'online') return;
+		untrack(() => {
+			if (unreadable) retries++;
+		});
+	});
+
+	// Read when the library changes, and again on a retry. The read itself looks at connectivity
+	// and the catalog, which must not re-read a list that loaded.
+	$effect(() => {
+		void retries;
+		const id = library;
+		let current = true;
+		untrack(() => read(id)).then(
+			(read) => {
+				if (!current) return;
+				list = read;
+				unreadable = null;
+			},
+			(error) => {
+				if (!current) return;
+				list = null;
+				unreadable = error instanceof ApiError && error.status === 503 ? 'offline' : 'failed';
+			}
+		);
+		return () => (current = false);
+	});
+
+	async function read(id: string) {
+		const since = catalog.changes;
+		const first = await listPlaylists(fetch, id);
+		return new Paged(
+			first,
+			(cursor, limit) => listPlaylists(fetch, id, { cursor, limit }),
+			id,
+			DEPENDS.playlists,
+			since
+		);
+	}
+
+	/** A new playlist, empty to start with, opened as soon as it can be. */
+	async function create(details: PlaylistDetails) {
+		const { id, open } = await newPlaylist(library, details);
+		creating = false;
+		if (open) await goto(resolve('/playlists/[id]', { id }));
+	}
+</script>
+
+<section aria-labelledby={headingId} class:rail>
+	<div class="head">
+		<h2 id={headingId} class:visually-hidden={rail}>Your playlists</h2>
+		<button
+			type="button"
+			aria-label="New playlist"
+			title="New playlist"
+			onclick={() => (creating = true)}
+		>
+			<Icon name="plus" size={16} />
+		</button>
+		<button
+			type="button"
+			aria-label={shell.playlistsOpen ? 'Hide playlists' : 'Show playlists'}
+			title={shell.playlistsOpen ? 'Hide playlists' : 'Show playlists'}
+			aria-expanded={shell.playlistsOpen}
+			onclick={() => shell.setPlaylistsOpen(!shell.playlistsOpen)}
+		>
+			<span class="fold" class:open={shell.playlistsOpen}><Icon name="chevron" size={16} /></span>
+		</button>
+	</div>
+	{#if shell.playlistsOpen}
+		{#if list}
+			<div class="scroll">
+				<ul>
+					{#each cards as card (card.id)}
+						{@const current = page.route.id === '/playlists/[id]' && page.params.id === card.id}
+						<li>
+							<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
+							<a
+								href={card.href}
+								aria-label={card.title}
+								aria-current={current ? 'page' : undefined}
+								class:current
+								title={rail ? card.title : undefined}
+							>
+								<span class="cover">
+									<Artwork
+										image={card.image}
+										seed={card.id}
+										size={36}
+										icon={card.icon}
+										hue={card.hue}
+									/>
+								</span>
+								{#if !rail}
+									<span class="text">
+										<span class="title">{card.title}</span>
+										<span class="sub">{plural(card.count, 'song')}</span>
+									</span>
+								{/if}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						</li>
+					{/each}
+				</ul>
+				<div {@attach (el) => list?.sentinel(el, el.parentElement)}></div>
+			</div>
+		{:else if unreadable}
+			<p class="muted" class:visually-hidden={rail}>
+				{unreadable === 'offline' ? 'Unavailable offline' : 'Couldn’t load your playlists'}
+			</p>
+		{/if}
+	{/if}
+</section>
+
+{#if creating}
+	<PlaylistDetailsDialog
+		heading="New playlist"
+		action="Create"
+		busyAction="Creating…"
+		onsave={create}
+		onclose={() => (creating = false)}
+	/>
+{/if}
+
+<style>
+	section {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	.head {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		padding: 0 var(--space-1) var(--space-1);
+		color: var(--text-muted);
+	}
+
+	.rail .head {
+		flex-direction: column;
+	}
+
+	h2 {
+		flex: 1;
+		margin: 0;
+		padding-inline-start: var(--space-2);
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+
+	button {
+		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		border: 0;
+		border-radius: var(--radius-m);
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+	}
+
+	button:hover {
+		background: var(--surface-hover);
+		color: var(--text);
+	}
+
+	.fold {
+		display: grid;
+		transition: transform 0.15s;
+	}
+
+	.fold:not(.open) {
+		transform: rotate(-90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.fold {
+			transition: none;
+		}
+	}
+
+	.scroll {
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: none;
+	}
+
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	a {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		padding: 4px var(--space-3);
+		border-radius: var(--radius-m);
+		color: var(--text);
+	}
+
+	.rail a {
+		justify-content: center;
+		padding: 4px 0;
+	}
+
+	a:hover {
+		background: var(--surface-hover);
+		text-decoration: none;
+	}
+
+	a.current {
+		background: var(--accent-soft);
+	}
+
+	.cover {
+		flex: none;
+		width: 36px;
+	}
+
+	.text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.title,
+	.sub {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.title {
+		font-weight: 500;
+	}
+
+	.sub {
+		color: var(--text-muted);
+		font-size: 12px;
+	}
+
+	p {
+		margin: 0;
+		padding: var(--space-2) var(--space-3);
+		font-size: 13px;
+	}
+</style>
