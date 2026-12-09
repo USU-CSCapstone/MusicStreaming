@@ -6,11 +6,14 @@
 
 	let {
 		target,
-		label
+		label,
+		variant = 'row'
 	}: {
 		target: Target;
 		/** Its name, where `Actions for` the target's label would not do. */
 		label?: string;
+		/** `row` is small and borderless, for a row's end; `outlined` is the bordered button over a card's artwork and beside a page's Play. */
+		variant?: 'row' | 'outlined';
 	} = $props();
 
 	let button = $state<HTMLButtonElement>();
@@ -20,7 +23,7 @@
 <button
 	bind:this={button}
 	type="button"
-	class="more"
+	class="more {variant}"
 	class:open
 	aria-label={label ?? `Actions for ${labelOf(target)}`}
 	title="More actions"
@@ -42,6 +45,14 @@
 		background: transparent;
 		color: var(--text-muted);
 		cursor: pointer;
+	}
+
+	.more.outlined {
+		width: 38px;
+		height: 38px;
+		border: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--text);
 	}
 
 	.more:hover,

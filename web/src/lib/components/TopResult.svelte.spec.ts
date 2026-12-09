@@ -13,7 +13,10 @@ import type {
 } from '$lib/api/types';
 
 vi.mock('$app/state', () => ({
-	page: { data: { library: { id: '1' }, tagTypes: [{ key: 'genre', tagCount: 3 }] } }
+	page: {
+		data: { library: { id: '1' }, tagTypes: [{ key: 'genre', tagCount: 3 }] },
+		url: new URL('https://jewelcase.test/search')
+	}
 }));
 /** What the device says of each song, by ID. */
 const said = vi.hoisted(() => ({}) as Record<string, DownloadStatus>);
@@ -59,6 +62,7 @@ const { sender } = await import('$lib/sync/sender');
 const { memoryEnv } = await import('$lib/sync/store');
 const { toaster } = await import('$lib/toast.svelte');
 const { default: TopResult } = await import('./TopResult.svelte');
+const { default: ActionMenu } = await import('./menu/ActionMenu.svelte');
 
 const track = (id: string, title: string) =>
 	({
@@ -140,6 +144,11 @@ const tag = {
 } as unknown as Tag;
 
 describe('TopResult.svelte', () => {
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
+		render(ActionMenu);
+	});
+
 	it('plays a track first of the search’s songs, and keeps the search', async () => {
 		const acted = vi.fn();
 		const song = track('5', "Say It Ain't So");

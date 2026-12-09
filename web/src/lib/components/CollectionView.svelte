@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { cardTarget } from '$lib/actions/target';
 	import { cardAdding } from '$lib/adding.svelte';
 	import type { Card } from '$lib/cards';
 	import { canDrag, drop, lift } from '$lib/dragging';
@@ -7,9 +8,9 @@
 	import { states } from '$lib/downloads/states.svelte';
 	import { fullText } from '$lib/full-text';
 	import { prefs } from '$lib/prefs.svelte';
-	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
+	import MoreButton from './menu/MoreButton.svelte';
 
 	let {
 		cards,
@@ -59,12 +60,7 @@
 					<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
 					<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 				</a>
-				<span class="more"
-					><AddToPlaylistButton
-						what={cardAdding(fetch, libraryId, card)}
-						pin={card.type === 'tag' ? undefined : { kind: card.type, id: card.id }}
-					/></span
-				>
+				<span class="more"><MoreButton target={cardTarget(card)} variant="outlined" /></span>
 			</li>
 		{/each}
 	</ul>
@@ -100,12 +96,7 @@
 					</span>
 					<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 				</a>
-				<span class="more"
-					><AddToPlaylistButton
-						what={cardAdding(fetch, libraryId, card)}
-						pin={card.type === 'tag' ? undefined : { kind: card.type, id: card.id }}
-					/></span
-				>
+				<span class="more"><MoreButton target={cardTarget(card)} /></span>
 			</li>
 		{/each}
 	</ul>
@@ -153,7 +144,7 @@
 
 	.list .held {
 		margin-left: auto;
-		margin-right: 46px;
+		margin-right: 40px;
 	}
 
 	.grid .more {
@@ -163,7 +154,7 @@
 
 	.list .more {
 		/* Centred on the row, without a transform, which would hold the menu's fixed position. */
-		top: calc(50% - 19px);
+		top: calc(50% - 16px);
 		right: var(--space-2);
 	}
 

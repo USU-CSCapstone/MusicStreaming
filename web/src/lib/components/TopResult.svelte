@@ -4,7 +4,8 @@
 	// §4). It is a shortcut, so it stays in its section too.
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { cardAdding, cardFirst, songs, type Adding } from '$lib/adding.svelte';
+	import { cardTarget, trackTarget, type Target } from '$lib/actions/target';
+	import { cardFirst } from '$lib/adding.svelte';
 	import type { PlayContext, SearchResult, TrackSummary } from '$lib/api/types';
 	import { resultCard, type Card } from '$lib/cards';
 	import { albumTitle } from '$lib/format';
@@ -17,10 +18,10 @@
 	import type { Selected } from '$lib/recent';
 	import { tagTypeName } from '$lib/tags';
 	import { toast } from '$lib/toast.svelte';
-	import AddToPlaylistButton from './AddToPlaylistButton.svelte';
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
+	import MoreButton from './menu/MoreButton.svelte';
 	import PlayButton from './PlayButton.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 
@@ -63,8 +64,8 @@
 	const canPlay = $derived(missing ? holdsCopy(status) : !notOnDevice(status));
 	// A song hidden since the search was read is gone from it, here as from its section.
 	const hidden = $derived(track ? marks.hidden(libraryId, track.id) : false);
-	const adding = $derived<Adding | null>(
-		card ? cardAdding(fetch, libraryId, card) : track ? songs([track]) : null
+	const target = $derived<Target | null>(
+		card ? cardTarget(card) : track ? trackTarget(track) : null
 	);
 	const kind = $derived.by(() => {
 		if (result.tag) return tagTypeName(result.tag.type, page.data.tagTypes ?? []);
@@ -152,7 +153,14 @@
 					disabled={!!track && !canPlay}
 					onclick={play}
 				/>
-				{#if adding}<AddToPlaylistButton what={adding} song={track ?? undefined} />{/if}
+				{#if target}
+					<!-- Quoted, so it is told from the song's own row below. -->
+					<MoreButton
+						{target}
+						label={track ? `Actions for “${track.title}”` : undefined}
+						variant="outlined"
+					/>
+				{/if}
 			</div>
 		</div>
 	</section>
