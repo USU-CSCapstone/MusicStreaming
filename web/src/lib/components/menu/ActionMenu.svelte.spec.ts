@@ -204,6 +204,25 @@ describe('ActionMenu.svelte', () => {
 		await expect.element(menu()).not.toBeInTheDocument();
 	});
 
+	it('keeps the browser’s own menu off the menu, but lets it show in its dialog’s fields', async () => {
+		show();
+		await more('Signal Part 2').click();
+		/** Sends a right-click to `el` and says whether the browser's own menu was stopped. */
+		const prevented = (el: Element) => {
+			const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+			el.dispatchEvent(e);
+			return e.defaultPrevented;
+		};
+		// Windows sends one as the menu key lifts, to the item with focus.
+		expect(prevented(item('Play').element())).toBe(true);
+		await item('New playlist…').click();
+		const title = page.getByRole('dialog', { name: 'New playlist' }).getByRole('textbox', {
+			name: 'Title'
+		});
+		await expect.element(title).toHaveFocus();
+		expect(prevented(title.element())).toBe(false);
+	});
+
 	it('closes from its ⋯ pressed again, and gives focus back to it after Escape', async () => {
 		show();
 		await more('Signal Part 2').click();

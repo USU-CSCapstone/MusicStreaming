@@ -3,6 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { contextMenu } from '$lib/actions/context-menu';
+	import { cardTarget } from '$lib/actions/target';
 	import { newPlaylist } from '$lib/adding.svelte';
 	import { ApiError } from '$lib/api/root';
 	import { listPlaylists } from '$lib/api/client';
@@ -21,8 +23,9 @@
 	import PlaylistDetailsDialog, { type PlaylistDetails } from '../PlaylistDetailsDialog.svelte';
 
 	// The user's playlists, Liked Songs first, as many as have been scrolled to; a new one joins
-	// them as soon as the device has it. The list can be hidden, and where it cannot be read it
-	// says so in place, so nothing around it moves.
+	// them as soon as the device has it. Each opens its menu on a right-click, a long press or the
+	// menu key. The list can be hidden, and where it cannot be read it says so in place, so nothing
+	// around it moves.
 	let { library, rail = false }: { library: string; rail?: boolean } = $props();
 
 	let list = $state<Paged<Playlist> | null>(null);
@@ -113,7 +116,7 @@
 				<ul>
 					{#each cards as card (card.id)}
 						{@const current = page.route.id === '/playlists/[id]' && page.params.id === card.id}
-						<li>
+						<li {@attach contextMenu(() => cardTarget(card))}>
 							<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 							<a
 								href={card.href}
