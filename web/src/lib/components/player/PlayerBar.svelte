@@ -19,6 +19,7 @@
 	import Icon from '../Icon.svelte';
 	import LikeButton from '../LikeButton.svelte';
 	import Waveform from '../Waveform.svelte';
+	import Devices from './Devices.svelte';
 	import Modes from './Modes.svelte';
 	import OfflineBadge from './OfflineBadge.svelte';
 	import PlayerArt from './PlayerArt.svelte';
@@ -34,9 +35,6 @@
 
 	const track = $derived(controls.track);
 	const library = $derived(controls.libraryId);
-	const devicesLabel = $derived(
-		playback.elsewhere ? `Devices, playing on ${playback.deviceName}` : 'Devices'
-	);
 	/** Each device's volume before it was muted here, so unmuting one never takes another's. */
 	const unmuted: Record<string, number> = {};
 
@@ -168,19 +166,7 @@
 		>
 			<Icon name="queue" size={18} />
 		</button>
-		<!-- Marked while another device plays, where the music can be taken back from. -->
-		<button
-			type="button"
-			class="icon-btn"
-			class:on={shell.panel === 'devices'}
-			class:elsewhere={playback.elsewhere}
-			aria-label={devicesLabel}
-			aria-pressed={shell.panel === 'devices'}
-			title={devicesLabel}
-			onclick={() => shell.toggle('devices')}
-		>
-			<Icon name="devices" size={18} />
-		</button>
+		<Devices variant="bar" />
 		<span class="volume">
 			<button
 				type="button"
@@ -337,23 +323,6 @@
 	.icon-btn:disabled {
 		opacity: 0.4;
 		cursor: default;
-	}
-
-	.icon-btn.elsewhere {
-		position: relative;
-		color: var(--accent);
-	}
-
-	.icon-btn.elsewhere::after {
-		content: '';
-		position: absolute;
-		bottom: 1px;
-		left: 50%;
-		width: 4px;
-		height: 4px;
-		border-radius: 50%;
-		background: var(--accent);
-		transform: translateX(-50%);
 	}
 
 	input[type='range'] {

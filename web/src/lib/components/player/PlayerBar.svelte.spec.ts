@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
 import '../../../app.css';
@@ -14,14 +14,21 @@ const brainStew = vi.hoisted(() => ({
 const fake = vi.hoisted(() => ({
 	queue: { queueId: 'q' as string | null, shuffled: false, repeat: 'off' as 'off' | 'all' | 'one' },
 	player: { setShuffle: vi.fn(), setRepeat: vi.fn() },
-	realtime: { connected: true, on: () => () => {} },
+	realtime: { connected: true, deviceId: '2', on: () => () => {} },
 	playback: {
 		elsewhere: false,
 		deviceName: 'Desk',
 		error: null as string | null,
-		libraryId: '11' as string | null
+		libraryId: '11' as string | null,
+		thisDevice: '2',
+		devices: [] as unknown[],
+		state: null as unknown,
+		moving: null,
+		transfer: vi.fn()
 	},
 	controls: {
+		item: '0',
+		playHere: vi.fn(),
 		remote: true,
 		stopped: true,
 		pickable: true,
@@ -66,6 +73,8 @@ const {
 const { default: ActionMenu } = await import('../menu/ActionMenu.svelte');
 const { marks } = await import('$lib/marks.svelte');
 
+const device = (id: string, name: string, type: string) => ({ id, name, type, connected: true });
+
 beforeEach(() => {
 	Object.assign(fake.queue, { queueId: 'q', shuffled: false, repeat: 'off' });
 	fake.player.setShuffle.mockClear();
@@ -77,6 +86,13 @@ beforeEach(() => {
 	fake.realtime.connected = true;
 	connectivity.reach();
 	fake.controls.setVolume.mockClear();
+	fake.playback.transfer.mockClear();
+	fake.playback.devices = [
+		device('1', 'Desk', 'desktop'),
+		device('2', 'Phone', 'phone'),
+		device('4', 'Living Room', 'tv')
+	];
+	fake.playback.state = { status: 'playing', activeDeviceId: '1', itemId: '0' };
 	localStorage.clear();
 	shell.resizeArt(ART.start);
 	shell.setArtExpanded(true);
@@ -514,5 +530,62 @@ describe('PlayerBar.svelte', () => {
 		fake.controls.volume = 0;
 		await mute.click();
 		expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0.4);
+	});
+
+	describe('Devices', () => {
+		const devices = () => page.getByRole('list', { name: 'Devices' });
+
+		it('lists the devices from its button and moves playback from the keyboard', async () => {
+			await page.viewport(1280, 800);
+			render(PlayerBar);
+			const button = page.getByRole('region', { name: 'Player' }).getByRole('button', {
+				name: 'Devices',
+				exact: true
+			});
+			await expect.element(button).toHaveAttribute('aria-expanded', 'false');
+			await button.click();
+			await expect.element(page.getByRole('group', { name: 'Devices' })).toBeVisible();
+			await expect.element(devices().getByRole('listitem').nth(0)).toHaveTextContent(/Phone/);
+			await expect.element(button).toHaveAttribute('aria-expanded', 'true');
+
+			// Tab stays inside it: this device's Play here, then Living Room's Play there.
+			const there = page.getByRole('button', { name: 'Play there, on Living Room' });
+			await userEvent.tab();
+			await expect.element(page.getByRole('button', { name: 'Play here' })).toHaveFocus();
+			await userEvent.tab();
+			await expect.element(there).toHaveFocus();
+			await userEvent.keyboard('{Enter}');
+			expect(fake.playback.transfer).toHaveBeenCalledWith('4');
+			await expect.element(devices()).toBeVisible();
+		});
+
+		it('leaves an open queue panel open, and closes with its button or Escape', async () => {
+			await page.viewport(1280, 800);
+			shell.open('queue');
+			onTestFinished(() => shell.close());
+			render(PlayerBar);
+			const button = page.getByRole('button', { name: 'Devices', exact: true });
+			await button.click();
+			await expect.element(devices()).toBeVisible();
+			expect(shell.panel).toBe('queue');
+
+			await button.click();
+			await expect.element(devices()).not.toBeInTheDocument();
+			await button.click();
+			await expect.element(devices()).toBeVisible();
+			await userEvent.keyboard('{Escape}');
+			await expect.element(devices()).not.toBeInTheDocument();
+			await expect.element(button).toHaveFocus();
+			expect(shell.panel).toBe('queue');
+		});
+
+		it('says the list may be out of date while offline', async () => {
+			await page.viewport(1280, 800);
+			fake.realtime.connected = false;
+			connectivity.lose();
+			render(PlayerBar);
+			await page.getByRole('button', { name: 'Devices', exact: true }).click();
+			await expect.element(page.getByText('Offline, so this may be out of date')).toBeVisible();
+		});
 	});
 });
