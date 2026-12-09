@@ -3,6 +3,7 @@
 	// phone as a sheet headed by the target's artwork and name. Mounted once, in the shell, outside
 	// what the phone's player makes inert.
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { actionMenu, type OpenMenu } from '$lib/actions/menu.svelte';
 	import { type Action, actionsFor } from '$lib/actions/registry';
 	import { addingOf, labelOf, type Target } from '$lib/actions/target';
@@ -25,6 +26,18 @@
 	};
 
 	const libraryId = $derived(page.data.library?.id ?? '');
+
+	// A menu belongs to the page it was opened on: going elsewhere, or Back (which may only close
+	// the phone's player and leave the URL as it was), closes it.
+	$effect(() => {
+		void page.url.href;
+		untrack(() => actionMenu.close());
+	});
+	$effect(() => {
+		const back = () => actionMenu.close();
+		addEventListener('popstate', back);
+		return () => removeEventListener('popstate', back);
+	});
 
 	/** Closes `menu` if it is still the one open, not one opened since in its place. */
 	function close(menu: OpenMenu) {
