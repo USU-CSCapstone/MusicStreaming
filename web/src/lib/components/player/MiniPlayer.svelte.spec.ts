@@ -16,6 +16,7 @@ const fake = vi.hoisted(() => ({
 			artists: [{ id: '21', name: 'Green Day' }],
 			album: { id: '31', title: 'Insomniac', artists: [], image: null }
 		} as unknown,
+		libraryId: '11',
 		position: 50,
 		duration: 200,
 		toggle: vi.fn(),
@@ -36,6 +37,7 @@ import { connectivity } from '$lib/connectivity.svelte';
 const controls = $state(fake.controls);
 Object.assign(fake, { controls });
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
+const { actionMenu } = await import('$lib/actions/menu.svelte');
 
 const track = fake.controls.track;
 
@@ -61,6 +63,24 @@ describe('MiniPlayer.svelte', () => {
 
 		expect(mini.getByRole('button', { name: 'Previous' }).elements()).toHaveLength(0);
 		expect(fake.pushState).not.toHaveBeenCalled();
+	});
+
+	it('opens the playing song’s actions for a finger held on it, and not the player', async () => {
+		render(MiniPlayer);
+		const expand = page.getByRole('button', { name: 'Expand' }).element();
+		const finger = { pointerId: 1, pointerType: 'touch', isPrimary: true, bubbles: true };
+		expand.dispatchEvent(new PointerEvent('pointerdown', finger));
+		await new Promise((r) => setTimeout(r, 500));
+		expand.dispatchEvent(new PointerEvent('pointerup', finger));
+		// The hold cancels the lift, so the browser sends no click after it.
+		const lift = new Event('touchend', { bubbles: true, cancelable: true });
+		expand.dispatchEvent(lift);
+		expect(lift.defaultPrevented).toBe(true);
+		await vi.waitFor(() =>
+			expect(actionMenu.current?.target).toEqual({ kind: 'track', track, play: undefined })
+		);
+		expect(fake.pushState).not.toHaveBeenCalled();
+		actionMenu.close();
 	});
 
 	it('says where the music plays, and that the device is offline even with nothing playing', async () => {

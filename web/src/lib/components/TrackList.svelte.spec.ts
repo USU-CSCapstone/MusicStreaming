@@ -7,6 +7,12 @@ import { player } from '$lib/player.svelte';
 import ActionMenu from './menu/ActionMenu.svelte';
 import TrackList from './TrackList.svelte';
 
+// A menu's playlist picker lists playlists: none here, and no request to a server.
+vi.mock('$lib/api/client', async (actual) => ({
+	...(await actual<typeof import('$lib/api/client')>()),
+	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
+}));
+
 const track = (id: string, title: string): TrackSummary => ({
 	id,
 	title,
@@ -345,6 +351,29 @@ describe('TrackList.svelte playing', () => {
 		await userEvent.keyboard('{Escape}');
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
+
+	it.each([false, true])(
+		'opens a focused row’s menu with the menu key, and a row’s with a right-click (editable: %s)',
+		async (editable) => {
+			render(ActionMenu);
+			render(TrackList, { tracks, editable });
+			const title = page.getByRole('button', { name: 'Signal Part 2', exact: true });
+			(title.element() as HTMLElement).focus();
+			await userEvent.keyboard('{ContextMenu}');
+			const menu = page.getByRole('menu', { name: 'Actions for “Signal Part 2”' });
+			await expect.element(menu).toBeVisible();
+			await userEvent.keyboard('{Escape}');
+			await expect.element(menu).not.toBeInTheDocument();
+			await expect.element(title).toHaveFocus();
+
+			await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click({
+				button: 'right'
+			});
+			await expect
+				.element(page.getByRole('menu', { name: 'Actions for “Signal Part 1”' }))
+				.toBeVisible();
+		}
+	);
 
 	it('opens the selection bar’s menu, and closes it when pressed again', async () => {
 		render(ActionMenu);

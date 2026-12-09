@@ -92,6 +92,7 @@ queue.rows = async (section, offset, limit) => ({
 });
 
 const { default: QueueList, forgetShown } = await import('./QueueList.svelte');
+const { default: ActionMenu } = await import('./menu/ActionMenu.svelte');
 const { carried } = await import('$lib/dragging');
 const { placing } = await import('$lib/queueing.svelte');
 
@@ -1591,5 +1592,127 @@ describe('QueueList on a device', () => {
 		await expect.poll(() => state('u6')).toBe('unavailable');
 		await expect.poll(() => words('u6')).toContain('Unavailable');
 		expect(words('u6')).not.toContain('No longer in the library');
+	});
+});
+
+describe('QueueList menus', () => {
+	let edits: SentEdit[];
+	beforeEach(() => {
+		edits = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		render(ActionMenu);
+	});
+
+	/** The open menu's items, by name. */
+	const items = async () => {
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		return page
+			.getByRole('menuitem')
+			.elements()
+			.map((e) => e.textContent?.trim());
+	};
+
+	/** A finger put down on `part` of `item`'s row and held past a long press, then lifted. */
+	async function hold(item: string, part: string) {
+		const on = document.querySelector(`[data-item="${item}"] ${part}`)!;
+		const box = on.getBoundingClientRect();
+		const at = {
+			clientX: box.x + 4,
+			clientY: box.y + 4,
+			pointerId: 1,
+			pointerType: 'touch',
+			isPrimary: true,
+			button: 0,
+			bubbles: true
+		};
+		on.dispatchEvent(new PointerEvent('pointerdown', at));
+		await new Promise((r) => setTimeout(r, 500));
+		on.dispatchEvent(new PointerEvent('pointerup', at));
+	}
+
+	it('offers an Up Next row’s removal from the menu key', async () => {
+		setUpNext([known(0), known(1)]);
+		mount();
+		const title = list().getByRole('button', { name: 'Song 1', exact: true });
+		await expect.element(title).toBeVisible();
+		title.element().focus();
+		await userEvent.keyboard('{ContextMenu}');
+		expect(await items()).toEqual(['Remove from queue']);
+		await page.getByRole('menuitem', { name: 'Remove from queue' }).click();
+		expect(edits).toEqual([{ type: 'remove', items: ['k.1'] }]);
+		await expect.element(page.getByRole('status')).toHaveTextContent('1 song removed');
+	});
+
+	it('removes only its own row from a row’s menu, though the row is in a selection', async () => {
+		setUpNext([known(0), known(1), known(2)]);
+		mount();
+		const title = (n: number) => list().getByRole('button', { name: `Song ${n}`, exact: true });
+		await expect.element(title(2)).toBeVisible();
+		title(1).element().focus();
+		await userEvent.keyboard(' ');
+		title(2).element().focus();
+		await userEvent.keyboard(' ');
+		await expect.element(row('k.1')).toHaveClass('selected');
+		await expect.element(row('k.2')).toHaveClass('selected');
+
+		await title(1).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Remove from queue' }).click();
+		expect(edits).toEqual([{ type: 'remove', items: ['k.1'] }]);
+		await expect.element(page.getByRole('status')).toHaveTextContent('1 song removed');
+		await expect.element(row('k.2')).toHaveClass('selected');
+		await expect.element(row('k.1')).not.toHaveClass('selected');
+	});
+
+	it('offers a History row’s queueing next and removal on a right-click', async () => {
+		setHistory([played(7, 2), played(5, 1)]);
+		mount('history');
+		const title = historyList().getByRole('button', { name: 'Song 1', exact: true });
+		await expect.element(title).toBeVisible();
+		await title.click({ button: 'right' });
+		expect(await items()).toEqual(['Queue next', 'Remove from history']);
+		await page.getByRole('menuitem', { name: 'Queue next' }).click();
+		expect(edits).toEqual([
+			{ type: 'requeue', play: { play: 5, item: 'k.1' }, key: expect.any(String) }
+		]);
+
+		await historyList()
+			.getByRole('button', { name: 'Song 2', exact: true })
+			.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Remove from history' }).click();
+		expect(edits.at(-1)).toEqual({ type: 'removePlays', plays: [{ play: 7, item: 'k.2' }] });
+	});
+
+	it('offers nothing for a row whose track is not known', async () => {
+		setUpNext([{ item: 'k.9', libraryId: '11', status: 'unavailable', track: null }]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Unavailable track' })).toBeVisible();
+		const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+		row('k.9').element().dispatchEvent(menu);
+		expect(menu.defaultPrevented).toBe(false);
+		expect(document.querySelector('[role="menu"]')).toBeNull();
+	});
+
+	it('opens a row’s menu for a finger held on it, and selects nothing as it lifts', async () => {
+		setUpNext([known(0), known(1)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
+		await hold('k.1', '.thumb');
+		expect(await items()).toEqual(['Remove from queue']);
+		expect(row('k.1').element().classList).not.toContain('selected');
+	});
+
+	it('opens no menu for a finger held on a row’s grip, whose press goes on', async () => {
+		emulateTouch(true);
+		onTestFinished(() => emulateTouch(false));
+		setUpNext([known(0), known(1)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
+		await hold('k.1', '.grip');
+		// Let go without moving, the press selects as a press on the grip does.
+		await expect.element(row('k.1')).toHaveClass('selected');
+		expect(document.querySelector('[role="menu"]')).toBeNull();
 	});
 });
