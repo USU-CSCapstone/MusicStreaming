@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Server } from './server';
-import { expect, settle, test } from './test';
+import { createUser, expect, login, settle, test } from './test';
 
 // The shell's arrangement: a panel beside the page on a desktop window, over it on a phone.
 // Desktop tests run at the configured 1440×900.
@@ -371,6 +371,45 @@ test('Back closes the phone’s player', async ({ page, server }) => {
 		await page.goBack();
 		await expect(page).toHaveURL(album);
 		await expect(nowPlaying(page)).toBeHidden();
+	}
+});
+
+test('a player closed by a refresh of the page’s data is not found open again by Back or a tab', async ({
+	browser,
+	server
+}) => {
+	const user = await createUser(server, [server.ids.library]);
+	const context = await browser.newContext({ baseURL: server.url });
+	try {
+		const page = await context.newPage();
+		await login(page, server.url, user.username, user.password);
+		await openPhonePlayer(page, server);
+		const album = new RegExp(`/albums/${server.ids.albums.Signal}$`);
+
+		// A change of role loads the page's data again, which closes the player where it stands.
+		await server.api(`/admin/users/${user.id}/role`, {
+			method: 'PUT',
+			body: { role: 'admin', password: server.password }
+		});
+		await expect(nowPlaying(page)).toBeHidden();
+
+		await player(page).getByRole('button', { name: 'Expand' }).click();
+		await expect(nowPlaying(page)).toBeVisible();
+		await page.goBack();
+		await expect(nowPlaying(page)).toBeHidden();
+		await expect(page).toHaveURL(album);
+		await settle(page);
+
+		await player(page).getByRole('button', { name: 'Expand' }).click();
+		await expect(nowPlaying(page)).toBeVisible();
+		await page
+			.getByRole('navigation', { name: 'Library' })
+			.getByRole('link', { name: 'Songs' })
+			.click();
+		await expect(page).toHaveURL(/\/songs$/);
+		await expect(nowPlaying(page)).toBeHidden();
+	} finally {
+		await context.close();
 	}
 });
 

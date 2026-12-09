@@ -19,8 +19,11 @@ declare global {
 			me: User | null;
 		}
 		interface PageState {
-			/** The phone's player is open over the page, so Back closes it (`now-playing.svelte.ts`). */
-			nowPlaying?: true;
+			/**
+			 * The token of the opening of the phone's player that pushed this entry: it is open over
+			 * the page while the token is the current opening's, so Back closes it (`now-playing.svelte.ts`).
+			 */
+			nowPlaying?: string;
 		}
 		// interface Platform {}
 	}

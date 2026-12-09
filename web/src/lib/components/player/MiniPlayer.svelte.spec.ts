@@ -82,6 +82,6 @@ describe('MiniPlayer.svelte', () => {
 		render(MiniPlayer);
 		// Where a finger lands on the title, not the button found by its name.
 		await page.getByText('Brain Stew').click({ force: true });
-		expect(fake.pushState).toHaveBeenCalledExactlyOnceWith('', { nowPlaying: true });
+		expect(fake.pushState).toHaveBeenCalledExactlyOnceWith('', { nowPlaying: expect.any(String) });
 	});
 });

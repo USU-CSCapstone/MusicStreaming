@@ -1,7 +1,9 @@
 // The phone's player (`NowPlaying.svelte`): whether it is open, which of its tabs is chosen, and
 // getting out of it. It is open while the history entry it pushed is the current one
 // (`page.state.nowPlaying`, shallow routing), so the browser's Back closes it without leaving the
-// page; any other way out goes back first, so that entry never lingers.
+// page; any other way out goes back first, so that entry never lingers. Each opening pushes its own
+// token: a page's data loading again clears `page.state` but not the entry's, and that entry,
+// reached by Back later, must not read as this opening's.
 
 import { goto, pushState } from '$app/navigation';
 import { page } from '$app/state';
@@ -12,6 +14,8 @@ export type ShowRequest = { tabs: boolean };
 
 let tab = $state<PlayerTab>('upNext');
 let request = $state.raw<ShowRequest>({ tabs: false });
+// The token of the latest opening, which the entry it pushed carries.
+let token = $state<string>();
 // The leave under way and where it ends, so a second navigation before the browser has gone back
 // changes the destination instead of going back again.
 let leaving: Promise<void> | null = null;
@@ -28,7 +32,7 @@ function back(): Promise<void> {
 /** The phone's player's state: open or not, its tab, and the ways in and out. */
 export const nowPlaying = {
 	get open(): boolean {
-		return page.state.nowPlaying === true;
+		return token !== undefined && page.state.nowPlaying === token;
 	},
 	get tab(): PlayerTab {
 		return tab;
@@ -47,7 +51,9 @@ export const nowPlaying = {
 	show(at?: PlayerTab) {
 		if (at) tab = at;
 		request = { tabs: at !== undefined };
-		if (!this.open) pushState('', { nowPlaying: true });
+		if (this.open) return;
+		token = Math.random().toString(36).slice(2);
+		pushState('', { nowPlaying: token });
 	},
 	/** Closes the player, as Back does. */
 	async close() {
