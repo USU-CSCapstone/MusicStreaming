@@ -62,8 +62,8 @@ it('the rail’s links are named', async () => {
 	expect(names).toEqual([
 		'Albums',
 		'Artists',
-		'Playlists',
 		'Songs',
+		'Playlists',
 		'Genres',
 		'Liked Songs',
 		'Libraries',
