@@ -226,20 +226,24 @@ describe('Popover.svelte closing', () => {
 		await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
 	});
 
-	it('closes when the page scrolls under a point, but not when it scrolls itself', async () => {
+	it('closes when what lies under a point scrolls, but not for another scroller or itself', async () => {
 		const scroller = document.createElement('div');
 		Object.assign(scroller.style, { height: '100px', overflow: 'auto' });
 		scroller.innerHTML = '<div style="height:1000px"></div>';
-		document.body.append(scroller);
-		added.push(scroller);
+		const other = scroller.cloneNode(true) as HTMLElement;
+		document.body.append(scroller, other);
+		added.push(scroller, other);
+		const box = scroller.getBoundingClientRect();
 		const onclose = vi.fn();
-		await open({ x: 300, y: 300 }, { onclose });
+		await open({ x: box.left + 20, y: box.top + 20 }, { onclose });
 
 		// Its own scrolling is not the page's.
 		surface().style.maxHeight = '60px';
 		surface().querySelector('p')!.style.flex = 'none';
 		surface().scrollTop = 20;
 		expect(surface().scrollTop).toBe(20);
+		// Nor is another scroller's, as the lyrics follow the song.
+		other.scrollTop = 50;
 		await new Promise((r) => setTimeout(r, 100));
 		expect(onclose).not.toHaveBeenCalled();
 
