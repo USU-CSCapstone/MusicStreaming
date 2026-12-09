@@ -58,7 +58,7 @@
 						size={180}
 						hue={card.hue}
 						icon={card.icon}
-						round={card.round}
+						shape={card.shape}
 					/>
 					<span class="title" {@attach fullText}>{card.title}</span>
 					<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
@@ -94,7 +94,7 @@
 							size={44}
 							hue={card.hue}
 							icon={card.icon}
-							round={card.round}
+							shape={card.shape}
 						/>
 					</span>
 					<span class="text">
@@ -200,7 +200,7 @@
 
 	.card :global(.art) {
 		margin-bottom: var(--space-1);
-		box-shadow: var(--shadow);
+		--art-shadow: var(--shadow);
 	}
 
 	.title {

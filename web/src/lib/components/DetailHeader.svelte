@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { ImageRef } from '$lib/api/types';
+	import type { Shape } from '$lib/cards';
 	import type { DownloadStatus } from '$lib/catalog/protocol';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
@@ -13,7 +14,7 @@
 		image,
 		seed,
 		icon,
-		round = false,
+		shape = 'square',
 		hue,
 		held,
 		onplay,
@@ -26,7 +27,7 @@
 		image: ImageRef | null;
 		seed: string;
 		icon: IconName;
-		round?: boolean;
+		shape?: Shape;
 		/** The artwork's stand-in colour, where it is fixed ([`Artwork`]). */
 		hue?: number;
 		/** What the device holds of the page's entity, said under the title. */
@@ -42,7 +43,7 @@
 
 <header>
 	<div class="art">
-		<Artwork {image} {seed} size={200} {icon} {round} {hue} />
+		<Artwork {image} {seed} size={200} {icon} {shape} {hue} />
 	</div>
 	<div class="text">
 		<span class="kind muted">{kind}</span>
@@ -72,7 +73,7 @@
 	}
 
 	.art :global(.art) {
-		box-shadow: var(--shadow);
+		--art-shadow: var(--shadow);
 	}
 
 	.text {

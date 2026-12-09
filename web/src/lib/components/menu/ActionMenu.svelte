@@ -8,6 +8,7 @@
 	import { type Action, actionsFor } from '$lib/actions/registry';
 	import { addingOf, labelOf, type Target } from '$lib/actions/target';
 	import type { ImageRef } from '$lib/api/types';
+	import type { Shape } from '$lib/cards';
 	import { artistName } from '$lib/format';
 	import { viewport } from '$lib/viewport.svelte';
 	import Artwork from '../Artwork.svelte';
@@ -22,7 +23,7 @@
 	type Head = {
 		title: string;
 		subtitle?: string;
-		art?: { image: ImageRef | null; seed: string; icon?: IconName; round?: boolean; hue?: number };
+		art?: { image: ImageRef | null; seed: string; icon?: IconName; shape?: Shape; hue?: number };
 	};
 
 	const libraryId = $derived(page.data.library?.id ?? '');
@@ -74,7 +75,7 @@
 						image: card.image,
 						seed: card.id,
 						icon: card.icon,
-						round: card.round,
+						shape: card.shape,
 						hue: card.hue
 					}
 				};

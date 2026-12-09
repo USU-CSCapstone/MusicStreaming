@@ -18,7 +18,7 @@ const card = (type: Card['type']): Card => ({
 	subtitle: '',
 	image: null,
 	icon: type,
-	round: false
+	shape: 'square'
 });
 
 describe('cardAdding', () => {

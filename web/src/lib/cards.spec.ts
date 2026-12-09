@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Playlist } from './api/types';
-import { LIKED_HUE, playlistCard } from './cards';
+import type { AlbumSummary, ArtistSummary, Tag } from './api/types';
+import { albumCard, artistCard, LIKED_HUE, playlistCard, tagCard } from './cards';
 
 const playlist = {
 	id: 'p1',
@@ -17,5 +18,18 @@ describe('playlistCard', () => {
 		expect(playlistCard(playlist).hue).toBeUndefined();
 		const liked = playlistCard({ ...playlist, kind: 'liked', title: 'Liked Songs' });
 		expect(liked).toMatchObject({ image: null, icon: 'liked', hue: LIKED_HUE });
+	});
+});
+
+describe('card shapes', () => {
+	it('draws each kind in its own shape', () => {
+		expect(
+			albumCard({ id: 'a', artists: [], trackCount: 1 } as unknown as AlbumSummary).shape
+		).toBe('square');
+		expect(artistCard({ id: 'a', trackCount: 1, albumCount: 0 } as ArtistSummary).shape).toBe(
+			'circle'
+		);
+		expect(playlistCard(playlist).shape).toBe('stack');
+		expect(tagCard({ id: 't', trackCount: 1 } as Tag).shape).toBe('hex');
 	});
 });
