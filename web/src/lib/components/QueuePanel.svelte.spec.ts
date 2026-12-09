@@ -1,7 +1,8 @@
 import { page, userEvent } from 'vitest/browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { SentEdit } from '$lib/api/types';
+import '../../app.css';
 
 const fake = vi.hoisted(() => ({
 	queue: {
@@ -29,11 +30,12 @@ vi.mock('$lib/player.svelte', () => ({ player: fake.player }));
 const queue = $state(fake.queue);
 Object.assign(fake, { queue });
 
-const { shell } = await import('$lib/shell.svelte');
+const { PANEL, shell } = await import('$lib/shell.svelte');
 const { placing } = await import('$lib/queueing.svelte');
 const { default: QueuePanel } = await import('./QueuePanel.svelte');
 
-beforeEach(() => {
+beforeEach(async () => {
+	await page.viewport(1280, 800);
 	vi.restoreAllMocks();
 	Object.assign(fake.queue, { queueId: 'q1', repeat: 'off', shuffled: false, refusal: null });
 	fake.queue.counts = { manual: 0, upNext: 0, history: 0 };
@@ -41,7 +43,15 @@ beforeEach(() => {
 });
 
 describe('QueuePanel', () => {
-	it('shuffles and steps through the repeat modes', async () => {
+	it('leaves Shuffle and Repeat to the player bar on a desktop window', async () => {
+		render(QueuePanel);
+		await expect.element(page.getByRole('tablist', { name: 'Queue' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: /^Repeat/ })).not.toBeInTheDocument();
+	});
+
+	it('shuffles and steps through the repeat modes on a phone', async () => {
+		await page.viewport(390, 800);
 		const shuffle = vi.spyOn(fake.player, 'setShuffle');
 		const repeat = vi.spyOn(fake.player, 'setRepeat');
 		render(QueuePanel);
@@ -57,7 +67,8 @@ describe('QueuePanel', () => {
 		expect(repeat).toHaveBeenLastCalledWith('off');
 	});
 
-	it('turns shuffle off when it is on, says so, and is disabled with no queue', async () => {
+	it('turns shuffle off when it is on, says so, and is disabled with no queue, on a phone', async () => {
+		await page.viewport(390, 800);
 		const shuffle = vi.spyOn(fake.player, 'setShuffle');
 		fake.queue.shuffled = true;
 		render(QueuePanel);
@@ -158,9 +169,47 @@ describe('QueuePanel', () => {
 		await expect.poll(() => placing.what).toBeNull();
 	});
 
+	// The panel formats its counts with the browser's locale, which differs in how far it shortens
+	// them; the formatter is made in each render, so the test gives it the locale under test.
+	it.each(['en', 'de'])(
+		'fits its tabs in the narrowest panel with a long queue in %s, the exact counts in their names',
+		async (locale) => {
+			const NumberFormat = Intl.NumberFormat;
+			vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (_locales, options) {
+				return new NumberFormat(locale, options);
+			} as typeof Intl.NumberFormat);
+			fake.queue.counts = { manual: 0, upNext: 500_003, history: 12_345 };
+			const narrowest = document.createElement('style');
+			narrowest.textContent = `aside.panel { width: ${PANEL.min}px; }`;
+			document.head.append(narrowest);
+			onTestFinished(() => narrowest.remove());
+			render(QueuePanel);
+			const tablist = page.getByRole('tablist', { name: 'Queue' });
+			await expect.element(tablist).toBeVisible();
+			const upNext = page.getByRole('tab', { name: `Up Next ${(500_003).toLocaleString()}` });
+			const history = page.getByRole('tab', { name: `History ${(12_345).toLocaleString()}` });
+			await expect.element(upNext).toHaveTextContent(/^Up Next\s/);
+			await expect.element(history).toHaveTextContent(/^History\s/);
+			const list = tablist.element();
+			expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+			const control = list.getBoundingClientRect();
+			const panel = page.getByRole('complementary').element().getBoundingClientRect();
+			for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) {
+				const box = tab.getBoundingClientRect();
+				expect(box.left, tab.id).toBeGreaterThanOrEqual(control.left);
+				expect(box.right, tab.id).toBeLessThanOrEqual(control.right);
+				expect(box.right, tab.id).toBeLessThanOrEqual(panel.right);
+				const label = tab.firstChild as Text;
+				const shown = document.createRange();
+				shown.selectNodeContents(label);
+				expect(shown.getBoundingClientRect().right, tab.id).toBeLessThanOrEqual(box.right);
+			}
+		}
+	);
+
 	it('is not drawn while closed', async () => {
 		shell.close();
 		render(QueuePanel);
-		await expect.element(page.getByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('tablist', { name: 'Queue' })).not.toBeInTheDocument();
 	});
 });
