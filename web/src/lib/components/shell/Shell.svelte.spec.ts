@@ -1,0 +1,118 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { createRawSnippet, flushSync } from 'svelte';
+import { render } from 'vitest-browser-svelte';
+import { mouse } from '$lib/test-mouse';
+import { PANEL, shell } from '$lib/shell.svelte';
+import '../../../app.css';
+
+vi.mock('$app/state', () => ({
+	page: {
+		route: { id: '/songs' },
+		url: new URL('http://localhost/songs'),
+		params: {},
+		data: { me: null, library: null, tagTypes: [] }
+	}
+}));
+
+const { default: Shell } = await import('./Shell.svelte');
+
+const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
+
+/** Two frames: long enough for a layout change to reach a ResizeObserver. */
+const frames = () =>
+	new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+
+afterEach(async () => {
+	await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+	shell.close();
+	shell.resizePanel(PANEL.start);
+});
+
+it('the page reflows when the drag ends', async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	shell.open('queue');
+	flushSync();
+	const main = page.getByRole('main').element();
+	const widths: number[] = [];
+	new ResizeObserver(([entry]) => widths.push(entry.borderBoxSize[0].inlineSize)).observe(main);
+	await frames();
+	const before = widths.splice(0);
+
+	// The panel has slid in.
+	await Promise.all(document.getAnimations().map((a) => a.finished));
+	const edge = page.getByRole('separator', { name: 'Resize panel' }).element();
+	const box = edge.getBoundingClientRect();
+	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+	await mouse('mousePressed', x, y);
+	await mouse('mouseMoved', x - 30, y);
+	await mouse('mouseMoved', x - 60, y);
+	await frames();
+	expect(widths).toEqual([]);
+	expect(edge.getBoundingClientRect().x).toBeCloseTo(box.x - 60, 0);
+
+	await mouse('mouseReleased', x - 60, y);
+	expect(shell.panelWidth).toBe(PANEL.start + 60);
+	await frames();
+	expect(widths).toEqual([before.at(-1)! - 60]);
+});
+
+it('closing the panel mid-drag leaves the page filling its cell', async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	shell.open('queue');
+	flushSync();
+	await Promise.all(document.getAnimations().map((a) => a.finished));
+	const main = page.getByRole('main').element();
+	const edge = page
+		.getByRole('separator', { name: 'Resize panel' })
+		.element()
+		.getBoundingClientRect();
+	const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2];
+
+	await mouse('mousePressed', x, y);
+	await mouse('mouseMoved', x - 60, y);
+	await userEvent.keyboard('{Escape}');
+	await mouse('mouseReleased', x - 60, y);
+	await frames();
+
+	expect(shell.panel).toBeNull();
+	expect(main.style.width).toBe('');
+	expect(main.getBoundingClientRect().width).toBe(
+		main.parentElement!.getBoundingClientRect().width
+	);
+});
+
+it('the panel appears in place under reduced motion', async () => {
+	await cdp().send('Emulation.setEmulatedMedia', {
+		features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+	});
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+
+	shell.open('queue');
+	flushSync();
+
+	const panel = document.querySelector('.panel')!;
+	expect(getComputedStyle(panel).animationName).toBe('none');
+	expect(document.getAnimations()).toEqual([]);
+});
+
+it('a window too narrow to push the page has the panel lie over it, solid', async () => {
+	await page.viewport(850, 800);
+	render(Shell, { children });
+	const main = page.getByRole('main').element();
+	const before = main.getBoundingClientRect().width;
+
+	shell.open('queue');
+	flushSync();
+	await Promise.all(document.getAnimations().map((a) => a.finished));
+
+	const panel = document.querySelector('.panel')!;
+	const style = getComputedStyle(panel);
+	expect(main.getBoundingClientRect().width).toBe(before);
+	expect(panel.getBoundingClientRect().left).toBeLessThan(main.getBoundingClientRect().right);
+	expect(style.backdropFilter).toBe('none');
+	expect(style.backgroundColor).not.toMatch(/\/|transparent/);
+});

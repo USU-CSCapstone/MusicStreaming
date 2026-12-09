@@ -252,6 +252,21 @@ export const listsKept = (page: Page) =>
 		return kept;
 	});
 
+/**
+ * Waits for what the page animates once, such as a panel sliding in, to finish: a box measured
+ * before then may be where the element is passing, not where it comes to rest.
+ */
+export const settle = (page: Page) =>
+	page.evaluate(() =>
+		Promise.all(
+			document
+				.getAnimations()
+				.filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+				// A cancelled animation rejects; it has ended all the same.
+				.map((a) => a.finished.catch(() => {}))
+		)
+	);
+
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
 export const go = (page: Page, path: string) =>
 	page.evaluate((path) => {

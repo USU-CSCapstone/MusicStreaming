@@ -1,7 +1,7 @@
 import type { Page, Request } from '@playwright/test';
 import { activeQueue, observe } from './observe';
 import { type Server, setupOwner } from './server';
-import { createPlaylist, expect, login, test } from './test';
+import { createPlaylist, expect, login, settle, test } from './test';
 
 // The queue against a real server: the page's starts and edits are read off its requests, what
 // the server made of them off its API.
@@ -61,6 +61,9 @@ async function openUpNext(page: Page, server: Server) {
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
 	await player(page).getByRole('button', { name: 'Queue' }).click();
 	const panel = panelOf(page);
+	await expect(panel).toBeVisible();
+	// Where its rows come to rest, for the tests that drag them.
+	await settle(page);
 	return { panel, list: panel.getByRole('list', { name: 'Up Next' }) };
 }
 
