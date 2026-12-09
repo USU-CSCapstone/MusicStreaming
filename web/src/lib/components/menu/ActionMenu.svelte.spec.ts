@@ -238,7 +238,13 @@ describe('ActionMenu.svelte', () => {
 		expect(panel.getBoundingClientRect()).toMatchObject({ left: 0, right: 390, bottom: 800 });
 		const head = panel.querySelector('.header')!;
 		expect(head.textContent).toMatch(/Signal Part 2\s*Aurora Lane/);
-		expect(head.querySelector('.art')).not.toBeNull();
+		// The artwork is a thumbnail beside the names, which leaves the actions the sheet's room.
+		const art = head.querySelector('.art')!.getBoundingClientRect();
+		const title = head.querySelector('.title')!.getBoundingClientRect();
+		expect(art.width).toBe(48);
+		expect(art.height).toBe(48);
+		expect(title.left).toBeGreaterThan(art.right);
+		expect(head.getBoundingClientRect().height).toBeLessThan(80);
 	});
 
 	it('heads nothing beside its anchor on a wider window', async () => {

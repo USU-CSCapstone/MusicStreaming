@@ -98,7 +98,7 @@
 		{@const head = headOf(menu.target)}
 		{#snippet sheetHead()}
 			<div class="head">
-				{#if head.art}<Artwork {...head.art} size={48} />{/if}
+				{#if head.art}<span class="thumb"><Artwork {...head.art} size={48} /></span>{/if}
 				<div class="names">
 					<span class="title">{head.title}</span>
 					{#if head.subtitle}<span class="subtitle muted">{head.subtitle}</span>{/if}
@@ -155,6 +155,12 @@
 		color: var(--text);
 		font-size: 15px;
 		font-weight: 600;
+	}
+
+	/* Artwork fills its box: this one is a thumbnail's. */
+	.thumb {
+		flex: none;
+		width: 48px;
 	}
 
 	.names {
