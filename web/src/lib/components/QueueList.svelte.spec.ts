@@ -1,4 +1,4 @@
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { SentEdit, TrackSummary } from '$lib/api/types';
@@ -1640,10 +1640,29 @@ describe('QueueList menus', () => {
 		await expect.element(title).toBeVisible();
 		title.element().focus();
 		await userEvent.keyboard('{ContextMenu}');
-		expect(await items()).toEqual(['Remove from queue']);
+		expect(await items()).toEqual(['Move to top', 'Remove from queue']);
 		await page.getByRole('menuitem', { name: 'Remove from queue' }).click();
 		expect(edits).toEqual([{ type: 'remove', items: ['k.1'] }]);
 		await expect.element(page.getByRole('status')).toHaveTextContent('1 song removed');
+	});
+
+	it('moves an Up Next row to the top from its menu, and offers the first row no such move', async () => {
+		setUpNext([known(0), known(1), known(2)]);
+		mount();
+		const title = (n: number) => list().getByRole('button', { name: `Song ${n}`, exact: true });
+		await expect.element(title(2)).toBeVisible();
+		title(0).element().focus();
+		await userEvent.keyboard('{ContextMenu}');
+		expect(await items()).toEqual(['Remove from queue']);
+		await userEvent.keyboard('{Escape}');
+
+		title(2).element().focus();
+		await userEvent.keyboard('{ContextMenu}');
+		await page.getByRole('menuitem', { name: 'Move to top' }).click();
+		await expect
+			.poll(() => edits)
+			.toEqual([{ type: 'move', items: ['k.2'], before: { type: 'manualEnd' } }]);
+		await expect.element(page.getByRole('status')).toHaveTextContent('Song moved to the top');
 	});
 
 	it('removes only its own row from a row’s menu, though the row is in a selection', async () => {
@@ -1700,7 +1719,7 @@ describe('QueueList menus', () => {
 		mount();
 		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
 		await hold('k.1', '.thumb');
-		expect(await items()).toEqual(['Remove from queue']);
+		expect(await items()).toEqual(['Move to top', 'Remove from queue']);
 		expect(row('k.1').element().classList).not.toContain('selected');
 	});
 
@@ -1714,5 +1733,176 @@ describe('QueueList menus', () => {
 		// Let go without moving, the press selects as a press on the grip does.
 		await expect.element(row('k.1')).toHaveClass('selected');
 		expect(document.querySelector('[role="menu"]')).toBeNull();
+	});
+});
+
+describe('QueueList swipes', () => {
+	let edits: SentEdit[];
+	beforeEach(async () => {
+		await page.viewport(390, 800);
+		edits = [];
+		// Moves to the top and removals land in Up Next as the queue would make them.
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			const { manual } = fake.queue.counts;
+			if (e.type === 'move') {
+				const moved = fake.upNext.filter((r) => e.items.includes(r.item));
+				const rest = fake.upNext.filter((r) => !e.items.includes(r.item));
+				setUpNext([...moved, ...rest], manual + moved.length);
+			} else if (e.type === 'remove') {
+				setUpNext(
+					fake.upNext.filter((r) => !e.items.includes(r.item)),
+					manual
+				);
+			}
+		};
+		setUpNext([known(0), known(1), known(2)]);
+	});
+
+	/**
+	 * A finger swiping `item`'s row by its artwork `by` pixels across, then lifting unless `lift`
+	 * is false; gives the row's moving part.
+	 */
+	function swipeRow(item: string, by: number, lift = true) {
+		const on = document.querySelector(`[data-item="${item}"] .thumb`)!;
+		const box = on.getBoundingClientRect();
+		const at = (dx: number) =>
+			({
+				clientX: box.x + 30 + dx,
+				clientY: box.y + 4,
+				pointerId: 1,
+				pointerType: 'touch',
+				isPrimary: true,
+				button: 0,
+				bubbles: true,
+				cancelable: true
+			}) as const;
+		on.dispatchEvent(new PointerEvent('pointerdown', at(0)));
+		for (const dx of [by / 4, by / 2, by])
+			on.dispatchEvent(new PointerEvent('pointermove', at(dx)));
+		if (lift) on.dispatchEvent(new PointerEvent('pointerup', at(by)));
+		return on.closest<HTMLElement>('.front')!;
+	}
+
+	const titles = () =>
+		[...document.querySelectorAll('[data-item] .title')].map((t) => t.textContent?.trim());
+
+	it('moves a row swiped right to the top, removes one swiped left, and leaves the first where it is', async () => {
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		swipeRow('k.2', 120);
+		await expect
+			.poll(() => edits)
+			.toEqual([{ type: 'move', items: ['k.2'], before: { type: 'manualEnd' } }]);
+		await expect.poll(titles).toEqual(['Song 2', 'Song 0', 'Song 1']);
+		// Focus follows the moved row, as it does from the menu.
+		await expect.poll(() => document.activeElement?.textContent?.trim()).toBe('Song 2');
+
+		// Removed alone, though it is in a selection, as its menu removes it.
+		pressRow('k.0', undefined, 'touch', '.grip');
+		pressRow('k.1', undefined, 'touch', '.grip');
+		await expect.element(row('k.0')).toHaveClass('selected');
+		swipeRow('k.0', -120);
+		await expect.poll(() => edits.at(-1)).toEqual({ type: 'remove', items: ['k.0'] });
+		await expect.poll(titles).toEqual(['Song 2', 'Song 1']);
+		await expect.element(page.getByRole('status')).toHaveTextContent('1 song removed');
+		await expect.element(row('k.1')).toHaveClass('selected');
+
+		// The first row has nowhere higher to go, so it does not follow the finger right, as
+		// another does; a short swipe does nothing either.
+		const first = swipeRow('k.2', 120, false);
+		await expect.poll(() => first.style.translate).toBe('');
+		first.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
+		const other = swipeRow('k.1', 60, false);
+		await expect.poll(() => other.style.translate).toBe('60px');
+		other.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
+		swipeRow('k.2', 120);
+		swipeRow('k.1', -40);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(edits).toHaveLength(2);
+	});
+
+	it('brings a row back from where the finger left it once the swipe is done', async () => {
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		// Nothing is behind a row until a swipe uncovers it.
+		expect(document.querySelector('.behind')).toBeNull();
+		const front = swipeRow('k.2', 120, false);
+		await expect.poll(() => front.style.translate).toBe('120px');
+		expect(document.querySelectorAll('.behind')).toHaveLength(1);
+		front.querySelector('.thumb')!.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 1,
+				pointerType: 'touch',
+				isPrimary: true,
+				bubbles: true,
+				cancelable: true
+			})
+		);
+		await expect.poll(() => front.style.translate).toBe('');
+	});
+
+	it('gives History rows no swipes', async () => {
+		setHistory([played(7, 2), played(5, 1)]);
+		mount('history');
+		await expect
+			.element(historyList().getByRole('button', { name: 'Song 1', exact: true }))
+			.toBeVisible();
+		for (const by of [120, -120]) swipeRow('5:k.1', by);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(edits).toEqual([]);
+	});
+
+	it.each([
+		{ motion: 'animates the row up to the top', reduced: false },
+		{ motion: 'with reduced motion puts the row at the top at once', reduced: true }
+	])('$motion', async ({ reduced }) => {
+		await cdp().send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }]
+		});
+		onTestFinished(async () => {
+			await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+		});
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		swipeRow('k.2', 120);
+		await expect.poll(titles).toEqual(['Song 2', 'Song 0', 'Song 1']);
+		if (reduced) {
+			await new Promise((r) => setTimeout(r, 50));
+			expect(document.getAnimations()).toEqual([]);
+		} else {
+			await expect.poll(() => row('k.2').element().getAnimations()).toHaveLength(1);
+		}
+	});
+
+	it('drags a row by its grip without swiping it', async () => {
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const grip = document.querySelector('[data-item="k.2"] .grip')!;
+		const scroller = document.querySelector('.scroll')!;
+		const box = grip.getBoundingClientRect();
+		const at = (x: number, y: number) =>
+			({
+				clientX: x,
+				clientY: y,
+				pointerId: 1,
+				pointerType: 'touch',
+				isPrimary: true,
+				button: 0,
+				bubbles: true,
+				cancelable: true
+			}) as const;
+		grip.dispatchEvent(new PointerEvent('pointerdown', at(box.x + 4, box.y + 4)));
+		// Across more than down, as a swipe would go, to the gap above the first row.
+		const top = scroller.getBoundingClientRect().top + gapTop(1);
+		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x + 200, box.y)));
+		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x + 200, top)));
+		expect(document.querySelector<HTMLElement>('[data-item="k.2"] .front')!.style.translate).toBe(
+			''
+		);
+		scroller.dispatchEvent(new PointerEvent('pointerup', at(box.x + 200, top)));
+		await expect
+			.poll(() => edits)
+			.toEqual([{ type: 'move', items: ['k.2'], before: { type: 'before', item: 'k.0' } }]);
 	});
 });

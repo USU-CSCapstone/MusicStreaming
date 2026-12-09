@@ -256,7 +256,7 @@ their own sections and do not change.
   the queue. On a phone a swipe right on a song queues it last and a swipe left queues it next; in
   the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
   at the screen's left edge is left to the browser's back gesture, swipes are horizontal only
-  (`touch-action: pan-y`), and every swipe's action is also in the row's menu.
+  (`touch-action: pan-y pinch-zoom`, so a pinch still zooms), and every swipe's action is also in the row's menu.
 - **Settings are routes.** `/settings` is a hub listing the sections at every size, and
   `/settings/<section>` shows one; on desktop the sidebar swaps the library's navigation for the
   settings' ("Back to library"). `SETTINGS` lists them: for everyone, Profile, Appearance,
@@ -756,11 +756,13 @@ the tab's name carries from one to the other.
   a finger reaching for the list's end would cross. On a phone, or wherever the
   primary pointer is a finger (a tablet), a grab handle drags, taking no scroll from a finger, and
   pressing it without moving selects or unselects; the row's ✕ removes it, or the selection it is
-  in. From the keyboard, Space on a title selects, Alt+↑/↓ moves the selection (or the row) a place,
+  in. By touch a swipe right on a row (not its handle) moves it to the top, rising there from where
+  it was unless motion is reduced, and a swipe left removes it alone (`SwipeRow`). From the keyboard, Space on a title selects, Alt+↑/↓ moves the selection (or the row) a place,
   Delete or Backspace removes it. Presses made before the list has caught up with the last edit wait
   for it, so holding a key moves one place per press. Clicking a title jumps to it (`player.jump`),
   Ctrl or Cmd with it selects, and everything ahead of it goes to History. A row's menu (a
-  right-click, a long press or the menu key, `contextMenu`) offers Remove from queue, which removes
+  right-click, a long press or the menu key, `contextMenu`) offers Move to top, unless it is the
+  first, and Remove from queue, which removes
   its own row only, even inside a selection; a row whose track is not known yet has none, nor has one held to be moved, so a
   finger that pauses on a grip still drags, and a hold that opens the menu ends any press under way, so the lift does not select. The press
   itself (select, drag, drag out, Escape, a lost pointer) is `queue/row-press.svelte.ts`'s
