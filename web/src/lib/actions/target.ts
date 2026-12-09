@@ -17,15 +17,22 @@ export type Pin = { kind: PinKind; id: string };
  * What an action applies to. A `card` is an album, artist, playlist or tag by `card.type`;
  * `adding` and `pin` override what it would be by default, for a page that lists it filtered or
  * sorted. `play` is supplied by whoever knows how to start it. A `queued` row is one of the
- * queue's, whose list supplies what removing it does, and what putting it next does if it is a
- * History row (`requeue`), as it keeps its own focus and selection.
+ * queue's, whose list supplies what removing it does, what moving it to the top does if it is an
+ * Up Next row with songs above it (`toTop`), and what putting it next does if it is a History row
+ * (`requeue`), as it keeps its own focus and selection.
  */
 export type Target =
 	| { kind: 'track'; track: TrackSummary; play?: () => void }
 	| { kind: 'tracks'; tracks: TrackSummary[] }
 	| { kind: 'card'; card: Card; adding?: Adding; pin?: Pin | null; play?: () => void }
 	| { kind: 'view'; label: string; adding: Adding; pin?: Pin }
-	| { kind: 'queued'; track: TrackSummary; remove: () => void; requeue?: () => void };
+	| {
+			kind: 'queued';
+			track: TrackSummary;
+			remove: () => void;
+			toTop?: () => void;
+			requeue?: () => void;
+	  };
 
 /** The target of a card, with its defaults. */
 export const cardTarget = (card: Card): Target => ({ kind: 'card', card });
