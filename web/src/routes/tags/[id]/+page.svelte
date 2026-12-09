@@ -77,6 +77,7 @@
 	image={null}
 	seed={tag.id}
 	icon="tag"
+	shape="hex"
 	onplay={tracks.items.length ? () => player.play(tracks.items, 0, context) : undefined}
 >
 	<span>{counts}</span>

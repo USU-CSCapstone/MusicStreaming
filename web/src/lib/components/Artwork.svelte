@@ -45,6 +45,7 @@
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { keptImageUrl } from '$lib/image-cache';
 	import { placeholderUrl } from '$lib/placeholder';
+	import type { Shape } from '$lib/cards';
 	import Icon, { type IconName } from './Icon.svelte';
 
 	let {
@@ -52,7 +53,7 @@
 		seed,
 		size,
 		icon = 'album',
-		round = false,
+		shape = 'square',
 		alt = '',
 		hue: fixed
 	}: {
@@ -62,7 +63,8 @@
 		/** The displayed size in CSS pixels; picks the resolution fetched. */
 		size: number;
 		icon?: IconName;
-		round?: boolean;
+		/** How the artwork is drawn; CSS only, so the picture loads the same in each. */
+		shape?: Shape;
 		alt?: string;
 		/** The stand-in's colour, in place of the one `seed` picks: Liked Songs' is always the same. */
 		hue?: number;
@@ -108,7 +110,13 @@
 
 <!-- Missing art is the common case in a fresh library, so the stand-in is designed, not broken
      (`requirements/conventions.md` §5). -->
-<div class="art" class:round style:--hue={hue} {@attach whenNear(() => (near = true))}>
+<div
+	class="art {shape}"
+	style:--hue={hue}
+	style:--peek="{size <= 48 ? 3 : 6}px"
+	style:--tuck="{size <= 48 ? 1 : 3}px"
+	{@attach whenNear(() => (near = true))}
+>
 	{#if !loaded}
 		<div class="placeholder">
 			{#if blurred}
@@ -139,11 +147,31 @@
 		border-radius: var(--radius-s);
 		overflow: hidden;
 		background: var(--surface-2);
+		box-shadow: var(--art-shadow, none);
 		flex-shrink: 0;
 	}
 
-	.round {
+	.circle {
 		border-radius: 50%;
+	}
+
+	.hex {
+		border-radius: 0;
+		clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+	}
+
+	/* Two outlines peek above the cover, so it is a little narrower to leave them room. The
+	   shadows reach past the box, which its own `overflow` does not clip. */
+	.stack {
+		width: calc(100% - 2 * var(--peek));
+		margin: calc(2 * var(--peek)) auto 0;
+		border-radius: var(--radius-m);
+		box-shadow:
+			0 calc(-1 * var(--peek)) 0 calc(-1 * var(--tuck))
+				light-dark(rgb(30 30 60 / 0.28), rgb(255 255 255 / 0.3)),
+			0 calc(-2 * var(--peek)) 0 calc(-2 * var(--tuck) - 1px)
+				light-dark(rgb(30 30 60 / 0.14), rgb(255 255 255 / 0.15)),
+			var(--art-shadow, 0 0 #0000);
 	}
 
 	.placeholder {
