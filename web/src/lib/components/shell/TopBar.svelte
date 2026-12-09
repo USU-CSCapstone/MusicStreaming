@@ -47,7 +47,7 @@
 	   searches open over the page. */
 	header {
 		position: relative;
-		z-index: var(--z-sticky);
+		z-index: var(--z-panel);
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
