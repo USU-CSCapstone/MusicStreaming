@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { contextMenu } from '$lib/actions/context-menu';
+	import { playingTarget } from '$lib/actions/playing';
 	import type { ImageRef } from '$lib/api/types';
 	import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
 	import Artwork from '../Artwork.svelte';
@@ -12,7 +14,8 @@
 	// it is dragged only the artwork follows the pointer; the cell it holds in the bar, and the
 	// clearance the sidebar and the page leave for it, change when the drag is over. The image is
 	// fetched at one size raised and one as a thumb, so resizing the window or the artwork does not
-	// fetch it again for every size it passes through.
+	// fetch it again for every size it passes through. A right-click, a long press or the menu key on
+	// it opens the playing song's menu, as its ⋯ does.
 	let { album }: { album: { id: string; image: ImageRef | null } } = $props();
 
 	/** The size under the pointer while the corner is dragged. */
@@ -31,7 +34,11 @@
 <!-- Holds the room the artwork takes in the bar's row; the raised artwork stands on its bottom. -->
 <div class="slot" class:raised style:width="{cell}px" style:height="{ART_THUMB}px">
 	<div class="frame" style:width="{size}px">
-		<a href={resolve('/albums/[id]', { id: album.id })} aria-label="Open album">
+		<a
+			href={resolve('/albums/[id]', { id: album.id })}
+			aria-label="Open album"
+			{@attach contextMenu(playingTarget)}
+		>
 			<Artwork image={album.image} seed={album.id} size={raised ? ART.max : ART_THUMB} />
 		</a>
 		{#if raised}

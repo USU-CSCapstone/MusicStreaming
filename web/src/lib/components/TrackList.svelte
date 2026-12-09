@@ -22,6 +22,7 @@
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
 	import { actionMenu } from '$lib/actions/menu.svelte';
+	import { contextMenu, contextMenuWithoutHold } from '$lib/actions/context-menu';
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
@@ -516,7 +517,10 @@
 	/** Row `i`'s song, or the selection if the row is in it, as a drag or a ⋯ takes it. */
 	const rowTracks = (i: number) => (selected.has(i) ? selectedTracks : [tracks[i]]);
 
-	/** What row `i`'s ⋯ acts on: its song, which plays from here in the list, or the selection it is in. */
+	/**
+	 * What row `i`'s ⋯ and context menu act on: its song, which plays from here in the list, or the
+	 * selection it is in.
+	 */
 	function rowTarget(i: number): Target {
 		const chosen = rowTracks(i);
 		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen };
@@ -666,7 +670,8 @@
 				{@const status = held.get(track.id)}
 				{@const absent = !missing && notOnDevice(status)}
 				<!-- Clicking anywhere on the row is a pointer convenience; the title button is the
-			     keyboard path. -->
+			     keyboard path. A right-click, the menu key or (where a hold does not select) a long
+			     press opens the row's menu. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<li
 					class="row track"
@@ -687,6 +692,7 @@
 					ondragend={drop}
 					oncontextmenu={(e) => (press || longPressed) && e.preventDefault()}
 					{@attach libraryId ? shownInView(held, track.id) : false}
+					{@attach (editable ? contextMenuWithoutHold : contextMenu)(() => rowTarget(i))}
 				>
 					<span class="num tabular">
 						{#if current && player.playing}
