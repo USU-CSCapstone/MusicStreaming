@@ -1,36 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { listPlaylists } from '$lib/api/client';
 	import { newPlaylist } from '$lib/adding.svelte';
-	import { playlistCard } from '$lib/cards';
-	import CollectionView from '$lib/components/CollectionView.svelte';
+	import CollectionPage from '$lib/components/collection/CollectionPage.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import PageHeader from '$lib/components/PageHeader.svelte';
-	import { deleted } from '$lib/deletions.svelte';
-	import { marks } from '$lib/marks.svelte';
 	import PlaylistDetailsDialog, {
 		type PlaylistDetails
 	} from '$lib/components/PlaylistDetailsDialog.svelte';
-	import { plural } from '$lib/format';
-	import { Paged } from '$lib/paged.svelte';
-	import { DEPENDS } from '$lib/live.svelte';
 
 	let { data } = $props();
 
-	const playlists = $derived(
-		new Paged(
-			data.playlists,
-			(cursor, limit) => listPlaylists(fetch, data.lib, { cursor, limit }),
-			data.lib,
-			DEPENDS.playlists,
-			data.since
-		)
-	);
-	// Deleted ones go at once, while their Undo is still on offer.
-	const shown = $derived(playlists.items.filter((p) => !deleted.has(p.id)));
-	$effect(() => marks.note(playlists.items));
-	const total = $derived(playlists.total - (playlists.items.length - shown.length));
 	let creating = $state(false);
 
 	/**
@@ -48,9 +27,7 @@
 	}
 </script>
 
-<svelte:head><title>Playlists · Jewelcase</title></svelte:head>
-
-<PageHeader title="Playlists" subtitle={plural(total, 'playlist')} toggle>
+<CollectionPage {data}>
 	{#snippet actions()}
 		<!-- On a phone the label goes, and the button keeps its name. -->
 		<button type="button" class="new" aria-label="New playlist" onclick={() => (creating = true)}>
@@ -58,12 +35,7 @@
 			<span class="label">New playlist</span>
 		</button>
 	{/snippet}
-</PageHeader>
-<CollectionView
-	cards={shown.map(playlistCard)}
-	sentinel={playlists.sentinel}
-	empty="No playlists yet."
-/>
+</CollectionPage>
 
 {#if creating}
 	<PlaylistDetailsDialog
