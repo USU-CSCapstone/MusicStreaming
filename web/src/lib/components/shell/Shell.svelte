@@ -8,6 +8,7 @@
 	import QueuePanel from '../QueuePanel.svelte';
 	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
+	import Ambient from './Ambient.svelte';
 	import Resizer from './Resizer.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import TopBar from './TopBar.svelte';
@@ -71,6 +72,7 @@
 </script>
 
 <div class="shell" style:grid-template-columns={columns}>
+	<Ambient />
 	<div class="side">
 		<!-- A phone has no sidebar, so it is not mounted there: its playlists would be read for no one. -->
 		{#if !viewport.phone}
@@ -134,6 +136,8 @@
 		--inset-bottom: max(var(--gap), env(safe-area-inset-bottom));
 		--inset-left: max(var(--gap), env(safe-area-inset-left));
 		position: relative;
+		/* The ambient layer lies behind the chrome but in front of the page's background. */
+		isolation: isolate;
 		display: grid;
 		grid-template-rows: minmax(0, 1fr) auto;
 		grid-template-areas:
