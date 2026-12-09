@@ -72,7 +72,10 @@
 
 <div class="shell" style:grid-template-columns={columns}>
 	<div class="side">
-		<div class="sidebar chrome" class:rail><Sidebar {rail} /></div>
+		<!-- A phone has no sidebar, so it is not mounted there: its playlists would be read for no one. -->
+		{#if !viewport.phone}
+			<div class="sidebar chrome" class:rail><Sidebar {rail} /></div>
+		{/if}
 		{#if sidebarResizes}
 			<div class="side-edge">
 				<Resizer
