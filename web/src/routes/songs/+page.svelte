@@ -7,6 +7,7 @@
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
+	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { isFiltered, showFiltered } from '$lib/filters';
 	import { plural } from '$lib/format';
 	import { Paged } from '$lib/paged.svelte';
@@ -14,6 +15,7 @@
 	import { DEPENDS } from '$lib/live.svelte';
 	import { libraryRecipe, type PlayFrom } from '$lib/queue';
 	import { showSorted } from '$lib/sort-url';
+	import { FIELDS } from '$lib/sorting';
 
 	let { data } = $props();
 
@@ -78,13 +80,24 @@
 		{/if}
 	{/snippet}
 </PageHeader>
+<!-- An empty library has nothing to sort or filter. -->
+{#if tracks.total || filtered}
+	<TrackToolbar
+		libraryId={data.lib}
+		fields={FIELDS}
+		sort={data.sort}
+		onsort={showSorted}
+		filter={data.filter}
+		onfilter={showFiltered}
+	/>
+{/if}
 <TrackList
 	tracks={marks.unhidden(data.lib, tracks.items)}
 	sentinel={tracks.sentinel}
 	sort={data.sort}
 	onsort={showSorted}
 	filter={data.filter}
-	onfilter={showFiltered}
+	toolbar
 	{context}
 	{from}
 	empty={filtered
