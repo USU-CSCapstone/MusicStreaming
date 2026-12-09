@@ -85,7 +85,9 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		padding: var(--space-3) var(--space-2);
-		overflow: hidden;
+		/* A short sidebar scrolls as a whole, as the playlists keep a floor and scroll inside it. */
+		overflow: hidden auto;
+		scrollbar-width: none;
 	}
 
 	.rail {
