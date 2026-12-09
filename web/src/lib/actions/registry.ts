@@ -145,13 +145,19 @@ const playAction = (run: () => void): Action => ({
 	run
 });
 
-/** Plays a card from its first page, as the rest of it is queued by the server. */
-async function playCard(card: Card, ctx: ActionContext) {
+/**
+ * Plays a card from its first page, as the rest of it is queued by the server, and says so with
+ * a toast if it cannot. Whether it started playing.
+ */
+export async function playCard(card: Card, ctx: ActionContext): Promise<boolean> {
 	try {
 		const { tracks, context, from } = await cardFirst(ctx.fetch, ctx.libraryId, card);
-		if (tracks.length) player.play(tracks, 0, context, from);
+		if (!tracks.length) return false;
+		player.play(tracks, 0, context, from);
+		return true;
 	} catch {
 		toast(`Couldn’t play ${card.title}.`);
+		return false;
 	}
 }
 
