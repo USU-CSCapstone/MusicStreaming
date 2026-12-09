@@ -2,8 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
 
-	// A panel over the main area, opened from the player: a title, a line under it, and what it
-	// shows. Escape closes it.
+	// A panel beside the page, opened from the player: a title, a line under it, and what it shows.
+	// It fills the shell's panel column, which draws its frame. Escape closes it.
 	let {
 		title,
 		subtitle,
@@ -42,15 +42,10 @@
 
 <style>
 	.panel {
-		position: absolute;
-		inset: 0 0 0 auto;
-		z-index: 10;
 		display: flex;
 		flex-direction: column;
-		width: min(400px, 100%);
-		background: var(--surface);
-		border-left: 1px solid var(--border);
-		box-shadow: var(--shadow);
+		min-width: 0;
+		min-height: 0;
 	}
 
 	header {

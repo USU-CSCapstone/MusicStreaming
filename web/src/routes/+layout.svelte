@@ -5,13 +5,7 @@
 	import { getMe, listLibraries } from '$lib/api/client';
 	import { page } from '$app/state';
 	import favicon from '$lib/assets/favicon.svg';
-	import DevicesPanel from '$lib/components/DevicesPanel.svelte';
-	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
-	import QueuePanel from '$lib/components/QueuePanel.svelte';
-	import Player from '$lib/components/Player.svelte';
-	import Sidebar from '$lib/components/Sidebar.svelte';
-	import TabBar from '$lib/components/TabBar.svelte';
-	import Toast from '$lib/components/Toast.svelte';
+	import Shell from '$lib/components/shell/Shell.svelte';
 	import { catalog } from '$lib/catalog/client.svelte';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { deviceBudget } from '$lib/downloads/device-budget.svelte';
@@ -190,88 +184,7 @@
 {#if bare}
 	{@render children()}
 {:else}
-	<div class="app">
-		<div class="sidebar"><Sidebar /></div>
-		<div class="main">
-			<main>
-				{@render children()}
-			</main>
-			<LyricsPanel />
-			<QueuePanel />
-			<DevicesPanel />
-			<Toast />
-		</div>
-		<div class="player"><Player /></div>
-		<div class="tabs"><TabBar /></div>
-	</div>
+	<Shell>
+		{@render children()}
+	</Shell>
 {/if}
-
-<style>
-	.app {
-		display: grid;
-		grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-		grid-template-rows: minmax(0, 1fr) auto;
-		grid-template-areas:
-			'sidebar main'
-			'player player';
-		height: 100dvh;
-	}
-
-	.sidebar {
-		grid-area: sidebar;
-		display: grid;
-		min-height: 0;
-	}
-
-	.main {
-		grid-area: main;
-		position: relative;
-		min-height: 0;
-		display: grid;
-	}
-
-	main {
-		/* Named so what sticks to the top of the page can cover it (TrackList's header). */
-		--page-top: var(--space-5);
-		/* What is positioned inside the page stays inside what scrolls. Without this, a
-		   visually hidden live region at the end of a long list sits that far down the
-		   window, and the whole app scrolls past the end of the list. */
-		position: relative;
-		overflow-y: auto;
-		padding: var(--page-top) var(--space-6) var(--space-6);
-	}
-
-	.player {
-		grid-area: player;
-	}
-
-	.tabs {
-		display: none;
-	}
-
-	/* Phone width: sections move to a tab bar under a compact player. */
-	@media (max-width: 767px) {
-		.app {
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: minmax(0, 1fr) auto auto;
-			grid-template-areas:
-				'main'
-				'player'
-				'tabs';
-		}
-
-		.sidebar {
-			display: none;
-		}
-
-		main {
-			--page-top: var(--space-4);
-			padding: var(--page-top) var(--space-4) var(--space-4);
-		}
-
-		.tabs {
-			display: block;
-			grid-area: tabs;
-		}
-	}
-</style>
