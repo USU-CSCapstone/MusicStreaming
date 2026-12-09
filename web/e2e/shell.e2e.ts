@@ -176,6 +176,14 @@ test('offline, the bar holds at the narrowest windows with the artwork kept larg
 	page,
 	server
 }) => {
+	// The audio element that last played, to see when it holds the whole song.
+	await page.addInitScript(() => {
+		const play = HTMLMediaElement.prototype.play;
+		HTMLMediaElement.prototype.play = function () {
+			(window as unknown as { audio?: HTMLMediaElement }).audio = this;
+			return play.call(this);
+		};
+	});
 	for (const kept of [340, 172]) {
 		for (const width of [768, 780, 800, 1000]) {
 			await page.setViewportSize({ width, height: 800 });
@@ -184,9 +192,18 @@ test('offline, the bar holds at the narrowest windows with the artwork kept larg
 			await page.goto(`/albums/${server.ids.albums.Signal}`);
 			await main(page).getByRole('button', { name: 'Play', exact: true }).click();
 			await expect(player(page).getByRole('link', { name: 'Open album' })).toBeVisible();
-			// Playing, so loaded: a song still loading when the connection goes is passed over,
-			// and with the album unplayable offline the bar would have nothing to lay out.
+			// The whole song loaded: a load the connection cuts stops the player, and the bar then
+			// shows the account's playback, whose song offline it cannot name.
 			await expect(player(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+			await expect
+				.poll(() =>
+					page.evaluate(() => {
+						const audio = (window as unknown as { audio?: HTMLMediaElement }).audio;
+						const { buffered, duration } = audio ?? {};
+						return !!buffered?.length && buffered.end(buffered.length - 1) >= duration! - 0.1;
+					})
+				)
+				.toBe(true);
 			await page.context().setOffline(true);
 			await expect(player(page).getByRole('status')).toHaveText('Offline');
 			await settle(page);
