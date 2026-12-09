@@ -220,7 +220,7 @@ describe('PlayerBar.svelte', () => {
 		/** Draws the bar `barWidth` wide on a desktop window, with the artwork kept at `kept`. */
 		async function drawn(barWidth: number, kept = ART.max) {
 			await page.viewport(1280, 800);
-			document.body.style.cssText = `margin:0;width:${barWidth}px`;
+			Object.assign(document.body.style, { margin: '0', width: `${barWidth}px` });
 			shell.resizeArt(kept);
 			fake.controls.track = { ...brainStew, title: 'A title far longer than the room it is given' };
 			render(PlayerBar);
@@ -233,11 +233,19 @@ describe('PlayerBar.svelte', () => {
 		});
 
 		/**
-		 * The title's width the bar can give beside the thumb with the Seek at its minimum: all of
-		 * `META_ROOM` from an 800px bar, less in the narrower ones, which keep Shuffle and Repeat.
+		 * Says the title gives up only what the bar lacks: it keeps its floor, and is under its room
+		 * only where the Seek is down to its minimum (a few px over for the widths measured rounded
+		 * up). The widths depend on the fonts, the rule not.
 		 */
-		const titleBeside = (bar: number) =>
-			(({ 746: 65, 758: 77, 778: 97 }) as Record<number, number>)[bar] ?? META_ROOM - 1;
+		async function expectTitleGivesUpOnlyWhatBarLacks() {
+			await expect
+				.poll(() => ({ title: width('.meta'), seek: width('.wave') }))
+				.toSatisfy(
+					({ title, seek }: { title: number; seek: number }) =>
+						title >= META_MIN && (title >= META_ROOM - 1 || seek <= SEEK_MIN + 6),
+					'the title keeps its floor and is under its room only with the Seek at its minimum'
+				);
+		}
 
 		/** The widths the shell gives the bar: 22px under its window's. */
 		const windows = [768, 780, 800, 1000, 1100, 1280];
@@ -258,7 +266,7 @@ describe('PlayerBar.svelte', () => {
 			async (bar, kept) => {
 				await drawn(bar, kept);
 				expect(shell.artSize).toBe(kept);
-				await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(titleBeside(bar));
+				await expectTitleGivesUpOnlyWhatBarLacks();
 			}
 		);
 
@@ -267,7 +275,7 @@ describe('PlayerBar.svelte', () => {
 			async (bar, kept) => {
 				await drawn(bar, kept);
 				expect(shell.artRaised).toBe(false);
-				await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(titleBeside(bar));
+				await expectTitleGivesUpOnlyWhatBarLacks();
 			}
 		);
 
@@ -284,12 +292,19 @@ describe('PlayerBar.svelte', () => {
 			connectivity.lose();
 			await drawn(bar, kept);
 			await expect.element(page.getByRole('status')).toHaveTextContent('Offline');
-			// The title gives up only what the bar lacks, and never goes under its floor.
-			const lacks: Record<number, number> = { 746: 45, 758: 57, 778: 77, 978: 68 };
-			const title = () => Math.round(width('.meta'));
-			await expect.poll(title).toBeGreaterThanOrEqual(Math.max(META_MIN, lacks[bar]));
-			await expect.poll(title).toBeLessThanOrEqual(META_ROOM);
+			await expectTitleGivesUpOnlyWhatBarLacks();
+			expect(width('.meta')).toBeLessThanOrEqual(META_ROOM);
 		});
+
+		it.each([746, 978])(
+			'holds a %ipx bar offline with text wider than this machine draws, as another machine may',
+			async (bar) => {
+				document.body.style.letterSpacing = '0.1em';
+				connectivity.lose();
+				await drawn(bar, ART.max);
+				await expectTitleGivesUpOnlyWhatBarLacks();
+			}
+		);
 
 		it('gives the title what the narrowest offline bar has left, more than its floor', async () => {
 			connectivity.lose();
