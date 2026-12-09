@@ -69,3 +69,11 @@ for (const view of ['grid', 'list'] as const) {
 		expect(outlines.length).toBe(2);
 	});
 }
+
+it('gives a row a ⋯ and a tile none', async () => {
+	const { container, rerender } = render(CollectionView, { cards: [album], view: 'list' });
+	await expect.element(page.getByRole('button', { name: 'Actions for “Signal”' })).toBeVisible();
+	await rerender({ cards: [album], view: 'grid' });
+	expect(container.querySelectorAll('button.more')).toHaveLength(0);
+	expect(page.getByRole('button', { name: /Actions for/ }).elements()).toHaveLength(0);
+});

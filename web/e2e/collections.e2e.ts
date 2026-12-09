@@ -103,3 +103,28 @@ test('tags have a sort and a view, and no tag filters', async ({ page }) => {
 	await expect(page.getByRole('button', { name: /^Sort, by name/ })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Genre', exact: true })).toHaveCount(0);
 });
+
+test('a card’s Play plays it from its first song, and the rest of the tile opens it', async ({
+	page
+}) => {
+	await page.goto('/albums');
+	const tile = page.getByRole('main').locator('.grid li', { hasText: 'Signal' });
+	await tile.hover();
+	await tile.getByRole('button', { name: 'Play Signal' }).click();
+	await expect(page.getByRole('region', { name: 'Player' })).toContainText('Signal Part 1');
+	await expect(page).toHaveURL(/\/albums$/);
+	await expect(tile.getByRole('button', { name: /Actions for/ })).toHaveCount(0);
+
+	await tile.getByRole('link', { name: /Signal/ }).click();
+	await expect(page).toHaveURL(/\/albums\/\w+/);
+});
+
+test('a row has Play and ⋯, which a tile does not', async ({ page }) => {
+	await page.goto('/albums');
+	await page.getByRole('button', { name: 'List view' }).click();
+	const row = page.getByRole('main').locator('.list li', { hasText: 'Signal' });
+	await row.hover();
+	await expect(row.getByRole('button', { name: 'Play Signal' })).toBeVisible();
+	await expect(row.getByRole('button', { name: 'Actions for “Signal”' })).toBeVisible();
+	await page.getByRole('button', { name: 'Grid view' }).click();
+});

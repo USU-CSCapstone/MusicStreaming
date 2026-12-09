@@ -4,8 +4,8 @@
 	// §4). It is a shortcut, so it stays in its section too.
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { playCard } from '$lib/actions/registry';
 	import { cardTarget, trackTarget, type Target } from '$lib/actions/target';
-	import { cardFirst } from '$lib/adding.svelte';
 	import type { PlayContext, SearchResult, TrackSummary } from '$lib/api/types';
 	import { resultCard, type Card } from '$lib/cards';
 	import { albumTitle } from '$lib/format';
@@ -17,7 +17,6 @@
 	import type { PlayFrom } from '$lib/queue';
 	import type { Selected } from '$lib/recent';
 	import { tagTypeName } from '$lib/tags';
-	import { toast } from '$lib/toast.svelte';
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
@@ -100,13 +99,10 @@
 		if (!card || starting) return;
 		starting = true;
 		try {
-			const { tracks, context: played, from: by } = await cardFirst(fetch, libraryId, card);
-			if (!tracks.length) return;
-			player.play(tracks, 0, played, by);
+			const played = await playCard(card, { fetch, libraryId, path: page.url.pathname });
+			if (!played) return;
 			const { type, id } = card;
 			onact(type === 'album' || type === 'artist' ? { type, id } : undefined);
-		} catch {
-			toast(`Couldn't play ${card.title}.`);
 		} finally {
 			starting = false;
 		}
