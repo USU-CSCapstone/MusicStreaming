@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { formatDuration } from '$lib/format';
-	import { bars } from '$lib/waveform';
+	import { wavePath } from '$lib/waveform-path';
 
 	let {
 		points,
@@ -25,15 +25,12 @@
 
 	const uid = $props.id();
 	const clipId = `played-${uid}`;
-	const BAR = 2;
-	const GAP = 1;
 
 	let width = $state(0);
 	/** While dragging, the position under the pointer; committed on release. */
 	let dragging = $state<number | null>(null);
 
-	const count = $derived(Math.max(1, Math.floor((width + GAP) / (BAR + GAP))));
-	const heights = $derived(points ? bars(points, count) : null);
+	const path = $derived(wavePath(points, width, height));
 	const shown = $derived(dragging ?? position);
 	const progress = $derived(duration > 0 ? Math.min(1, Math.max(0, shown / duration)) : 0);
 	const disabled = $derived(duration <= 0 || !seekable);
@@ -98,26 +95,15 @@
 	onpointercancel={() => (dragging = null)}
 	onkeydown={key}
 >
-	{#if heights}
-		{@const w = count * (BAR + GAP) - GAP}
-		<svg viewBox="0 0 {w} 100" preserveAspectRatio="none" aria-hidden="true">
-			<defs>
-				<clipPath id={clipId}>
-					<rect x="0" y="0" width={progress * w} height="100" />
-				</clipPath>
-			</defs>
-			{#each [false, true] as played (played)}
-				<g class:played clip-path={played ? `url(#${clipId})` : undefined}>
-					{#each heights as h, i (i)}
-						{@const bh = Math.max(4, h * 100)}
-						<rect x={i * (BAR + GAP)} y={(100 - bh) / 2} width={BAR} height={bh} rx="1" />
-					{/each}
-				</g>
-			{/each}
-		</svg>
-	{:else}
-		<div class="plain"><div class="fill" style:width="{progress * 100}%"></div></div>
-	{/if}
+	<svg class:plain={!points?.length} viewBox="0 0 {width} {height}" aria-hidden="true">
+		<defs>
+			<clipPath id={clipId}>
+				<rect x="0" y="0" width={progress * width} {height} />
+			</clipPath>
+		</defs>
+		<path class="rest" d={path} />
+		<path class="played" d={path} clip-path="url(#{clipId})" />
+	</svg>
 </div>
 
 <style>
@@ -141,24 +127,11 @@
 		display: block;
 	}
 
-	g {
+	.rest {
 		fill: var(--wave-rest);
 	}
 
-	g.played {
+	.played {
 		fill: var(--accent);
-	}
-
-	.plain {
-		width: 100%;
-		height: 4px;
-		border-radius: 2px;
-		background: var(--wave-rest);
-		overflow: hidden;
-	}
-
-	.fill {
-		height: 100%;
-		background: var(--accent);
 	}
 </style>
