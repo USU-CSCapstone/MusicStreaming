@@ -350,10 +350,15 @@
 		accent-color: var(--accent);
 	}
 
-	/* Narrower bars: the left cell closes up, which leaves the title the room the ⋯ took. */
+	/* Narrower bars: the left cell closes up and the volume slider narrows, which leaves the title
+	   and the Seek the room the ⋯ took, with some to spare for text wider than this machine's. */
 	@container player-bar (width < 1000px) {
 		.now {
 			gap: var(--space-1);
+		}
+
+		input[type='range'] {
+			width: 60px;
 		}
 	}
 
