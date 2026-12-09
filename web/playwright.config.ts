@@ -44,6 +44,9 @@ export default defineConfig(
 				globalSetup: './e2e/global-setup.ts',
 				testMatch: '**/*.e2e.{ts,js}',
 				projects,
+				// A desktop window wide enough that a page with a panel open beside it still lays
+				// out as on a desktop. Phone-sized tests set their own.
+				use: { viewport: { width: 1440, height: 900 } },
 				// One server per worker, each a Rust process of its own.
 				workers: 3
 			}

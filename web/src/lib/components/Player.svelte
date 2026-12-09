@@ -226,8 +226,6 @@
 		align-items: center;
 		gap: var(--space-5);
 		padding: var(--space-3) var(--space-5);
-		background: var(--surface);
-		border-top: 1px solid var(--border);
 	}
 
 	.now {

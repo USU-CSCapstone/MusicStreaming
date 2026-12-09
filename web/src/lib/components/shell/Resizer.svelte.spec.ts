@@ -72,6 +72,16 @@ it('steps with the arrow keys, one commit each, within its range', async () => {
 	expect(onpreview).not.toHaveBeenCalled();
 });
 
+it('a start edge grows with ArrowLeft', async () => {
+	const { el, onresize } = mount('start');
+	el.element().focus();
+
+	await userEvent.keyboard('{ArrowLeft}');
+	await userEvent.keyboard('{ArrowRight}');
+
+	expect(onresize.mock.calls).toEqual([[316], [284]]);
+});
+
 it('does not step past its limit', async () => {
 	const { el, onresize } = mount('end', 400);
 	el.element().focus();
