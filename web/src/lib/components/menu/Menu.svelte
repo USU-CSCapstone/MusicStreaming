@@ -1,7 +1,8 @@
 <script lang="ts">
 	// A list of items that the arrow keys, Home, End and a typed letter move through; it holds
 	// focus within itself, so each item is out of the Tab order. Items are `MenuItem`s. What a
-	// selection does, including closing the menu, is the item's `onselect`.
+	// selection does, including closing the menu, is the item's `onselect`. A dialog an item opens
+	// may be rendered among the items, inside a popover holding the menu.
 	import { tick, type Snippet } from 'svelte';
 
 	let { label, children }: { label: string; children: Snippet } = $props();
@@ -42,6 +43,9 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
+		// A dialog an item opened handles its own keys, typing included.
+		const dialog = (e.target as Element).closest('dialog');
+		if (dialog && menu?.contains(dialog)) return;
 		const all = items();
 		const at = all.indexOf(document.activeElement as HTMLElement);
 		const go = (i: number) => all[(i + all.length) % all.length]?.focus();

@@ -21,6 +21,8 @@
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
+	import { actionMenu } from '$lib/actions/menu.svelte';
+	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
 	import { shownInView } from '$lib/downloads/shown.svelte';
@@ -36,12 +38,12 @@
 	import ArtistLinks from './ArtistLinks.svelte';
 	import DownloadState from './DownloadState.svelte';
 	import Artwork from './Artwork.svelte';
-	import AddToPlaylistMenu from './AddToPlaylistMenu.svelte';
 	import Icon from './Icon.svelte';
 	import LikeButton from './LikeButton.svelte';
 	import SortMenu from './SortMenu.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import FilterPicker from './FilterPicker.svelte';
+	import MoreButton from './menu/MoreButton.svelte';
 
 	let {
 		tracks,
@@ -508,23 +510,20 @@
 		onplay?.(tracks[i]);
 	}
 
-	/** Songs on their way to the queue or a playlist, and the row's ⋯ or the selection bar that opened it. */
-	let adding = $state<{
-		tracks: TrackSummary[];
-		anchor: HTMLElement;
-		from: number | 'bar';
-	} | null>(null);
+	/** The selected songs, in the list's order. */
+	const selectedTracks = $derived([...selected].sort((a, b) => a - b).map((k) => tracks[k]));
 
-	/** The row's ⋯ adds the row, or the selection if the row is in it, as a second click closes. */
-	function more(e: MouseEvent, i: number) {
-		if (adding?.from === i) return closeAdding();
-		const indexes = selected.has(i) ? [...selected].sort((a, b) => a - b) : [i];
-		adding = {
-			tracks: indexes.map((k) => tracks[k]),
-			anchor: e.currentTarget as HTMLElement,
-			from: i
-		};
+	/** Row `i`'s song, or the selection if the row is in it, as a drag or a ⋯ takes it. */
+	const rowTracks = (i: number) => (selected.has(i) ? selectedTracks : [tracks[i]]);
+
+	/** What row `i`'s ⋯ acts on: its song, which plays from here in the list, or the selection it is in. */
+	function rowTarget(i: number): Target {
+		const chosen = rowTracks(i);
+		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen };
+		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined);
 	}
+
+	let barButton = $state<HTMLButtonElement>();
 
 	/**
 	 * A mouse drags the row, or the selection if the row is in it, toward the queue panel. Not
@@ -532,25 +531,7 @@
 	 */
 	function dragRow(e: DragEvent, i: number) {
 		if (onmove) return;
-		const indexes = selected.has(i) ? [...selected].sort((a, b) => a - b) : [i];
-		lift(e, songs(indexes.map((k) => tracks[k])), page.data.library?.id ?? '');
-	}
-
-	function addSelected(e: MouseEvent) {
-		if (adding?.from === 'bar') return closeAdding();
-		const indexes = [...selected].sort((a, b) => a - b);
-		adding = {
-			tracks: indexes.map((k) => tracks[k]),
-			anchor: e.currentTarget as HTMLElement,
-			from: 'bar'
-		};
-	}
-
-	/** Focus goes back to what opened the menu. */
-	function closeAdding() {
-		const anchor = adding?.anchor;
-		adding = null;
-		if (anchor?.isConnected) anchor.focus();
+		lift(e, songs(rowTracks(i)), page.data.library?.id ?? '');
 	}
 
 	/**
@@ -765,18 +746,8 @@
 						<LikeButton library={libraryId} {track} />
 					</span>
 					<span class="duration muted tabular">{formatDuration(track.durationUs)}</span>
-					<button
-						type="button"
-						class="more"
-						class:open={adding?.from === i}
-						aria-expanded={adding?.from === i}
-						aria-label="Actions for {track.title}"
-						title="More actions"
-						aria-haspopup="menu"
-						onclick={(e) => more(e, i)}
-					>
-						<Icon name="more" size={18} />
-					</button>
+					<!-- Named for its song even where it acts on the selection the row is in. -->
+					<MoreButton target={rowTarget(i)} label="Actions for {track.title}" />
 					{#if detail}<div class="detail">{@render detail(i)}</div>{/if}
 				</li>
 			{/each}
@@ -796,15 +767,6 @@
 	{/if}
 {/if}
 
-{#if adding}
-	<AddToPlaylistMenu
-		what={songs(adding.tracks)}
-		song={adding.tracks.length === 1 ? adding.tracks[0] : undefined}
-		anchor={adding.anchor}
-		onclose={closeAdding}
-	/>
-{/if}
-
 {#if editable}
 	<span id={hintId} hidden>Selected</span>
 	<span class="visually-hidden" aria-live="polite">
@@ -821,12 +783,13 @@
 					> selected</span
 				>
 				<button
+					bind:this={barButton}
 					type="button"
 					class="bar-action"
 					aria-haspopup="menu"
-					aria-expanded={adding?.from === 'bar'}
+					aria-expanded={!!barButton && actionMenu.isOpenAt(barButton)}
 					aria-label="Add to queue or playlist"
-					onclick={addSelected}
+					onclick={() => actionMenu.toggle({ kind: 'tracks', tracks: selectedTracks }, barButton!)}
 				>
 					<Icon name="plus" size={16} />
 					<span>Add <span class="unit">to…</span></span>
@@ -1016,7 +979,7 @@
 		}
 	}
 
-	.more {
+	.track :global(.more) {
 		grid-area: more;
 	}
 
@@ -1081,33 +1044,15 @@
 		}
 	}
 
-	.more {
-		display: grid;
-		place-items: center;
-		width: 32px;
-		height: 32px;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--text-muted);
-		cursor: pointer;
-	}
-
-	.more:hover,
-	.more.open {
-		background: var(--surface-hover);
-		color: var(--text);
-	}
-
 	/* With a mouse, ⋯ shows on the row being pointed at, focused, or selected; on touch, always. */
 	@media (hover: hover) {
-		.more:not(.open) {
+		.track :global(.more:not(.open)) {
 			opacity: 0;
 		}
 
-		.track:hover .more,
-		.track:focus-within .more,
-		.track.selected .more {
+		.track:hover :global(.more),
+		.track:focus-within :global(.more),
+		.track.selected :global(.more) {
 			opacity: 1;
 		}
 	}
