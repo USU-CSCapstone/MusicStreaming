@@ -217,6 +217,12 @@ describe('TrackList.svelte sort menu', () => {
 		expect(top).toBeLessThan(40);
 	});
 
+	it('is left to the toolbar over a list that has one', async () => {
+		render(TrackList, { tracks, onsort: () => {}, toolbar: true });
+		await expect.element(page.getByText('Signal Part 1')).toBeVisible();
+		await expect.element(sortButton('Sort')).not.toBeInTheDocument();
+	});
+
 	it('is not offered on a list that does not sort', async () => {
 		render(TrackList, { tracks });
 		await expect.element(page.getByText('Signal Part 1')).toBeVisible();
