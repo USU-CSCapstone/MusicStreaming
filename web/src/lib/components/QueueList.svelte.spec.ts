@@ -1,5 +1,5 @@
-import { cdp, page, userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { SentEdit, TrackSummary } from '$lib/api/types';
 import type { DownloadStatus } from '$lib/catalog/protocol';
@@ -7,6 +7,25 @@ import { connectivity } from '$lib/connectivity.svelte';
 import type { QueueRow } from '$lib/queue/protocol';
 import { realtime } from '$lib/realtime.svelte';
 import '../../app.css';
+
+/** Whether the list is told the primary pointer is a finger. */
+const pointer = vi.hoisted(() => ({ touch: false }));
+vi.mock('$lib/viewport.svelte', async (original) => {
+	const { viewport } = await original<typeof import('$lib/viewport.svelte')>();
+	return {
+		viewport: {
+			get size() {
+				return viewport.size;
+			},
+			get phone() {
+				return viewport.phone;
+			},
+			get touch() {
+				return pointer.touch;
+			}
+		}
+	};
+});
 
 const fake = vi.hoisted(() => ({
 	queue: {
@@ -121,17 +140,18 @@ const row = (item: string) =>
 	page.elementLocator(document.querySelector(`[data-item="${item}"]`) as Element);
 
 /**
- * Makes the primary pointer a finger (`pointer: coarse`, `hover: none`), or with `touch` false a
- * mouse, as the test browser has. The media's `pointer` cannot be emulated on its own; touch
- * emulation sets it, without a change event, so a list reads it when mounted after this.
+ * Makes the primary pointer a finger, or with `touch` false a mouse, as the list reads it
+ * (`viewport.touch`). Not by CDP touch emulation: once set, even to off, it leaves the page with
+ * no hover and no fine pointer for every file the worker runs after this one.
  */
-const emulateTouch = (touch: boolean) =>
-	cdp().send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 1 });
+const emulateTouch = (touch: boolean) => {
+	pointer.touch = touch;
+};
 
 beforeEach(async () => {
 	// A desktop window with a mouse; touch rows are tested apart.
 	await page.viewport(1280, 800);
-	await emulateTouch(false);
+	emulateTouch(false);
 	vi.restoreAllMocks();
 	forgetShown();
 	fake.tracks = new Map([0, 1, 2, 3].map((n) => [`t${n}`, summary(`t${n}`, `Song ${n}`)]));
@@ -139,6 +159,11 @@ beforeEach(async () => {
 	fake.queue.refusal = null;
 	fake.failing = false;
 	realtime.connected = false;
+});
+
+afterAll(() => {
+	// The files run after this one in the same browser page see the pointer it found.
+	expect(matchMedia('(hover: hover) and (pointer: fine)').matches).toBe(true);
 });
 
 /** Renders the list of `tab`. */
@@ -1164,7 +1189,7 @@ describe.each([
 ])('QueueList $device', ({ width, touch }) => {
 	beforeEach(async () => {
 		await page.viewport(width, 800);
-		await emulateTouch(touch);
+		emulateTouch(touch);
 	});
 	afterEach(() => emulateTouch(false));
 
