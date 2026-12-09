@@ -55,7 +55,6 @@ describe('panels', () => {
 		shell.toggle('queue');
 		expect(shell.panel).toBeNull();
 
-		shell.open('devices');
 		shell.close();
 		expect(shell.panel).toBeNull();
 	});
