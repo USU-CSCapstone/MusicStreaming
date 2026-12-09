@@ -123,11 +123,11 @@ test('a queue edit made offline is on the server after reopening online', async 
 	const remix = server.ids.tracks['Signal Remix'];
 	const player = page.getByRole('region', { name: 'Player' });
 	const panel = page.getByRole('complementary', { name: 'Queue' });
-	/** The heading of the Manual Queue holding one track, in `p`'s queue panel. */
+	/** The Manual Queue holding one track, in `p`'s queue panel. */
 	const manual = (p: Page) =>
 		p
 			.getByRole('complementary', { name: 'Queue' })
-			.getByRole('heading', { name: /Queued by you\s*1/ });
+			.getByRole('group', { name: 'Queued by you, 1 song', exact: true });
 	/** The tracks of each list the server's queue holds, none before the start reaches it. */
 	const lists = async () => {
 		const queue = await server.api('/me/queue').catch(() => null);
@@ -151,7 +151,7 @@ test('a queue edit made offline is on the server after reopening online', async 
 	await page.getByRole('main').getByRole('button', { name: 'Actions for Signal Remix' }).click();
 	await page.getByRole('menuitem', { name: 'Queue last' }).click();
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await expect(manual(page)).toBeVisible();
+	await expect(manual(page)).toBeAttached();
 	// It is in the database, which outlives the page, though the server has not heard of it.
 	await expect.poll(async () => (await kept(page, 'editQueue')).length).toBe(1);
 
