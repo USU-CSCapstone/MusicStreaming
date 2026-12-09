@@ -17,6 +17,7 @@
 	import { tagTypeName } from '$lib/tags';
 	import { albumTitle, formatDate, formatDuration, plural, releaseYear } from '$lib/format';
 	import { canDrag, drop, lift } from '$lib/dragging';
+	import { scrollParent } from '$lib/scroll-parent';
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
@@ -423,14 +424,6 @@
 			aim();
 		}
 		frame = requestAnimationFrame(autoScroll);
-	}
-
-	/** The nearest ancestor that scrolls, or null for the page itself. */
-	function scrollParent(el: Element | undefined): Element | null {
-		for (let p = el?.parentElement; p; p = p.parentElement) {
-			if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
-		}
-		return null;
 	}
 
 	/** Ctrl/Cmd+A selects every row and Escape lets go, unless focus is somewhere they mean more. */

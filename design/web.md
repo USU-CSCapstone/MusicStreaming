@@ -136,7 +136,11 @@ their own sections and do not change.
   reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
   now-playing section and no text headings: one short line, with the Queue last icon in the
   padding to its left, sits between the Manual Queue and the context's items, where Queue last inserts. On desktop a
-  selected row is removed with Delete or Backspace.
+  selected row is removed with Delete or Backspace. On a phone the queue and the lyrics are not
+  panels but tabs of the phone's player (below): anything that opens one there, such as "Add to Up
+  Next…", opens the phone's player scrolled to that tab. Each panel's content is a body component
+  (`QueueBody`, `LyricsBody`) that the panel and the phone's player both draw, under the same tab
+  list (`QueueTabs`).
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
   track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
@@ -147,8 +151,8 @@ their own sections and do not change.
   there is less. Every control stays at every desktop width. As the bar narrows the artwork and
   then the title give way (below), the times leave below 900px of bar (container queries on the
   bar, not the window), and below 800px the right cell drops its dividers and the volume slider
-  narrows from 84px to `VOLUME_MIN` (56px); a phone's bar leaves Shuffle and Repeat to the queue
-  panel. The artist's name goes to the artist and the artwork to the album.
+  narrows from 84px to `VOLUME_MIN` (56px). The artist's name goes to the artist and the artwork to
+  the album.
   The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
   left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
   `corner`: the larger of rightward and upward drag, Up and Right grow, 96 to 340px, independent
@@ -174,11 +178,33 @@ their own sections and do not change.
   the page, where the artwork is wider than the sidebar, ends its content above it; both follow
   the drawn size, so a drag moves only the artwork and the page lays out once, when it is over.
   Where there is no hover the Shrink and Enlarge button and the corner handle's mark are always
-  shown. A phone shows the thumb only. On a phone,
-  `MiniPlayer` docks above the tab bar and opens `NowPlaying`, which is shallow routing
-  (`pushState`), so Back closes it and so does a tab. It has nothing above the artwork, a ⋯
-  under Play/Pause, and Up Next, History, Kept and Lyrics as tabs below the fold. All three share
-  `Transport`, `Modes`, `PlayerStatus` and `Waveform`.
+  shown.
+  A phone has no bar. `MiniPlayer` docks above the tab bar: the artwork and the title with
+  `PlayerStatus` under it, the connectivity status in words, Play or Pause and Next, and a 2px line
+  of how far the song has played. It hides while nothing plays and there is nothing to say (offline,
+  or why a command failed). A tap anywhere on it but its buttons opens `NowPlaying` ("Expand" to a
+  screen reader), the phone's player: a region "Now playing" (not a modal dialog, so a popover can
+  still open over it) that covers the page and the mini-player and leaves the tab bar in place.
+  Its first screen has nothing above the artwork (the link to the album), then the title, the
+  artists (links) and Like with `PlayerStatus` and the connectivity status, the waveform with the
+  times, Shuffle, Previous, Play, Next and Repeat with Play in the middle, and a row with Devices
+  and the column under Play left for the playing song's ⋯. The artwork takes what the controls
+  leave, so the first screen holds them at every phone size; on a screen wider than tall it
+  stands to the left of them. Below, reached by scrolling, the tab list "Queue" (Up Next, History,
+  Kept, Lyrics) and the open tab's content fill a second screen with a scroller of their own, so
+  the queue's virtualised list keeps a bounded parent; the open tab's content is the landmark
+  "Queue" or "Lyrics". Scrolling snaps between the two screens and goes no further at either end;
+  the page under it keeps its place, and it and the mini-player are inert while covered. It is
+  shallow routing: opening pushes a history entry (`page.state.nowPlaying`, held by
+  `now-playing.svelte.ts` with the chosen tab), so Back closes it without leaving the page; any
+  other navigation from it (a tab of the tab bar, the album or an artist) goes back first and then
+  on, so the entry never lingers, and a window that grows past a phone's closes it the same way.
+  Focus moves into it on opening and back to what had it on closing. There is no close button and
+  no drag to dismiss it. Synced lyrics keep their line in the middle of their own scroller only,
+  so the player does not move while its first screen is shown. `Transport` and `Modes` also export
+  each button as a snippet taking its size, which is how the mini-player has only Play and Next and
+  the phone's player sets Shuffle and Repeat either side of the transport. All three share
+  `PlayerStatus`, `OfflineBadge` and `Waveform`.
 - **One action list, several presenters.** `actionsFor(target, ctx)` returns the items for a
   `Target`: a track, a selection, a card (album, artist, playlist or tag) or a whole view. `ActionMenu`,
   one host in the shell, presents them in a `Popover` on desktop and a bottom sheet with the
@@ -234,7 +260,8 @@ their own sections and do not change.
   search, `?` for the list, Escape, and the list keys.
 - **Phones** (up to 767px). The tab bar is Home, Search, Library and the avatar, which opens `/me`
   (the user's playlists, New playlist, and a gear to `/settings`); `/library` lists destinations
-  only. There is no top bar. The mini-player sits above the tab bar, and panels and menus are
+  only. There is no top bar. The mini-player sits above the tab bar and opens the phone's player
+  over the page; the queue and the lyrics are its tabs, and the other panels and menus are
   full-width sheets. Nothing is only for touch or only for a mouse.
 - **Left out.** Windowing of long lists (they page in as before), preferences that follow the
   account (the API has none), play-history shelves and recommendations, View Transitions, a song
@@ -627,10 +654,10 @@ the tab's name carries from one to the other.
 - **The header** is the tab list, drawn as one segmented control on the content material, with each
   tab's count in compact form ("500K"), so the tabs fit the narrowest panel however long the queue,
   and a count a locale does not shorten ("500.003") ends in an ellipsis before its label is cut;
-  the exact count is in the tab's name ("Up Next 500,003"). On a phone **Shuffle and Repeat** (Off,
-  All, One, the player's `Modes`) sit beside it, since the phone's player bar has no room for them;
-  on a larger window the player bar has them. They go through the player (`setShuffle`,
-  `setRepeat`), so a shuffle sends a random 32-bit seed.
+  the exact count is in the tab's name ("Up Next 500,003"). **Shuffle and Repeat** (Off, All, One,
+  the player's `Modes`) are the player bar's, and on a phone the phone's player's; they go through
+  the player (`setShuffle`, `setRepeat`), so a shuffle sends a random 32-bit seed. On a phone the
+  queue's tabs are the phone's player's, with Lyrics as a fourth.
 - **Up Next** is the Manual Queue's items, then one line carrying the Queue last icon, then the
   context's items; with nothing queued by hand the line leads the list. With nothing up next at
   all, the list gives way to "Nothing else in the queue." and no line; a drag from a view over it,
@@ -672,8 +699,8 @@ the tab's name carries from one to the other.
   While the pointer is outside, the ghost reads "Remove from queue" on the danger colour, the drop
   line is hidden and the list does not edge-scroll; back inside it is a move again. Escape, a
   cancelled pointer or the window losing focus ends the drag with nothing moved or removed. On a
-  phone nothing counts as outside, since the panel leaves only the player and the tab bar, which a
-  finger reaching for the list's end would cross. On a phone, or wherever the
+  phone nothing counts as outside, since the queue fills the phone's player above the tab bar, which
+  a finger reaching for the list's end would cross. On a phone, or wherever the
   primary pointer is a finger (a tablet), a grab handle drags, taking no scroll from a finger, and
   pressing it without moving selects or unselects; the row's ✕ removes it, or the selection it is
   in. From the keyboard, Space on a title selects, Alt+↑/↓ moves the selection (or the row) a place,
