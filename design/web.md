@@ -78,9 +78,13 @@ their own sections and do not change.
 
 - **Tokens, not a library.** `app.css` holds the materials (`--material-base`, `-chrome`,
   `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-edge`), the text, muted and line
-  colours, the accents, radii, a z-index scale and the focus ring, in OKLCH, for `[data-theme]`
-  dark and light. Dark and light follow the system until chosen; there are four accents. The
-  preferences (theme, accent, the ambient colour, reduced transparency) are per browser, in
+  colours, the accents, radii, a z-index scale and the focus ring, in OKLCH. Each token is
+  written once with `light-dark()`, so dark and light follow the system (`color-scheme`) until
+  `data-theme` chooses one; `data-accent` picks one of four accents. The ambient layer's most
+  saturated tint is `--ambient-tint` (hue `--ambient-hue`, chroma `--ambient-chroma`), declared on `:root` and on
+  `[data-ambient]`, so the element carrying `data-ambient` sets the hue and resolves the tint from
+  it; the contrast tests sweep it. The preferences (theme, accent, the ambient colour, reduced
+  transparency) are per browser, in
   `prefs.svelte.ts` through `stored()`, and `applyAppearance` writes them onto the document root.
   `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors` and
   `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap

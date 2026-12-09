@@ -373,7 +373,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1);
-		color: #c2410c;
+		color: var(--warn);
 		font-size: 13px;
 	}
 
@@ -394,7 +394,7 @@
 
 	.error {
 		margin: 0;
-		color: #dc2626;
+		color: var(--danger);
 	}
 
 	footer {
@@ -432,15 +432,5 @@
 	button:disabled {
 		opacity: 0.5;
 		cursor: default;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.warn {
-			color: #fb923c;
-		}
-
-		.error {
-			color: #f87171;
-		}
 	}
 </style>
