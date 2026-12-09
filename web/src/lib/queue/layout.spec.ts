@@ -8,37 +8,32 @@ const itemAt = (manual: number) => (v: number) => {
 };
 
 describe('Up Next rows', () => {
-	it('puts the Manual Queue under its heading, then the context under its own', () => {
+	it('puts the Manual Queue first, then the line, then the context', () => {
 		// Two Manual items, then three of the context.
-		expect(upNextRows(2, 5)).toBe(7);
-		expect([0, 1, 2, 3, 4, 5, 6].map((v) => upNextRow(v, 2))).toEqual([
-			{ kind: 'heading', section: 'manual' },
+		expect(upNextRows(5)).toBe(6);
+		expect([0, 1, 2, 3, 4, 5].map((v) => upNextRow(v, 2))).toEqual([
 			{ kind: 'item', at: 0 },
 			{ kind: 'item', at: 1 },
-			{ kind: 'heading', section: 'context' },
+			{ kind: 'line' },
 			{ kind: 'item', at: 2 },
 			{ kind: 'item', at: 3 },
 			{ kind: 'item', at: 4 }
 		]);
 	});
 
-	it('shows a hint where the Manual Queue would be when it is empty', () => {
-		expect(upNextRows(0, 1)).toBe(4);
-		expect([1, 2, 3].map((v) => upNextRow(v, 0))).toEqual([
-			{ kind: 'hint' },
-			{ kind: 'heading', section: 'context' },
-			{ kind: 'item', at: 0 }
-		]);
+	it('leads with the line when the Manual Queue is empty', () => {
+		expect(upNextRows(1)).toBe(2);
+		expect([0, 1].map((v) => upNextRow(v, 0))).toEqual([{ kind: 'line' }, { kind: 'item', at: 0 }]);
 	});
 
 	it('windows the items to read to the rows in view, however long the queue is', () => {
-		// Row 250,000 is the context's item 249,995 of 500,000, after three Manual items.
+		// Row 250,000 is the context's item 249,996 of 500,000, after three Manual items and the line.
 		expect(upNextPieces(250_000, 250_020, 3, 500_003)).toEqual([
-			{ offset: 3 + 249_995, limit: 20, row: 250_000 }
+			{ offset: 3 + 249_996, limit: 20, row: 250_000 }
 		]);
 		expect(upNextPieces(0, 12, 3, 500_003)).toEqual([
-			{ offset: 0, limit: 3, row: 1 },
-			{ offset: 3, limit: 7, row: 5 }
+			{ offset: 0, limit: 3, row: 0 },
+			{ offset: 3, limit: 8, row: 4 }
 		]);
 		expect(upNextPieces(0, 3, 0, 0)).toEqual([]);
 	});
@@ -46,10 +41,11 @@ describe('Up Next rows', () => {
 	it('reads the same items as the rows it draws', () => {
 		for (const [manual, upNext] of [
 			[0, 4],
+			[1, 1],
 			[2, 5],
 			[3, 3]
 		]) {
-			const rows = upNextRows(manual, upNext);
+			const rows = upNextRows(upNext);
 			const read = upNextPieces(0, rows, manual, upNext).flatMap((p) =>
 				Array.from({ length: p.limit }, (_, k) => [p.row + k, p.offset + k])
 			);
@@ -58,6 +54,7 @@ describe('Up Next rows', () => {
 				row: upNextRow(v, manual)
 			})).flatMap(({ v, row }) => (row.kind === 'item' ? [[v, row.at]] : []));
 			expect(read).toEqual(drawn);
+			expect(drawn.map(([, at]) => at)).toEqual(Array.from({ length: upNext }, (_, k) => k));
 		}
 	});
 });
@@ -68,28 +65,28 @@ describe('where a drop lands', () => {
 		anchorAt(gap, manual, upNext, itemAt(manual), new Set(moving));
 
 	it('names the item it lands before, within either part', () => {
-		expect(at(2)).toEqual({ type: 'before', item: 'item1' });
-		expect(at(5)).toEqual({ type: 'before', item: 'item3' });
+		expect(at(1)).toEqual({ type: 'before', item: 'item1' });
+		expect(at(4)).toEqual({ type: 'before', item: 'item3' });
 	});
 
 	it('is the Manual Queue at its edges, and the context at its end', () => {
 		expect(at(0)).toEqual({ type: 'manualStart' });
-		expect(at(1)).toEqual({ type: 'manualStart' });
-		expect(at(3)).toEqual({ type: 'manualEnd' });
-		expect(at(8)).toEqual({ type: 'contextEnd' });
+		expect(at(2)).toEqual({ type: 'manualEnd' });
+		expect(at(6)).toEqual({ type: 'contextEnd' });
 	});
 
-	it('puts the gap under the context heading before its first item, and above it at the Manual end', () => {
-		expect(at(4)).toEqual({ type: 'before', item: 'item2' });
+	it('puts the gap under the line before the context’s first item, and above it at the Manual end', () => {
+		expect(at(3)).toEqual({ type: 'before', item: 'item2' });
 	});
 
-	it('is the Manual Queue when it is empty and the drop is above the context heading', () => {
-		expect(at(2, 0, 3)).toEqual({ type: 'manualEnd' });
-		expect(at(3, 0, 3)).toEqual({ type: 'before', item: 'item0' });
+	it('is the Manual Queue’s end when it is empty and the drop is above the line', () => {
+		expect(at(0, 0, 3)).toEqual({ type: 'manualEnd' });
+		expect(at(1, 0, 3)).toEqual({ type: 'before', item: 'item0' });
 	});
 
 	it('skips past items that are being moved, which the queue would refuse as an anchor', () => {
-		expect(at(5, 2, 5, ['item3'])).toEqual({ type: 'before', item: 'item4' });
-		expect(at(6, 2, 5, ['item3', 'item4'])).toEqual({ type: 'contextEnd' });
+		expect(at(4, 2, 5, ['item3'])).toEqual({ type: 'before', item: 'item4' });
+		expect(at(5, 2, 5, ['item3', 'item4'])).toEqual({ type: 'contextEnd' });
+		expect(at(1, 2, 5, ['item1'])).toEqual({ type: 'manualEnd' });
 	});
 });

@@ -68,7 +68,9 @@ test('queues started and adjusted with the server stopped are kept on it, with t
 	await page.locator('main').getByRole('button', { name: 'Actions for Kindling' }).click();
 	await page.getByRole('menuitem', { name: 'Queue last' }).click();
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*1/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 	await panel.getByRole('button', { name: 'Close queue' }).click();
 
 	// The third, left as it started.
@@ -201,13 +203,17 @@ test('kept queues restore and are deleted with the server stopped, and the serve
 		'aria-selected',
 		'true'
 	);
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*1/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
 	// A change made to it now reaches it once the server is back.
 	await panel.getByRole('button', { name: 'Close queue' }).click();
 	await queueLast('Signal Part 2');
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*2/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
+	).toBeAttached();
 	await panel.getByRole('tab', { name: 'Kept' }).click();
 	await expect(panel.getByText(/kept here for 30 days/)).toBeVisible();
 	await expect(panel.getByRole('alert')).toHaveCount(0);
@@ -218,6 +224,8 @@ test('kept queues restore and are deleted with the server stopped, and the serve
 	await expect.poll(kept, { timeout: 10_000 }).toEqual([]);
 	await expect.poll(async () => (await active()).state.manual.length).toBe(2);
 	await panel.getByRole('tab', { name: /Up Next/ }).click();
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*2/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
+	).toBeAttached();
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 });
