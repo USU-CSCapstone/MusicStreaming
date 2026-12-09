@@ -43,8 +43,12 @@ async function hold(page: Page, url: string | RegExp, match: (r: Request) => boo
 
 /** Whether `r` is a queue start, the only POST to the queue's own URL. */
 const isStart = (r: Request) => r.method() === 'POST';
-/** The player bar. */
+/** The player bar, or a phone's mini-player. */
 const player = (page: Page) => page.getByRole('region', { name: 'Player' });
+/** The phone's player, which holds the queue below its first screen. */
+const nowPlaying = (page: Page) => page.getByRole('region', { name: 'Now playing' });
+/** Whether the page is a phone's width, where the queue is a tab of the phone's player. */
+const onPhone = (page: Page) => page.viewportSize()!.width <= 767;
 /** The queue panel. */
 const panelOf = (page: Page) => page.getByRole('complementary', { name: 'Queue' });
 /** The page's main content. */
@@ -54,12 +58,22 @@ const playButton = (page: Page) => main(page).getByRole('button', { name: 'Play'
 /** The titles of the tracks listed in the page's main content. */
 const shownTitles = (page: Page) => main(page).locator('.track .title');
 
-/** Starts the album on its first track, with the queue panel open. */
+/**
+ * Starts the album on its first track, with the queue panel open: on a phone, the phone's player
+ * at its Up Next tab, since the mini-player has only Play and Next.
+ */
 async function openUpNext(page: Page, server: Server) {
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
 	await playButton(page).click();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
-	await player(page).getByRole('button', { name: 'Queue' }).click();
+	if (onPhone(page)) {
+		await player(page).getByRole('button', { name: 'Expand' }).click();
+		await nowPlaying(page)
+			.getByRole('tab', { name: /Up Next/ })
+			.click();
+	} else {
+		await player(page).getByRole('button', { name: 'Queue' }).click();
+	}
 	const panel = panelOf(page);
 	await expect(panel).toBeVisible();
 	// Where its rows come to rest, for the tests that drag them.
@@ -268,33 +282,40 @@ test('dragging a song out removes it', async ({ page, server }) => {
 	await expect(page.locator('.ghost')).toHaveCount(0);
 });
 
-test('reaches Shuffle and Repeat from the panel at phone width', async ({ page, server }) => {
+test('reaches Shuffle and Repeat from the phone’s player', async ({ page, server }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	const sent = observe(page);
-	const { panel } = await openUpNext(page, server);
-	// The player bar has no room for them.
+	await openUpNext(page, server);
+	const modes = nowPlaying(page);
+	// The mini-player has no room for them.
 	await expect(player(page).getByRole('button', { name: 'Shuffle' })).toBeHidden();
-	await panel.getByRole('button', { name: 'Shuffle' }).click();
-	await expect(panel.getByRole('button', { name: 'Shuffle' })).toHaveAttribute(
+	await modes.getByRole('button', { name: 'Shuffle' }).click();
+	await expect(modes.getByRole('button', { name: 'Shuffle' })).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
-	await panel.getByRole('button', { name: 'Repeat off' }).click();
-	await expect(panel.getByRole('button', { name: 'Repeat all' })).toBeVisible();
+	await modes.getByRole('button', { name: 'Repeat off' }).click();
+	await expect(modes.getByRole('button', { name: 'Repeat all' })).toBeVisible();
 	await expect
 		.poll(() => sent.edits.map((e) => e.type))
 		.toEqual(expect.arrayContaining(['shuffle', 'repeat']));
 	expect(sent.edits.at(-1)).toMatchObject({ type: 'repeat', mode: 'all' });
 });
 
-/** Plays the album, skips `nexts` tracks, then opens the queue panel and its History tab. */
+/**
+ * Plays the album, skips `nexts` tracks, then opens the queue panel and its History tab. Gives the
+ * player and the queue's tabs: on a phone both are the phone's player.
+ */
 async function openHistory(page: Page, server: Server, nexts: number) {
 	const { panel, list } = await openUpNext(page, server);
-	for (let i = 0; i < nexts; i++) await player(page).getByRole('button', { name: 'Next' }).click();
-	await panel.getByRole('tab', { name: /History/ }).click();
+	const shown = onPhone(page) ? nowPlaying(page) : player(page);
+	const tabs = onPhone(page) ? nowPlaying(page) : panel;
+	for (let i = 0; i < nexts; i++) await shown.getByRole('button', { name: 'Next' }).click();
+	await tabs.getByRole('tab', { name: /History/ }).click();
 	return {
 		panel,
-		player: player(page),
+		player: shown,
+		tabs,
 		list,
 		history: panel.getByRole('list', { name: 'History' })
 	};
@@ -325,7 +346,7 @@ test('rewinds from History', async ({ page, server }) => {
 test('re-queues a played track on a phone', async ({ page, server }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	const sent = observe(page);
-	const { panel, player, history } = await openHistory(page, server, 1);
+	const { panel, player, tabs, history } = await openHistory(page, server, 1);
 	await expect(player.getByText('Signal Part 2')).toBeVisible();
 	await expect(history.getByRole('button', { name: 'Signal Part 1', exact: true })).toBeVisible();
 
@@ -336,7 +357,7 @@ test('re-queues a played track on a phone', async ({ page, server }) => {
 	await expect(panel.getByText('Nothing has played yet.')).toBeVisible();
 
 	// It is at the front of Up Next, in the Manual Queue, and the song playing is undisturbed.
-	await panel.getByRole('tab', { name: /Up Next/ }).click();
+	await tabs.getByRole('tab', { name: /Up Next/ }).click();
 	const upNext = panel.getByRole('list', { name: 'Up Next' });
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
@@ -488,6 +509,34 @@ test('adds to a chosen point of Up Next from the keyboard', async ({ page, serve
 	await expect.poll(manual).toEqual(['Signal Part 2', 'Signal Part 1', 'Signal Remix']);
 	// Focus stays on the row it was added before.
 	await expect(panel.getByRole('button', { name: 'Signal Remix', exact: true })).toBeFocused();
+});
+
+test('Add to Up Next… on a phone opens the phone’s player at Up Next', async ({ page, server }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const sent = observe(page);
+	const { manual } = await playAlbum(page, server);
+	await main(page).getByRole('button', { name: 'Actions for Signal Part 1' }).click();
+	await page.getByRole('menuitem', { name: 'Add to Up Next…' }).click();
+
+	const shown = nowPlaying(page);
+	await expect(shown).toBeVisible();
+	await expect(shown.getByRole('tab', { name: /Up Next/ })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	const choose = panelOf(page).getByRole('group', { name: 'Choose where to add' });
+	await expect(choose).toBeInViewport();
+	await choose.getByRole('button', { name: 'Add to the end' }).click();
+	await expect(choose).toBeHidden();
+	await expect
+		.poll(() => sent.edits.at(-1))
+		.toMatchObject({ type: 'add', source: { tracks: ids(server, 'Signal Part 1') } });
+	await expect.poll(manual).toEqual(['Signal Part 2', 'Signal Remix', 'Signal Part 1']);
+
+	// Back closes it, and the page is where it was.
+	await page.goBack();
+	await expect(shown).toBeHidden();
+	await expect(page).toHaveURL(new RegExp(`/albums/${server.ids.albums.Signal}$`));
 });
 
 test('adds an album to a chosen point of Up Next from the keyboard', async ({ page, server }) => {

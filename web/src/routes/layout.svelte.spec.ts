@@ -36,7 +36,8 @@ vi.mock('$lib/realtime.svelte', async (original) => ({
 const navigation = vi.hoisted(() => ({
 	invalidateAll: vi.fn(async () => {}),
 	goto: vi.fn(async () => {}),
-	beforeNavigate: vi.fn()
+	beforeNavigate: vi.fn(),
+	pushState: vi.fn()
 }));
 vi.mock('$app/navigation', () => navigation);
 // The account and its libraries as the server now gives them.
@@ -69,6 +70,7 @@ vi.mock('$app/state', () => ({
 	page: {
 		route,
 		url: new URL('http://localhost/'),
+		state: {},
 		data: { me: null, library: null, tagTypes: [] }
 	}
 }));

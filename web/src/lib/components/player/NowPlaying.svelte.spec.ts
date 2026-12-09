@@ -1,0 +1,265 @@
+import { page } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import type { BeforeNavigate } from '@sveltejs/kit';
+import type { Lyrics } from '$lib/api/types';
+import '../../../app.css';
+
+const fake = vi.hoisted(() => ({
+	queue: {
+		queueId: 'q1' as string | null,
+		revision: 1,
+		current: null as string | null,
+		counts: { manual: 0, upNext: 0, history: 0 },
+		repeat: 'off' as 'off' | 'all' | 'one',
+		shuffled: false,
+		refusal: null as unknown,
+		kept: [],
+		edit: () => {},
+		rows: async (): Promise<{ rows: unknown[] }> => ({ rows: [] })
+	},
+	player: { setShuffle: vi.fn(), setRepeat: vi.fn(), jump: () => {}, rewind: () => {} },
+	playback: { elsewhere: false, deviceName: 'Desk', error: null as string | null },
+	controls: {
+		remote: false,
+		stopped: false,
+		pickable: true,
+		playing: true,
+		libraryId: '11',
+		track: {
+			id: '41',
+			title: 'Brain Stew',
+			artists: [{ id: '21', name: 'Green Day' }],
+			album: { id: '31', title: 'Insomniac', artists: [], image: null },
+			liked: false
+		} as unknown,
+		position: 50,
+		duration: 200,
+		waveform: null
+	},
+	lyrics: { kind: 'plain', plain: 'I’m having trouble trying to sleep', lines: null } as Lyrics,
+	navigation: {
+		pushState: vi.fn(),
+		goto: vi.fn(async () => {}),
+		/** What the player asks to hear before each navigation. */
+		before: [] as ((nav: BeforeNavigate) => void)[],
+		beforeNavigate(callback: (nav: BeforeNavigate) => void) {
+			fake.navigation.before.push(callback);
+		}
+	}
+}));
+
+vi.mock('$app/state', () => ({
+	page: { data: { library: { id: '11' } }, state: { nowPlaying: true } }
+}));
+vi.mock('$app/navigation', () => fake.navigation);
+vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
+vi.mock('$lib/player.svelte', () => ({ player: fake.player }));
+vi.mock('$lib/playback.svelte', () => ({ playback: fake.playback }));
+vi.mock('$lib/controls.svelte', () => ({ controls: fake.controls }));
+vi.mock('$lib/api/client', async (actual) => ({
+	...(await actual<typeof import('$lib/api/client')>()),
+	getLyrics: async () => fake.lyrics
+}));
+
+// Reactive, so a change of state is drawn; the mocks hand it out, as they are read only at import.
+const queue = $state(fake.queue);
+const controls = $state(fake.controls);
+Object.assign(fake, { queue, controls });
+
+const { nowPlaying } = await import('$lib/now-playing.svelte');
+const { default: NowPlaying } = await import('./NowPlaying.svelte');
+
+/** Renders the player as tall as a phone's screen above its tab bar. */
+async function open() {
+	const view = await render(NowPlaying);
+	view.container.style.height = '700px';
+	return page.getByRole('region', { name: 'Now playing' });
+}
+
+beforeEach(async () => {
+	await page.viewport(390, 844);
+	Object.assign(fake.queue, { queueId: 'q1', repeat: 'off', shuffled: false });
+	controls.position = 50;
+	fake.navigation.before.length = 0;
+	nowPlaying.choose('upNext');
+	vi.clearAllMocks();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('NowPlaying.svelte', () => {
+	it('leaving goes back once', async () => {
+		await open();
+		// The browser moves back to the entry before the player's, as Back does.
+		const back = vi
+			.spyOn(history, 'back')
+			.mockImplementation(() => dispatchEvent(new PopStateEvent('popstate')));
+		const to = new URL('/songs', location.href);
+		const cancel = vi.fn();
+		const [beforeNavigate] = fake.navigation.before;
+
+		beforeNavigate({ type: 'link', to: { url: to }, willUnload: false, cancel } as never);
+
+		await vi.waitFor(() => expect(fake.navigation.goto).toHaveBeenCalledOnce());
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(back).toHaveBeenCalledOnce();
+		expect(fake.navigation.goto).toHaveBeenCalledWith(to, { replaceState: false });
+		expect(back.mock.invocationCallOrder[0]).toBeLessThan(
+			fake.navigation.goto.mock.invocationCallOrder[0]
+		);
+	});
+
+	it('goes back once for two navigations before the browser has moved, to the last one', async () => {
+		await open();
+		const back = vi
+			.spyOn(history, 'back')
+			.mockImplementation(
+				() => void setTimeout(() => dispatchEvent(new PopStateEvent('popstate')))
+			);
+		const [beforeNavigate] = fake.navigation.before;
+		const songs = new URL('/songs', location.href);
+		const albums = new URL('/albums', location.href);
+
+		for (const url of [songs, albums]) {
+			beforeNavigate({ type: 'link', to: { url }, willUnload: false, cancel: () => {} } as never);
+		}
+
+		await vi.waitFor(() => expect(fake.navigation.goto).toHaveBeenCalled());
+		expect(back).toHaveBeenCalledOnce();
+		expect(fake.navigation.goto).toHaveBeenCalledOnce();
+		expect(fake.navigation.goto).toHaveBeenCalledWith(albums, { replaceState: false });
+	});
+
+	it('replaces the page already shown when its own tab is chosen', async () => {
+		await open();
+		vi.spyOn(history, 'back').mockImplementation(() =>
+			dispatchEvent(new PopStateEvent('popstate'))
+		);
+		const to = new URL(location.href);
+		const [beforeNavigate] = fake.navigation.before;
+
+		beforeNavigate({ type: 'link', to: { url: to }, willUnload: false, cancel: () => {} } as never);
+
+		await vi.waitFor(() => expect(fake.navigation.goto).toHaveBeenCalledOnce());
+		expect(fake.navigation.goto).toHaveBeenCalledWith(to, { replaceState: true });
+	});
+
+	it.each([
+		{ type: 'popstate', willUnload: false },
+		{ type: 'link', willUnload: true }
+	])('lets a $type navigation through (unloading: $willUnload)', async ({ type, willUnload }) => {
+		await open();
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		const cancel = vi.fn();
+		const [beforeNavigate] = fake.navigation.before;
+
+		beforeNavigate({ type, to: { url: new URL(location.href) }, willUnload, cancel } as never);
+
+		expect(cancel).not.toHaveBeenCalled();
+		expect(back).not.toHaveBeenCalled();
+		expect(fake.navigation.goto).not.toHaveBeenCalled();
+	});
+
+	it('takes focus when it opens and gives it back when it closes', async () => {
+		const opener = document.createElement('button');
+		document.body.append(opener);
+		opener.focus();
+		const view = await render(NowPlaying);
+		await expect.element(page.getByRole('region', { name: 'Now playing' })).toHaveFocus();
+
+		await view.unmount();
+		await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+		opener.remove();
+	});
+
+	it('shuffles and steps through the repeat modes', async () => {
+		const player = await open();
+		await player.getByRole('button', { name: 'Shuffle' }).click();
+		expect(fake.player.setShuffle).toHaveBeenCalledWith(true);
+		queue.shuffled = true;
+		await expect
+			.element(player.getByRole('button', { name: 'Shuffle' }))
+			.toHaveAttribute('aria-pressed', 'true');
+		await player.getByRole('button', { name: 'Shuffle' }).click();
+		expect(fake.player.setShuffle).toHaveBeenLastCalledWith(false);
+
+		for (const [mode, next] of [
+			['off', 'all'],
+			['all', 'one'],
+			['one', 'off']
+		] as const) {
+			queue.repeat = mode;
+			await player.getByRole('button', { name: `Repeat ${mode}` }).click();
+			expect(fake.player.setRepeat).toHaveBeenLastCalledWith(next);
+		}
+
+		queue.queueId = null;
+		await expect.element(player.getByRole('button', { name: 'Shuffle' })).toBeDisabled();
+		await expect.element(player.getByRole('button', { name: /^Repeat/ })).toBeDisabled();
+	});
+
+	it('has the queue’s tabs and Lyrics below its first screen, each tab its own landmark', async () => {
+		const player = await open();
+		const region = player.element();
+		const tabs = page.getByRole('tablist', { name: 'Queue' });
+		expect(tabs.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			region.getBoundingClientRect().bottom
+		);
+		await expect.element(tabs).toHaveTextContent(/^Up Next\s*0\s*History\s*0\s*Kept\s*Lyrics$/);
+		await expect.element(page.getByRole('complementary', { name: 'Queue' })).toBeInTheDocument();
+
+		await page.getByRole('tab', { name: 'Lyrics' }).click();
+		await expect.element(page.getByRole('complementary', { name: 'Lyrics' })).toBeVisible();
+		await expect
+			.element(page.getByRole('complementary', { name: 'Queue' }))
+			.not.toBeInTheDocument();
+		await expect.element(page.getByText('I’m having trouble trying to sleep')).toBeVisible();
+	});
+
+	it('follows the song in its lyrics without moving the player', async () => {
+		fake.lyrics = {
+			kind: 'synced',
+			plain: null,
+			lines: Array.from({ length: 60 }, (_, i) => ({ startMs: i * 1000, text: `Line ${i}` }))
+		};
+		const player = await open();
+		await page.getByRole('tab', { name: 'Lyrics' }).click();
+		await expect
+			.element(page.getByRole('button', { name: 'Line 50' }))
+			.toHaveAttribute('aria-current', 'true');
+		const region = player.element();
+		region.scrollTo({ top: 0 });
+		await vi.waitFor(() => expect(region.scrollTop).toBe(0));
+		const lyrics = page.getByRole('complementary', { name: 'Lyrics' }).element();
+		await vi.waitFor(() => expect(lyrics.scrollTop).toBeGreaterThan(1000));
+		const before = lyrics.scrollTop;
+
+		controls.position = 10;
+		await expect
+			.element(page.getByRole('button', { name: 'Line 10' }))
+			.toHaveAttribute('aria-current', 'true');
+		await vi.waitFor(() => expect(lyrics.scrollTop).toBeLessThan(before / 2));
+		expect(region.scrollTop).toBe(0);
+	});
+
+	it('scrolls to the tab it is asked for, however often', async () => {
+		const player = await open();
+		const region = player.element();
+		const tabsTop = () =>
+			page.getByRole('tablist', { name: 'Queue' }).element().getBoundingClientRect().top;
+		const top = region.getBoundingClientRect().top;
+
+		nowPlaying.show('history');
+		await expect
+			.element(page.getByRole('tab', { name: /History/ }))
+			.toHaveAttribute('aria-selected', 'true');
+		await vi.waitFor(() => expect(tabsTop() - top).toBeLessThan(region.clientHeight / 4));
+
+		region.scrollTo({ top: 0 });
+		await vi.waitFor(() => expect(tabsTop()).toBeGreaterThanOrEqual(top + region.clientHeight));
+		nowPlaying.show('history');
+		await vi.waitFor(() => expect(tabsTop() - top).toBeLessThan(region.clientHeight / 4));
+		expect(fake.navigation.pushState).not.toHaveBeenCalled();
+	});
+});

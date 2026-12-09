@@ -50,36 +50,6 @@ describe('QueuePanel', () => {
 		await expect.element(page.getByRole('button', { name: /^Repeat/ })).not.toBeInTheDocument();
 	});
 
-	it('shuffles and steps through the repeat modes on a phone', async () => {
-		await page.viewport(390, 800);
-		const shuffle = vi.spyOn(fake.player, 'setShuffle');
-		const repeat = vi.spyOn(fake.player, 'setRepeat');
-		render(QueuePanel);
-		await page.getByRole('button', { name: 'Shuffle' }).click();
-		expect(shuffle).toHaveBeenCalledWith(true);
-		await page.getByRole('button', { name: 'Repeat off' }).click();
-		expect(repeat).toHaveBeenLastCalledWith('all');
-		fake.queue.repeat = 'all';
-		await page.getByRole('button', { name: 'Repeat all' }).click();
-		expect(repeat).toHaveBeenLastCalledWith('one');
-		fake.queue.repeat = 'one';
-		await page.getByRole('button', { name: 'Repeat one' }).click();
-		expect(repeat).toHaveBeenLastCalledWith('off');
-	});
-
-	it('turns shuffle off when it is on, says so, and is disabled with no queue, on a phone', async () => {
-		await page.viewport(390, 800);
-		const shuffle = vi.spyOn(fake.player, 'setShuffle');
-		fake.queue.shuffled = true;
-		render(QueuePanel);
-		const button = page.getByRole('button', { name: 'Shuffle' });
-		await expect.element(button).toHaveAttribute('aria-pressed', 'true');
-		await button.click();
-		expect(shuffle).toHaveBeenCalledWith(false);
-		fake.queue.queueId = null;
-		await expect.element(button).toBeDisabled();
-	});
-
 	it('shows why an edit did not stay, until it is dismissed', async () => {
 		render(QueuePanel);
 		await expect.element(page.getByRole('alert')).not.toBeInTheDocument();

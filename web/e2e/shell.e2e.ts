@@ -314,17 +314,160 @@ for (const [name, sidebar] of [
 	}
 }
 
-test('a phone’s queue covers the page', async ({ page, server }) => {
-	await page.setViewportSize({ width: 390, height: 844 });
+/** The phone's player. */
+const nowPlaying = (page: Page) => page.getByRole('region', { name: 'Now playing' });
+
+/** Plays the album on a phone of `width`×`height` and opens the phone's player from the mini-player. */
+async function openPhonePlayer(page: Page, server: Server, width = 390, height = 844) {
+	await page.setViewportSize({ width, height });
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
 	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
-	const covered = (await main(page).boundingBox())!;
+	await player(page).getByRole('button', { name: 'Expand' }).click();
+	await expect(nowPlaying(page)).toBeVisible();
+	await settle(page);
+}
 
-	const panel = await openQueue(page);
+test('Back closes the phone’s player', async ({ page, server }) => {
+	const album = new RegExp(`/albums/${server.ids.albums.Signal}$`);
+	await openPhonePlayer(page, server);
+	await expect(page).toHaveURL(album);
+	await expect(nowPlaying(page)).toBeFocused();
+	// What it covers cannot be reached either.
+	for (const covered of [
+		main(page).getByRole('button', { name: 'Play', exact: true }),
+		player(page).getByRole('button', { name: 'Expand' })
+	]) {
+		await covered.focus();
+		await expect(covered).not.toBeFocused();
+	}
 
-	expect(await main(page).boundingBox()).toEqual(covered);
-	expect(panel).toEqual(covered);
+	await page.goBack();
+	await expect(nowPlaying(page)).toBeHidden();
+	await expect(page).toHaveURL(album);
+	await expect(main(page).getByRole('heading', { level: 1, name: 'Signal' })).toBeVisible();
+	await expect(player(page).getByRole('button', { name: 'Expand' })).toBeFocused();
+
+	// A tab, and a link in the player, close it and leave no entry for it: Back goes to the album.
+	const tabs = page.getByRole('navigation', { name: 'Library' });
+	for (const [go, to] of [
+		[() => tabs.getByRole('link', { name: 'Songs' }), /\/songs$/],
+		[
+			() => nowPlaying(page).getByRole('link', { name: 'Aurora Lane' }),
+			new RegExp(`/artists/${server.ids.artists['Aurora Lane']}$`)
+		]
+	] as const) {
+		await player(page).getByRole('button', { name: 'Expand' }).click();
+		await expect(nowPlaying(page)).toBeVisible();
+		await go().click();
+		await expect(page).toHaveURL(to);
+		await expect(nowPlaying(page)).toBeHidden();
+		await page.goBack();
+		await expect(page).toHaveURL(album);
+		await expect(nowPlaying(page)).toBeHidden();
+	}
+});
+
+test('a window that grows past a phone’s closes the phone’s player', async ({ page, server }) => {
+	await openPhonePlayer(page, server);
+	await page.setViewportSize({ width: 1000, height: 844 });
+	await expect(nowPlaying(page)).toBeHidden();
+	await expect(player(page).getByRole('button', { name: 'Queue' })).toBeVisible();
+	await settle(page);
+
+	// Its history entry went with it: back at a phone's width it is not open again.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(player(page).getByRole('button', { name: 'Expand' })).toBeVisible();
+	await settle(page);
+	await expect(nowPlaying(page)).toBeHidden();
+});
+
+test('the phone’s player starts with the artwork', async ({ page, server }) => {
+	for (const [width, height] of [
+		[360, 640],
+		[390, 844],
+		[430, 932],
+		[667, 375]
+	]) {
+		const size = `${width}×${height}`;
+		await openPhonePlayer(page, server, width, height);
+		const shown = nowPlaying(page);
+		const box = (await shown.boundingBox())!;
+		const art = (await shown.getByRole('link', { name: 'Open album' }).boundingBox())!;
+
+		// Over the page and the mini-player, down to the tab bar, which stays.
+		const bar = (await page.getByRole('navigation', { name: 'Library' }).boundingBox())!;
+		expect(box.y, size).toBeLessThanOrEqual((await main(page).boundingBox())!.y);
+		expect(Math.abs(box.y + box.height - bar.y), size).toBeLessThan(1);
+		expect(bar.y + bar.height, size).toBeLessThanOrEqual(height);
+
+		// Nothing is drawn above the artwork, and every control is on the first screen.
+		const drawn = await shown.evaluate((region) =>
+			[...region.querySelectorAll('.screen :is(a, button, span, svg, img, [role="slider"])')]
+				.map((el) => el.getBoundingClientRect())
+				.filter((r) => r.width > 0 && r.height > 0)
+				.map((r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right }))
+		);
+		expect(Math.min(...drawn.map((r) => r.top)), size).toBe(art.y);
+		for (const r of drawn) {
+			expect(r.bottom, size).toBeLessThanOrEqual(box.y + box.height);
+			expect(r.left, size).toBeGreaterThanOrEqual(box.x);
+			expect(r.right, size).toBeLessThanOrEqual(box.x + box.width);
+		}
+		expect(art.width, size).toBeGreaterThanOrEqual(Math.min(width, height) / 3);
+		for (const name of ['Shuffle', 'Previous', 'Pause', 'Next', 'Repeat off', 'Devices']) {
+			await expect(shown.getByRole('button', { name, exact: true }), size).toBeInViewport();
+		}
+		await expect(shown.getByRole('slider', { name: 'Seek' }), size).toBeInViewport();
+
+		// The tabs start below the first screen and fill the second.
+		const tablist = shown.getByRole('tablist', { name: 'Queue' });
+		expect((await tablist.boundingBox())!.y, size).toBeGreaterThanOrEqual(box.y + box.height);
+		await tablist.getByRole('tab', { name: 'Lyrics' }).click();
+		await settle(page);
+		const area = (await tablist.locator('xpath=../..').boundingBox())!;
+		expect(Math.abs(area.y - box.y), size).toBeLessThan(1);
+		expect(Math.abs(area.height - box.height), size).toBeLessThan(1);
+		await expect(page.getByRole('complementary', { name: 'Lyrics' }), size).toBeInViewport();
+		expect(await shown.evaluate((el) => el.scrollWidth <= el.clientWidth), size).toBe(true);
+		await page.goBack();
+		await expect(shown, size).toBeHidden();
+	}
+});
+
+test('the page under the phone’s player keeps its place', async ({ page, server }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`/playlists/${await longMix(server, 30)}`);
+	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
+	const expand = player(page).getByRole('button', { name: 'Expand' });
+	await expect(expand).toBeVisible();
+	// The header lays out again once Download can be used; the place is taken after that.
+	await expect(main(page).getByRole('button', { name: 'Download' })).not.toHaveAttribute(
+		'aria-disabled',
+		'true'
+	);
+	await settle(page);
+	await main(page).evaluate((el) => el.scrollTo(0, 600));
+	await settle(page);
+	const scrolled = () => main(page).evaluate((el) => el.scrollTop);
+	const place = await scrolled();
+	expect(place).toBe(600);
+	await expand.click();
+	await expect(nowPlaying(page)).toBeVisible();
+
+	// Scrolling the player past either end goes no further.
+	const box = (await nowPlaying(page).boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	for (const dy of [-2000, 3000, 3000]) {
+		await page.mouse.wheel(0, dy);
+		await settle(page);
+	}
+	expect(await scrolled()).toBe(place);
+	await expect(page.getByRole('tablist', { name: 'Queue' })).toBeInViewport();
+
+	await page.goBack();
+	await expect(nowPlaying(page)).toBeHidden();
+	expect(await scrolled()).toBe(place);
 });
 
 test('opening the queue keeps your place', async ({ page, server }) => {
