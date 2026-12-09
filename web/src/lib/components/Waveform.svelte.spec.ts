@@ -26,6 +26,23 @@ describe('Waveform.svelte', () => {
 		expect(onseek).toHaveBeenLastCalledWith(0);
 	});
 
+	it('seeks to the place clicked and draws the played part up to the position', async () => {
+		const onseek = vi.fn();
+		const { container } = render(Waveform, {
+			points: new Uint8Array([10, 200, 90]),
+			position: 45,
+			duration: 180,
+			onseek
+		});
+		const slider = page.getByRole('slider', { name: 'Seek' });
+		const box = (await slider.element().getBoundingClientRect()) as DOMRect;
+
+		await slider.click({ position: { x: box.width / 4, y: box.height / 2 } });
+		expect(onseek).toHaveBeenLastCalledWith(expect.closeTo(45, 0));
+		const clip = container.querySelector('clipPath rect')!;
+		expect(Number(clip.getAttribute('width'))).toBeCloseTo(box.width / 4, 0);
+	});
+
 	it('draws a plain bar before analysis', async () => {
 		const { container } = render(Waveform, {
 			points: null,
@@ -34,8 +51,7 @@ describe('Waveform.svelte', () => {
 			onseek: () => {}
 		});
 		await expect.element(page.getByRole('slider')).toBeInTheDocument();
-		expect(container.querySelector('svg')).toBeNull();
-		expect(container.querySelector('.plain')).not.toBeNull();
+		expect(container.querySelector('svg.plain path.rest')).not.toBeNull();
 	});
 
 	it('cannot be seeked with nothing playing', async () => {
