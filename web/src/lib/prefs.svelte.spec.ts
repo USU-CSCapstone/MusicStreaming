@@ -29,7 +29,7 @@ describe('prefs', () => {
 		prefs.accent = 'amber';
 		prefs.ambient = false;
 		prefs.reduceTransparency = true;
-		prefs.view = 'list';
+		prefs.setView('album', 'list');
 		prefs.showTagColumn('genre', false);
 
 		const reloaded = await load();
@@ -40,9 +40,28 @@ describe('prefs', () => {
 			reloaded.ambient,
 			reloaded.reduceTransparency
 		]).toEqual(['light', 'amber', false, true]);
-		expect(reloaded.view).toBe('list');
+		expect(reloaded.viewOf('album')).toBe('list');
 		expect(reloaded.showsTagColumn('genre')).toBe(false);
 		expect(reloaded.showsTagColumn('mood')).toBe(true);
+	});
+
+	it("lists each kind as cards until chosen otherwise, and keeps a kind's choice to itself", async () => {
+		const prefs = await load();
+		prefs.setView('album', 'list');
+
+		expect([prefs.viewOf('album'), prefs.viewOf('artist'), prefs.viewOf('search')]).toEqual([
+			'list',
+			'grid',
+			'grid'
+		]);
+		expect((await load()).viewOf('artist')).toBe('grid');
+	});
+
+	it('reads views that are not a grid or a list as cards', async () => {
+		localStorage.setItem('jewelcase.views', '{"album":"carousel","artist":"list"}');
+		const prefs = await load();
+
+		expect([prefs.viewOf('album'), prefs.viewOf('artist')]).toEqual(['grid', 'list']);
 	});
 
 	it('an unknown accent reads as violet', async () => {

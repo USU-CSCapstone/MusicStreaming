@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { COLLECTIONS } from './kinds';
-import { readCollectionSort, showCollectionSorted, withCollectionSort } from './sort';
+import { chooseSort, readCollectionSort, showCollectionSorted, withCollectionSort } from './sort';
 
 const at = vi.hoisted(() => ({ url: new URL('https://jewelcase.test/albums?tagAny=3') }));
 vi.mock('$app/state', () => ({ page: at }));
@@ -43,6 +43,25 @@ describe('withCollectionSort', () => {
 
 	it('leaves no parameter for the start sort', () => {
 		expect(withCollectionSort(url, spec.start, spec).search).toBe('?tagAny=3');
+	});
+});
+
+describe('chooseSort', () => {
+	it('starts another option in the order it says', () => {
+		const current = { key: 'name', order: 'asc' as const };
+		expect(chooseSort(spec, current, 'dateAdded')).toEqual({ key: 'dateAdded', order: 'desc' });
+		expect(chooseSort(spec, { key: 'dateAdded', order: 'desc' }, 'artist')).toEqual({
+			key: 'artist',
+			order: 'asc'
+		});
+	});
+
+	it('flips the current option', () => {
+		expect(chooseSort(spec, { key: 'name', order: 'asc' }, 'name')).toEqual({
+			key: 'name',
+			order: 'desc'
+		});
+		expect(chooseSort(spec, { key: 'dateAdded', order: 'desc' }, 'dateAdded').order).toBe('asc');
 	});
 });
 
