@@ -6,8 +6,14 @@ import { expect, test } from './test';
 
 /** The song titles listed on the page, in order. */
 const titles = (page: Page) => page.locator('.track .title');
+/** The button `name` in the toolbar over the list. */
+const tool = (page: Page, name: string) =>
+	page.getByRole('toolbar', { name: 'Sort and filter' }).getByRole('button', { name, exact: true });
+/** The heading of the list's column `name`. */
+const columnHeading = (page: Page, name: string) =>
+	page.getByRole('group', { name: 'Sort songs' }).getByText(name, { exact: true });
 
-test('songs filter by tags from their columns, held in the URL', async ({ page, server }) => {
+test('songs filter by tags from the toolbar, held in the URL', async ({ page, server }) => {
 	const { Ambient } = server.ids.tags;
 	await page.goto('/songs');
 	const songs = titles(page);
@@ -19,28 +25,29 @@ test('songs filter by tags from their columns, held in the URL', async ({ page, 
 		new RegExp(`/tags/${Ambient}$`)
 	);
 
-	await page.getByRole('button', { name: 'Filter by genre' }).click();
+	await tool(page, 'Genre').click();
 	await page.getByRole('checkbox', { name: /Ambient/ }).check();
 	await expect(page).toHaveURL(new RegExp(`tagAny=${Ambient}`));
 	await page.keyboard.press('Escape');
 	await expect(songs).toHaveText(['Signal Part 2', 'Signal Part 1']);
 
-	await page.getByRole('button', { name: 'Filter by mood' }).click();
+	await tool(page, 'Mood').click();
 	await page.getByRole('searchbox', { name: 'Find a mood' }).fill('cal');
 	await page.getByRole('checkbox', { name: /Calm/ }).check();
 	await page.keyboard.press('Escape');
 	await expect(songs).toHaveText(['Signal Part 1']);
 
-	// A reload is the same filtered list, each heading saying what it holds.
+	// A reload is the same filtered list, each tag type saying what it holds.
 	await page.reload();
 	await expect(songs).toHaveText(['Signal Part 1']);
-	await expect(page.getByRole('button', { name: 'Filter by genre, 1 chosen' })).toBeVisible();
+	await expect(tool(page, 'Genre, 1 chosen')).toBeVisible();
 
-	for (const type of ['genre', 'mood']) {
-		await page.getByRole('button', { name: `Filter by ${type}, 1 chosen` }).click();
-		await page.getByRole('button', { name: 'Clear', exact: true }).click();
-		await page.keyboard.press('Escape');
-	}
+	// A type's tags clear together from its button, and one tag from its chip.
+	await tool(page, 'Genre, 1 chosen').click();
+	await page.getByRole('button', { name: 'Clear', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect(songs).toHaveText(['Signal Remix', 'Signal Part 1']);
+	await tool(page, 'Remove Calm').click();
 	await expect(songs).toHaveCount(4);
 	await expect(page).not.toHaveURL(/tag(All|Any)=/);
 });
@@ -49,12 +56,12 @@ test('the account chooses which tags are columns', async ({ page, server }) => {
 	await page.goto('/account');
 	await page.getByRole('checkbox', { name: 'Mood' }).uncheck();
 	await page.goto('/songs');
-	await expect(page.getByRole('button', { name: 'Filter by genre' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Filter by mood' })).toHaveCount(0);
+	await expect(columnHeading(page, 'Genre')).toBeVisible();
+	await expect(columnHeading(page, 'Mood')).toHaveCount(0);
 
 	// A filter by a hidden type still shows its column, so it never narrows the list unseen.
 	await page.goto(`/songs?tagAny=${server.ids.tags.Calm}`);
-	await expect(page.getByRole('button', { name: 'Filter by mood, 1 chosen' })).toBeVisible();
+	await expect(columnHeading(page, 'Mood')).toBeVisible();
 	await expect(titles(page)).toHaveText(['Signal Remix', 'Signal Part 1']);
 });
 
@@ -74,7 +81,7 @@ test("an album's tags lead to their pages, which play what carries them", async 
 	const row = page.locator('.track').filter({ hasText: 'Signal Part 1' });
 	const genre = (await row.getByRole('link', { name: 'Ambient' }).boundingBox())!;
 	const mood = (await row.getByRole('link', { name: 'Calm' }).boundingBox())!;
-	const moodHeading = (await page.getByRole('button', { name: 'Filter by mood' }).boundingBox())!;
+	const moodHeading = (await columnHeading(page, 'Mood').boundingBox())!;
 	expect(genre.x + genre.width).toBeLessThanOrEqual(moodHeading.x);
 	expect(mood.x).toBeGreaterThanOrEqual(moodHeading.x);
 
@@ -87,6 +94,26 @@ test("an album's tags lead to their pages, which play what carries them", async 
 
 	await page.getByRole('main').getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(page.locator('.track.current .title')).toHaveText('Signal Part 1');
+});
+
+test("an album's songs filter from the toolbar, and play only what shows", async ({
+	page,
+	server
+}) => {
+	await page.goto(`/albums/${server.ids.albums.Signal}`);
+	await expect(titles(page)).toHaveCount(3);
+	await tool(page, 'Mood').click();
+	await page.getByRole('checkbox', { name: /Calm/ }).check();
+	await page.keyboard.press('Escape');
+	await expect(page).toHaveURL(new RegExp(`tagAny=${server.ids.tags.Calm}`));
+	await expect(titles(page)).toHaveText(['Signal Part 1', 'Signal Remix']);
+
+	// Part 2, left out, is left out of the queue too.
+	await page.getByRole('main').getByRole('button', { name: 'Play', exact: true }).click();
+	const player = page.getByRole('region', { name: 'Player' });
+	await expect(player.getByText('Signal Part 1')).toBeVisible();
+	await player.getByRole('button', { name: 'Next' }).click();
+	await expect(player.getByText('Signal Remix')).toBeVisible();
 });
 
 test('on a phone, a tag type opens as a sheet', async ({ page }) => {
