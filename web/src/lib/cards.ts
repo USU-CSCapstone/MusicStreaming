@@ -13,6 +13,9 @@ import type {
 import type { IconName } from './components/Icon.svelte';
 import { albumTitle, artistName, plural, releaseYear } from './format';
 
+/** How a kind's artwork is drawn: albums and songs square, artists round, playlists stacked, tags a hexagon. */
+export type Shape = 'square' | 'circle' | 'stack' | 'hex';
+
 export type Card = {
 	/** What it is, and how many songs it holds, for queueing and dragging it. */
 	type: 'album' | 'artist' | 'playlist' | 'tag';
@@ -23,7 +26,7 @@ export type Card = {
 	subtitle: string;
 	image: ImageRef | null;
 	icon: IconName;
-	round: boolean;
+	shape: Shape;
 	/** An album's credited artists, for a link to each. */
 	artists?: ArtistRef[];
 	/** The stand-in's colour, where it is fixed rather than picked by the ID. */
@@ -56,7 +59,7 @@ export function albumCard(a: AlbumSummary): Card {
 		subtitle: [artists, year].filter(Boolean).join(' · '),
 		image: a.image,
 		icon: 'album',
-		round: false,
+		shape: 'square',
 		artists: a.artists
 	};
 }
@@ -72,7 +75,7 @@ export function artistCard(a: ArtistSummary): Card {
 		subtitle: a.albumCount > 0 ? plural(a.albumCount, 'album') : plural(a.trackCount, 'song'),
 		image: a.image,
 		icon: 'artist',
-		round: true
+		shape: 'circle'
 	};
 }
 
@@ -87,7 +90,7 @@ export function tagCard(t: Tag): Card {
 		subtitle: plural(t.trackCount, 'song'),
 		image: null,
 		icon: 'tag',
-		round: false
+		shape: 'hex'
 	};
 }
 
@@ -101,7 +104,7 @@ export function playlistCard(p: Playlist): Card {
 		title: p.title,
 		subtitle: plural(p.trackCount, 'song'),
 		...playlistArt(p),
-		round: false
+		shape: 'stack'
 	};
 }
 

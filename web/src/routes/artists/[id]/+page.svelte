@@ -125,7 +125,7 @@
 	image={artist.image}
 	seed={artist.id}
 	icon="artist"
-	round
+	shape="circle"
 	onplay={play}
 >
 	<span>{counts}</span>
