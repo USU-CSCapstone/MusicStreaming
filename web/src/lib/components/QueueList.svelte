@@ -14,6 +14,8 @@
 	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { QueueAnchor } from '$lib/api/types';
+	import { contextMenu } from '$lib/actions/context-menu';
+	import type { Target } from '$lib/actions/target';
 	import { carried, drop, edgeStep } from '$lib/dragging';
 	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
 	import { shownInView } from '$lib/downloads/shown.svelte';
@@ -23,6 +25,7 @@
 	import { queue } from '$lib/queue/client.svelte';
 	import { anchorAt, MAX_SPACE, ROW, upNextPieces, upNextRow, upNextRows } from '$lib/queue/layout';
 	import type { QueueRow } from '$lib/queue/protocol';
+	import { RowPress, type Selects } from '$lib/queue/row-press.svelte';
 	import { realtime } from '$lib/realtime.svelte';
 	import { lookup, trackKey } from '$lib/queue/summaries';
 	import { addToQueue, placing } from '$lib/queueing.svelte';
@@ -35,10 +38,11 @@
 	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context, the
 	// line where Queue last adds songs between them, and edits both (`requirements/queue.md` §2,
 	// §3): anything moves anywhere, by dragging the row (by touch, its grip) or with Alt+↑/↓, and
-	// any row is removed with Delete, by dragging it out of the panel, or by touch with its button.
-	// History shows what played, newest first: choosing a row goes back to it, and a row is
-	// removed, or by touch put at the front of Up Next. Every change is an edit the queue client
-	// applies at once and sends on.
+	// any row is removed with Delete, by dragging it out of the panel, from its menu, or by touch
+	// with its button. History shows what played, newest first: choosing a row goes back to it,
+	// and a row is removed or put at the front of Up Next, from its menu or by touch with its
+	// buttons. A row's menu opens on a right-click, a long press or the menu key. Every change is
+	// an edit the queue client applies at once and sends on.
 
 	let { tab = 'upNext' }: { tab?: 'upNext' | 'history' } = $props();
 	/** Which tab this is; the parent draws a new list for each, so it never changes. */
@@ -292,16 +296,15 @@
 		});
 	}
 
-	/** Removes the row's item, or the selection it is in, keeping focus in the list. */
-	function remove(item: string) {
-		const items = targets(item);
+	/** Removes `items`, by default the row's item or the selection it is in, keeping focus in the list. */
+	function remove(item: string, items = targets(item)) {
 		const v = rowOf.get(item) ?? 0;
 		const near = ids.get(v + 1) ?? ids.get(v - 1);
 		const next = near && idOf(near);
 		if (next && !items.includes(next)) focusItem = next;
 		else focusFirst = true;
 		send(up ? { type: 'remove', items } : { type: 'removePlays', plays: items.map(playOf) });
-		selected.clear();
+		for (const gone of items) selected.delete(gone);
 		said = `${plural(items.length, 'song')} removed`;
 	}
 
@@ -376,89 +379,42 @@
 	// the row's buttons, which answers the click itself. Once a drag starts, the scroller holds
 	// the pointer, since the row it began on may scroll out of existence. A drag let go outside
 	// the queue panel removes what it carries.
-
-	/**
-	 * What a press that does not move does to the selection: nothing, toggle the row (the grip,
-	 * or a press with Ctrl/Cmd or Shift), or make the row the only one selected (a plain press).
-	 */
-	type Selects = 'none' | 'toggle' | 'alone';
-	type Drag = {
-		items: string[];
-		item: string;
-		pointer: number;
-		from: { x: number; y: number };
-		/** Where the pointer is. */
-		x: number;
-		y: number;
-		/** Whether moving the press makes it a drag; otherwise it ends the press. */
-		movable: boolean;
-		/** What a press that does not move does to the selection. */
-		selects: Selects;
-		/** Once it has moved far enough to be a drag rather than a press. */
-		started: boolean;
-		/** The gap the items would drop into: before this row. */
-		gap: number;
-		/** Whether the pointer is outside the panel, where letting go removes the items. */
-		out: boolean;
-	};
-	let drag = $state<Drag | null>(null);
-	let frame = 0;
+	const press = new RowPress({
+		gapAt,
+		outside: outsidePanel,
+		nudge,
+		capture: (pointer) => scroller?.setPointerCapture(pointer),
+		onselect: selectPressed,
+		onmove: (items, gap, item) => {
+			focusItem = item;
+			act(() => moveTo(items, gap));
+			said = `${plural(items.length, 'song')} moved`;
+		},
+		onremove: remove
+	});
+	// A hold that opens a row's menu ends its press (`contextMenu`'s `onhold`), so the finger's
+	// lift does not select the row too.
 	/** Where focus goes when a place is to be chosen, so the keyboard starts there. */
 	let endButton = $state<HTMLButtonElement>();
 	$effect(() => {
 		if (up && placing.what) endButton?.focus();
 	});
 
-	/** Starts a press of `item`'s row. */
-	function press(e: PointerEvent, item: string, how: Pick<Drag, 'movable' | 'selects'>) {
-		const point = { x: e.clientX, y: e.clientY };
-		drag = {
-			item,
-			items: targets(item),
-			pointer: e.pointerId,
-			from: point,
-			...point,
-			...how,
-			started: false,
-			gap: 0,
-			out: false
-		};
-	}
-
 	/** Begins a press on a touch row's handle, which a finger drags at once. */
 	function gripDown(e: PointerEvent, item: string) {
 		if (e.button !== 0 || !scroller) return;
 		e.preventDefault();
 		scroller.setPointerCapture(e.pointerId);
-		press(e, item, { movable: true, selects: 'toggle' });
+		press.down(e, item, targets(item), { movable: true, selects: 'toggle' });
 	}
 
 	/** Begins a press on a row without touch controls: a mouse or pen moving it in Up Next drags it. */
 	function rowDown(e: PointerEvent, item: string) {
-		if (touchRows || e.button !== 0 || drag) return;
+		if (touchRows || e.button !== 0 || press.pressing) return;
 		const onButton = e.target instanceof Element && e.target.closest('button') !== null;
 		const movable = up && !placing.what && e.pointerType !== 'touch';
 		const selects = onButton ? 'none' : e.ctrlKey || e.metaKey || e.shiftKey ? 'toggle' : 'alone';
-		if (movable || !onButton) press(e, item, { movable, selects });
-	}
-
-	/** Follows the pointer once a press has moved, or lets the press go if it cannot drag. */
-	function dragMove(e: PointerEvent) {
-		if (drag?.pointer !== e.pointerId) return;
-		drag.x = e.clientX;
-		drag.y = e.clientY;
-		if (!drag.started) {
-			if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < 4) return;
-			if (!drag.movable) {
-				dragStop();
-				return;
-			}
-			drag.started = true;
-			scroller?.setPointerCapture(e.pointerId);
-			frame = requestAnimationFrame(autoScroll);
-		}
-		drag.out = outsidePanel(e.clientX);
-		if (!drag.out) aim();
+		if (movable || !onButton) press.down(e, item, targets(item), { movable, selects });
 	}
 
 	/**
@@ -480,11 +436,6 @@
 		return Math.max(0, Math.min(total, Math.round(y / ROW)));
 	}
 
-	/** The gap nearest the pointer. */
-	function aim() {
-		if (drag && scroller) drag.gap = gapAt(drag.y);
-	}
-
 	/**
 	 * Near the top or bottom of the list, scrolls toward it, faster the closer `y`, the pointer's,
 	 * gets. Returns whether it scrolled.
@@ -495,19 +446,12 @@
 		return by !== 0;
 	}
 
-	/** Keeps scrolling while a drag is held near an edge. */
-	function autoScroll() {
-		if (!drag?.started || !scroller) return;
-		if (!drag.out && nudge(drag.y)) aim();
-		frame = requestAnimationFrame(autoScroll);
-	}
-
 	// Songs, or an album, artist or playlist, dragged in from a browse view over Up Next
 	// (`requirements/queue.md` §3): the gap they would drop into, as the browser reports the
 	// drag, which it does steadily even when the mouse is still.
 	let incoming = $state<number | null>(null);
 	/** The gap the drop line is drawn at: a drag's in the list, or one dragged in from a view. */
-	const dropAt = $derived(drag?.started ? (drag.out ? null : drag.gap) : incoming);
+	const dropAt = $derived(press.dragging ? press.gap : incoming);
 
 	/** Aims a drag from a browse view, and scrolls toward an edge it is held at. */
 	function dragOver(e: DragEvent) {
@@ -567,44 +511,12 @@
 		if (!touchRows && pointerType !== 'touch') titleOf(item)?.focus({ preventScroll: true });
 	}
 
-	/**
-	 * Ends a press: a drag drops where the line is, focus following the row pressed, or outside
-	 * the panel removes what it carries; a press that did not move may select the row.
-	 */
-	function dragUp(e: PointerEvent) {
-		const done = drag;
-		if (done?.pointer !== e.pointerId) return;
-		dragStop();
-		if (!done.started) {
-			selectPressed(done.item, done.selects, e.pointerType);
-		} else if (done.out) {
-			remove(done.item);
-		} else {
-			// A plain array: the page cannot post a reactive one to the worker.
-			const [items, gap] = [[...done.items], done.gap];
-			focusItem = done.item;
-			act(() => moveTo(items, gap));
-			said = `${plural(done.items.length, 'song')} moved`;
-		}
-	}
-
-	/** Ends a press let go of outside the list, or taken by the browser, doing nothing. */
-	function pressLost(e: PointerEvent) {
-		if (drag?.pointer === e.pointerId) dragStop();
-	}
-
-	/** Ends the press, moving and removing nothing; also when the window loses focus mid-drag. */
-	function dragStop() {
-		drag = null;
-		cancelAnimationFrame(frame);
-	}
-
 	/** Escape in the middle of a drag drops nothing, and while choosing a place adds nothing. */
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape') return;
-		if (drag) {
+		if (press.pressing) {
 			e.preventDefault();
-			dragStop();
+			press.cancel();
 		} else if (up && placing.what) {
 			e.preventDefault();
 			placing.what = null;
@@ -637,6 +549,19 @@
 			: ({ state: 'loading', track: null, note: '' } as const);
 	}
 
+	/**
+	 * What a row's menu (right-click, long press, the menu key) acts on: its song, removed alone
+	 * (a menu is named for one song, even in a selection), and in History put next as its button
+	 * does. A row whose track is not known yet has none, nor does one held to be moved, so a finger
+	 * that pauses on its grip still drags.
+	 */
+	function rowMenu(item: string, row: QueueRow): Target | null {
+		const { track } = show(row);
+		if (!track || press.grabbed) return null;
+		const requeueIt = up ? undefined : () => requeue(item);
+		return { kind: 'queued', track, remove: () => remove(item, [item]), requeue: requeueIt };
+	}
+
 	/** The words a row's buttons name it by. */
 	const named = (s: ReturnType<typeof show>) =>
 		s.state === 'unavailable'
@@ -648,9 +573,9 @@
 
 <svelte:window
 	onkeydowncapture={onkeydown}
-	onpointerup={pressLost}
-	onpointercancel={pressLost}
-	onblur={dragStop}
+	onpointerup={(e) => press.lose(e.pointerId)}
+	onpointercancel={(e) => press.lose(e.pointerId)}
+	onblur={() => press.cancel()}
 />
 
 {#snippet itemRow(entry: Drawn, setsize: number)}
@@ -663,7 +588,7 @@
 	<li
 		class="row"
 		class:selected={selected.has(item)}
-		class:dragged={drag?.started && drag.items.includes(item)}
+		class:dragged={press.carries(item)}
 		class:fine={!touchRows}
 		data-item={item}
 		data-state={s.state}
@@ -676,6 +601,10 @@
 		ondragstart={(e) => e.preventDefault()}
 		aria-busy={s.state === 'loading'}
 		{@attach track ? shownInView(states('track', library), track) : false}
+		{@attach contextMenu(
+			() => rowMenu(item, entry.row),
+			() => press.cancel()
+		)}
 	>
 		{#if up && placing.what}
 			<button
@@ -796,12 +725,12 @@
 	bind:this={scroller}
 	bind:clientHeight={height}
 	onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
-	onpointermove={dragMove}
-	onpointerup={dragUp}
+	onpointermove={(e) => press.move(e)}
+	onpointerup={(e) => press.up(e)}
 	ondragover={dragOver}
 	ondragleave={dragLeave}
 	ondrop={dragIn}
-	class:dragging={drag?.started}
+	class:dragging={press.dragging}
 >
 	{#if !queue.queueId}
 		<p class="state muted">Play something to start a queue.</p>
@@ -861,15 +790,16 @@
 		</ol>
 	{/if}
 </div>
-{#if drag?.started}
+{#if press.ghost}
+	{@const ghost = press.ghost}
 	<div
 		class="ghost"
-		class:out={drag.out}
-		style:left="{drag.x + 14}px"
-		style:top="{drag.y + 14}px"
+		class:out={ghost.out}
+		style:left="{ghost.x + 14}px"
+		style:top="{ghost.y + 14}px"
 		aria-hidden="true"
 	>
-		{drag.out ? 'Remove from queue' : plural(drag.items.length, 'song')}
+		{ghost.out ? 'Remove from queue' : plural(ghost.count, 'song')}
 	</div>
 {/if}
 <span class="visually-hidden" role="status" aria-live="polite">{said}</span>

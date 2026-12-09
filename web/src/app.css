@@ -213,3 +213,12 @@ h3 {
 .tabular {
 	font-variant-numeric: tabular-nums;
 }
+
+/* What a long press opens a menu on: a held finger selects no text and calls up no iOS callout.
+   A mouse still selects its text where there is no touch screen. */
+@media (any-pointer: coarse) {
+	[data-long-press] {
+		-webkit-touch-callout: none;
+		user-select: none;
+	}
+}

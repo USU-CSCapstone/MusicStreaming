@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { contextMenu } from '$lib/actions/context-menu';
 	import { cardTarget } from '$lib/actions/target';
 	import { cardAdding } from '$lib/adding.svelte';
 	import type { Card } from '$lib/cards';
@@ -38,7 +39,10 @@
 			<!-- A tag is no download, so it has no state to show. -->
 			{@const held = card.type === 'tag' ? undefined : states(card.type, libraryId)}
 			{@const id = card.id}
-			<li {@attach held && libraryId ? shownInView(held, id) : false}>
+			<li
+				{@attach held && libraryId ? shownInView(held, id) : false}
+				{@attach contextMenu(() => cardTarget(card))}
+			>
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 				<a
 					class="card"
@@ -70,7 +74,10 @@
 			<!-- A tag is no download, so it has no state to show. -->
 			{@const held = card.type === 'tag' ? undefined : states(card.type, libraryId)}
 			{@const id = card.id}
-			<li {@attach held && libraryId ? shownInView(held, id) : false}>
+			<li
+				{@attach held && libraryId ? shownInView(held, id) : false}
+				{@attach contextMenu(() => cardTarget(card))}
+			>
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 				<a
 					class="row"
