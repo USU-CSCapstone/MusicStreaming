@@ -331,7 +331,8 @@ describe('PlayerBar.svelte', () => {
 		it.each([746, 978])(
 			'holds a %ipx bar offline with text wider than this machine draws, as another machine may',
 			async (bar) => {
-				document.body.style.letterSpacing = '0.1em';
+				// As wide as CI's fonts draw this, and some: the bar must keep its gaps there too.
+				document.body.style.letterSpacing = '0.15em';
 				connectivity.lose();
 				await drawn(bar, ART.max);
 				await expectTitleGivesUpOnlyWhatBarLacks();

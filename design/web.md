@@ -151,7 +151,7 @@ their own sections and do not change.
   there is less. Every control stays at every desktop width. As the bar narrows the artwork and
   then the title give way (below), the times leave below 900px of bar (container queries on the
   bar, not the window), and below 800px the right cell drops its dividers and the volume slider
-  narrows from 84px to `VOLUME_MIN` (40px), and the left cell's gap narrows below 1000px of bar. The artist's name goes to the artist and the artwork to
+  narrows from 84px to `VOLUME_MIN` (40px), and below 1000px of bar the left cell's gap narrows and the volume slider is 60px. The artist's name goes to the artist and the artwork to
   the album.
   The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
   left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
