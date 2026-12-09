@@ -5,7 +5,7 @@
 	/** The title's width the raised artwork leaves it; with the thumb the title may shrink to `META_MIN`. */
 	export const META_ROOM = 120;
 	/** The volume slider's width on the narrowest bars, where the thumb and the title's floor leave too little. */
-	export const VOLUME_MIN = 56;
+	export const VOLUME_MIN = 40;
 </script>
 
 <script lang="ts">
@@ -23,6 +23,7 @@
 	import OfflineBadge from './OfflineBadge.svelte';
 	import PlayerArt from './PlayerArt.svelte';
 	import PlayerStatus from './PlayerStatus.svelte';
+	import PlayingMore from './PlayingMore.svelte';
 	import Transport from './Transport.svelte';
 
 	// The player bar in one row: what plays, with Like | the transport and the waveform, centred |
@@ -59,14 +60,14 @@
 	let transportRect = $state<DOMRectReadOnly>();
 	let timeRect = $state<DOMRectReadOnly>();
 	let optionsRect = $state<DOMRectReadOnly>();
-	let likeRect = $state<DOMRectReadOnly>();
+	let songActionsRect = $state<DOMRectReadOnly>();
 
 	const px = (rect: DOMRectReadOnly | undefined) => Math.ceil(rect?.width ?? 0);
 	const gap = (el: HTMLElement) => parseFloat(getComputedStyle(el).columnGap) || 0;
 
 	/**
 	 * The width the artwork and the title share: what is left of the bar once the other cells have
-	 * what they ask for (the Seek at `SEEK_MIN`, the transport, the times, the right cell, the Like
+	 * what they ask for (the Seek at `SEEK_MIN`, the transport, the times, the right cell, the Like and ⋯
 	 * and the gaps); null until the bar is measured.
 	 */
 	const shared = $derived.by(() => {
@@ -74,9 +75,9 @@
 		const times = px(timeRect);
 		const centreItems = times > 0 ? 4 : 2;
 		const centreMin = px(transportRect) + SEEK_MIN + 2 * times + (centreItems - 1) * gap(centre);
-		const like = library ? px(likeRect) : 0;
-		const nowGaps = gap(now) * (like > 0 ? 2 : 1);
-		return px(barRect) - 2 * gap(bar) - centreMin - px(optionsRect) - nowGaps - like;
+		const actions = library ? px(songActionsRect) : 0;
+		const nowGaps = gap(now) * (actions > 0 ? 2 : 1);
+		return px(barRect) - 2 * gap(bar) - centreMin - px(optionsRect) - nowGaps - actions;
 	});
 
 	/** The title's floor: `META_ROOM` beside the raised artwork; beside the thumb, what is left of `shared`. */
@@ -111,9 +112,12 @@
 				<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
 				<PlayerStatus />
 			</div>
-			{#if library}<span class="like" bind:contentRect={likeRect}
-					><LikeButton {library} {track} /></span
-				>{/if}
+			{#if library}
+				<span class="song-actions" bind:contentRect={songActionsRect}>
+					<LikeButton {library} {track} />
+					<PlayingMore {track} />
+				</span>
+			{/if}
 		{:else}
 			<PlayerStatus />
 		{/if}
@@ -244,6 +248,11 @@
 		font-size: 12px;
 	}
 
+	.song-actions {
+		display: flex;
+		align-items: center;
+	}
+
 	.centre {
 		display: flex;
 		align-items: center;
@@ -339,6 +348,13 @@
 	input[type='range'] {
 		width: 84px;
 		accent-color: var(--accent);
+	}
+
+	/* Narrower bars: the left cell closes up, which leaves the title the room the ⋯ took. */
+	@container player-bar (width < 1000px) {
+		.now {
+			gap: var(--space-1);
+		}
 	}
 
 	@container player-bar (width < 900px) {

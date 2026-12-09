@@ -18,12 +18,13 @@
 	import { repeat, shuffle } from './Modes.svelte';
 	import OfflineBadge from './OfflineBadge.svelte';
 	import PlayerStatus from './PlayerStatus.svelte';
+	import PlayingMore from './PlayingMore.svelte';
 	import { next, playPause, previous } from './Transport.svelte';
 
 	// The phone's player, over the page and the mini-player, the tab bar left below it. Its first
 	// screen is the artwork, with nothing above it, then the title and artists with Like and the
 	// status lines, the waveform with the times, Shuffle, Previous, Play, Next and Repeat, and
-	// Devices; the column under Play is left for the playing song's actions. Below, reached by
+	// Devices; the playing song's actions sit under Play. Below, reached by
 	// scrolling, the tabs Up Next, History, Kept and Lyrics fill a second screen, with a scroller
 	// of their own. It is open while its history entry is (`nowPlaying`): Back closes it, and any
 	// other navigation goes back first, so the entry never lingers behind the page it leads to.
@@ -126,6 +127,11 @@
 			>
 				<Icon name="devices" size={22} />
 			</button>
+			{#if track}
+				<span class="song-actions">
+					<PlayingMore {track} />
+				</span>
+			{/if}
 		</div>
 	</div>
 	<div class="tabs-area" bind:this={tabsArea}>
@@ -257,7 +263,21 @@
 		align-items: center;
 	}
 
+	/* Under Play, in the column between Devices and the one left empty. */
+	.song-actions {
+		grid-column: 2;
+		grid-row: 1;
+	}
+
+	.song-actions :global(.more) {
+		width: 44px;
+		height: 44px;
+	}
+
 	.devices {
+		grid-column: 1;
+		grid-row: 1;
+		justify-self: start;
 		display: grid;
 		place-items: center;
 		width: 44px;
