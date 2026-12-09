@@ -47,7 +47,6 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 }));
 
 const { RELOAD_MS } = await import('$lib/live.svelte');
-const { prefs } = await import('$lib/prefs.svelte');
 const { default: CollectionView } = await import('./CollectionView.svelte');
 const { default: DetailHeader } = await import('./DetailHeader.svelte');
 const { default: PageHeader } = await import('./PageHeader.svelte');
@@ -96,7 +95,6 @@ const asked = (kind: string) => asks.filter((a) => a.kind === kind).flatMap((a) 
 
 beforeEach(async () => {
 	await page.viewport(1280, 600);
-	prefs.view = 'grid';
 });
 
 afterEach(async () => {
@@ -140,10 +138,9 @@ it('shows a row’s state once it is asked for', async () => {
 
 for (const view of ['grid', 'list'] as const) {
 	it(`asks for the cards in view of a ${view} of 400, shows their state, and lets go as they leave`, async () => {
-		prefs.view = view;
 		said['c3'] = downloaded('c3');
 		const cards = Array.from({ length: 400 }, (_, i) => card('artist', `c${i}`));
-		render(CollectionView, { cards });
+		render(CollectionView, { cards, view });
 		await expect.poll(() => asked('artist').length).toBeGreaterThan(0);
 		expect(asked('artist').length).toBeLessThan(100);
 		expect(asked('artist')).not.toContain('c399');
@@ -159,11 +156,14 @@ for (const view of ['grid', 'list'] as const) {
 it('keeps the cards’ states, and asks nothing, when the same cards are given again as new objects', async () => {
 	said['c3'] = downloaded('c3');
 	const cards = Array.from({ length: 40 }, (_, i) => card('album', `c${i}`));
-	const view = render(CollectionView, { cards });
+	const view = render(CollectionView, { cards, view: 'grid' });
 	await expect.element(page.getByText('Downloaded')).toBeInTheDocument();
 	const before = asks.length;
 
-	await view.rerender({ cards: [...cards.map((c) => ({ ...c })), card('album', 'c40')] });
+	await view.rerender({
+		view: 'grid',
+		cards: [...cards.map((c) => ({ ...c })), card('album', 'c40')]
+	});
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(page.getByText('Downloaded').elements()).toHaveLength(1);
 	expect(asks.slice(before)).toEqual([]);

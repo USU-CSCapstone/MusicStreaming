@@ -1,6 +1,9 @@
 <script lang="ts">
-	import { prefs, type CollectionView } from '$lib/prefs.svelte';
+	import { prefs, type CollectionView, type ViewKey } from '$lib/prefs.svelte';
 	import Icon from './Icon.svelte';
+
+	/** The cards or the list of one kind of collection, remembered for that kind alone. */
+	let { kind }: { kind: ViewKey } = $props();
 
 	const options: { value: CollectionView; label: string }[] = [
 		{ value: 'grid', label: 'Grid view' },
@@ -13,9 +16,9 @@
 		<button
 			type="button"
 			aria-label={o.label}
-			aria-pressed={prefs.view === o.value}
+			aria-pressed={prefs.viewOf(kind) === o.value}
 			title={o.label}
-			onclick={() => (prefs.view = o.value)}
+			onclick={() => prefs.setView(kind, o.value)}
 		>
 			<Icon name={o.value} size={18} />
 		</button>

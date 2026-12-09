@@ -43,7 +43,7 @@
 	import Artwork from './Artwork.svelte';
 	import Icon from './Icon.svelte';
 	import LikeButton from './LikeButton.svelte';
-	import SortMenu from './SortMenu.svelte';
+	import SortMenu from './collection/SortMenu.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import FilterPicker from './FilterPicker.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
@@ -482,6 +482,11 @@
 	const columns: readonly SortField[] = $derived(
 		isAlbum ? ALBUM_FIELDS : added ? PLAYLIST_FIELDS : FIELDS
 	);
+	/** `columns` as the sort menu lists them: a click steps a field, so each starts ascending. */
+	const sortOptions = $derived(
+		columns.map((field) => ({ key: field, label: labels[field], first: 'asc' as const }))
+	);
+	const sortKeyed = $derived(sort && { key: sort.field, order: sort.order });
 	/** What the last click on a heading did, for screen readers. */
 	let sorted = $state('');
 
@@ -629,7 +634,11 @@
 				{#if onfilter}
 					{#each tagColumns as type (type.key)}{@render picker(type, 'button')}{/each}
 				{/if}
-				{#if onsort}<SortMenu fields={columns} {labels} {sort} onchoose={sortBy} />{/if}
+				{#if onsort}<SortMenu
+						options={sortOptions}
+						sort={sortKeyed}
+						onchoose={(key) => sortBy(key as SortField)}
+					/>{/if}
 			</div>
 		{/if}
 		<!-- Stays in view as the list scrolls, so changing the sort never means going back to
