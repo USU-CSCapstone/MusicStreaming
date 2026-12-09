@@ -125,7 +125,7 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
 
 		const drawn = (await art.boundingBox())!.width;
 		expect(drawn, `${width}px`).toBeLessThan(340);
-		await expectThumbOrRoom(page, drawn, width, { 768: 65, 800: 97 }[width] ?? 119);
+		await expectThumbOrRoom(page, drawn, width);
 		await expectBarHolds(page, `${width}px`);
 	}
 });
@@ -146,9 +146,10 @@ async function expectBarHolds(page: Page, label: string) {
 
 /**
  * Says the artwork is the 48px thumb with nothing to resize, or raised with at least 96px, and the
- * title is at least `title` wide beside it.
+ * title gives up only what the bar lacks: it keeps its 40px floor, and is under its 120px room
+ * only where the Seek is down to its 120px minimum. The widths depend on the fonts, the rule not.
  */
-async function expectThumbOrRoom(page: Page, drawn: number, width: number, title: number) {
+async function expectThumbOrRoom(page: Page, drawn: number, width: number) {
 	const resize = player(page).getByRole('separator', { name: 'Resize artwork' });
 	if (drawn === 48) {
 		await expect(resize, `${width}px`).toHaveCount(0);
@@ -156,8 +157,11 @@ async function expectThumbOrRoom(page: Page, drawn: number, width: number, title
 	} else {
 		expect(drawn, `${width}px`).toBeGreaterThanOrEqual(96);
 	}
-	const meta = (await player(page).locator('.meta').boundingBox())!;
-	expect(meta.width, `${width}px title`).toBeGreaterThanOrEqual(title);
+	const title = (await player(page).locator('.meta').boundingBox())!.width;
+	const seek = (await player(page).locator('.centre > .wave').boundingBox())!.width;
+	expect(title, `${width}px title`).toBeGreaterThanOrEqual(40);
+	if (title < 119)
+		expect(seek, `${width}px seek, with the title at ${title}px`).toBeLessThanOrEqual(126);
 }
 
 /**
@@ -223,8 +227,7 @@ test('offline, the bar holds at the narrowest windows with the artwork kept larg
 			const label = `${width}px, kept ${kept}`;
 			await expectBarHolds(page, label);
 			const drawn = (await player(page).getByRole('link', { name: 'Open album' }).boundingBox())!;
-			const titles: Record<number, number> = { 768: 45, 780: 57, 800: 77, 1000: 68 };
-			await expectThumbOrRoom(page, drawn.width, width, titles[width]);
+			await expectThumbOrRoom(page, drawn.width, width);
 			await page.context().setOffline(false);
 		}
 	}
