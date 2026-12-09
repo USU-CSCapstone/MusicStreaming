@@ -373,6 +373,23 @@ test('Back closes the phone’s player', async ({ page, server }) => {
 	}
 });
 
+test('Back with Devices open in the phone’s player closes both', async ({ page, server }) => {
+	const album = new RegExp(`/albums/${server.ids.albums.Signal}$`);
+	await openPhonePlayer(page, server);
+	await nowPlaying(page).getByRole('button', { name: 'Devices', exact: true }).click();
+	const devices = page.getByRole('group', { name: 'Devices' });
+	await expect(devices).toBeVisible();
+
+	await page.goBack();
+	await expect(devices).toBeHidden();
+	await expect(nowPlaying(page)).toBeHidden();
+	await expect(page).toHaveURL(album);
+	// One Back was all it took: the page is as it was, the player can be opened again.
+	await player(page).getByRole('button', { name: 'Expand' }).click();
+	await expect(nowPlaying(page)).toBeVisible();
+	await expect(devices).toBeHidden();
+});
+
 test.describe('on a touch screen', () => {
 	test.use({ hasTouch: true });
 

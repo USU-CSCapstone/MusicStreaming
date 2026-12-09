@@ -4,7 +4,6 @@
 	import { nowPlaying } from '$lib/now-playing.svelte';
 	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
-	import DevicesPanel from '../DevicesPanel.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
 	import ActionMenu from '../menu/ActionMenu.svelte';
 	import MiniPlayer from '../player/MiniPlayer.svelte';
@@ -32,7 +31,7 @@
 	// its tab instead.
 	$effect(() => {
 		const asked = shell.panel;
-		if (!viewport.phone || (asked !== 'queue' && asked !== 'lyrics')) return;
+		if (!viewport.phone || !asked) return;
 		untrack(() => {
 			shell.close();
 			nowPlaying.show(asked === 'lyrics' ? 'lyrics' : 'upNext');
@@ -165,7 +164,6 @@
 			<LyricsPanel />
 			<QueuePanel />
 		{/if}
-		<DevicesPanel />
 	</div>
 	<div class="player chrome" inert={playerOpen}>
 		{#if viewport.phone}<MiniPlayer />{:else}<PlayerBar />{/if}
@@ -357,7 +355,7 @@
 			border-top: 1px solid var(--material-edge);
 		}
 
-		/* Over the page and the mini-player, under a panel (Devices) and the toasts. */
+		/* Over the page and the mini-player, under the toasts. */
 		.now-playing {
 			grid-row: 1 / 3;
 			grid-column: 1 / -1;
