@@ -38,8 +38,12 @@ const fake = vi.hoisted(() => ({
 		waveform: null
 	},
 	lyrics: { kind: 'plain', plain: 'I’m having trouble trying to sleep', lines: null } as Lyrics,
+	/** The page's shallow state, which `pushState` sets as the browser's entry would. */
+	pageState: {} as { nowPlaying?: string },
 	navigation: {
-		pushState: vi.fn(),
+		pushState: vi.fn((_url: string, state: { nowPlaying?: string }) => {
+			Object.assign(fake.pageState, state);
+		}),
 		goto: vi.fn(async () => {}),
 		/** What the player asks to hear before each navigation. */
 		before: [] as ((nav: BeforeNavigate) => void)[],
@@ -50,7 +54,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/state', () => ({
-	page: { data: { library: { id: '11' } }, state: { nowPlaying: true } }
+	page: { data: { library: { id: '11' } }, state: fake.pageState }
 }));
 vi.mock('$app/navigation', () => fake.navigation);
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
@@ -83,12 +87,30 @@ beforeEach(async () => {
 	controls.position = 50;
 	fake.navigation.before.length = 0;
 	nowPlaying.choose('upNext');
+	fake.pageState.nowPlaying = undefined;
+	nowPlaying.show();
 	vi.clearAllMocks();
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('NowPlaying.svelte', () => {
+	it('reads an entry of an earlier opening as closed, and opening again pushes a new one', () => {
+		expect(nowPlaying.open).toBe(true);
+		const opened = fake.pageState.nowPlaying;
+
+		// The page's data loaded again and closed the player; the entry kept its token.
+		fake.pageState.nowPlaying = undefined;
+		nowPlaying.show();
+		expect(fake.navigation.pushState).toHaveBeenCalledOnce();
+		expect(fake.pageState.nowPlaying).not.toBe(opened);
+		expect(nowPlaying.open).toBe(true);
+
+		// Back to the first opening's entry: it is not this opening's.
+		fake.pageState.nowPlaying = opened;
+		expect(nowPlaying.open).toBe(false);
+	});
+
 	it('leaving goes back once', async () => {
 		await open();
 		// The browser moves back to the entry before the player's, as Back does.
