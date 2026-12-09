@@ -199,10 +199,7 @@ test('setup is not offered once it is done', async ({ page }) => {
 
 test('logging out ends the session', async ({ page }) => {
 	await page.goto('/albums');
-	await page
-		.getByRole('navigation', { name: 'Library' })
-		.getByRole('link', { name: 'owner' })
-		.click();
+	await page.getByRole('banner').getByRole('link', { name: 'Account: owner' }).click();
 	await expect(
 		page.getByText('The admins of this server can see your listening data')
 	).toBeVisible();

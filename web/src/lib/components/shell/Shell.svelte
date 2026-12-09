@@ -10,9 +10,10 @@
 	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
 	import Resizer from './Resizer.svelte';
+	import TopBar from './TopBar.svelte';
 
 	// The app's regions: the sidebar, the page and the right panel over a full-width player bar, as
-	// floating chrome; on a phone the page over the player and the tab bar. The page is `<main>`,
+	// floating chrome, the page under a top bar; on a phone the page over the player and the tab bar. The page is `<main>`,
 	// the one thing that scrolls. A panel is a column of the grid, so it pushes the page, except
 	// where the window is too narrow (`shell.panelOverlays`): there it lies over the page.
 	let { children }: { children: Snippet } = $props();
@@ -47,6 +48,7 @@
 <div class="shell" style:grid-template-columns={columns}>
 	<div class="sidebar chrome"><Sidebar /></div>
 	<div class="page">
+		{#if !viewport.phone}<TopBar />{/if}
 		<main bind:this={main} style:width={heldWidth === null ? null : `${heldWidth}px`}>
 			{@render children()}
 		</main>
@@ -121,6 +123,7 @@
 		display: grid;
 		justify-content: start;
 		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
 		min-width: 0;
 		min-height: 0;
 		margin-inline-start: var(--gap);
@@ -216,6 +219,7 @@
 		}
 
 		.page {
+			grid-template-rows: minmax(0, 1fr);
 			margin-inline-start: 0;
 		}
 
