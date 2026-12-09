@@ -267,7 +267,7 @@ their own sections and do not change.
   material, blurred (`--overlay-filter`, with the `-webkit-` prefix), and opens with a short
   fade and scale unless motion is reduced; the animation is on the popover element itself, as an
   ancestor's `opacity` would flatten the blur. It is shown only while its host renders it, and
-  the host removes it in `onclose`: Escape, a press outside, what holds its anchor scrolling (any scroll, for a point; not for a sheet, nor while a dialog it
+  the host removes it in `onclose`: Escape, a press outside, what holds its anchor scrolling (for a point, what lay under it when it opened; not for a sheet, nor while a dialog it
   hosts is open) and focus moving out of it to anything else, by Tab or a click, ask for that. Tab
   does not close it by itself, so a popover of plain buttons is walked by Tab and one past the last
   leaves; a `Menu` keeps its items out of the Tab order, so Tab leaves it. Focus goes back to what
