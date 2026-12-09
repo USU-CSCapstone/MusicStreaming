@@ -4,6 +4,8 @@
 	export const META_MIN = 40;
 	/** The title's width the raised artwork leaves it; with the thumb the title may shrink to `META_MIN`. */
 	export const META_ROOM = 120;
+	/** The volume slider's width on the narrowest bars, where the thumb and the title's floor leave too little. */
+	export const VOLUME_MIN = 56;
 </script>
 
 <script lang="ts">
@@ -31,8 +33,8 @@
 	// The player bar in one row: what plays, with Like | the transport and the waveform, centred |
 	// the queue's modes, the panels, Devices and the volume. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
-	// As the bar narrows, Shuffle and Repeat leave it first (the queue panel has them), then the
-	// times; the volume stays.
+	// As the bar narrows, the artwork and then the title give way, then the times leave, and on
+	// the narrowest bars the volume slider narrows; every control stays.
 
 	const remote = $derived(controls.remote);
 	const track = $derived(controls.track);
@@ -107,6 +109,7 @@
 	style:--player-height="{PLAYER_HEIGHT}px"
 	style:--meta-min="{metaFloor}px"
 	style:--seek-min="{SEEK_MIN}px"
+	style:--volume-min="{VOLUME_MIN}px"
 	bind:this={bar}
 	bind:contentRect={barRect}
 >
@@ -363,16 +366,21 @@
 		accent-color: var(--accent);
 	}
 
-	/* Too narrow for everything: Shuffle and Repeat go first, as the queue panel has them. */
-	@container player-bar (width < 1000px) {
-		.modes {
+	@container player-bar (width < 900px) {
+		.time {
 			display: none;
 		}
 	}
 
-	@container player-bar (width < 900px) {
-		.time {
+	/* The narrowest bars: the right cell gives up its dividers and some of the volume slider. */
+	@container player-bar (width < 800px) {
+		.modes::after,
+		.volume::before {
 			display: none;
+		}
+
+		input[type='range'] {
+			width: var(--volume-min);
 		}
 	}
 
@@ -423,6 +431,7 @@
 
 		/* No room for them: the queue panel has Shuffle and Repeat, and a song's menu likes it. */
 		.time,
+		.modes,
 		.volume,
 		.like {
 			display: none;

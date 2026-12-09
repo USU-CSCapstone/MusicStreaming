@@ -223,7 +223,7 @@
 			<Icon name="next" size={16} /> Queue next
 		</button>
 		<button type="button" role="menuitem" onclick={() => queueIt('manualEnd')}>
-			<Icon name="list" size={16} /> Queue last
+			<Icon name="queueLast" size={16} /> Queue last
 		</button>
 		<button type="button" role="menuitem" onclick={placeIt}>
 			<Icon name="down" size={16} /> Add to Up Next…

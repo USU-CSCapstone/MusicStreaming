@@ -1,11 +1,12 @@
-import { page, userEvent } from 'vitest/browser';
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { SentEdit, TrackSummary } from '$lib/api/types';
 import type { DownloadStatus } from '$lib/catalog/protocol';
 import { connectivity } from '$lib/connectivity.svelte';
 import type { QueueRow } from '$lib/queue/protocol';
 import { realtime } from '$lib/realtime.svelte';
+import '../../app.css';
 
 const fake = vi.hoisted(() => ({
 	queue: {
@@ -119,7 +120,18 @@ const list = () => page.getByRole('list', { name: 'Up Next' });
 const row = (item: string) =>
 	page.elementLocator(document.querySelector(`[data-item="${item}"]`) as Element);
 
-beforeEach(() => {
+/**
+ * Makes the primary pointer a finger (`pointer: coarse`, `hover: none`), or with `touch` false a
+ * mouse, as the test browser has. The media's `pointer` cannot be emulated on its own; touch
+ * emulation sets it, without a change event, so a list reads it when mounted after this.
+ */
+const emulateTouch = (touch: boolean) =>
+	cdp().send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 1 });
+
+beforeEach(async () => {
+	// A desktop window with a mouse; touch rows are tested apart.
+	await page.viewport(1280, 800);
+	await emulateTouch(false);
 	vi.restoreAllMocks();
 	forgetShown();
 	fake.tracks = new Map([0, 1, 2, 3].map((n) => [`t${n}`, summary(`t${n}`, `Song ${n}`)]));
@@ -132,6 +144,45 @@ beforeEach(() => {
 /** Renders the list of `tab`. */
 function mount(tab: 'upNext' | 'history' = 'upNext') {
 	return render(QueueList, { tab }, { baseElement: document.body });
+}
+
+/** Focuses the title button `name` in `within` and presses Delete on it. */
+async function deleteFrom(name: string, within = page.getByRole('list'), nth = 0) {
+	within.getByRole('button', { name, exact: true }).nth(nth).element().focus();
+	await userEvent.keyboard('{Delete}');
+}
+
+/**
+ * Presses `item`'s row by its `part` (its artwork) with a `pointerType` pointer, moves it to row
+ * `gap` of the list's space and lets go there; a press with no `gap` is let go where it began.
+ */
+function pressRow(item: string, gap?: number, pointerType = 'mouse', part = '.thumb') {
+	const body = document.querySelector(`[data-item="${item}"] ${part}`)!;
+	const scroller = document.querySelector('.scroll')!;
+	const box = body.getBoundingClientRect();
+	const at = (clientY: number) =>
+		({ clientX: box.x + 4, clientY, pointerId: 1, pointerType, button: 0, bubbles: true }) as const;
+	const to = gap === undefined ? box.y + 4 : scroller.getBoundingClientRect().top + gap * 56;
+	body.dispatchEvent(new PointerEvent('pointerdown', at(box.y + 4)));
+	scroller.dispatchEvent(new PointerEvent('pointermove', at(to)));
+	scroller.dispatchEvent(new PointerEvent('pointerup', at(to)));
+}
+
+/**
+ * Presses `part` of a row, moves 100px so the drag has started, then cancels the pointer (the
+ * browser taking the gesture over) and lets go; the ghost shows first.
+ */
+async function dragThenCancel(item: string, pointerType: string, part: string) {
+	const body = document.querySelector(`[data-item="${item}"] ${part}`)!;
+	const scroller = document.querySelector('.scroll')!;
+	const box = body.getBoundingClientRect();
+	const at = (clientY: number) =>
+		({ clientX: box.x + 4, clientY, pointerId: 1, pointerType, button: 0, bubbles: true }) as const;
+	body.dispatchEvent(new PointerEvent('pointerdown', at(box.y + 4)));
+	scroller.dispatchEvent(new PointerEvent('pointermove', at(box.y + 104)));
+	await expect.poll(() => document.querySelector('.ghost')).not.toBeNull();
+	scroller.dispatchEvent(new PointerEvent('pointercancel', at(box.y + 104)));
+	scroller.dispatchEvent(new PointerEvent('pointerup', at(box.y + 104)));
 }
 
 describe('QueueList', () => {
@@ -176,7 +227,31 @@ describe('QueueList', () => {
 		expect(edits).toHaveLength(before);
 	});
 
-	it('removes a row with Delete, or with its button', async () => {
+	it('moves a row with Alt+Arrow to the front of the Manual Queue, and no further than the end', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		setUpNext([known(0), known(1), known(2)], 2);
+		mount();
+		/** The title button of `Song n`. */
+		const title = (n: number) => list().getByRole('button', { name: `Song ${n}`, exact: true });
+		await expect.element(title(2)).toBeVisible();
+		title(1).element().focus();
+		await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}');
+		await expect
+			.poll(() => edits.at(-1))
+			.toEqual({ type: 'move', items: ['k.1'], before: { type: 'manualStart' } });
+
+		const sent = edits.length;
+		title(2).element().focus();
+		await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+		await new Promise((r) => setTimeout(r, 50));
+		expect(edits).toHaveLength(sent);
+	});
+
+	it('removes a row with Delete or Backspace', async () => {
 		const edits: SentEdit[] = [];
 		fake.queue.edit = (e) => {
 			edits.push(e);
@@ -185,13 +260,61 @@ describe('QueueList', () => {
 		setUpNext([known(0), known(1)]);
 		mount();
 		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
-		list().getByRole('button', { name: 'Song 0', exact: true }).element().focus();
-		await userEvent.keyboard('{Delete}');
-		await page.getByRole('button', { name: 'Remove Song 1' }).click();
+		await deleteFrom('Song 0', list());
+		list().getByRole('button', { name: 'Song 1', exact: true }).element().focus();
+		await userEvent.keyboard('{Backspace}');
 		expect(edits).toEqual([
 			{ type: 'remove', items: ['k.0'] },
 			{ type: 'remove', items: ['k.1'] }
 		]);
+	});
+
+	it('draws a row with no grab handle and no remove button', async () => {
+		setUpNext([known(0), known(1)], 1);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
+		for (const item of ['k.0', 'k.1']) {
+			const el = row(item).element();
+			expect(el.querySelector('.grip'), item).toBeNull();
+			expect([...el.querySelectorAll('button')].map((b) => b.className.split(' ')[0])).toEqual([
+				'title'
+			]);
+		}
+	});
+
+	it('moves a row dragged by its body, across the line too, and selects one only pressed', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		const jump = vi.spyOn(fake.player, 'jump');
+		// Row 0 is the Manual Queue's, row 1 the line, rows 2 and 3 the context's.
+		setUpNext([known(0), known(1), known(2)], 1);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+
+		pressRow('k.2', 1);
+		await expect
+			.poll(() => edits.at(-1))
+			.toEqual({ type: 'move', items: ['k.2'], before: { type: 'manualEnd' } });
+		// Focus follows the row dropped, so the keys go on from there.
+		await expect
+			.poll(() => document.activeElement)
+			.toBe(list().getByRole('button', { name: 'Song 2', exact: true }).element());
+		pressRow('k.0', 4);
+		await expect
+			.poll(() => edits.at(-1))
+			.toEqual({ type: 'move', items: ['k.0'], before: { type: 'contextEnd' } });
+
+		const sent = edits.length;
+		pressRow('k.1');
+		await expect.element(row('k.1')).toHaveClass('selected');
+		// A finger that moves scrolls the list rather than dragging the row.
+		pressRow('k.0', 4, 'touch');
+		await new Promise((r) => setTimeout(r, 50));
+		expect(edits).toHaveLength(sent);
+		expect(jump).not.toHaveBeenCalled();
 	});
 
 	it('plays a row when it is clicked', async () => {
@@ -212,8 +335,9 @@ describe('QueueList', () => {
 		]);
 		mount();
 		await expect.element(list().getByRole('button', { name: 'Song 0', exact: true })).toBeVisible();
-		const rows = list().getByRole('listitem');
-		await expect.element(rows.nth(0)).toHaveTextContent('Queued by you');
+		await expect
+			.element(list().getByRole('group', { name: 'Queued by you, 0 songs' }))
+			.toBeInTheDocument();
 		await expect.element(list().getByRole('button', { name: 'Song 0', exact: true })).toBeVisible();
 		const loading = row('k.1');
 		await expect.element(loading).toHaveAttribute('data-state', 'loading');
@@ -228,10 +352,14 @@ describe('QueueList', () => {
 			.element(gone.getByRole('button', { name: 'Unavailable track', exact: true }))
 			.toHaveAttribute('aria-disabled', 'true');
 		// Either can still be removed.
-		await expect
-			.element(gone.getByRole('button', { name: 'Remove unavailable track' }))
-			.toBeEnabled();
-		await expect.element(loading.getByRole('button', { name: 'Remove song' })).toBeEnabled();
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => void edits.push(e);
+		await deleteFrom('Unavailable track', gone);
+		await deleteFrom('Loading', loading);
+		expect(edits).toEqual([
+			{ type: 'remove', items: ['k.2'] },
+			{ type: 'remove', items: ['k.1'] }
+		]);
 	});
 
 	it('keeps the arrows, Space and Alt moves working through rows that cannot play', async () => {
@@ -279,16 +407,99 @@ describe('QueueList', () => {
 				items: expect.arrayContaining(['k.1', 'k.2']),
 				before: { type: 'before', item: 'k.0' }
 			});
-		await page.getByRole('button', { name: 'Remove Song 1' }).click();
+		await deleteFrom('Song 1', list());
 		expect(edits.at(-1)).toEqual({ type: 'remove', items: expect.arrayContaining(['k.1', 'k.2']) });
 		expect((edits.at(-1) as { items: string[] }).items).toHaveLength(2);
 		// The selection went with them: a later removal is of its own row only.
 		await expect.element(row('k.2')).not.toHaveClass('selected');
-		await page.getByRole('button', { name: 'Remove Song 0' }).click();
+		await deleteFrom('Song 0', list());
 		expect(edits.at(-1)).toEqual({ type: 'remove', items: ['k.0'] });
 	});
 
-	it('selects with Ctrl-click and with a press on the grip that does not move', async () => {
+	it('removes the rows clicked beside their titles with Delete, as the mouse reaches them', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		setUpNext([known(0), known(1), known(2)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		await row('k.0').getByText('Aurora Lane').click();
+		await userEvent.keyboard('{Delete}');
+		expect(edits.at(-1)).toEqual({ type: 'remove', items: ['k.0'] });
+
+		await row('k.1').getByText('Aurora Lane').click();
+		await row('k.2')
+			.getByText('Aurora Lane')
+			.click({ modifiers: ['Control'] });
+		await userEvent.keyboard('{Delete}');
+		const last = edits.at(-1) as { items: string[] };
+		expect(last.items.toSorted()).toEqual(['k.1', 'k.2']);
+	});
+
+	it('selects only the row clicked beside its title, adding to the selection with Shift', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		setUpNext([known(0), known(1), known(2)], 1);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		await row('k.0').getByText('Aurora Lane').click();
+		await row('k.2').getByText('Aurora Lane').click();
+		await expect.element(row('k.0')).not.toHaveClass('selected');
+		await userEvent.keyboard('{Delete}');
+		expect(edits.at(-1)).toEqual({ type: 'remove', items: ['k.2'] });
+
+		await row('k.0').getByText('Aurora Lane').click();
+		await row('k.1')
+			.getByText('Aurora Lane')
+			.click({ modifiers: ['Shift'] });
+		await userEvent.keyboard('{Delete}');
+		expect((edits.at(-1) as { items: string[] }).items.toSorted()).toEqual(['k.0', 'k.1']);
+	});
+
+	it('ends a press let go of outside the list, so hovering later drags nothing', async () => {
+		setUpNext([known(0), known(1), known(2)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const thumb = row('k.0').element().querySelector('.thumb')!;
+		const box = thumb.getBoundingClientRect();
+		const at = (clientY: number, buttons: number) =>
+			({
+				clientX: box.x + 4,
+				clientY,
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				buttons,
+				bubbles: true
+			}) as const;
+		thumb.dispatchEvent(new PointerEvent('pointerdown', at(box.y + 4, 1)));
+		document.body.dispatchEvent(new PointerEvent('pointerup', at(box.y + 4, 0)));
+		document
+			.querySelector('.scroll')!
+			.dispatchEvent(new PointerEvent('pointermove', at(box.y + 64, 0)));
+		pressRow('k.1');
+		await expect.element(row('k.1')).toHaveClass('selected');
+		expect(document.querySelector('.ghost')).toBeNull();
+	});
+
+	it('drops a started drag when the browser cancels the pointer, and sends no edit', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => edits.push(e);
+		setUpNext([known(0), known(1), known(2)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		await dragThenCancel('k.0', 'mouse', '.thumb');
+		await expect.poll(() => document.querySelector('.ghost')).toBeNull();
+		expect(document.querySelector('.dragged, .dragging')).toBeNull();
+		expect(edits).toEqual([]);
+	});
+
+	it('selects with Ctrl-click on the title and with a click beside it', async () => {
 		setUpNext([known(0), known(1)]);
 		mount();
 		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
@@ -296,12 +507,10 @@ describe('QueueList', () => {
 			.getByRole('button', { name: 'Song 0', exact: true })
 			.click({ modifiers: ['Control'] });
 		await expect.element(row('k.0')).toHaveClass('selected');
-		const grip = row('k.1').element().querySelector('.grip') as HTMLElement;
-		const box = grip.getBoundingClientRect();
-		const at = { clientX: box.x + 4, clientY: box.y + 4, pointerId: 1, button: 0, bubbles: true };
-		grip.dispatchEvent(new PointerEvent('pointerdown', at));
-		grip.dispatchEvent(new PointerEvent('pointerup', at));
+		await row('k.1').getByText('Aurora Lane').click();
 		await expect.element(row('k.1')).toHaveClass('selected');
+		await row('k.1').getByText('Aurora Lane').click();
+		await expect.element(row('k.1')).not.toHaveClass('selected');
 	});
 
 	it('shows a track the lookup does not give, or that is missing, as unavailable', async () => {
@@ -480,6 +689,143 @@ describe('QueueList', () => {
 	});
 });
 
+describe('QueueList line', () => {
+	/** The line where Queue last adds songs. */
+	const line = () => list().getByRole('separator', { name: 'Queue last adds songs here' });
+	/** The box of the row that draws the line. */
+	const lineBox = () => line().element().closest('li')!.getBoundingClientRect();
+	/** The box of item `k.<n>`'s row. */
+	const itemBox = (n: number) =>
+		document.querySelector(`[data-item="k.${n}"]`)!.getBoundingClientRect();
+	/** The items drawn in the group named `name`, in order. */
+	const inGroup = (name: string) =>
+		[
+			...list().getByRole('group', { name, exact: true }).element().querySelectorAll('[data-item]')
+		].map((e) => e.getAttribute('data-item'));
+	/** Waits for item `k.<n>`'s row to be drawn. */
+	const drawn = (n: number) =>
+		expect.poll(() => document.querySelector(`[data-item="k.${n}"]`)).not.toBeNull();
+
+	beforeEach(() => {
+		// A box 400px tall, as the panel gives, so a long list draws only the rows in view.
+		const box = document.createElement('style');
+		box.textContent = '.scroll { height: 400px; flex: none; }';
+		document.head.append(box);
+		return () => box.remove();
+	});
+
+	it.each([
+		{ queued: 'none', manual: 0, names: ['Queued by you, 0 songs', 'Up next, 4 songs'] },
+		{ queued: 'one', manual: 1, names: ['Queued by you, 1 song', 'Up next, 3 songs'] },
+		{ queued: 'three', manual: 3, names: ['Queued by you, 3 songs', 'Up next, 1 song'] }
+	])(
+		'follows the last manual row, and leads the list when none is queued ($queued queued)',
+		async ({ manual, names }) => {
+			setUpNext([known(0), known(1), known(2), known(3)], manual);
+			mount();
+			await drawn(3);
+			const listTop = list().element().getBoundingClientRect().top;
+			expect(lineBox().top).toBe(manual === 0 ? listTop : itemBox(manual - 1).bottom);
+			expect(lineBox().bottom).toBe(itemBox(manual).top);
+			const items = ['k.0', 'k.1', 'k.2', 'k.3'];
+			expect(inGroup(names[0])).toEqual(items.slice(0, manual));
+			expect(inGroup(names[1])).toEqual(items.slice(manual));
+			// Each group counts its own rows.
+			const place = (n: number) =>
+				['aria-posinset', 'aria-setsize'].map((a) => row(`k.${n}`).element().getAttribute(a));
+			if (manual > 0) expect(place(0)).toEqual(['1', String(manual)]);
+			expect(place(manual)).toEqual(['1', String(4 - manual)]);
+		}
+	);
+
+	it('carries the Queue last icon at its left end, the rule running on to the right', async () => {
+		setUpNext([known(0), known(1)], 1);
+		mount();
+		await drawn(1);
+		const rule = line().element().getBoundingClientRect();
+		const icon = line().element().querySelector('svg')!.getBoundingClientRect();
+		const drawnRule = getComputedStyle(line().element(), '::after');
+		expect(icon.left - lineBox().left).toBeLessThanOrEqual(12);
+		expect(getComputedStyle(line().element(), '::before').content).toBe('none');
+		expect(drawnRule.content).toBe('""');
+		expect(drawnRule.height).toBe('1px');
+		expect(rule.right - icon.right).toBeGreaterThan(lineBox().width / 2);
+	});
+
+	it('moves when the Manual Queue gains its first row, and when it empties', async () => {
+		setUpNext([known(0), known(1)], 0);
+		mount();
+		await drawn(1);
+		const listTop = list().element().getBoundingClientRect().top;
+		expect(lineBox().top).toBe(listTop);
+
+		setUpNext([known(0), known(1)], 1);
+		await expect.poll(() => lineBox().top - itemBox(0).bottom).toBe(0);
+		expect(lineBox().bottom).toBe(itemBox(1).top);
+		expect(inGroup('Queued by you, 1 song')).toEqual(['k.0']);
+
+		setUpNext([known(0), known(1)], 0);
+		await expect.poll(() => lineBox().top).toBe(listTop);
+		expect(lineBox().bottom).toBe(itemBox(0).top);
+		expect(inGroup('Queued by you, 0 songs')).toEqual([]);
+	});
+
+	it('keeps focus on a row moved across it from the keyboard', async () => {
+		// The queue takes a move before the context's first item out of the Manual Queue.
+		fake.queue.edit = (e) => {
+			if (e.type === 'move') fake.queue.counts = { ...fake.queue.counts, manual: 0 };
+			fake.queue.revision++;
+		};
+		setUpNext([known(0), known(1), known(2)], 1);
+		mount();
+		const title = () => list().getByRole('button', { name: 'Song 0', exact: true });
+		await expect.element(title()).toBeVisible();
+		title().element().focus();
+		await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+		await expect.poll(() => inGroup('Up next, 3 songs')).toEqual(['k.0', 'k.1', 'k.2']);
+		await expect.poll(() => document.activeElement).toBe(title().element());
+	});
+
+	it.each([0, 1, 40])(
+		'draws the rows edge to edge from the top to the end of a long list (%i queued)',
+		async (manual) => {
+			fake.tracks = new Map(
+				Array.from({ length: 200 }, (_, n) => [`t${n}`, summary(`t${n}`, `Song ${n}`)])
+			);
+			setUpNext(
+				Array.from({ length: 200 }, (_, n) => known(n)),
+				manual
+			);
+			mount();
+			await drawn(0);
+			const scroller = document.querySelector('.scroll') as HTMLElement;
+			/**
+			 * How the rows drawn sit: the space between each and the next, whether they cover the
+			 * box, and how far the last ends from the end of the scrolled content.
+			 */
+			const fit = () => {
+				const box = scroller.getBoundingClientRect();
+				const rows = [...scroller.querySelectorAll('li.row')]
+					.map((e) => e.getBoundingClientRect())
+					.sort((a, b) => a.top - b.top);
+				const seams = new Set(rows.slice(1).map((r, k) => r.top - rows[k].bottom));
+				return {
+					seams: [...seams],
+					covers: rows[0].top <= box.top && rows.at(-1)!.bottom >= box.bottom,
+					toEnd: box.top - scroller.scrollTop + scroller.scrollHeight - rows.at(-1)!.bottom
+				};
+			};
+			expect(scroller.scrollHeight).toBe(201 * 56);
+			for (const top of [0, 37 * 56 + 20, 100 * 56 - 7]) {
+				scroller.scrollTop = top;
+				await expect.poll(fit).toMatchObject({ seams: [0], covers: true });
+			}
+			scroller.scrollTop = scroller.scrollHeight;
+			await expect.poll(fit).toEqual({ seams: [0], covers: true, toEnd: 0 });
+		}
+	);
+});
+
 describe('QueueList adding', () => {
 	/** What a mouse drags from a view: `tracks` of its own, unless it has a `recipe`. */
 	const album = {
@@ -499,7 +845,7 @@ describe('QueueList adding', () => {
 			edits.push(e);
 			setTimeout(() => fake.queue.revision++, 0);
 		};
-		// Up Next: one Manual row (rows 0 heading, 1 item), then the context's heading (2) and two rows.
+		// Up Next: one Manual row (row 0), then the line (1) and the context's two rows.
 		setUpNext([known(0), known(1), known(2)], 1);
 		placing.what = null;
 		carried.what = null;
@@ -525,7 +871,7 @@ describe('QueueList adding', () => {
 		carried.libraryId = '11';
 
 		// Before the context's last row: just ahead of that item.
-		await dropAt(4);
+		await dropAt(3);
 		await expect
 			.poll(() => edits.at(-1))
 			.toMatchObject({
@@ -535,16 +881,16 @@ describe('QueueList adding', () => {
 			});
 		expect(carried.what, 'let go of once dropped').toBeNull();
 
-		// Above the context's heading is the Manual Queue's end, and above all the rows its front.
+		// Above the line is the Manual Queue's end, and above all the rows its front.
 		carried.what = two;
-		await dropAt(2);
+		await dropAt(1);
 		await expect.poll(() => edits.at(-1)).toMatchObject({ before: { type: 'manualEnd' } });
 		carried.what = two;
 		await dropAt(0);
 		await expect.poll(() => edits.at(-1)).toMatchObject({ before: { type: 'manualStart' } });
 		// Below the last row is the context's end.
 		carried.what = two;
-		await dropAt(5);
+		await dropAt(4);
 		await expect.poll(() => edits.at(-1)).toMatchObject({ before: { type: 'contextEnd' } });
 	});
 
@@ -553,10 +899,10 @@ describe('QueueList adding', () => {
 		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
 		carried.what = album;
 		carried.libraryId = '11';
-		const over = await dropAt(3, 'dragover');
+		const over = await dropAt(2, 'dragover');
 		expect(over.defaultPrevented, 'accepts the drag').toBe(true);
 		expect(document.querySelector('.drop')).not.toBeNull();
-		await dropAt(3);
+		await dropAt(2);
 		await expect
 			.poll(() => edits.at(-1))
 			.toEqual({
@@ -603,17 +949,15 @@ describe('QueueList adding', () => {
 		await expect.element(group).not.toBeInTheDocument();
 		expect(placing.what).toBeNull();
 
-		// At the end of the Manual Queue, by its heading.
+		// At the end of the Manual Queue, by the line.
 		placing.what = two;
 		await list()
 			.getByRole('button', { name: /last in Queued by you$/ })
 			.click();
 		await expect.poll(() => edits.at(-1)).toMatchObject({ before: { type: 'manualEnd' } });
-		// At the front of it.
+		// At the front of it, from the bar.
 		placing.what = two;
-		await list()
-			.getByRole('button', { name: /first in Queued by you$/ })
-			.click();
+		await group.getByRole('button', { name: /first in Queued by you$/ }).click();
 		await expect.poll(() => edits.at(-1)).toMatchObject({ before: { type: 'manualStart' } });
 		// And at the end of Up Next.
 		placing.what = two;
@@ -678,11 +1022,11 @@ describe('QueueList History', () => {
 		setHistory([played(9, 0), played(3, 0)]);
 		mount('history');
 		await expect.element(historyList().getByRole('listitem').nth(1)).toBeVisible();
-		await page.getByRole('button', { name: 'Remove Song 0' }).nth(1).click();
+		await deleteFrom('Song 0', historyList(), 1);
 		expect(edits).toEqual([{ type: 'removePlays', plays: [{ play: 3, item: 'k.0' }] }]);
 	});
 
-	it('removes a play with Delete, or with its button, and the selected plays together', async () => {
+	it('removes a play with Delete, and the selected plays together', async () => {
 		const edits = record();
 		setHistory([played(7, 3), played(6, 2), played(5, 1), played(4, 0)]);
 		mount('history');
@@ -694,21 +1038,21 @@ describe('QueueList History', () => {
 		// Re-read after the edit: Song 3 is gone from the drawn rows.
 		setHistory([played(6, 2), played(5, 1), played(4, 0)]);
 		await expect.poll(() => document.activeElement).toBe(title(2).element());
-		await page.getByRole('button', { name: 'Remove Song 2' }).click();
+		await userEvent.keyboard('{Delete}');
 		expect(edits).toEqual([
 			{ type: 'removePlays', plays: [{ play: 7, item: 'k.3' }] },
 			{ type: 'removePlays', plays: [{ play: 6, item: 'k.2' }] }
 		]);
 
-		// Select two with the check handle and with Space, then one press removes both.
+		// Select two with a click beside the title and with Space, then one press removes both.
 		setHistory([played(5, 1), played(4, 0)]);
 		await expect.element(title(1)).toBeVisible();
-		await page.getByRole('button', { name: 'Select Song 1' }).click();
+		await row('5:k.1').getByText('Aurora Lane').click();
 		title(0).element().focus();
 		await userEvent.keyboard(' ');
 		await expect.element(row('5:k.1')).toHaveClass('selected');
 		await expect.element(row('4:k.0')).toHaveClass('selected');
-		await page.getByRole('button', { name: 'Remove Song 0' }).click();
+		await userEvent.keyboard('{Delete}');
 		expect(edits.at(-1)).toEqual({
 			type: 'removePlays',
 			plays: [
@@ -718,7 +1062,31 @@ describe('QueueList History', () => {
 		});
 	});
 
-	it('queues a played track next, under a key of its own', async () => {
+	it('removes a play clicked beside its title with Delete', async () => {
+		const edits = record();
+		setHistory([played(5, 1), played(4, 0)]);
+		mount('history');
+		await expect
+			.element(historyList().getByRole('button', { name: 'Song 1', exact: true }))
+			.toBeVisible();
+		await row('5:k.1').getByText('Aurora Lane').click();
+		await userEvent.keyboard('{Delete}');
+		expect(edits).toEqual([{ type: 'removePlays', plays: [{ play: 5, item: 'k.1' }] }]);
+	});
+
+	it('draws a play with no select, queue or remove button', async () => {
+		setHistory([played(7, 2), played(5, 1)]);
+		mount('history');
+		await expect.element(historyList().getByRole('button', { name: 'Song 1' })).toBeVisible();
+		const el = row('7:k.2').element();
+		expect(el.querySelector('.pick, .grip')).toBeNull();
+		expect([...el.querySelectorAll('button')].map((b) => b.className.split(' ')[0])).toEqual([
+			'title'
+		]);
+	});
+
+	it('queues a played track next, under a key of its own, on a phone', async () => {
+		await page.viewport(390, 800);
 		const edits = record();
 		setHistory([played(7, 2), played(5, 1)]);
 		mount('history');
@@ -760,9 +1128,8 @@ describe('QueueList History', () => {
 		await expect.element(title).toHaveAttribute('aria-disabled', 'true');
 		(title.element() as HTMLElement).click();
 		expect(rewind).not.toHaveBeenCalled();
-		// It cannot be put back in Up Next, but can be removed.
-		await expect.element(gone.getByRole('button', { name: /Queue .* next/ })).toBeDisabled();
-		await gone.getByRole('button', { name: 'Remove unavailable track' }).click();
+		// It can be removed.
+		await deleteFrom('Unavailable track', gone);
 		expect(edits).toEqual([{ type: 'removePlays', plays: [{ play: 7, item: 'k.2' }] }]);
 	});
 
@@ -783,13 +1150,75 @@ describe('QueueList History', () => {
 		onTestFinished(() => tab.remove());
 		setHistory([played(3, 0)]);
 		mount('history');
-		const remove = page.getByRole('button', { name: 'Remove Song 0' });
-		await expect.element(remove).toBeVisible();
-		(remove.element() as HTMLElement).focus();
-		await userEvent.keyboard('{Delete}');
+		await expect.element(historyList().getByRole('button', { name: 'Song 0' })).toBeVisible();
+		await deleteFrom('Song 0', historyList());
 
 		await expect.poll(() => document.activeElement).toBe(tab);
 		await expect.element(page.getByText('Nothing has played yet.')).toBeVisible();
+	});
+});
+
+describe.each([
+	{ device: 'on a phone', width: 390, touch: false },
+	{ device: 'by touch on a larger window', width: 1280, touch: true }
+])('QueueList $device', ({ width, touch }) => {
+	beforeEach(async () => {
+		await page.viewport(width, 800);
+		await emulateTouch(touch);
+	});
+	afterEach(() => emulateTouch(false));
+
+	it('moves a row by its grip, selects with a press on it, and removes with its button', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		setUpNext([known(0), known(1)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
+		// Dragged by its grip to the gap above the first row, the line being row 0.
+		pressRow('k.1', 1, 'touch', '.grip');
+		await expect
+			.poll(() => edits.at(-1))
+			.toEqual({ type: 'move', items: ['k.1'], before: { type: 'before', item: 'k.0' } });
+		pressRow('k.1', undefined, 'touch', '.grip');
+		await expect.element(row('k.1')).toHaveClass('selected');
+		// A press on the row beside the grip does nothing.
+		pressRow('k.0');
+		await expect.element(row('k.0')).not.toHaveClass('selected');
+		await page.getByRole('button', { name: 'Remove Song 0' }).click();
+		expect(edits.at(-1)).toEqual({ type: 'remove', items: ['k.0'] });
+	});
+
+	it('drops a started grip drag when the browser cancels the pointer, and sends no edit', async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => edits.push(e);
+		setUpNext([known(0), known(1), known(2)]);
+		mount();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		await dragThenCancel('k.0', 'touch', '.grip');
+		await expect.poll(() => document.querySelector('.ghost')).toBeNull();
+		expect(document.querySelector('.dragged, .dragging')).toBeNull();
+		expect(edits).toEqual([]);
+	});
+
+	it('offers a play to select, queue next or remove', async () => {
+		fake.queue.edit = () => {};
+		setHistory([
+			played(7, 1),
+			{ item: 'k.2', libraryId: '11', status: 'unavailable', track: null, play: 6 }
+		]);
+		mount('history');
+		await page.getByRole('button', { name: 'Select Song 1' }).click();
+		await expect.element(row('7:k.1')).toHaveClass('selected');
+		await expect.element(page.getByRole('button', { name: 'Queue Song 1 next' })).toBeEnabled();
+		await expect.element(page.getByRole('button', { name: 'Remove Song 1' })).toBeEnabled();
+		const gone = row('6:k.2');
+		await expect.element(gone.getByRole('button', { name: /Queue .* next/ })).toBeDisabled();
+		await expect
+			.element(gone.getByRole('button', { name: 'Remove unavailable track' }))
+			.toBeEnabled();
 	});
 });
 
