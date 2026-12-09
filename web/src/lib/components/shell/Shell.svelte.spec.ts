@@ -12,6 +12,7 @@ vi.mock('$app/state', () => ({
 		route: { id: '/songs' },
 		url: new URL('http://localhost/songs'),
 		params: {},
+		state: {},
 		data: { me: null, library: null, tagTypes: [] }
 	}
 }));
