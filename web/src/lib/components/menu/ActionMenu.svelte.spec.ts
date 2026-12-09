@@ -159,6 +159,14 @@ describe('ActionMenu.svelte', () => {
 		await vi.waitFor(() => expect(did).toEqual([done]));
 	});
 
+	it('closes on Back, which may leave the URL as it was (the phone’s player closing)', async () => {
+		show();
+		await more('Signal Part 2').click();
+		await expect.element(menu()).toBeVisible();
+		dispatchEvent(new PopStateEvent('popstate'));
+		await expect.element(menu()).not.toBeInTheDocument();
+	});
+
 	it('plays the song from its Play', async () => {
 		const play = show();
 		await more('Signal Part 2').click();
