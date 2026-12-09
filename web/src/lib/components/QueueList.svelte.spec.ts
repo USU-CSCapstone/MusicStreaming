@@ -714,6 +714,165 @@ describe('QueueList', () => {
 	});
 });
 
+/**
+ * Mounts Up Next in a panel 360px wide at the window's right, under an 80px header, as the shell
+ * places the queue; gives the panel.
+ */
+function mountInPanel() {
+	const panel = document.createElement('aside');
+	panel.style.cssText =
+		'position: fixed; top: 0; right: 0; width: 360px; height: 600px; display: flex; flex-direction: column';
+	const header = document.createElement('header');
+	header.style.height = '80px';
+	panel.append(header);
+	document.body.append(panel);
+	onTestFinished(() => panel.remove());
+	render(QueueList, { target: panel, props: { tab: 'upNext' } });
+	return panel;
+}
+
+/** A point beside the panel, over the page. */
+const beside = (panel: Element) => ({ x: panel.getBoundingClientRect().left / 2, y: 200 });
+/** A point in the list, `gap` rows down it. */
+const inList = (gap: number) => {
+	const box = document.querySelector('.scroll')!.getBoundingClientRect();
+	return { x: box.left + 40, y: box.top + gap * 56 };
+};
+/** The ghost that follows a drag. */
+const ghost = () => document.querySelector('.ghost');
+
+/**
+ * Presses `item`'s row by its `part` with a `pointerType` pointer and drags it through `points`,
+ * the drag starting at the first; gives a function that ends it at the last with `end`.
+ */
+function dragThrough(
+	item: string,
+	points: { x: number; y: number }[],
+	pointerType = 'mouse',
+	part = '.thumb'
+) {
+	const body = document.querySelector(`[data-item="${item}"] ${part}`)!;
+	const scroller = document.querySelector('.scroll')!;
+	const box = body.getBoundingClientRect();
+	const at = ({ x, y }: { x: number; y: number }) =>
+		({ clientX: x, clientY: y, pointerId: 1, pointerType, button: 0, bubbles: true }) as const;
+	body.dispatchEvent(new PointerEvent('pointerdown', at({ x: box.x + 4, y: box.y + 4 })));
+	for (const point of points) scroller.dispatchEvent(new PointerEvent('pointermove', at(point)));
+	return (end: 'pointerup' | 'pointercancel' = 'pointerup') =>
+		scroller.dispatchEvent(new PointerEvent(end, at(points.at(-1)!)));
+}
+
+describe('QueueList dragging out', () => {
+	let edits: SentEdit[];
+	beforeEach(() => {
+		edits = [];
+		fake.queue.edit = (e) => {
+			edits.push(e);
+			fake.queue.revision++;
+		};
+		setUpNext([known(0), known(1), known(2)]);
+	});
+
+	it('dragging a song out removes it, the ghost saying so while it is outside', async () => {
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const release = dragThrough('k.1', [inList(3), beside(panel)]);
+		await expect.poll(() => ghost()?.textContent?.trim()).toBe('Remove from queue');
+		expect(ghost()).toHaveClass('out');
+		expect(document.querySelector('.drop')).toBeNull();
+		release();
+		await expect.poll(() => edits).toEqual([{ type: 'remove', items: ['k.1'] }]);
+		await expect.element(page.getByRole('status')).toHaveTextContent('1 song removed');
+		expect(ghost()).toBeNull();
+	});
+
+	it('moves a song brought back inside, the ghost saying so again', async () => {
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const release = dragThrough('k.0', [inList(2), beside(panel), inList(4)]);
+		await expect.poll(() => ghost()?.textContent?.trim()).toBe('1 song');
+		expect(ghost()).not.toHaveClass('out');
+		expect(document.querySelector('.drop')).not.toBeNull();
+		release();
+		await expect
+			.poll(() => edits)
+			.toEqual([{ type: 'move', items: ['k.0'], before: { type: 'contextEnd' } }]);
+	});
+
+	it('takes the panel’s header for inside, not a place to remove', async () => {
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const top = panel.getBoundingClientRect();
+		dragThrough('k.2', [inList(2), { x: top.left + 40, y: top.top + 20 }])();
+		await expect.poll(() => edits.map((e) => e.type)).toEqual(['move']);
+	});
+
+	it('keeps scrolling below the panel, and removes nothing let go there', async () => {
+		setUpNext(
+			Array.from({ length: 30 }, (_, n) => known(n % 4)).map((r, n) => ({ ...r, item: `k.${n}` }))
+		);
+		const panel = mountInPanel();
+		await expect
+			.element(list().getByRole('button', { name: 'Song 1', exact: true }).first())
+			.toBeVisible();
+		const box = panel.getBoundingClientRect();
+		const release = dragThrough('k.1', [inList(3), { x: box.left + 40, y: box.bottom + 30 }]);
+		await expect.poll(() => document.querySelector('.scroll')!.scrollTop).toBeGreaterThan(0);
+		expect(ghost()?.textContent?.trim()).not.toBe('Remove from queue');
+		release();
+		await expect.poll(() => edits.map((e) => e.type)).toEqual(['move']);
+	});
+
+	it('removes a dragged selection let go outside in one edit', async () => {
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		for (const n of [0, 2]) {
+			list()
+				.getByRole('button', { name: `Song ${n}`, exact: true })
+				.element()
+				.focus();
+			await userEvent.keyboard(' ');
+		}
+		dragThrough('k.2', [inList(2), beside(panel)])();
+		await expect.poll(() => edits).toHaveLength(1);
+		expect(edits[0]).toEqual({ type: 'remove', items: expect.arrayContaining(['k.0', 'k.2']) });
+		expect((edits[0] as { items: string[] }).items).toHaveLength(2);
+	});
+
+	it.each([
+		{
+			how: 'Escape',
+			end: async (release: ReturnType<typeof dragThrough>) => {
+				await userEvent.keyboard('{Escape}');
+				release();
+			}
+		},
+		{
+			how: 'the browser cancelling the pointer',
+			end: async (release: ReturnType<typeof dragThrough>) => {
+				release('pointercancel');
+				release();
+			}
+		},
+		{
+			how: 'the window losing focus',
+			end: async (release: ReturnType<typeof dragThrough>) => {
+				window.dispatchEvent(new FocusEvent('blur'));
+				release();
+			}
+		}
+	])('removes nothing when a drag outside ends by $how', async ({ end }) => {
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const release = dragThrough('k.1', [inList(3), beside(panel)]);
+		await expect.poll(() => ghost()?.textContent?.trim()).toBe('Remove from queue');
+		await end(release);
+		await expect.poll(ghost).toBeNull();
+		await new Promise((r) => setTimeout(r, 50));
+		expect(edits).toEqual([]);
+	});
+});
+
 describe('QueueList line', () => {
 	/** The line where Queue last adds songs. */
 	const line = () => list().getByRole('separator', { name: 'Queue last adds songs here' });
@@ -1184,9 +1343,9 @@ describe('QueueList History', () => {
 });
 
 describe.each([
-	{ device: 'on a phone', width: 390, touch: false },
-	{ device: 'by touch on a larger window', width: 1280, touch: true }
-])('QueueList $device', ({ width, touch }) => {
+	{ device: 'on a phone', width: 390, touch: false, removesOutside: false },
+	{ device: 'by touch on a larger window', width: 1280, touch: true, removesOutside: true }
+])('QueueList $device', ({ width, touch, removesOutside }) => {
 	beforeEach(async () => {
 		await page.viewport(width, 800);
 		emulateTouch(touch);
@@ -1214,6 +1373,20 @@ describe.each([
 		await expect.element(row('k.0')).not.toHaveClass('selected');
 		await page.getByRole('button', { name: 'Remove Song 0' }).click();
 		expect(edits.at(-1)).toEqual({ type: 'remove', items: ['k.0'] });
+	});
+
+	it(`${removesOutside ? 'removes' : 'keeps'} a row dragged by its grip out of the panel`, async () => {
+		const edits: SentEdit[] = [];
+		fake.queue.edit = (e) => edits.push(e);
+		setUpNext([known(0), known(1)]);
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 1', exact: true })).toBeVisible();
+		dragThrough('k.1', [inList(1), beside(panel)], 'touch', '.grip')();
+		await expect.poll(ghost).toBeNull();
+		await new Promise((r) => setTimeout(r, 50));
+		expect(edits.filter((e) => e.type === 'remove')).toEqual(
+			removesOutside ? [{ type: 'remove', items: ['k.1'] }] : []
+		);
 	});
 
 	it('drops a started grip drag when the browser cancels the pointer, and sends no edit', async () => {

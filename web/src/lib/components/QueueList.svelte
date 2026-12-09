@@ -35,9 +35,10 @@
 	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context, the
 	// line where Queue last adds songs between them, and edits both (`requirements/queue.md` §2,
 	// §3): anything moves anywhere, by dragging the row (by touch, its grip) or with Alt+↑/↓, and
-	// any row is removed with Delete (by touch, also its button). History shows what played,
-	// newest first: choosing a row goes back to it, and a row is removed, or by touch put at the
-	// front of Up Next. Every change is an edit the queue client applies at once and sends on.
+	// any row is removed with Delete, by dragging it out of the panel, or by touch with its button.
+	// History shows what played, newest first: choosing a row goes back to it, and a row is
+	// removed, or by touch put at the front of Up Next. Every change is an edit the queue client
+	// applies at once and sends on.
 
 	let { tab = 'upNext' }: { tab?: 'upNext' | 'history' } = $props();
 	/** Which tab this is; the parent draws a new list for each, so it never changes. */
@@ -373,7 +374,8 @@
 	// Otherwise the row itself is pressed: a mouse or pen that moves it drags, while a finger that
 	// moves scrolls the list. A press that does not move selects the row, unless it was on one of
 	// the row's buttons, which answers the click itself. Once a drag starts, the scroller holds
-	// the pointer, since the row it began on may scroll out of existence.
+	// the pointer, since the row it began on may scroll out of existence. A drag let go outside
+	// the queue panel removes what it carries.
 
 	/**
 	 * What a press that does not move does to the selection: nothing, toggle the row (the grip,
@@ -396,6 +398,8 @@
 		started: boolean;
 		/** The gap the items would drop into: before this row. */
 		gap: number;
+		/** Whether the pointer is outside the panel, where letting go removes the items. */
+		out: boolean;
 	};
 	let drag = $state<Drag | null>(null);
 	let frame = 0;
@@ -416,7 +420,8 @@
 			...point,
 			...how,
 			started: false,
-			gap: 0
+			gap: 0,
+			out: false
 		};
 	}
 
@@ -452,7 +457,21 @@
 			scroller?.setPointerCapture(e.pointerId);
 			frame = requestAnimationFrame(autoScroll);
 		}
-		aim();
+		drag.out = outsidePanel(e.clientX);
+		if (!drag.out) aim();
+	}
+
+	/**
+	 * Whether a point is beside the queue panel the list is in, to its left or right. Above and
+	 * below it count as inside, like its header and tabs, so a drag overshooting the list's end
+	 * keeps scrolling instead of removing. On a phone the panel leaves little beside it but the
+	 * player and the tab bar, so nothing there is outside; nor is anything for a list in no panel.
+	 */
+	function outsidePanel(x: number) {
+		const panel = viewport.phone ? null : scroller?.closest('aside');
+		if (!panel) return false;
+		const box = panel.getBoundingClientRect();
+		return x < box.left || x >= box.right;
 	}
 
 	/** The gap nearest `clientY`, from the scroll position, as every row is the same height. */
@@ -479,7 +498,7 @@
 	/** Keeps scrolling while a drag is held near an edge. */
 	function autoScroll() {
 		if (!drag?.started || !scroller) return;
-		if (nudge(drag.y)) aim();
+		if (!drag.out && nudge(drag.y)) aim();
 		frame = requestAnimationFrame(autoScroll);
 	}
 
@@ -487,6 +506,8 @@
 	// (`requirements/queue.md` §3): the gap they would drop into, as the browser reports the
 	// drag, which it does steadily even when the mouse is still.
 	let incoming = $state<number | null>(null);
+	/** The gap the drop line is drawn at: a drag's in the list, or one dragged in from a view. */
+	const dropAt = $derived(drag?.started ? (drag.out ? null : drag.gap) : incoming);
 
 	/** Aims a drag from a browse view, and scrolls toward an edge it is held at. */
 	function dragOver(e: DragEvent) {
@@ -547,8 +568,8 @@
 	}
 
 	/**
-	 * Ends a press: a drag drops where the line is, focus following the row pressed; a press that
-	 * did not move may select the row.
+	 * Ends a press: a drag drops where the line is, focus following the row pressed, or outside
+	 * the panel removes what it carries; a press that did not move may select the row.
 	 */
 	function dragUp(e: PointerEvent) {
 		const done = drag;
@@ -556,6 +577,8 @@
 		dragStop();
 		if (!done.started) {
 			selectPressed(done.item, done.selects, e.pointerType);
+		} else if (done.out) {
+			remove(done.item);
 		} else {
 			// A plain array: the page cannot post a reactive one to the worker.
 			const [items, gap] = [[...done.items], done.gap];
@@ -570,7 +593,7 @@
 		if (drag?.pointer === e.pointerId) dragStop();
 	}
 
-	/** Drops nothing. */
+	/** Ends the press, moving and removing nothing; also when the window loses focus mid-drag. */
 	function dragStop() {
 		drag = null;
 		cancelAnimationFrame(frame);
@@ -623,7 +646,12 @@
 				: s.track.title;
 </script>
 
-<svelte:window onkeydowncapture={onkeydown} onpointerup={pressLost} onpointercancel={pressLost} />
+<svelte:window
+	onkeydowncapture={onkeydown}
+	onpointerup={pressLost}
+	onpointercancel={pressLost}
+	onblur={dragStop}
+/>
 
 {#snippet itemRow(entry: Drawn, setsize: number)}
 	{@const item = entry.key}
@@ -827,19 +855,21 @@
 					{@render itemRow(entry, history)}
 				{/each}
 			{/if}
-			{#if drag?.started || incoming !== null}
-				<li
-					class="drop"
-					style:top="{topOf(drag?.started ? drag.gap : incoming!)}px"
-					aria-hidden="true"
-				></li>
+			{#if dropAt !== null}
+				<li class="drop" style:top="{topOf(dropAt)}px" aria-hidden="true"></li>
 			{/if}
 		</ol>
 	{/if}
 </div>
 {#if drag?.started}
-	<div class="ghost" style:left="{drag.x + 14}px" style:top="{drag.y + 14}px" aria-hidden="true">
-		{plural(drag.items.length, 'song')}
+	<div
+		class="ghost"
+		class:out={drag.out}
+		style:left="{drag.x + 14}px"
+		style:top="{drag.y + 14}px"
+		aria-hidden="true"
+	>
+		{drag.out ? 'Remove from queue' : plural(drag.items.length, 'song')}
 	</div>
 {/if}
 <span class="visually-hidden" role="status" aria-live="polite">{said}</span>
@@ -1093,5 +1123,9 @@
 		color: var(--bg);
 		font-size: 13px;
 		pointer-events: none;
+	}
+
+	.ghost.out {
+		background: var(--danger);
 	}
 </style>

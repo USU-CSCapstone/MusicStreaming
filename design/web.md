@@ -654,8 +654,16 @@ the tab's name carries from one to the other.
   it (its text is not selected and the browser's own drag does not start), a finger moving on it
   scrolls the list, and a press beside the title that does not move selects that row alone, or
   clears the selection if it was the only one selected; with Ctrl, Cmd or Shift it adds the row to
-  the selection or takes it out (the list has no ranges). A press let go of outside the list ends
-  with nothing done, and after a drop focus is on the moved row's title. On a phone, or wherever the
+  the selection or takes it out (the list has no ranges). A press that has not moved and is let go
+  of outside the list ends with nothing done, and after a drop focus is on the moved row's title.
+  **Dragging out removes:** a drag let go to the side of the queue panel (left or right of its
+  `<aside>`; above and below it, like its header and tabs, count as inside, where the drag aims at
+  the list's start or end and scrolls toward it) removes the row, or the selection it carries, as one `remove` edit, exactly as Delete does.
+  While the pointer is outside, the ghost reads "Remove from queue" on the danger colour, the drop
+  line is hidden and the list does not edge-scroll; back inside it is a move again. Escape, a
+  cancelled pointer or the window losing focus ends the drag with nothing moved or removed. On a
+  phone nothing counts as outside, since the panel leaves only the player and the tab bar, which a
+  finger reaching for the list's end would cross. On a phone, or wherever the
   primary pointer is a finger (a tablet), a grab handle drags, taking no scroll from a finger, and
   pressing it without moving selects or unselects; the row's ✕ removes it, or the selection it is
   in. From the keyboard, Space on a title selects, Alt+↑/↓ moves the selection (or the row) a place,
