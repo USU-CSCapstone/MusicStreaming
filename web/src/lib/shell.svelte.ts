@@ -13,6 +13,9 @@ const RAIL_BELOW = 130;
 export const SIDEBAR: Range = { min: 190, max: 420, start: 248 };
 export const PANEL: Range = { min: 290, max: 600, start: 360 };
 export const ART: Range = { min: 96, max: 340, start: 172 };
+/** The player bar's height, and the side of the artwork when it is shrunk into the bar. */
+export const PLAYER_HEIGHT = 64;
+export const ART_THUMB = 48;
 
 const clamp = (px: number, { min, max }: Range) => Math.min(max, Math.max(min, Math.round(px)));
 
@@ -31,6 +34,8 @@ const artExpanded = stored('jewelcase.shell.artExpanded', true, flag);
 const playlistsOpen = stored('jewelcase.shell.playlists', true, flag);
 
 let panel = $state<PanelName | null>(null);
+/** The widest the player bar can hold the raised artwork, once it is on the page. */
+let artLimit = $state<number | null>(null);
 
 /**
  * How the user has arranged the shell: the open panel (one at a time), and the sizes and
@@ -95,8 +100,37 @@ export const shell = {
 	get artExpanded(): boolean {
 		return artExpanded.value;
 	},
+	/** The size the user has kept, which a narrow bar does not change (`artDrawn`). */
 	get artSize(): number {
 		return artSize.value;
+	},
+	/** The widest the bar can hold the raised artwork; `ART.max` while no bar has said. */
+	get artMax(): number {
+		return artLimit === null ? ART.max : Math.min(ART.max, artLimit);
+	},
+	/**
+	 * Whether the artwork is raised: the user has kept it so, this is not a phone, and the bar has
+	 * room for it at its least size. Without room it is the thumb, and the kept choice and size
+	 * come back with the room.
+	 */
+	get artRaised(): boolean {
+		return artExpanded.value && !viewport.phone && (artLimit === null || artLimit >= ART.min);
+	},
+	/** The side the artwork is drawn at in the bar: the kept size limited by the bar when raised, else the thumb. */
+	get artDrawn(): number {
+		return this.artRaised ? Math.min(artSize.value, this.artMax) : ART_THUMB;
+	},
+	/** Sets the widest the player bar can hold the raised artwork; null when there is no bar. */
+	limitArt(px: number | null) {
+		artLimit = px;
+	},
+	/**
+	 * How far the raised artwork stands above the player bar, which the sidebar and the page leave
+	 * clear; 0 when it is the thumb. The artwork's foot is as far above the bar's bottom as the
+	 * thumb is.
+	 */
+	get artOverhang(): number {
+		return this.artRaised ? this.artDrawn - (PLAYER_HEIGHT + ART_THUMB) / 2 : 0;
 	},
 	setArtExpanded(expanded: boolean) {
 		artExpanded.value = expanded;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { controls } from '$lib/controls.svelte';
 	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
 	import DevicesPanel from '../DevicesPanel.svelte';
@@ -40,6 +41,15 @@
 	// Always three tracks, so a change of one is a change of length, never of the grid's shape.
 	const columns = $derived(`${sidebarTrack}px minmax(0, 1fr) ${panelTrack}px`);
 
+	// What the raised artwork, which is there while something plays, leaves clear: the sidebar ends
+	// above it, and the page, where the artwork is wider than the sidebar and reaches under it,
+	// ends its content above it. These read the drawn size, not a drag's, so they change once,
+	// when the drag is over.
+	const artOverhang = $derived(controls.track ? shell.artOverhang : 0);
+	const pageClearance = $derived(
+		shell.artDrawn > (shell.railShown ? RAIL : shell.sidebarWidth) ? artOverhang : 0
+	);
+
 	/** Holds the page at the width it has, so that nothing in it lays out again until the drag ends. */
 	function hold() {
 		heldWidth ??= main!.getBoundingClientRect().width;
@@ -76,7 +86,9 @@
 	<div class="side">
 		<!-- A phone has no sidebar, so it is not mounted there: its playlists would be read for no one. -->
 		{#if !viewport.phone}
-			<div class="sidebar chrome" class:rail><Sidebar {rail} /></div>
+			<div class="sidebar chrome" class:rail style:margin-bottom="{artOverhang}px">
+				<Sidebar {rail} />
+			</div>
 		{/if}
 		{#if sidebarResizes}
 			<div class="side-edge">
@@ -95,7 +107,11 @@
 	</div>
 	<div class="page">
 		{#if !viewport.phone}<TopBar />{/if}
-		<main bind:this={main} style:width={heldWidth === null ? null : `${heldWidth}px`}>
+		<main
+			bind:this={main}
+			style:width={heldWidth === null ? null : `${heldWidth}px`}
+			style:padding-bottom={pageClearance > 0 ? `max(var(--space-6), ${pageClearance}px)` : null}
+		>
 			{@render children()}
 		</main>
 		<Toast />

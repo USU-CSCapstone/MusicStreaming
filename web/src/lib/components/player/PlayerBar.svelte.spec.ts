@@ -1,6 +1,7 @@
 import { page } from 'vitest/browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
 import '../../../app.css';
 
 const brainStew = vi.hoisted(() => ({
@@ -44,7 +45,7 @@ vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 
 import { connectivity } from '$lib/connectivity.svelte';
 
-const { default: PlayerBar } = await import('./PlayerBar.svelte');
+const { default: PlayerBar, META_MIN, META_ROOM, SEEK_MIN } = await import('./PlayerBar.svelte');
 
 beforeEach(() => {
 	Object.assign(fake.queue, { queueId: 'q', shuffled: false, repeat: 'off' });
@@ -57,6 +58,9 @@ beforeEach(() => {
 	fake.realtime.connected = true;
 	connectivity.reach();
 	fake.controls.setVolume.mockClear();
+	localStorage.clear();
+	shell.resizeArt(ART.start);
+	shell.setArtExpanded(true);
 });
 
 describe('PlayerBar.svelte', () => {
@@ -65,6 +69,19 @@ describe('PlayerBar.svelte', () => {
 		render(PlayerBar);
 		await expect.element(page.getByRole('button', { name: 'Play' })).toBeEnabled();
 		await expect.element(page.getByRole('alert')).toHaveTextContent('Could not play that here.');
+	});
+
+	it('links the artwork to the album and the artist to the artist', async () => {
+		await page.viewport(1280, 800);
+		render(PlayerBar);
+		const bar = page.getByRole('region', { name: 'Player' });
+
+		await expect
+			.element(bar.getByRole('link', { name: 'Open album' }))
+			.toHaveAttribute('href', expect.stringMatching(/\/albums\/31$/));
+		await expect
+			.element(bar.getByRole('link', { name: 'Green Day' }))
+			.toHaveAttribute('href', expect.stringMatching(/\/artists\/21$/));
 	});
 
 	it('hearts the song playing, in the library it plays from', async () => {
@@ -142,6 +159,189 @@ describe('PlayerBar.svelte', () => {
 			await expect.element(button).toBeInTheDocument();
 			await expect.element(button).not.toBeVisible();
 		}
+	});
+
+	describe('with the artwork kept large', () => {
+		const boxes = (selector: string) =>
+			[...document.querySelectorAll(`${selector} > *`)]
+				.map((el) => el.getBoundingClientRect())
+				.filter((box) => box.width > 0);
+		/** The right edge of the furthest child of `selector` that is drawn. */
+		const right = (selector: string) => Math.max(...boxes(selector).map((box) => box.right));
+		const left = (selector: string) => Math.min(...boxes(selector).map((box) => box.left));
+		const width = (selector: string) =>
+			document.querySelector(selector)!.getBoundingClientRect().width;
+
+		/** What the bar holds, as plain facts a poll can wait on. */
+		function layout() {
+			const bar = document.querySelector<HTMLElement>('section.bar')!;
+			return {
+				seek: width('.wave') >= SEEK_MIN,
+				fits: bar.scrollWidth <= bar.clientWidth,
+				leftOffCentre: right('.now') <= left('.centre'),
+				centreOffRight: right('.centre') <= left('.options'),
+				gapKept: left('.options') - right('.centre') >= parseFloat(getComputedStyle(bar).columnGap),
+				rightInside: right('.options') <= bar.clientWidth
+			};
+		}
+		const holds = {
+			seek: true,
+			fits: true,
+			leftOffCentre: true,
+			centreOffRight: true,
+			gapKept: true,
+			rightInside: true
+		};
+
+		/** Draws the bar `barWidth` wide on a desktop window, with the artwork kept at `kept`. */
+		async function drawn(barWidth: number, kept = ART.max) {
+			await page.viewport(1280, 800);
+			document.body.style.cssText = `margin:0;width:${barWidth}px`;
+			shell.resizeArt(kept);
+			fake.controls.track = { ...brainStew, title: 'A title far longer than the room it is given' };
+			render(PlayerBar);
+			await expect.poll(layout).toEqual(holds);
+		}
+
+		afterEach(() => {
+			document.body.style.cssText = '';
+			connectivity.setWorkOffline(false);
+		});
+
+		/**
+		 * The title's width the bar can give beside the thumb with the Seek at its minimum: all of
+		 * `META_ROOM` from a 778px bar, a little less in the narrower ones.
+		 */
+		const titleBeside = (bar: number) => (bar >= 778 ? META_ROOM - 1 : bar === 758 ? 100 : 90);
+
+		/** The widths the shell gives the bar: 22px under its window's. */
+		const windows = [768, 780, 800, 1000, 1100, 1280];
+
+		it.each([768, 800, 1000, 1100, 1280])(
+			'keeps a Seek and overlaps nothing at %ipx',
+			async (w) => {
+				await page.viewport(w, 800);
+				shell.resizeArt(ART.max);
+				render(PlayerBar);
+				await expect.poll(layout).toEqual(holds);
+				expect(shell.artSize, 'the kept size is not overwritten').toBe(ART.max);
+			}
+		);
+
+		it.each(windows.flatMap((w) => [ART.max, ART.start].map((kept) => [w - 22, kept])))(
+			'holds a %ipx bar with the artwork kept at %i, online',
+			async (bar, kept) => {
+				await drawn(bar, kept);
+				expect(shell.artSize).toBe(kept);
+				await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(titleBeside(bar));
+			}
+		);
+
+		it.each([768, 780, 800].flatMap((w) => [ART.max, ART.start].map((kept) => [w - 22, kept])))(
+			'draws the thumb in a %ipx bar with the artwork kept at %i, and the title keeps its room',
+			async (bar, kept) => {
+				await drawn(bar, kept);
+				expect(shell.artRaised).toBe(false);
+				await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(titleBeside(bar));
+			}
+		);
+
+		it('keeps the title its room beside a thumb the user chose, at 800px', async () => {
+			shell.setArtExpanded(false);
+			await drawn(800 - 22);
+			await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(119);
+		});
+
+		it.each(
+			[768, 780, 800, 1000].flatMap((w) => [ART.max, ART.start].map((kept) => [w - 22, kept]))
+		)('holds a %ipx bar with the artwork kept at %i, offline', async (bar, kept) => {
+			connectivity.lose();
+			await drawn(bar, kept);
+			await expect.element(page.getByRole('status')).toHaveTextContent('Offline');
+			// The title gives up only what the bar lacks, and never goes under its floor.
+			const title = () => Math.round(width('.meta'));
+			if (bar < 900) await expect.poll(title).toBeGreaterThanOrEqual(META_MIN);
+			if (bar < 900) await expect.poll(title).toBeLessThanOrEqual(META_ROOM);
+			if (bar >= 900) await expect.poll(title).toBeGreaterThanOrEqual(META_ROOM - 1);
+		});
+
+		it('gives the title what the narrowest offline bar has left, more than its floor', async () => {
+			connectivity.lose();
+			await drawn(768 - 22);
+			await expect.poll(() => width('.meta')).toBeGreaterThan(META_MIN);
+			expect(width('.meta')).toBeLessThan(META_ROOM);
+		});
+
+		it('holds the narrowest bar while working offline', async () => {
+			connectivity.setWorkOffline(true);
+			await drawn(768 - 22);
+			await expect.element(page.getByRole('status')).toHaveTextContent('Working offline');
+			await expect.element(page.getByRole('status')).toHaveAttribute('title', 'Working offline');
+			await expect.element(page.getByRole('status')).toHaveAccessibleName('Working offline');
+		});
+
+		it('keeps the title readable wherever the artwork is raised', async () => {
+			for (const w of [1000, 1100, 1280]) {
+				document.body.style.cssText = `margin:0;width:${w - 22}px`;
+				const view = render(PlayerBar);
+				await expect.poll(layout).toEqual(holds);
+				expect(shell.artRaised, `${w}px`).toBe(true);
+				expect(width('.meta'), `${w}px`).toBeGreaterThanOrEqual(META_ROOM - 1);
+				view.unmount();
+			}
+		});
+
+		it('keeps the right cell as wide as its content, so measuring it cannot feed back', async () => {
+			await drawn(1700);
+			const options = document.querySelector('.options')!.getBoundingClientRect();
+			expect(options.left).toBeCloseTo(left('.options'), 0);
+			expect(options.right).toBeCloseTo(right('.options'), 0);
+		});
+
+		it('draws the thumb where the bar has no room for the artwork, and the artwork when it has', async () => {
+			await drawn(768 - 22);
+			expect(shell.artRaised).toBe(false);
+			const link = page.getByRole('link', { name: 'Open album' });
+			expect(link.element().getBoundingClientRect().width).toBe(ART_THUMB);
+			await expect
+				.element(page.getByRole('button', { name: 'Shrink artwork' }))
+				.not.toBeInTheDocument();
+			await expect
+				.element(page.getByRole('button', { name: 'Enlarge artwork' }))
+				.not.toBeInTheDocument();
+			await expect
+				.element(page.getByRole('separator', { name: 'Resize artwork' }))
+				.not.toBeInTheDocument();
+			expect([shell.artExpanded, shell.artSize]).toEqual([true, ART.max]);
+
+			document.body.style.cssText = 'margin:0;width:1280px';
+			await expect.poll(() => link.element().getBoundingClientRect().width).toBe(ART.max);
+			await expect
+				.element(page.getByRole('separator', { name: 'Resize artwork' }))
+				.toBeInTheDocument();
+		});
+
+		it('draws it smaller on a narrow bar, and at the kept size again on a wide one', async () => {
+			await drawn(1000 - 22);
+			const link = page.getByRole('link', { name: 'Open album' });
+			expect(link.element().getBoundingClientRect().width).toBeLessThan(ART.max);
+			const handle = page.getByRole('separator', { name: 'Resize artwork' });
+			expect(link.element().getBoundingClientRect().width).toBe(shell.artDrawn);
+			await expect.element(handle).toHaveAttribute('aria-valuenow', String(shell.artDrawn));
+			await expect.element(handle).toHaveAttribute('aria-valuemax', String(shell.artMax));
+
+			document.body.style.cssText = 'margin:0;width:1400px';
+			await expect.poll(() => link.element().getBoundingClientRect().width).toBe(ART.max);
+		});
+	});
+
+	it('shows no artwork to shrink on a phone', async () => {
+		await page.viewport(390, 800);
+		render(PlayerBar);
+		await expect.element(page.getByRole('link', { name: 'Open album' })).toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: 'Shrink artwork' }))
+			.not.toBeInTheDocument();
 	});
 
 	it('offers neither with no queue to change', async () => {
