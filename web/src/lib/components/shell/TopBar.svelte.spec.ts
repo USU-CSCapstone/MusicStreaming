@@ -37,6 +37,11 @@ it('holds Back, Forward, the search box and the account link', async () => {
 		.toHaveAttribute('href', '/account');
 });
 
+it('has Forward disabled until there is somewhere forward to go', async () => {
+	render(TopBar);
+	await expect.element(view.getByRole('button', { name: 'Forward' })).toBeDisabled();
+});
+
 it('Back goes back and Forward goes forward', async () => {
 	const start = location.href;
 	history.pushState(null, '', '/elsewhere');

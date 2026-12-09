@@ -57,9 +57,13 @@ export const shell = {
 		if (px === SIDEBAR.min && delta < 0) return RAIL;
 		return px + delta;
 	},
-	/** Sets the sidebar's width; below 130px it becomes the rail. */
+	/** The width a sidebar dragged to `px` takes: below 130px the rail, else within its limits. */
+	snapSidebar(px: number): number {
+		return px < RAIL_BELOW ? RAIL : clamp(px, SIDEBAR);
+	},
+	/** Sets the sidebar's width, snapped as a drag's preview is. */
 	resizeSidebar(px: number) {
-		sidebarWidth.value = px < RAIL_BELOW ? RAIL : clamp(px, SIDEBAR);
+		sidebarWidth.value = this.snapSidebar(px);
 	},
 
 	get panel(): PanelName | null {
