@@ -93,7 +93,7 @@ test('on a phone, a tag type opens as a sheet', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/songs');
 	await page.getByRole('button', { name: 'Genre' }).click();
-	const sheet = page.getByRole('dialog', { name: 'Genre filter' });
+	const sheet = page.getByRole('group', { name: 'Genre filter' });
 	await expect(sheet).toBeVisible();
 	const box = (await sheet.boundingBox())!;
 	expect(box.width).toBe(390);
