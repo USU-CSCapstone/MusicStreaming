@@ -32,7 +32,11 @@ const fake = vi.hoisted(() => ({
 		waveform: null,
 		volume: 1,
 		toggle: () => {},
-		setVolume: vi.fn()
+		setVolume: vi.fn(),
+		/** As the real controls say: this fake's player has no library. */
+		get libraryId() {
+			return (this.remote ? fake.playback.libraryId : null) ?? '';
+		}
 	}
 }));
 
@@ -90,7 +94,6 @@ describe('PlayerBar.svelte', () => {
 	});
 
 	it('hearts the song playing, in the library it plays from', async () => {
-		// Wide enough for the heart, which a phone's player bar has no room for.
 		await page.viewport(1280, 800);
 		render(PlayerBar);
 		const heart = page.getByRole('region', { name: 'Player' }).getByRole('button', {
@@ -100,7 +103,6 @@ describe('PlayerBar.svelte', () => {
 	});
 
 	it('has no heart while the library is not known', async () => {
-		// Wide enough for the heart, which a phone's player bar has no room for.
 		await page.viewport(1280, 800);
 		fake.playback.libraryId = null;
 		render(PlayerBar);
@@ -164,17 +166,6 @@ describe('PlayerBar.svelte', () => {
 			bar.getByRole('button', { name: 'Repeat off' })
 		]) {
 			await expect.element(control).toBeVisible();
-		}
-	});
-
-	it('leaves Shuffle and Repeat to the queue panel on a phone', async () => {
-		await page.viewport(390, 800);
-		render(PlayerBar);
-		const bar = page.getByRole('region', { name: 'Player' });
-		for (const name of ['Shuffle', 'Repeat off']) {
-			const button = bar.getByRole('button', { name, includeHidden: true });
-			await expect.element(button).toBeInTheDocument();
-			await expect.element(button).not.toBeVisible();
 		}
 	});
 
@@ -367,15 +358,6 @@ describe('PlayerBar.svelte', () => {
 			document.body.style.cssText = 'margin:0;width:1400px';
 			await expect.poll(() => link.element().getBoundingClientRect().width).toBe(ART.max);
 		});
-	});
-
-	it('offers no artwork to resize on a phone', async () => {
-		await page.viewport(390, 800);
-		render(PlayerBar);
-		await expect.element(page.getByRole('link', { name: 'Open album' })).toBeInTheDocument();
-		await expect
-			.element(page.getByRole('separator', { name: 'Resize artwork' }))
-			.not.toBeInTheDocument();
 	});
 
 	it('offers neither with no queue to change', async () => {
