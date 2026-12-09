@@ -3,21 +3,18 @@
 	import type { DownloadStatus } from '$lib/catalog/protocol';
 	import AccountLink from './AccountLink.svelte';
 	import DownloadState from './DownloadState.svelte';
-	import ViewToggle from './ViewToggle.svelte';
 
 	let {
 		title,
 		subtitle,
-		toggle = false,
 		held,
 		actions
 	}: {
 		title: string;
 		subtitle?: string;
-		toggle?: boolean;
 		/** What the device holds of what the page lists, said under the subtitle. */
 		held?: DownloadStatus;
-		/** The page's own actions, before the view toggle. */
+		/** The page's own actions. */
 		actions?: Snippet;
 	} = $props();
 </script>
@@ -30,7 +27,6 @@
 	</div>
 	<div class="actions">
 		{@render actions?.()}
-		{#if toggle}<ViewToggle />{/if}
 		<!-- On a phone there is no sidebar, so the account is reached from here. -->
 		<span class="account"><AccountLink /></span>
 	</div>

@@ -9,6 +9,7 @@
 	import { plural } from '$lib/format';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
+	import { prefs } from '$lib/prefs.svelte';
 	import { player } from '$lib/player.svelte';
 	import { currentSort, showSorted } from '$lib/sort-url';
 	import { FIELDS } from '$lib/sorting';
@@ -87,16 +88,24 @@
 	<section>
 		<header>
 			<h2>Albums</h2>
-			<ViewToggle />
+			<ViewToggle kind="album" />
 		</header>
-		<CollectionView cards={albums.items.map(albumCard)} sentinel={albums.sentinel} />
+		<CollectionView
+			view={prefs.viewOf('album')}
+			cards={albums.items.map(albumCard)}
+			sentinel={albums.sentinel}
+		/>
 	</section>
 {/if}
 
 {#if artists.items.length}
 	<section>
 		<header><h2>Artists</h2></header>
-		<CollectionView cards={artists.items.map(artistCard)} sentinel={artists.sentinel} />
+		<CollectionView
+			view={prefs.viewOf('artist')}
+			cards={artists.items.map(artistCard)}
+			sentinel={artists.sentinel}
+		/>
 	</section>
 {/if}
 

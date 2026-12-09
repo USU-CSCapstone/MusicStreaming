@@ -46,7 +46,6 @@ vi.mock('$lib/api/client', async (actual) => ({
 }));
 
 const { view } = await import('$lib/adding.svelte');
-const { prefs } = await import('$lib/prefs.svelte');
 const { actionMenu } = await import('$lib/actions/menu.svelte');
 const { default: CollectionView } = await import('./CollectionView.svelte');
 const { default: TrackList } = await import('./TrackList.svelte');
@@ -93,7 +92,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-	prefs.view = 'grid';
 	vi.resetAllMocks();
 });
 
@@ -160,8 +158,8 @@ it('opens the menu of a song row with the song as the entity', async () => {
 
 for (const view_ of ['grid', 'list'] as const) {
 	it(`opens the menu of a ${view_} card with the album, artist or playlist as the entity`, async () => {
-		prefs.view = view_;
 		render(CollectionView, {
+			view: view_,
 			cards: [
 				card('album', '31', 'Signal'),
 				card('artist', '21', 'Aurora Lane'),

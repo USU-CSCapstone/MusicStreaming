@@ -61,6 +61,10 @@ describe('TagPicker.svelte', () => {
 	it("lists a type's tags most used first, and finds them ignoring case and accents", async () => {
 		const did = show();
 		await heading.click();
+		// It opens on its search, so typing finds a tag at once.
+		await expect.element(page.getByRole('searchbox', { name: 'Find a genre' })).toHaveFocus();
+		// A group, not a menu: the button says only whether it is open.
+		await expect.element(heading).not.toHaveAttribute('aria-haspopup');
 		const genres = page.getByRole('list', { name: 'Genres' }).getByRole('checkbox');
 		await expect.element(genres.nth(0)).toHaveAccessibleName(/Rock/);
 		await expect.element(genres.nth(2)).toHaveAccessibleName(/Hip-Hop/);
@@ -113,9 +117,9 @@ describe('TagPicker.svelte', () => {
 	it('closes on Escape, handing focus back to its heading', async () => {
 		show();
 		await heading.click();
-		await expect.element(page.getByRole('dialog', { name: 'Genre filter' })).toBeVisible();
+		await expect.element(page.getByRole('group', { name: 'Genre filter' })).toBeVisible();
 		await userEvent.keyboard('{Escape}');
-		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+		await expect.element(page.getByRole('group', { name: 'Genre filter' })).not.toBeInTheDocument();
 		await expect.element(heading).toHaveFocus();
 	});
 });
