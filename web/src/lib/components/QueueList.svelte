@@ -26,16 +26,18 @@
 	import { realtime } from '$lib/realtime.svelte';
 	import { lookup, trackKey } from '$lib/queue/summaries';
 	import { addToQueue, placing } from '$lib/queueing.svelte';
+	import { viewport } from '$lib/viewport.svelte';
 	import Artwork from './Artwork.svelte';
 	import Icon from './Icon.svelte';
 
 	// A tab of the queue as a list of rows that are all `ROW` tall, so only the rows in view, and
 	// a few beyond, are read from the queue and drawn however long it is
-	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context and
-	// edits both (`requirements/queue.md` §2, §3): anything moves anywhere, by dragging the grip or
-	// with Alt+↑/↓, and any row is removed with one press. History shows what played, newest
-	// first: choosing a row goes back to it, and a row is removed or put at the front of Up Next.
-	// Every change is an edit the queue client applies at once and sends on.
+	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context, the
+	// line where Queue last adds songs between them, and edits both (`requirements/queue.md` §2,
+	// §3): anything moves anywhere, by dragging the row (by touch, its grip) or with Alt+↑/↓, and
+	// any row is removed with Delete (by touch, also its button). History shows what played,
+	// newest first: choosing a row goes back to it, and a row is removed, or by touch put at the
+	// front of Up Next. Every change is an edit the queue client applies at once and sends on.
 
 	let { tab = 'upNext' }: { tab?: 'upNext' | 'history' } = $props();
 	/** Which tab this is; the parent draws a new list for each, so it never changes. */
@@ -48,7 +50,12 @@
 	const manual = $derived(queue.counts.manual);
 	const upNext = $derived(queue.counts.upNext);
 	const history = $derived(queue.counts.history);
-	const total = $derived(up ? upNextRows(manual, upNext) : history);
+	const total = $derived(up ? upNextRows(upNext) : history);
+	/**
+	 * Whether rows carry their touch controls (grip, remove, and in History select and queue
+	 * next): on a phone, or wherever the primary pointer is a finger. A mouse gets plain rows.
+	 */
+	const touchRows = $derived(viewport.phone || viewport.touch);
 
 	let scroller = $state<HTMLDivElement>();
 	let scrollTop = $state(0);
@@ -80,32 +87,27 @@
 	/** Where each item is, the inverse of `ids`. */
 	const rowOf = $derived(new Map([...ids].map(([v, row]) => [idOf(row), v])));
 
-	/** The rows to draw: a heading or hint at once, an item once the queue has said which it is. */
+	/** An item's row to draw: `place` is its place in its group, from 1. */
+	type Drawn = { key: string; v: number; row: QueueRow; place: number };
+
+	/**
+	 * The item rows to draw, once the queue has said which item each is: in Up Next, the Manual
+	 * Queue's in `manual` and the context's in `rest`, and whether the line between them is in
+	 * view; in History, every play in `rest`.
+	 */
 	const drawn = $derived.by(() => {
-		const out: {
-			key: string;
-			v: number;
-			kind: 'heading' | 'hint' | 'item';
-			text?: string;
-			row?: QueueRow;
-			/** An item's place among all of Up Next's items, from 1. */
-			place?: number;
-		}[] = [];
+		const out = { manual: [] as Drawn[], rest: [] as Drawn[], line: false };
 		for (let v = first; v < last; v++) {
-			if (!up) {
-				const row = ids.get(v);
-				if (row) out.push({ key: idOf(row), v, kind: 'item', row, place: v + 1 });
+			const at = up ? upNextRow(v, manual) : ({ kind: 'item', at: v } as const);
+			if (at.kind === 'line') {
+				out.line = true;
 				continue;
 			}
-			const row = upNextRow(v, manual);
-			if (row.kind === 'heading') {
-				const text = row.section === 'manual' ? 'Queued by you' : 'Up next';
-				out.push({ key: `heading-${row.section}`, v, kind: 'heading', text });
-			} else if (row.kind === 'hint') {
-				out.push({ key: 'hint', v, kind: 'hint' });
-			} else if (ids.has(v)) {
-				out.push({ key: ids.get(v)!.item, v, kind: 'item', row: ids.get(v), place: row.at + 1 });
-			}
+			const row = ids.get(v);
+			if (!row) continue;
+			const mine = up && at.at < manual;
+			const place = at.at + 1 - (up && !mine ? manual : 0);
+			(mine ? out.manual : out.rest).push({ key: idOf(row), v, row, place });
 		}
 		return out;
 	});
@@ -283,7 +285,7 @@
 			const where = items.map((i) => rowOf.get(i)).filter((v) => v !== undefined);
 			if (where.length === 0) return;
 			const gap = by < 0 ? Math.min(...where) - 1 : Math.max(...where) + 2;
-			if (gap < 1 || gap > total) return;
+			if (gap < 0 || gap > total) return;
 			said = `${plural(items.length, 'song')} moved ${by < 0 ? 'up' : 'down'}`;
 			return moveTo(items, gap);
 		});
@@ -351,6 +353,14 @@
 		said = `${plural(selected.size, 'song')} selected`;
 	}
 
+	/** Selects `item` alone, or lets it go if it already is the only one selected. */
+	function selectAlone(item: string) {
+		const only = selected.size === 1 && selected.has(item);
+		selected.clear();
+		if (!only) selected.add(item);
+		said = `${plural(selected.size, 'song')} selected`;
+	}
+
 	/** A click on a row's title: Ctrl/Cmd selects it; otherwise it plays. */
 	function titleClick(e: MouseEvent, item: string, ready: boolean) {
 		if (e.ctrlKey || e.metaKey) toggle(item);
@@ -358,17 +368,30 @@
 		else if (ready) choose(item);
 	}
 
-	// Dragging by the grab handle, with pointer events so a finger drags as a mouse does. The
-	// handle takes no scroll from a finger, so touch drags at once. A press on it that does not
-	// move selects the row, which is how touch selects. The scroller holds the pointer, since
-	// the row it began on may scroll out of existence.
+	// A press on a row, with pointer events so a finger drags as a mouse does. On touch rows it
+	// is the grab handle that is pressed: it takes no scroll from a finger, so touch drags at once.
+	// Otherwise the row itself is pressed: a mouse or pen that moves it drags, while a finger that
+	// moves scrolls the list. A press that does not move selects the row, unless it was on one of
+	// the row's buttons, which answers the click itself. Once a drag starts, the scroller holds
+	// the pointer, since the row it began on may scroll out of existence.
+
+	/**
+	 * What a press that does not move does to the selection: nothing, toggle the row (the grip,
+	 * or a press with Ctrl/Cmd or Shift), or make the row the only one selected (a plain press).
+	 */
+	type Selects = 'none' | 'toggle' | 'alone';
 	type Drag = {
 		items: string[];
 		item: string;
+		pointer: number;
 		from: { x: number; y: number };
 		/** Where the pointer is. */
 		x: number;
 		y: number;
+		/** Whether moving the press makes it a drag; otherwise it ends the press. */
+		movable: boolean;
+		/** What a press that does not move does to the selection. */
+		selects: Selects;
 		/** Once it has moved far enough to be a drag rather than a press. */
 		started: boolean;
 		/** The gap the items would drop into: before this row. */
@@ -382,23 +405,51 @@
 		if (up && placing.what) endButton?.focus();
 	});
 
-	/** Begins a press on a row's handle; the pointer moving makes it a drag. */
+	/** Starts a press of `item`'s row. */
+	function press(e: PointerEvent, item: string, how: Pick<Drag, 'movable' | 'selects'>) {
+		const point = { x: e.clientX, y: e.clientY };
+		drag = {
+			item,
+			items: targets(item),
+			pointer: e.pointerId,
+			from: point,
+			...point,
+			...how,
+			started: false,
+			gap: 0
+		};
+	}
+
+	/** Begins a press on a touch row's handle, which a finger drags at once. */
 	function gripDown(e: PointerEvent, item: string) {
 		if (e.button !== 0 || !scroller) return;
 		e.preventDefault();
 		scroller.setPointerCapture(e.pointerId);
-		const point = { x: e.clientX, y: e.clientY };
-		drag = { item, items: targets(item), from: point, ...point, started: false, gap: 0 };
+		press(e, item, { movable: true, selects: 'toggle' });
 	}
 
-	/** Follows the pointer once a press has moved. */
+	/** Begins a press on a row without touch controls: a mouse or pen moving it in Up Next drags it. */
+	function rowDown(e: PointerEvent, item: string) {
+		if (touchRows || e.button !== 0 || drag) return;
+		const onButton = e.target instanceof Element && e.target.closest('button') !== null;
+		const movable = up && !placing.what && e.pointerType !== 'touch';
+		const selects = onButton ? 'none' : e.ctrlKey || e.metaKey || e.shiftKey ? 'toggle' : 'alone';
+		if (movable || !onButton) press(e, item, { movable, selects });
+	}
+
+	/** Follows the pointer once a press has moved, or lets the press go if it cannot drag. */
 	function dragMove(e: PointerEvent) {
-		if (!drag) return;
+		if (drag?.pointer !== e.pointerId) return;
 		drag.x = e.clientX;
 		drag.y = e.clientY;
 		if (!drag.started) {
 			if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < 4) return;
+			if (!drag.movable) {
+				dragStop();
+				return;
+			}
 			drag.started = true;
+			scroller?.setPointerCapture(e.pointerId);
 			frame = requestAnimationFrame(autoScroll);
 		}
 		aim();
@@ -484,18 +535,39 @@
 		place(what, libraryId, gap);
 	}
 
-	/** Ends a press: a drag drops where the line is; a press that did not move selects the row. */
-	function dragUp() {
+	/**
+	 * Selects the row a press ended on, as `how` says. A mouse or pen press also moves focus to
+	 * the row's title, where Delete and the arrows act, as a click on a button would.
+	 */
+	function selectPressed(item: string, how: Selects, pointerType: string) {
+		if (how === 'none') return;
+		if (how === 'toggle') toggle(item);
+		else selectAlone(item);
+		if (!touchRows && pointerType !== 'touch') titleOf(item)?.focus({ preventScroll: true });
+	}
+
+	/**
+	 * Ends a press: a drag drops where the line is, focus following the row pressed; a press that
+	 * did not move may select the row.
+	 */
+	function dragUp(e: PointerEvent) {
 		const done = drag;
+		if (done?.pointer !== e.pointerId) return;
 		dragStop();
-		if (!done) return;
-		if (!done.started) toggle(done.item);
-		else {
+		if (!done.started) {
+			selectPressed(done.item, done.selects, e.pointerType);
+		} else {
 			// A plain array: the page cannot post a reactive one to the worker.
 			const [items, gap] = [[...done.items], done.gap];
+			focusItem = done.item;
 			act(() => moveTo(items, gap));
 			said = `${plural(done.items.length, 'song')} moved`;
 		}
+	}
+
+	/** Ends a press let go of outside the list, or taken by the browser, doing nothing. */
+	function pressLost(e: PointerEvent) {
+		if (drag?.pointer === e.pointerId) dragStop();
 	}
 
 	/** Drops nothing. */
@@ -551,12 +623,138 @@
 				: s.track.title;
 </script>
 
-<svelte:window onkeydowncapture={onkeydown} />
+<svelte:window onkeydowncapture={onkeydown} onpointerup={pressLost} onpointercancel={pressLost} />
+
+{#snippet itemRow(entry: Drawn, setsize: number)}
+	{@const item = entry.key}
+	{@const s = show(entry.row)}
+	{@const library = entry.row.libraryId}
+	{@const track = entry.row.track}
+	<!-- Keys are handled here for the buttons inside the row. -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<li
+		class="row"
+		class:selected={selected.has(item)}
+		class:dragged={drag?.started && drag.items.includes(item)}
+		class:fine={!touchRows}
+		data-item={item}
+		data-state={s.state}
+		aria-setsize={setsize}
+		aria-posinset={entry.place}
+		style:top="{topOf(entry.v)}px"
+		onkeydown={(e) => onrowkey(e, item)}
+		onkeyup={(e) => onrowkey(e, item)}
+		onpointerdown={(e) => rowDown(e, item)}
+		ondragstart={(e) => e.preventDefault()}
+		aria-busy={s.state === 'loading'}
+		{@attach track ? shownInView(states('track', library), track) : false}
+	>
+		{#if up && placing.what}
+			<button
+				type="button"
+				class="action here"
+				aria-label="Add {placing.what.label} before {named(s)}"
+				title="Add here"
+				onclick={() => placeHere(entry.v, item)}
+			>
+				<Icon name="plus" size={16} />
+			</button>
+		{:else if up && touchRows}
+			<!-- A finger's way to move rows; the keyboard moves them with Alt+↑/↓ from the title. -->
+			<span
+				class="grip"
+				title="Drag to move; Alt+↑/↓ moves from the keyboard"
+				aria-hidden="true"
+				onpointerdown={(e) => gripDown(e, item)}
+			>
+				<Icon name="grip" size={18} />
+			</span>
+		{:else if touchRows}
+			<!-- History's rows do not move, so the handle's place is a way to select by touch. -->
+			<button
+				type="button"
+				class="pick"
+				aria-label="Select {named(s)}"
+				aria-pressed={selected.has(item)}
+				title="Select"
+				onclick={() => toggle(item)}
+			>
+				<Icon name="check" size={16} />
+			</button>
+		{/if}
+		<span class="thumb">
+			{#if s.track}
+				<Artwork image={s.track.album.image} seed={s.track.album.id} size={40} />
+			{:else}
+				<Artwork image={null} seed={item} size={40} />
+			{/if}
+		</span>
+		<span class="text">
+			<button
+				type="button"
+				class="title"
+				class:unavailable={s.state === 'unavailable'}
+				class:absent={s.state === 'absent'}
+				aria-disabled={s.state !== 'ready'}
+				aria-keyshortcuts={up ? 'Alt+ArrowUp Alt+ArrowDown Delete' : 'Delete'}
+				onclick={(e) => titleClick(e, item, s.state === 'ready')}
+			>
+				{s.state === 'unavailable'
+					? 'Unavailable track'
+					: s.state === 'loading'
+						? 'Loading'
+						: s.track.title}
+			</button>
+			{#if s.state === 'unavailable'}
+				<span class="muted sub">{s.note}</span>
+			{:else if s.track}
+				<span class="muted sub">
+					{[s.track.artists.map((a) => artistName(a.name)).join(', '), s.note]
+						.filter(Boolean)
+						.join(' · ')}
+				</span>
+			{/if}
+		</span>
+		{#if s.track}
+			<span class="muted tabular duration">{formatDuration(s.track.durationUs)}</span>
+		{/if}
+		{#if !up && touchRows}
+			<button
+				type="button"
+				class="action"
+				aria-label="Queue {named(s)} next"
+				title="Queue next"
+				disabled={s.state !== 'ready'}
+				onclick={() => requeue(item)}
+			>
+				<Icon name="plus" size={16} />
+			</button>
+		{/if}
+		{#if touchRows}
+			<button
+				type="button"
+				class="action"
+				aria-label="Remove {named(s)}"
+				title="Remove"
+				onclick={() => remove(item)}
+			>
+				<Icon name="close" size={16} />
+			</button>
+		{/if}
+	</li>
+{/snippet}
 
 {#if up && placing.what}
-	<!-- The keyboard and touch way to drop: each row and heading below offers its place. -->
+	<!-- The keyboard and touch way to drop: this bar, each row and the line below offer their places. -->
 	<div class="placing" role="group" aria-label="Choose where to add">
 		<span>Where should {placing.what.label} go?</span>
+		<button
+			type="button"
+			aria-label="Add {placing.what.label} first in Queued by you"
+			onclick={() => placeHere(0)}
+		>
+			Add first
+		</button>
 		<button type="button" bind:this={endButton} onclick={() => placeHere(total)}>
 			Add to the end
 		</button>
@@ -572,7 +770,6 @@
 	onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
 	onpointermove={dragMove}
 	onpointerup={dragUp}
-	onpointercancel={dragStop}
 	ondragover={dragOver}
 	ondragleave={dragLeave}
 	ondrop={dragIn}
@@ -583,146 +780,53 @@
 	{:else if !up && history === 0}
 		<p class="state muted">Nothing has played yet.</p>
 	{:else}
-		<ol class="space" style:height="{space}px" aria-label={up ? 'Up Next' : 'History'}>
-			{#each drawn as row (row.key)}
-				{#if row.kind === 'item'}
-					{@const item = idOf(row.row!)}
-					{@const s = show(row.row!)}
-					{@const library = row.row!.libraryId}
-					{@const track = row.row!.track}
-					<!-- Keys are handled here for the buttons inside the row. -->
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-					<li
-						class="row"
-						class:selected={selected.has(item)}
-						class:dragged={drag?.started && drag.items.includes(item)}
-						data-item={item}
-						data-state={s.state}
-						aria-setsize={up ? upNext : history}
-						aria-posinset={row.place}
-						style:top="{topOf(row.v)}px"
-						onkeydown={(e) => onrowkey(e, item)}
-						onkeyup={(e) => onrowkey(e, item)}
-						aria-busy={s.state === 'loading'}
-						{@attach track ? shownInView(states('track', library), track) : false}
-					>
-						{#if up && placing.what}
-							<button
-								type="button"
-								class="action here"
-								aria-label="Add {placing.what.label} before {named(s)}"
-								title="Add here"
-								onclick={() => placeHere(row.v, item)}
-							>
-								<Icon name="plus" size={16} />
-							</button>
-						{:else if up}
-							<!-- A pointer's way to move rows; the keyboard moves them with Alt+↑/↓ from the title. -->
-							<span
-								class="grip"
-								title="Drag to move; Alt+↑/↓ moves from the keyboard"
-								aria-hidden="true"
-								onpointerdown={(e) => gripDown(e, item)}
-							>
-								<Icon name="grip" size={18} />
-							</span>
-						{:else}
-							<!-- History's rows do not move, so the handle's place is a way to select by touch or mouse. -->
-							<button
-								type="button"
-								class="pick"
-								aria-label="Select {named(s)}"
-								aria-pressed={selected.has(item)}
-								title="Select"
-								onclick={() => toggle(item)}
-							>
-								<Icon name="check" size={16} />
-							</button>
-						{/if}
-						<span class="thumb">
-							{#if s.track}
-								<Artwork image={s.track.album.image} seed={s.track.album.id} size={40} />
-							{:else}
-								<Artwork image={null} seed={item} size={40} />
-							{/if}
+		<ol
+			class="space"
+			style:height="{space}px"
+			style:--row="{ROW}px"
+			aria-label={up ? 'Up Next' : 'History'}
+		>
+			{#if up}
+				<li class="group">
+					<div role="group" aria-label="Queued by you, {plural(manual, 'song')}">
+						<ol>
+							{#each drawn.manual as entry (entry.key)}
+								{@render itemRow(entry, manual)}
+							{/each}
+						</ol>
+					</div>
+				</li>
+				{#if drawn.line}
+					<li class="row line" style:top="{topOf(manual)}px">
+						<span class="rule" role="separator" aria-label="Queue last adds songs here">
+							<Icon name="queueLast" size={16} />
 						</span>
-						<span class="text">
+						{#if placing.what}
 							<button
 								type="button"
-								class="title"
-								class:unavailable={s.state === 'unavailable'}
-								class:absent={s.state === 'absent'}
-								aria-disabled={s.state !== 'ready'}
-								aria-keyshortcuts={up ? 'Alt+ArrowUp Alt+ArrowDown Delete' : 'Delete'}
-								onclick={(e) => titleClick(e, item, s.state === 'ready')}
+								class="here-line"
+								aria-label="Add {placing.what.label} last in Queued by you"
+								onclick={() => placeHere(manual)}
 							>
-								{s.state === 'unavailable'
-									? 'Unavailable track'
-									: s.state === 'loading'
-										? 'Loading'
-										: s.track.title}
+								Add last
 							</button>
-							{#if s.state === 'unavailable'}
-								<span class="muted sub">{s.note}</span>
-							{:else if s.track}
-								<span class="muted sub">
-									{[s.track.artists.map((a) => artistName(a.name)).join(', '), s.note]
-										.filter(Boolean)
-										.join(' · ')}
-								</span>
-							{/if}
-						</span>
-						{#if s.track}
-							<span class="muted tabular duration">{formatDuration(s.track.durationUs)}</span>
-						{/if}
-						{#if !up}
-							<button
-								type="button"
-								class="action"
-								aria-label="Queue {named(s)} next"
-								title="Queue next"
-								disabled={s.state !== 'ready'}
-								onclick={() => requeue(item)}
-							>
-								<Icon name="plus" size={16} />
-							</button>
-						{/if}
-						<button
-							type="button"
-							class="action"
-							aria-label="Remove {named(s)}"
-							title="Remove"
-							onclick={() => remove(item)}
-						>
-							<Icon name="close" size={16} />
-						</button>
-					</li>
-				{:else}
-					<li class="row heading" class:hint={row.kind === 'hint'} style:top="{topOf(row.v)}px">
-						{#if row.kind === 'heading'}
-							<h3>
-								{row.text}
-								<span class="muted count tabular">
-									{(row.key === 'heading-manual' ? manual : upNext - manual).toLocaleString()}
-								</span>
-							</h3>
-							{#if placing.what}
-								{@const first = row.key === 'heading-manual'}
-								<button
-									type="button"
-									class="here-heading"
-									aria-label="Add {placing.what.label} {first ? 'first' : 'last'} in Queued by you"
-									onclick={() => placeHere(row.v)}
-								>
-									{first ? 'Add first' : 'Add last'}
-								</button>
-							{/if}
-						{:else}
-							<span class="muted">Nothing queued.</span>
 						{/if}
 					</li>
 				{/if}
-			{/each}
+				<li class="group">
+					<div role="group" aria-label="Up next, {plural(upNext - manual, 'song')}">
+						<ol>
+							{#each drawn.rest as entry (entry.key)}
+								{@render itemRow(entry, upNext - manual)}
+							{/each}
+						</ol>
+					</div>
+				</li>
+			{:else}
+				{#each drawn.rest as entry (entry.key)}
+					{@render itemRow(entry, history)}
+				{/each}
+			{/if}
 			{#if drag?.started || incoming !== null}
 				<li
 					class="drop"
@@ -758,17 +862,23 @@
 		text-align: center;
 	}
 
-	.space {
-		position: relative;
+	.space,
+	.group,
+	.group ol {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
 
+	/* Every row is placed in the list's space; a group only names its rows. */
+	.space {
+		position: relative;
+	}
+
 	.row {
 		position: absolute;
 		inset-inline: 0;
-		height: 56px;
+		height: var(--row);
 		box-sizing: border-box;
 		display: flex;
 		align-items: center;
@@ -785,35 +895,34 @@
 		opacity: 0.5;
 	}
 
-	.row:hover:not(.selected, .heading) {
+	.row:hover:not(.selected, .line) {
 		background: var(--surface-hover);
 	}
 
-	.heading {
-		align-items: end;
-		padding-bottom: var(--space-1);
-		border-bottom: 1px solid var(--border);
-		border-radius: 0;
+	/* A press on a row without touch controls selects or drags it, never its text. */
+	.row.fine {
+		user-select: none;
 	}
 
-	.heading.hint {
+	.line {
+		gap: var(--space-3);
+		padding-inline: var(--space-2);
+	}
+
+	/* The Queue last icon at the left end of a rule that runs across the row. */
+	.rule {
+		display: flex;
+		flex: 1;
 		align-items: center;
-		padding: 0;
-		border: 0;
-		font-size: 13px;
+		gap: var(--space-2);
+		color: var(--muted);
 	}
 
-	h3 {
-		margin: 0;
-		font-size: 13px;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-
-	.count {
-		margin-left: var(--space-1);
-		font-weight: 400;
+	.rule::after {
+		content: '';
+		flex: 1;
+		height: 1px;
+		background: var(--line);
 	}
 
 	.grip {
@@ -960,7 +1069,7 @@
 	}
 
 	.placing button,
-	.here-heading {
+	.here-line {
 		padding: var(--space-1) var(--space-3);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-m);
@@ -969,13 +1078,6 @@
 		font: inherit;
 		font-size: 13px;
 		cursor: pointer;
-	}
-
-	.here-heading {
-		margin-left: auto;
-		text-transform: none;
-		letter-spacing: 0;
-		font-weight: 400;
 	}
 
 	.here {

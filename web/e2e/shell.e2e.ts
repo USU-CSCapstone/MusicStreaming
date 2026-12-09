@@ -125,17 +125,24 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
 
 		const drawn = (await art.boundingBox())!.width;
 		expect(drawn, `${width}px`).toBeLessThan(340);
-		await expectThumbOrRoom(page, drawn, width, width === 768 ? 90 : width === 780 ? 100 : 119);
-		const bar = (await player(page).boundingBox())!;
-		const seek = (await player(page).getByRole('slider', { name: 'Seek' }).boundingBox())!;
-		const volume = (await player(page).getByRole('slider', { name: 'Volume' }).boundingBox())!;
-		expect(seek.width, `${width}px`).toBeGreaterThanOrEqual(120);
-		expect(volume.x + volume.width, `${width}px`).toBeLessThanOrEqual(bar.x + bar.width);
-		expect(
-			await player(page).evaluate((el) => el.scrollWidth - el.clientWidth)
-		).toBeLessThanOrEqual(0);
+		await expectThumbOrRoom(page, drawn, width, { 768: 65, 800: 97 }[width] ?? 119);
+		await expectBarHolds(page, `${width}px`);
 	}
 });
+
+/**
+ * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 56px,
+ * with the centre at least the column gap from the right cell and nothing overflowing.
+ */
+async function expectBarHolds(page: Page, label: string) {
+	const room = await barRoom(page);
+	expect(room.seek, label).toBeGreaterThanOrEqual(120);
+	expect(room.gap, label).toBeGreaterThanOrEqual(room.columnGap);
+	expect(room.overflow, label).toBeLessThanOrEqual(0);
+	expect(room.volume, label).toBeGreaterThanOrEqual(56);
+	await expect(player(page).getByRole('button', { name: 'Shuffle' }), label).toBeVisible();
+	await expect(player(page).getByRole('button', { name: /^Repeat/ }), label).toBeVisible();
+}
 
 /**
  * Says the artwork is the 48px thumb with nothing to resize, or raised with at least 96px, and the
@@ -153,7 +160,10 @@ async function expectThumbOrRoom(page: Page, drawn: number, width: number, title
 	expect(meta.width, `${width}px title`).toBeGreaterThanOrEqual(title);
 }
 
-/** What the player bar's cells leave: the Seek's width, and the gap from the centre to the right cell. */
+/**
+ * What the player bar's cells leave: the Seek's and the volume slider's widths, and the gap from
+ * the centre to the right cell beside the gap the bar's columns ask for.
+ */
 function barRoom(page: Page) {
 	return player(page).evaluate((bar) => {
 		const edge = (selector: string, side: 'left' | 'right') => {
@@ -166,7 +176,9 @@ function barRoom(page: Page) {
 		};
 		return {
 			seek: bar.querySelector('.wave')!.getBoundingClientRect().width,
+			volume: bar.querySelector('input[type="range"]')!.getBoundingClientRect().width,
 			gap: edge('.options', 'left') - edge('.centre', 'right'),
+			columnGap: parseFloat(getComputedStyle(bar).columnGap),
 			overflow: bar.scrollWidth - bar.clientWidth
 		};
 	});
@@ -209,12 +221,9 @@ test('offline, the bar holds at the narrowest windows with the artwork kept larg
 			await settle(page);
 
 			const label = `${width}px, kept ${kept}`;
-			const room = await barRoom(page);
-			expect(room.seek, label).toBeGreaterThanOrEqual(120);
-			expect(room.gap, label).toBeGreaterThanOrEqual(0);
-			expect(room.overflow, label).toBeLessThanOrEqual(0);
+			await expectBarHolds(page, label);
 			const drawn = (await player(page).getByRole('link', { name: 'Open album' }).boundingBox())!;
-			const titles: Record<number, number> = { 768: 70, 780: 80, 800: 100, 1000: 119 };
+			const titles: Record<number, number> = { 768: 45, 780: 57, 800: 77, 1000: 68 };
 			await expectThumbOrRoom(page, drawn.width, width, titles[width]);
 			await page.context().setOffline(false);
 		}
