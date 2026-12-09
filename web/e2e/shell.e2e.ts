@@ -135,11 +135,22 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
  * with the centre at least the column gap from the right cell and nothing overflowing.
  */
 async function expectBarHolds(page: Page, label: string) {
-	const room = await barRoom(page);
-	expect(room.seek, label).toBeGreaterThanOrEqual(120);
-	expect(room.gap, label).toBeGreaterThanOrEqual(room.columnGap);
-	expect(room.overflow, label).toBeLessThanOrEqual(0);
-	expect(room.volume, label).toBeGreaterThanOrEqual(56);
+	// The bar lays out again as the status line and the artwork's limit follow what changed (going
+	// offline, a resize): what is checked is where it comes to rest, not a frame on the way there.
+	await expect
+		.poll(
+			async () => {
+				const room = await barRoom(page);
+				return {
+					seek: room.seek >= 120,
+					gap: room.gap >= room.columnGap,
+					overflow: room.overflow <= 0,
+					volume: room.volume >= 56
+				};
+			},
+			{ message: label }
+		)
+		.toEqual({ seek: true, gap: true, overflow: true, volume: true });
 	await expect(player(page).getByRole('button', { name: 'Shuffle' }), label).toBeVisible();
 	await expect(player(page).getByRole('button', { name: /^Repeat/ }), label).toBeVisible();
 }
