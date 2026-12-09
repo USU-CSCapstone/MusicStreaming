@@ -2,10 +2,20 @@ import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
+import type { ImageRef } from '$lib/api/types';
 import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
 import '../../../app.css';
 
 vi.mock('$app/state', () => ({ page: { data: { library: { id: '11' } } } }));
+// Records the sizes the artwork is asked for at.
+const asked = vi.hoisted(() => [] as number[]);
+vi.mock('$lib/api/client', async (actual) => ({
+	...(await actual<typeof import('$lib/api/client')>()),
+	imageUrl: (_library: string, image: { id: string }, size: number) => {
+		asked.push(size);
+		return `/images/${image.id}?size=${size}`;
+	}
+}));
 
 const { default: PlayerArt } = await import('./PlayerArt.svelte');
 
@@ -29,6 +39,24 @@ function mount() {
 }
 
 describe('PlayerArt.svelte', () => {
+	it('fetches its image at one size however the bar or a drag changes the size drawn', async () => {
+		asked.length = 0;
+		render(PlayerArt, { album: { id: '31', image: { id: 'cover' } as ImageRef } });
+		document.body.style.cssText = 'margin:0;padding-top:400px';
+		shell.resizeArt(ART.max);
+		for (const room of [300, 250, 200, 150]) {
+			shell.limitArt(room);
+			await expect.poll(() => link().element().getBoundingClientRect().width).toBe(room);
+		}
+		shell.limitArt(null);
+		await expect.poll(() => link().element().getBoundingClientRect().width).toBe(ART.max);
+		expect(new Set(asked), 'raised, one size whatever is drawn').toEqual(new Set([ART.max]));
+
+		await page.getByRole('button', { name: 'Shrink artwork' }).click({ force: true });
+		await expect.poll(() => link().element().getBoundingClientRect().width).toBe(ART_THUMB);
+		expect(new Set(asked), 'and one more as the thumb').toEqual(new Set([ART.max, ART_THUMB]));
+	});
+
 	it('is raised, a square of the kept size standing above its cell', async () => {
 		mount();
 		const box = link().element().getBoundingClientRect();
