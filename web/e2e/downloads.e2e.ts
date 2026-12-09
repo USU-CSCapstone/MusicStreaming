@@ -486,7 +486,11 @@ test('a pinned playlist’s mosaic shows offline', async ({ device }) => {
 		async (name) => (name ? (await (await caches.open(name)).keys()).map((r) => r.url) : []),
 		user
 	);
-	expect(kept.filter((url) => url.includes(`/images/${mosaic}`))).toEqual([]);
+	// The sidebar's small cover of it was fetched and kept with the other pages' pictures; the
+	// header's is the one in question.
+	expect(
+		kept.filter((url) => url.includes(`/images/${mosaic}`) && !url.includes('size=36'))
+	).toEqual([]);
 });
 
 /** The names of the audio files the device holds, each as its path in OPFS. */
@@ -599,7 +603,7 @@ test('a downloaded playlist deleted and undone keeps its pin and every file, and
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
 	await expect(page.getByRole('status')).toHaveText(/Deleted “Kept Mix”/);
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(page.getByRole('link', { name: /Kept Mix/ })).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: /Kept Mix/ })).toBeVisible();
 	// Time for the rebase that brings it back, and for a deletion pass after it.
 	await page.waitForTimeout(2000);
 

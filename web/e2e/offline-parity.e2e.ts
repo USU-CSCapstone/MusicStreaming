@@ -37,6 +37,8 @@ test('everything offline.md says works offline works with Work offline on and th
 	const queued = () => upNext.locator('[data-item] .title').allInnerTexts();
 	const songs = page.locator('.track .title');
 	const sidebar = page.getByRole('navigation', { name: 'Library' });
+	// The destinations and the admin links; the playlists beside them come and go with the test.
+	const destinations = sidebar.locator('a:not(section a)');
 	const play = () => main.getByRole('button', { name: 'Play', exact: true }).click();
 	const hearth = (await server.api(`/libraries/${library}/albums?limit=100`)).items.find(
 		(album: { title: string }) => album.title === 'Hearth'
@@ -112,7 +114,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect.poll(() => read.has(signal), { timeout: 15_000 }).toBe(true);
 	await go(page, '/account');
 	await expect(sidebar.getByRole('link', { name: 'Plugins' })).toBeVisible();
-	const links = await sidebar.getByRole('link').allInnerTexts();
+	const links = await destinations.allInnerTexts();
 	// What the toasts say, kept, as they come and go.
 	await page.evaluate(() => {
 		const seen: string[] = [];
@@ -210,7 +212,7 @@ test('everything offline.md says works offline works with Work offline on and th
 
 	// Playlists: made, added to from a menu, edited, and deleted with and without Undo.
 	await go(page, '/playlists');
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await main.getByRole('button', { name: 'New playlist' }).click();
 	const dialog = page.getByRole('dialog', { name: 'New playlist' });
 	await dialog.getByRole('textbox', { name: 'Title' }).fill('Offline Mix');
 	await dialog.getByRole('button', { name: 'Create' }).click();
@@ -231,14 +233,14 @@ test('everything offline.md says works offline works with Work offline on and th
 	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('heading', { name: 'Offline Mix 2' })).toBeVisible();
 	await go(page, '/playlists');
-	await page.getByRole('link', { name: /Old Two/ }).click();
+	await main.getByRole('link', { name: /Old Two/ }).click();
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
-	await expect(page.getByRole('link', { name: /Old Two/ })).toBeHidden();
+	await expect(main.getByRole('link', { name: /Old Two/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(page.getByRole('link', { name: /Old Two/ })).toBeVisible();
-	await page.getByRole('link', { name: /Old One/ }).click();
+	await expect(main.getByRole('link', { name: /Old Two/ })).toBeVisible();
+	await main.getByRole('link', { name: /Old One/ }).click();
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
-	await expect(page.getByRole('link', { name: /Old One/ })).toBeHidden();
+	await expect(main.getByRole('link', { name: /Old One/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Dismiss' }).click();
 
 	// Like and hide.
@@ -253,7 +255,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	// What needs the server says so in place, and the page keeps its layout.
 	await go(page, '/account');
 	await expect(page.getByRole('switch', { name: 'Work offline' })).toBeChecked();
-	expect(await sidebar.getByRole('link').allInnerTexts()).toEqual(links);
+	expect(await destinations.allInnerTexts()).toEqual(links);
 	for (const [name, path] of [
 		['Plugins', '/admin/plugins'],
 		['Libraries', '/admin/libraries']
@@ -261,7 +263,7 @@ test('everything offline.md says works offline works with Work offline on and th
 		await sidebar.getByRole('link', { name }).click();
 		await expect(page).toHaveURL(path);
 		await expect(page.getByRole('heading', { name: 'Unavailable offline' })).toBeVisible();
-		expect(await sidebar.getByRole('link').allInnerTexts()).toEqual(links);
+		expect(await destinations.allInnerTexts()).toEqual(links);
 	}
 
 	// Nothing reached the server while it was away.

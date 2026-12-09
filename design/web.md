@@ -121,6 +121,16 @@ their own sections and do not change.
   preference (`railShown`, `panelOverlays`). Dragging a sidebar below 130px makes it a 56px icon
   rail that hugs its content; there is no collapse button. `Resizer` is a focusable separator that
   also takes arrow keys; `pointerDrag` reports a drag from one element.
+- **The sidebar** (`Sidebar`, in `components/shell/`) holds the library's destinations
+  (`LibraryNav`: the sections, then one link per tag type), a divider, and the user's playlists
+  (`SidebarPlaylists`: "Your playlists" with New playlist and a show/hide toggle that is kept, the
+  playlists with Liked Songs first and small covers, paged in as the list scrolls and live with the
+  device's catalog). Where the playlists cannot be read (offline, the library not on the device) the
+  list reads "Unavailable offline" and nothing around it moves. The admin links and the library's
+  name and song count stay at its foot. Its edge is a `Resizer`; while it is dragged the sidebar
+  snaps to the rail live (`shell.snapSidebar`) and `<main>` holds its width. As the rail it is
+  56px of icons and covers, as tall as its content, and every link keeps its name as hidden text and
+  a tooltip.
 - **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
   bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
   reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
