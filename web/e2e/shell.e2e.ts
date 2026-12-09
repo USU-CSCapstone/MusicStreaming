@@ -91,14 +91,16 @@ test('opening the queue keeps your place', async ({ page, server }) => {
 });
 
 test('the list header stays stuck and artwork loads as it scrolls into view, with the queue open', async ({
-	page,
-	server
+	device
 }) => {
-	// A cover beside the files, for the scanner to find.
+	// A server of its own, as the cover is added to its files for the scanner to find.
+	const { page, server } = device;
+	await page.setViewportSize({ width: 1440, height: 900 });
 	const cover = join(server.home, 'music/Aurora Lane/Signal/cover.jpg');
 	execFileSync('ffmpeg', [
 		'-v',
 		'error',
+		'-y',
 		'-f',
 		'lavfi',
 		'-i',
@@ -129,4 +131,39 @@ test('the list header stays stuck and artwork loads as it scrolls into view, wit
 	await expect(art).toHaveCount(1);
 	const top = (await main(page).boundingBox())!.y;
 	expect(Math.abs((await sorter.boundingBox())!.y - top)).toBeLessThan(2);
+});
+
+test('a narrow sidebar is a rail', async ({ page }) => {
+	await page.goto('/albums');
+	const sidebar = page.getByRole('navigation', { name: 'Library' });
+	// The floating bar the navigation sits in, whose width is the column's.
+	const bar = sidebar.locator('xpath=..');
+	const edge = page.getByRole('separator', { name: 'Resize sidebar' });
+	const wide = (await bar.boundingBox())!;
+	expect(wide.width).toBe(248);
+	await expect(sidebar.getByText('Your playlists')).toBeVisible();
+
+	const box = (await edge.boundingBox())!;
+	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x - 200, y, { steps: 5 });
+	await page.mouse.up();
+
+	// Only as tall as its content, and every link is still there by name.
+	await expect.poll(async () => (await bar.boundingBox())!.width).toBe(56);
+	expect((await bar.boundingBox())!.height).toBeLessThan(wide.height - 100);
+	await expect(sidebar.getByRole('link', { name: 'Albums' })).toBeVisible();
+	await expect(sidebar.getByRole('link', { name: 'Liked Songs' })).toBeVisible();
+
+	await page.reload();
+	await expect.poll(async () => (await bar.boundingBox())!.width).toBe(56);
+
+	const back = (await page.getByRole('separator', { name: 'Resize sidebar' }).boundingBox())!;
+	await page.mouse.move(back.x + back.width / 2, y);
+	await page.mouse.down();
+	await page.mouse.move(back.x + back.width / 2 + 200, y, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(async () => (await bar.boundingBox())!.width).toBe(256);
+	await expect(sidebar.getByText('Your playlists')).toBeVisible();
 });
