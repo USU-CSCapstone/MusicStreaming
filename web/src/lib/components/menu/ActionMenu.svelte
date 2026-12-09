@@ -39,6 +39,9 @@
 		return () => removeEventListener('popstate', back);
 	});
 
+	// The menu is the shared one's host: it closes with it, so none is left open for the next host.
+	$effect(() => () => actionMenu.close());
+
 	/** Closes `menu` if it is still the one open, not one opened since in its place. */
 	function close(menu: OpenMenu) {
 		if (actionMenu.current === menu) actionMenu.close();

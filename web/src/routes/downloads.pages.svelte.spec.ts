@@ -41,6 +41,13 @@ vi.mock('$lib/downloads/downloads.svelte', async (actual) => ({
 	pin,
 	unpin
 }));
+const queued = vi.hoisted(() =>
+	vi.fn<(what: { tracks: () => Promise<{ id: string }[]> }) => void>()
+);
+vi.mock('$lib/queueing.svelte', async (actual) => ({
+	...(await actual<typeof import('$lib/queueing.svelte')>()),
+	addToQueue: async (what: Parameters<typeof queued>[0]) => queued(what)
+}));
 vi.mock('$lib/api/client', async (actual) => ({
 	...(await actual<typeof import('$lib/api/client')>()),
 	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
@@ -53,6 +60,8 @@ const { default: Album } = await import('./albums/[id]/+page.svelte');
 const { default: Artist } = await import('./artists/[id]/+page.svelte');
 const { default: Playlist } = await import('./playlists/[id]/+page.svelte');
 const { default: Songs } = await import('./songs/+page.svelte');
+const { player } = await import('$lib/player.svelte');
+const { default: ActionMenu } = await import('$lib/components/menu/ActionMenu.svelte');
 
 const track = (id: string, title: string) => ({
 	id,
@@ -169,6 +178,7 @@ const pages = [
 
 beforeEach(async () => {
 	await page.viewport(1280, 800);
+	render(ActionMenu);
 	connectivity.setWorkOffline(true);
 	sender.start('1', { env: memoryEnv() });
 	pin.mockResolvedValue();
@@ -230,5 +240,27 @@ it('a filtered album still downloads the album, not the songs shown', async () =
 	render(Album, { data: { lib: '11', since: 0, album, tracks } } as never);
 	await page.getByRole('button', { name: 'Download' }).click();
 	expect(pin).toHaveBeenCalledExactlyOnceWith('album', '11', '31');
+	at.url = new URL('https://jewelcase.test/');
+});
+
+it("a filtered album's ⋯ queues only the songs shown", async () => {
+	at.url = new URL('https://jewelcase.test/albums/31?tagAll=30');
+	const calm = { ...tracks[1], tags: { genre: [{ id: '30', name: 'Ambient' }] } };
+	render(Album, { data: { lib: '11', since: 0, album, tracks: [tracks[0], calm] } } as never);
+	await page.getByRole('button', { name: /^Actions for “Signal”/ }).click();
+	await page.getByRole('menuitem', { name: 'Queue next' }).click();
+	expect((await queued.mock.calls[0][0].tracks()).map((t) => t.id)).toEqual(['2']);
+	at.url = new URL('https://jewelcase.test/');
+});
+
+it("a filtered album's ⋯ plays only the songs shown", async () => {
+	at.url = new URL('https://jewelcase.test/albums/31?tagAll=30');
+	const play = vi.spyOn(player, 'play').mockResolvedValue(undefined as never);
+	const calm = { ...tracks[1], tags: { genre: [{ id: '30', name: 'Ambient' }] } };
+	render(Album, { data: { lib: '11', since: 0, album, tracks: [tracks[0], calm] } } as never);
+	await page.getByRole('button', { name: /^Actions for “Signal”/ }).click();
+	await page.getByRole('menuitem', { name: 'Play', exact: true }).click();
+	expect(play.mock.calls[0][0].map((t) => t.id)).toEqual(['2']);
+	play.mockRestore();
 	at.url = new URL('https://jewelcase.test/');
 });

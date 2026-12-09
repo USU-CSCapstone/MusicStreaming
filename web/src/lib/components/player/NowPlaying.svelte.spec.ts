@@ -54,7 +54,11 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('$app/state', () => ({
-	page: { data: { library: { id: '11' } }, state: fake.pageState }
+	page: {
+		data: { library: { id: '11' } },
+		state: fake.pageState,
+		url: new URL('https://jewelcase.test/')
+	}
 }));
 vi.mock('$app/navigation', () => fake.navigation);
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
@@ -73,6 +77,7 @@ Object.assign(fake, { queue, controls });
 
 const { nowPlaying } = await import('$lib/now-playing.svelte');
 const { default: NowPlaying } = await import('./NowPlaying.svelte');
+const { default: ActionMenu } = await import('../menu/ActionMenu.svelte');
 
 /** Renders the player as tall as a phone's screen above its tab bar. */
 async function open() {
@@ -193,6 +198,33 @@ describe('NowPlaying.svelte', () => {
 		await view.unmount();
 		await vi.waitFor(() => expect(document.activeElement).toBe(opener));
 		opener.remove();
+	});
+
+	it('opens the playing song\u2019s actions from a ⋯ centred under Play/Pause', async () => {
+		render(ActionMenu);
+		const player = await open();
+		const more = player.getByRole('button', { name: 'Actions for the playing song' });
+		const play = player.getByRole('button', { name: /^(Play|Pause)$/ });
+
+		const centre = (el: Element) => {
+			const box = el.getBoundingClientRect();
+			return box.left + box.width / 2;
+		};
+		await expect.element(more).toBeVisible();
+		expect(Math.abs(centre(more.element()) - centre(play.element()))).toBeLessThanOrEqual(1);
+
+		await more.click();
+		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+	});
+
+	it('has no ⋯ for a song playing from a library other than the page\u2019s', async () => {
+		controls.libraryId = '99';
+		const player = await open();
+		await expect.element(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+		await expect
+			.element(player.getByRole('button', { name: 'Actions for the playing song' }))
+			.not.toBeInTheDocument();
+		controls.libraryId = '11';
 	});
 
 	it('shuffles and steps through the repeat modes', async () => {
