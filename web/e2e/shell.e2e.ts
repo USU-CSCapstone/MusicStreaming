@@ -454,9 +454,11 @@ test('the phone’s player starts with the artwork', async ({ page, server }) =>
 			expect(r.right, size).toBeLessThanOrEqual(box.x + box.width);
 		}
 		expect(art.width, size).toBeGreaterThanOrEqual(Math.min(width, height) / 3);
-		for (const name of ['Shuffle', 'Previous', 'Pause', 'Next', 'Repeat off', 'Devices']) {
+		for (const name of ['Shuffle', 'Previous', 'Pause', 'Next', 'Devices']) {
 			await expect(shown.getByRole('button', { name, exact: true }), size).toBeInViewport();
 		}
+		// Repeat by any mode: the account's mode is whatever an earlier test in the worker left.
+		await expect(shown.getByRole('button', { name: /^Repeat/ }), size).toBeInViewport();
 		await expect(shown.getByRole('slider', { name: 'Seek' }), size).toBeInViewport();
 
 		// The tabs start below the first screen and fill the second.
