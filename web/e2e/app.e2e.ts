@@ -93,6 +93,9 @@ test('grid and list view switch and are remembered', async ({ page }) => {
 
 	await page.reload();
 	await expect(page.locator('.list')).toBeVisible();
+
+	await page.goto('/artists');
+	await expect(page.locator('.grid')).toBeVisible();
 });
 
 test('opening an album and clicking a song plays it', async ({ page, server }) => {
