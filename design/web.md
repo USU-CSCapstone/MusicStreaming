@@ -140,11 +140,16 @@ their own sections and do not change.
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
   track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, a smooth outline from `wavePath`) and the duration in the centre; Shuffle and
-  Repeat, then Lyrics, Queue and Devices, then Mute and the volume with the connectivity status on
-  the right. The artist's name goes to the artist and the artwork to the album. The artwork
-  (`PlayerArt`) is anchored in the bar and rises above it, resized from a corner handle (96 to
-  340px, independent of the sidebar), and shrinks to a 48px thumb inside the bar; a large one
-  shifts the centre group, and the waveform gives way before anything overflows. On a phone,
+  Repeat, then Lyrics, Queue and Devices, then Mute and the volume, with the connectivity status (`OfflineBadge`)
+  before them, on the right. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
+  nothing does. The side cells share what the centre leaves, so the centre stays centred unless a
+  side needs more than its half; the centre takes its width first and its waveform gives way when
+  there is less. As the bar narrows (container queries on the bar, not the window), Shuffle and
+  Repeat leave it below 1000px (the queue panel has them), then the times below 900px; the volume
+  stays at every desktop width. The artist's name goes to the artist and the artwork to the album.
+  The artwork (`PlayerArt`) is anchored in the bar and rises above it, resized from a corner
+  handle (96 to 340px, independent of the sidebar), and shrinks to a 48px thumb inside the bar; a
+  large one shifts the centre group, and the waveform gives way before anything overflows. On a phone,
   `MiniPlayer` docks above the tab bar and opens `NowPlaying`, which is shallow routing
   (`pushState`), so Back closes it and so does a tab. It has nothing above the artwork, a ⋯
   under Play/Pause, and Up Next, History, Kept and Lyrics as tabs below the fold. All three share
@@ -596,7 +601,7 @@ the tab's name carries from one to the other.
 
 - **Up Next** is the Manual Queue under its own heading (a hint stands in when it is empty), then
   the context's items under theirs. **Shuffle and Repeat** (Off, All, One) sit beside the heading,
-  since the player bar hides them at phone width; they go through the player (`setShuffle`,
+  since the player bar hides them on a narrow bar and at phone width; they go through the player (`setShuffle`,
   `setRepeat`), so a shuffle sends a random 32-bit seed.
 - **Rows are one fixed height, so the list is virtualized by arithmetic** (`queue/layout.ts`,
   `QueueList.svelte`): the rows to draw come from the scroll position, and the worker is asked for
