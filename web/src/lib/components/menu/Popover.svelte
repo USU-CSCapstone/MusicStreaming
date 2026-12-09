@@ -100,15 +100,20 @@
 		return () => resized.disconnect();
 	});
 
+	// What lies under a point anchor, read before this is drawn over it: a right-click's or a hold's
+	// menu belongs to it as a ⋯'s belongs to its button. None found (the point off the page), any
+	// scroll moves it.
+	const under = anchor instanceof Element ? anchor : document.elementFromPoint(anchor.x, anchor.y);
+
 	// A press outside dismisses it natively; this is the other way it goes: its place is lost when
-	// what holds its anchor scrolls (any scroll, for a point). A sheet is not beside anything, so
-	// scrolling does not move it.
+	// what holds its anchor, or what lay under its point, scrolls. Another scroller (the lyrics
+	// following the song) leaves it be. A sheet is not beside anything, so scrolling does not move it.
 	$effect(() => {
 		if (sheet) return;
 		const away = (e: Event) => {
 			const scrolled = e.target as Node;
 			if (surface?.contains(scrolled) || surface?.querySelector('dialog[open]')) return;
-			if (anchor instanceof Element && !scrolled.contains(anchor)) return;
+			if (under && !scrolled.contains(under)) return;
 			close();
 		};
 		addEventListener('scroll', away, true);
