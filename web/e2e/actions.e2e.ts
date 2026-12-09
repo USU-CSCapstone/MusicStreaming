@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
+import { observe } from './observe';
 import type { Server } from './server';
-import { expect, test } from './test';
+import { expect, settle, test, touchStroke } from './test';
 
 // A song's ⋯ in a list opens the shell's action menu, against a real server.
 
@@ -107,6 +108,82 @@ test.describe('on a phone’s touch screen', () => {
 		await expect(sheet.getByRole('menuitem', { name: 'Queue last' })).toBeVisible();
 		// The hold played nothing, as a tap would have.
 		await expect(page.getByRole('region', { name: 'Player' })).toBeHidden();
+	});
+
+	test('swipes queue a song', async ({ page, server }) => {
+		const sent = observe(page);
+		await page.goto('/songs');
+		// A queue to add to, started by a tap.
+		await page.getByRole('button', { name: 'Signal Part 1', exact: true }).tap();
+		const player = page.getByRole('region', { name: 'Player' });
+		await expect(player.getByText('Signal Part 1')).toBeVisible();
+		const row = (title: string) => page.locator('main li.track').filter({ hasText: title });
+		const added = (title: string) => ({
+			type: 'add',
+			source: { libraryId: server.ids.library, tracks: [server.ids.tracks[title]] }
+		});
+
+		await touchStroke(page, row('Signal Remix'), 120);
+		await expect(page.getByRole('status')).toHaveText(/“Signal Remix” queued last/);
+		await expect
+			.poll(() => sent.edits.at(-1))
+			.toMatchObject({ ...added('Signal Remix'), before: { type: 'manualEnd' } });
+
+		await touchStroke(page, row('Kindling'), -120);
+		await expect(page.getByRole('status')).toHaveText(/“Kindling” queued next/);
+		await expect
+			.poll(() => sent.edits.at(-1))
+			.toMatchObject({ ...added('Kindling'), before: { type: 'manualStart' } });
+
+		// A short swipe queues nothing, and no swipe played what it crossed, as a tap would.
+		await touchStroke(page, row('Signal Part 2'), 40);
+		await page.waitForTimeout(300);
+		expect(sent.edits.filter((e) => e.type === 'add')).toHaveLength(2);
+		await expect(player.getByText('Signal Part 1')).toBeVisible();
+		await expect(page.getByRole('menu')).toBeHidden();
+	});
+
+	test('a list still scrolls by touch', async ({ page }) => {
+		// Short enough for the few songs there are to overflow it.
+		await page.setViewportSize({ width: 390, height: 360 });
+		const sent = observe(page);
+		await page.goto('/songs');
+		const main = page.locator('main');
+		// The first, well clear of the tab bar under the list.
+		const row = main.locator('li.track').first();
+		await expect(row).toBeVisible();
+		await settle(page);
+		const scrolled = () => main.evaluate((m) => m.scrollTop);
+		expect(await main.evaluate((m) => m.scrollHeight - m.clientHeight)).toBeGreaterThan(100);
+
+		// Up, a little sideways as a thumb goes.
+		await touchStroke(page, row, 12, -100);
+		await expect.poll(scrolled).toBeGreaterThan(50);
+		// Nothing queued, played or held: the row only scrolled.
+		await page.waitForTimeout(300);
+		expect([sent.starts, sent.edits]).toEqual([[], []]);
+		await expect(page.getByRole('menu')).toBeHidden();
+	});
+});
+
+test.describe('on a phone that zooms', () => {
+	test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+	test('a pinch over a song row zooms the page', async ({ page }) => {
+		await page.goto('/songs');
+		const box = (await page.locator('main li.track').first().boundingBox())!;
+		const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		const fingers = (apart: number) => [
+			{ x: centre.x - apart, y: centre.y, id: 1 },
+			{ x: centre.x + apart, y: centre.y, id: 2 }
+		];
+		const cdp = await page.context().newCDPSession(page);
+		const touch = (type: string, touchPoints: { x: number; y: number; id: number }[]) =>
+			cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+		await touch('touchStart', fingers(10));
+		for (let apart = 20; apart <= 160; apart += 20) await touch('touchMove', fingers(apart));
+		await touch('touchEnd', []);
+		await expect.poll(() => page.evaluate(() => window.visualViewport!.scale)).toBeGreaterThan(1);
 	});
 });
 

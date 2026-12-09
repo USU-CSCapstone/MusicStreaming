@@ -4,7 +4,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { type BrowserContext, type Page, expect, test as base } from '@playwright/test';
+import {
+	type BrowserContext,
+	type Locator,
+	type Page,
+	expect,
+	test as base
+} from '@playwright/test';
 import { PROTOCOL, type Progress } from '../src/lib/catalog/protocol';
 import { RUN_ENV, type Launched, type Server, launch, populate, startServer } from './server';
 
@@ -266,6 +272,25 @@ export const settle = (page: Page) =>
 				.map((a) => a.finished.catch(() => {}))
 		)
 	);
+
+/**
+ * A finger put down on the middle of `target`, moved `dx` across and `dy` down in steps, and
+ * lifted, through the browser's own touch input (the page needs `hasTouch`).
+ */
+export async function touchStroke(page: Page, target: Locator, dx: number, dy = 0) {
+	const box = (await target.boundingBox())!;
+	const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const cdp = await page.context().newCDPSession(page);
+	const touch = (type: string, k: number) =>
+		cdp.send('Input.dispatchTouchEvent', {
+			type,
+			touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + dx * k, y: from.y + dy * k }]
+		});
+	await touch('touchStart', 0);
+	for (let k = 1; k <= 8; k++) await touch('touchMove', k / 8);
+	await touch('touchEnd', 1);
+	await cdp.detach();
+}
 
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
 export const go = (page: Page, path: string) =>

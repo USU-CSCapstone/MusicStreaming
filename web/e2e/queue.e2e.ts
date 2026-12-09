@@ -1,7 +1,7 @@
 import type { Page, Request } from '@playwright/test';
 import { activeQueue, observe } from './observe';
 import { type Server, setupOwner } from './server';
-import { createPlaylist, expect, login, settle, test } from './test';
+import { createPlaylist, expect, login, settle, test, touchStroke } from './test';
 
 // The queue against a real server: the page's starts and edits are read off its requests, what
 // the server made of them off its API.
@@ -300,6 +300,40 @@ test('reaches Shuffle and Repeat from the phone’s player', async ({ page, serv
 		.poll(() => sent.edits.map((e) => e.type))
 		.toEqual(expect.arrayContaining(['shuffle', 'repeat']));
 	expect(sent.edits.at(-1)).toMatchObject({ type: 'repeat', mode: 'all' });
+});
+
+test.describe('on a phone’s touch screen', () => {
+	test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+	test('a swipe right moves a song to the top of Up Next, and a swipe left removes one', async ({
+		page,
+		server
+	}) => {
+		const sent = observe(page);
+		const { panel, list } = await openUpNext(page, server);
+		const titles = () => list.locator('[data-item] .title').allInnerTexts();
+		await expect.poll(titles).toEqual(['Signal Part 2', 'Signal Remix']);
+		const row = (title: string) => list.locator('[data-item]').filter({ hasText: title });
+		await row('Signal Remix').scrollIntoViewIfNeeded();
+
+		await touchStroke(page, row('Signal Remix'), 120);
+		await expect.poll(titles).toEqual(['Signal Remix', 'Signal Part 2']);
+		await expect(
+			panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+		).toBeAttached();
+		await expect
+			.poll(() => sent.edits.at(-1))
+			.toMatchObject({ type: 'move', before: { type: 'manualEnd' } });
+
+		await settle(page);
+		await touchStroke(page, row('Signal Part 2'), -120);
+		await expect.poll(titles).toEqual(['Signal Remix']);
+		await expect
+			.poll(() => sent.edits.at(-1))
+			.toMatchObject({ type: 'remove', items: [expect.any(String)] });
+		// Neither swipe played the row it crossed, as a tap on its title would.
+		await expect(nowPlaying(page).getByText('Signal Part 1')).toBeVisible();
+	});
 });
 
 /**
