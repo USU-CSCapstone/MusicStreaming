@@ -8,8 +8,11 @@
 
 	// The album's artwork, always the link to the album: raised large, standing above the bar from
 	// its bottom left corner, or shrunk to a thumb in the bar. Raised, its top right corner resizes
-	// it. With no room for it in the bar it is the thumb, with nothing to enlarge or resize. While that is dragged only the artwork follows the pointer; the cell it holds in the bar,
-	// and the clearance the sidebar and the page leave for it, change when the drag is over.
+	// it. With no room for it in the bar it is the thumb, with nothing to enlarge or resize. While
+	// it is dragged only the artwork follows the pointer; the cell it holds in the bar, and the
+	// clearance the sidebar and the page leave for it, change when the drag is over. The image is
+	// fetched at one size raised and one as a thumb, so resizing the window or the artwork does not
+	// fetch it again for every size it passes through.
 	let { album }: { album: { id: string; image: ImageRef | null } } = $props();
 
 	/** The size under the pointer while the corner is dragged. */
@@ -29,7 +32,7 @@
 <div class="slot" class:raised style:width="{cell}px" style:height="{ART_THUMB}px">
 	<div class="frame" style:width="{size}px">
 		<a href={resolve('/albums/[id]', { id: album.id })} aria-label="Open album">
-			<Artwork image={album.image} seed={album.id} size={cell} />
+			<Artwork image={album.image} seed={album.id} size={raised ? ART.max : ART_THUMB} />
 		</a>
 		{#if raised}
 			<button
