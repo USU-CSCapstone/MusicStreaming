@@ -23,6 +23,7 @@
 	import { songs } from '$lib/adding.svelte';
 	import { actionMenu } from '$lib/actions/menu.svelte';
 	import { contextMenu, contextMenuWithoutHold } from '$lib/actions/context-menu';
+	import { HOLD_MS, SLOP } from '$lib/long-press';
 	import { type ActionId, queueActions } from '$lib/actions/registry';
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
@@ -285,8 +286,9 @@
 
 	// A row is dragged from anywhere on it. With a mouse, a press that moves a few pixels is a
 	// drag, and one that does not is a click. On touch, where a moving finger scrolls, a long
-	// press selects the row and lifts the selection, and the finger then drags it.
-	const LONG_PRESS_MS = 500;
+	// press selects the row and lifts the selection, and the finger then drags it. Its time and
+	// slop are a hold's anywhere (`long-press.ts`), which a swipe gives way to, so one gesture is
+	// a swipe or a hold and never both or neither.
 	let press: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | null = null;
 	/** The click that ends a long press, or a drag, is not a click on the row. */
 	let longPressed = false;
@@ -307,7 +309,7 @@
 					anchor = i;
 				}
 				if (movable) arm(i, row, e.pointerId, at);
-			}, LONG_PRESS_MS);
+			}, HOLD_MS);
 			press = { timer, ...at };
 		} else if (movable && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
 			arm(i, row, e.pointerId, at);
@@ -324,7 +326,7 @@
 
 	function pointerMove(e: PointerEvent) {
 		// A finger that moves before the long press is scrolling.
-		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) pressEnd();
+		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) pressEnd();
 		if (!drag) return;
 		drag.x = e.clientX;
 		drag.y = e.clientY;
