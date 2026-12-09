@@ -143,7 +143,7 @@ their own sections and do not change.
   (`QueueBody`, `LyricsBody`) that the panel and the phone's player both draw, under the same tab
   list (`QueueTabs`).
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
-  track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
+  track (artwork, title, artists, Like, and a ⋯ while the song plays from the page's library) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
   Repeat, then Lyrics, Queue and Devices, then Mute and the volume, with the connectivity status (`OfflineBadge`)
   before them, on the right. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
@@ -152,7 +152,7 @@ their own sections and do not change.
   there is less. Every control stays at every desktop width. As the bar narrows the artwork and
   then the title give way (below), the times leave below 900px of bar (container queries on the
   bar, not the window), and below 800px the right cell drops its dividers and the volume slider
-  narrows from 84px to `VOLUME_MIN` (56px). The artist's name goes to the artist and the artwork to
+  narrows from 84px to `VOLUME_MIN` (40px), and the left cell's gap narrows below 1000px of bar. The artist's name goes to the artist and the artwork to
   the album.
   The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
   left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
@@ -160,7 +160,7 @@ their own sections and do not change.
   of the sidebar); "Shrink artwork" turns it into a 48px thumb in the bar and "Enlarge artwork"
   raises it again, and the size and the choice are kept in the browser. Raised, it takes the
   width of its drawn size from the bar's left cell, so the centre group shifts. The artwork is what
-  gives way: `PlayerBar` measures the transport, the times, the right cell and the bar, adds the
+  gives way: `PlayerBar` measures the transport, the times, the right cell, the left cell's Like and ⋯ and the bar, adds the
   Seek's minimum (120px) and the title's room (120px), and tells the shell how wide the artwork
   may be (`shell.limitArt`). It is drawn at the kept size within that limit (`shell.artDrawn`),
   so that the transport, a Seek at least 120px wide and a title 120px wide stay in the bar and
@@ -189,7 +189,7 @@ their own sections and do not change.
   Its first screen has nothing above the artwork (the link to the album), then the title, the
   artists (links) and Like with `PlayerStatus` and the connectivity status, the waveform with the
   times, Shuffle, Previous, Play, Next and Repeat with Play in the middle, and a row with Devices
-  and the column under Play left for the playing song's ⋯. The artwork takes what the controls
+  and the column under Play holding the playing song's ⋯. The artwork takes what the controls
   leave, so the first screen holds them at every phone size; on a screen wider than tall it
   stands to the left of them. Below, reached by scrolling, the tab list "Queue" (Up Next, History,
   Kept, Lyrics) and the open tab's content fill a second screen with a scroller of their own, so

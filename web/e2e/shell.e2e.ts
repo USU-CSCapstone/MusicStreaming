@@ -131,7 +131,7 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
 });
 
 /**
- * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 56px,
+ * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 40px,
  * with the centre at least the column gap from the right cell and nothing overflowing.
  */
 async function expectBarHolds(page: Page, label: string) {
@@ -145,7 +145,7 @@ async function expectBarHolds(page: Page, label: string) {
 					seek: room.seek >= 120,
 					gap: room.gap >= room.columnGap,
 					overflow: room.overflow <= 0,
-					volume: room.volume >= 56
+					volume: room.volume >= 40
 				};
 			},
 			{ message: label }
@@ -283,7 +283,12 @@ for (const [name, sidebar] of [
 			await settle(page);
 
 			const under = (await art.boundingBox())!;
-			expect(under.height).toBe(340);
+			// Raised at the kept size, or at 1280 smaller where the Like and ⋯ leave less room.
+			if (width === 1440) expect(under.height).toBe(340);
+			else {
+				expect(under.height).toBeGreaterThanOrEqual(96);
+				expect(under.height).toBeLessThanOrEqual(340);
+			}
 			const nav = page.getByRole('navigation', { name: 'Library' });
 			const links = await nav.getByRole('link').all();
 			const covered = [...links, ...(await main(page).locator('.track').all())];

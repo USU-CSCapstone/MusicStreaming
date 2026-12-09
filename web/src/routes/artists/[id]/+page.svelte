@@ -3,12 +3,12 @@
 	import { untrack } from 'svelte';
 	import { listAlbums, listTracks } from '$lib/api/client';
 	import { artistTracks, collection } from '$lib/adding.svelte';
-	import { albumCard } from '$lib/cards';
-	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
+	import { albumCard, artistCard } from '$lib/cards';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
+	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import ViewToggle from '$lib/components/ViewToggle.svelte';
 	import { artistName, plural } from '$lib/format';
@@ -102,6 +102,10 @@
 			from.recipe
 		)
 	);
+	/** Plays the songs shown, from the header's Play or the ⋯ menu's. */
+	const play = $derived(
+		tracks.items.length ? () => player.play(tracks.items, 0, context, from) : undefined
+	);
 	const counts = $derived(
 		[
 			artist.albumCount > 0 ? plural(artist.albumCount, 'album') : null,
@@ -122,7 +126,7 @@
 	seed={artist.id}
 	icon="artist"
 	round
-	onplay={tracks.items.length ? () => player.play(tracks.items, 0, context, from) : undefined}
+	onplay={play}
 >
 	<span>{counts}</span>
 	{#if Object.keys(artist.tags).length}<TagLinks tags={artist.tags} />{/if}
@@ -135,7 +139,16 @@
 			label={adding.label}
 		/>
 		{#if tracks.total}
-			<AddToPlaylistButton what={adding} pin={{ kind: 'artist', id: artist.id }} />
+			<MoreButton
+				target={{
+					kind: 'card',
+					card: artistCard(artist),
+					adding,
+					pin: { kind: 'artist', id: artist.id },
+					play
+				}}
+				variant="outlined"
+			/>
 		{/if}
 	{/snippet}
 </DetailHeader>
