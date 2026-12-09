@@ -64,7 +64,7 @@ const card = (type: Card['type'], extra: Partial<Card> = {}): Card => ({
 	subtitle: '',
 	image: null,
 	icon: 'album',
-	round: false,
+	shape: 'square',
 	...extra
 });
 

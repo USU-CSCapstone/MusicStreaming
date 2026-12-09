@@ -36,4 +36,22 @@ describe('DetailHeader.svelte', () => {
 			expect(right).toBeLessThanOrEqual(innerWidth);
 		}
 	});
+
+	it('shows the outlines of a stack above its cover', async () => {
+		const { container } = render(DetailHeader, {
+			kind: 'Playlist',
+			title: 'Signal Mix',
+			image: null,
+			seed: '1',
+			icon: 'playlist',
+			shape: 'stack'
+		});
+		// Each shadow is `color x y blur spread`; one that shows above the cover reaches higher
+		// than it is spread inwards.
+		const outlines = getComputedStyle(container.querySelector('.art .art')!)
+			.boxShadow.split(/,\s*(?![^(]*\))/)
+			.map((shadow) => (shadow.match(/-?\d+(?:\.\d+)?px/g) ?? []).map(parseFloat))
+			.filter(([, y, , spread]) => y < 0 && -y > -spread);
+		expect(outlines.length).toBe(2);
+	});
 });
