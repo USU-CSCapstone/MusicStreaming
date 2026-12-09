@@ -262,7 +262,8 @@ export const settle = (page: Page) =>
 			document
 				.getAnimations()
 				.filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-				.map((a) => a.finished)
+				// A cancelled animation rejects; it has ended all the same.
+				.map((a) => a.finished.catch(() => {}))
 		)
 	);
 
