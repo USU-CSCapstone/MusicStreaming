@@ -146,14 +146,16 @@ their own sections and do not change.
   track (artwork, title, artists, then Like, and a ⋯ while the song plays from the page's library, just after the
   title rather than at the cell's far edge) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
-  Repeat, then Lyrics, Queue and Devices, then Mute and the volume, with the connectivity status (`OfflineBadge`)
+  Repeat, then Lyrics, Queue and Devices, then Mute, whose volume slider stands upright in a small
+  card above it only while it is hovered or focused from the keyboard (or, with no hover, focused
+  by a tap), so it takes no width in the bar, with the connectivity status (`OfflineBadge`)
   before them, on the right. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
   nothing does. The side cells share what the centre leaves, so the centre stays centred unless a
   side needs more than its half; the centre takes its width first and its waveform gives way when
   there is less. Every control stays at every desktop width. As the bar narrows the artwork and
   then the title give way (below), the times leave below 900px of bar (container queries on the
-  bar, not the window), and below 800px the right cell drops its dividers and the volume slider
-  narrows from 84px to `VOLUME_MIN` (40px), and below 1000px of bar the left cell's gap narrows and the volume slider is 60px. The artist's name goes to the artist and the artwork to
+  bar, not the window), below 800px the right cell drops its dividers, and below 1000px of bar
+  the left cell's gap narrows. The artist's name goes to the artist and the artwork to
   the album.
   The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
   left corner and rises above it, resized from its top right corner handle (a `Resizer` of side

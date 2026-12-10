@@ -63,13 +63,7 @@ vi.mock('$lib/api/client', async (actual) => ({
 
 import { connectivity } from '$lib/connectivity.svelte';
 
-const {
-	default: PlayerBar,
-	META_MIN,
-	META_ROOM,
-	SEEK_MIN,
-	VOLUME_MIN
-} = await import('./PlayerBar.svelte');
+const { default: PlayerBar, META_MIN, META_ROOM, SEEK_MIN } = await import('./PlayerBar.svelte');
 const { default: ActionMenu } = await import('../menu/ActionMenu.svelte');
 const { marks } = await import('$lib/marks.svelte');
 
@@ -282,12 +276,54 @@ describe('PlayerBar.svelte', () => {
 		render(PlayerBar);
 		const bar = page.getByRole('region', { name: 'Player' });
 		for (const control of [
-			bar.getByRole('slider', { name: 'Volume' }),
+			bar.getByRole('button', { name: 'Mute' }),
 			bar.getByRole('button', { name: 'Shuffle' }),
 			bar.getByRole('button', { name: 'Repeat off' })
 		]) {
 			await expect.element(control).toBeVisible();
 		}
+	});
+
+	it('shows the volume slider upright above its button while it is hovered or focused', async () => {
+		Object.assign(fake.controls, { remote: false, stopped: false });
+		// The bar sits at the foot of the window, as in the shell, with room above it.
+		document.body.style.paddingTop = '300px';
+		onTestFinished(() => {
+			document.body.style.paddingTop = '';
+		});
+		render(PlayerBar);
+		const bar = page.getByRole('region', { name: 'Player' });
+		const mute = bar.getByRole('button', { name: 'Mute' });
+		const slider = bar.getByRole('slider', { name: 'Volume' });
+		// Hidden, it is out of the accessibility tree, so it is found by its markup.
+		const shown = () =>
+			bar
+				.element()
+				.querySelector('input[aria-label="Volume"]')!
+				.checkVisibility({ visibilityProperty: true });
+		expect(shown()).toBe(false);
+
+		await mute.hover();
+		await expect.element(slider).toBeVisible();
+		const box = slider.element().getBoundingClientRect();
+		const button = mute.element().getBoundingClientRect();
+		expect(box.height).toBeGreaterThan(box.width);
+		expect(box.bottom).toBeLessThanOrEqual(button.top);
+		// Its low end is at the bottom: a press near the bottom sets a low volume.
+		await userEvent.click(slider, { position: { x: box.width / 2, y: box.height - 4 } });
+		expect(fake.controls.setVolume.mock.lastCall?.[0]).toBeLessThan(0.2);
+
+		await userEvent.unhover(mute);
+		await page.getByRole('button', { name: 'Shuffle' }).hover();
+		await expect.poll(shown).toBe(false);
+		// From the keyboard: the button shows it, and Tab from the button reaches it.
+		(mute.element() as HTMLElement).focus();
+		await userEvent.tab();
+		await userEvent.tab({ shift: true });
+		await expect.element(mute).toHaveFocus();
+		await expect.element(slider).toBeVisible();
+		await userEvent.tab();
+		await expect.element(slider).toHaveFocus();
 	});
 
 	describe('with the artwork kept large', () => {
@@ -314,7 +350,7 @@ describe('PlayerBar.svelte', () => {
 				modes: ['Shuffle', 'Repeat off'].every(
 					(name) => bar.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect().width > 0
 				),
-				volume: width('input[type="range"]') >= VOLUME_MIN
+				volume: width('.knob > button') > 0
 			};
 		}
 		const holds = {
