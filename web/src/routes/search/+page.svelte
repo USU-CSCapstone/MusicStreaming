@@ -29,6 +29,7 @@
 	import { currentSort, showSorted } from '$lib/sort-url';
 	import { FIELDS, serverSort } from '$lib/sorting';
 	import { sortTracks } from '$lib/track-sort';
+	import { viewport } from '$lib/viewport.svelte';
 
 	let { data } = $props();
 
@@ -187,7 +188,7 @@
 
 	// A search is kept once it settles (`$lib/recent`): the user opens or plays one of its
 	// results, submits it in the box, or leaves it after it has stood a moment. Clearing the box
-	// leaves it too. The search palette shows its own searches over this one while it is open.
+	// leaves it too.
 	$effect(() => {
 		settler.shown(data.library?.id ?? '', data.q ?? '');
 	});
@@ -231,8 +232,8 @@
 
 <!-- The box comes first on screen, so the page's heading is for assistive technology only. -->
 <h1 class="visually-hidden">Search</h1>
-<!-- The page's own box; the top bar's opens the palette instead. -->
-<div class="box"><SearchBox /></div>
+<!-- The top bar's box is this page's; a phone has no top bar, so the page draws its own. -->
+{#if viewport.phone}<div class="box"><SearchBox /></div>{/if}
 
 {#if searched && !libraryEmpty}
 	{#if data.container}
