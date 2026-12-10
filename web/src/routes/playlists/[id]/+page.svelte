@@ -3,8 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { collection, opened, playables } from '$lib/adding.svelte';
+	import { deletePlaylist, editDetails } from '$lib/actions/registry';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import PlaylistDetailsDialog, {
 		type PlaylistDetails
@@ -217,11 +217,6 @@
 	{#if playlist.description}<span>{playlist.description}</span>{/if}
 	<span>{plural(playlist.trackCount, 'song')} · {formatLength(playlist.durationUs)}</span>
 	{#snippet actions()}
-		{#if !liked}
-			<button type="button" class="action" onclick={() => (editing = true)}>
-				<Icon name="edit" size={16} /> Edit
-			</button>
-		{/if}
 		<!-- Pinned playlists list first (`requirements/playlists.md` §7). -->
 		<button
 			type="button"
@@ -235,34 +230,18 @@
 		>
 			<Icon name="pin" size={16} />
 		</button>
-		<button
-			type="button"
-			class="action icon"
-			aria-label="Delete playlist"
-			title="Delete playlist"
-			onclick={remove}
-		>
-			<Icon name="trash" size={16} />
-		</button>
-		<DownloadButton
-			as="button"
-			kind="playlist"
-			library={data.lib}
-			id={playlist.id}
-			label={adding.label}
+		<!-- Editing, deleting and downloading are in the menu, which an empty playlist still has. -->
+		<MoreButton
+			target={{
+				kind: 'card',
+				card: playlistCard(playlist),
+				adding,
+				pin: { kind: 'playlist', id: playlist.id },
+				play,
+				own: [...(liked ? [] : [editDetails(() => (editing = true))]), deletePlaylist(remove)]
+			}}
+			variant="outlined"
 		/>
-		{#if tracks.length}
-			<MoreButton
-				target={{
-					kind: 'card',
-					card: playlistCard(playlist),
-					adding,
-					pin: { kind: 'playlist', id: playlist.id },
-					play
-				}}
-				variant="outlined"
-			/>
-		{/if}
 	{/snippet}
 </DetailHeader>
 

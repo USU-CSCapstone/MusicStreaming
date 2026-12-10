@@ -243,7 +243,9 @@ their own sections and do not change.
   palette's Shift and Alt Enter run the `play` and `queueNext` actions of the same list directly,
   with no menu, since a popover cannot open over a modal it is not inside. The items: Play, Queue next, Queue last, Add to Up Next…, Add to or Remove from Liked
   Songs, Hide song, Download or Remove download, Go to album, Go to artist, Copy link and Add to
-  playlist. `actionMenu` holds the one menu open, its target and what it sits beside; `ActionMenu`
+  playlist, then any of the page's own a card target carries (`own`): a playlist's page adds Edit
+  details and Delete playlist, and an empty playlist's menu holds only those. Download lives only
+  in these menus; no page header has a button of its own for it. `actionMenu` holds the one menu open, its target and what it sits beside; `ActionMenu`
   is mounted outside `<main>` and the player, which the phone's player makes `inert`. It draws
   each action as a `MenuItem` (Go to album and Go to artist as links), a line between groups, the
   Download items through `DownloadButton`, and Add to playlist through `PlaylistPicker`: New

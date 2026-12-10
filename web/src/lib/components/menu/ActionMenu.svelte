@@ -120,7 +120,6 @@
 					{#if i > 0 && action.group !== actions[i - 1].group}<hr />{/if}
 					{#if action.pin}
 						<DownloadButton
-							as="item"
 							kind={action.pin.kind}
 							id={action.pin.id}
 							library={libraryId}

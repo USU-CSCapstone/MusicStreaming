@@ -581,11 +581,6 @@ test('the page under the phone’s player keeps its place', async ({ page, serve
 	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
 	const expand = player(page).getByRole('button', { name: 'Expand' });
 	await expect(expand).toBeVisible();
-	// The header lays out again once Download can be used; the place is taken after that.
-	await expect(main(page).getByRole('button', { name: 'Download' })).not.toHaveAttribute(
-		'aria-disabled',
-		'true'
-	);
 	await settle(page);
 	await main(page).evaluate((el) => el.scrollTo(0, 600));
 	await settle(page);
