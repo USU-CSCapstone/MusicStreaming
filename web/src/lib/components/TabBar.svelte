@@ -32,7 +32,8 @@
 <style>
 	.tabs {
 		display: grid;
-		grid-template-columns: repeat(5, 1fr);
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
 		padding-bottom: env(safe-area-inset-bottom);
 		background: var(--surface);
 		border-top: 1px solid var(--border);

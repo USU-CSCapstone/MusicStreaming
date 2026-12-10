@@ -42,7 +42,7 @@ test('someone invited to the library joins with the link and sees its albums, an
 
 	const invitee = await stranger();
 	await join(invitee, link!);
-	await expect(invitee).toHaveURL(/\/albums$/);
+	await expect(invitee).toHaveURL(/\/$/);
 	await expect(invitee.getByText('Signal', { exact: true }).first()).toBeVisible();
 	await expect(invitee.getByText('Hearth', { exact: true }).first()).toBeVisible();
 

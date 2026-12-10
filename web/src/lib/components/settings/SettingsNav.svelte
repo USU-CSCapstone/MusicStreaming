@@ -15,7 +15,7 @@
 </script>
 
 <nav aria-label="Settings">
-	<NavLink href={resolve('/albums')} icon="back" label="Back to library" {rail} />
+	<NavLink href={resolve('/')} icon="back" label="Back to library" {rail} />
 	{#each groups as group (group.label)}
 		<section>
 			<h2 class:visually-hidden={rail}>{group.label}</h2>
