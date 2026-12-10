@@ -7,17 +7,6 @@
 	export { previous, playPause, next };
 </script>
 
-<script lang="ts">
-	let {
-		size = 42
-	}: {
-		/** The Play button's width in px; Previous and Next are a little smaller. */
-		size?: number;
-	} = $props();
-
-	const skip = $derived(Math.round(size * 0.86));
-</script>
-
 {#snippet previous(px: number)}
 	<button
 		type="button"
@@ -58,9 +47,9 @@
 {/snippet}
 
 <div class="transport">
-	{@render previous(skip)}
-	{@render playPause(size)}
-	{@render next(skip)}
+	{@render previous(36)}
+	{@render playPause(42)}
+	{@render next(36)}
 </div>
 
 <style>

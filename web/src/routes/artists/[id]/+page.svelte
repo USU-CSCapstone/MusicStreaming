@@ -3,7 +3,7 @@
 	import { untrack } from 'svelte';
 	import { listAlbums, listTracks } from '$lib/api/client';
 	import { artistTracks, collection } from '$lib/adding.svelte';
-	import { albumCard, artistCard } from '$lib/cards';
+	import { albumCard, artistCard, SHAPES } from '$lib/cards';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
@@ -125,7 +125,7 @@
 	image={artist.image}
 	seed={artist.id}
 	icon="artist"
-	shape="circle"
+	shape={SHAPES.artist}
 	onplay={play}
 >
 	<span>{counts}</span>

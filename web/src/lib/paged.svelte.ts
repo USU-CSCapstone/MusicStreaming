@@ -125,12 +125,12 @@ export class Paged<T> {
 	}
 
 	/**
-	 * An attachment for an element at the end of the list: loads pages while it is near
-	 * the viewport, so a page too short to fill the screen still leads to the next. A list
-	 * that scrolls inside an element of its own passes that element as `root`. It starts over
-	 * when the list gains or loses its end, as a reload can push a row past it.
+	 * An attachment for an element at the end of the list: loads pages while it is near the
+	 * view of `root`, so a page too short to fill the screen still leads to the next. `root` is
+	 * what scrolls the list: by default the page's `<main>`, or the viewport outside one. It
+	 * starts over when the list gains or loses its end, as a reload can push a row past it.
 	 */
-	sentinel = (el: Element, root: Element | null = null) => {
+	sentinel = (el: Element, root: Element | null = el.closest('main')) => {
 		void this.hasMore;
 		let visible = false;
 		let pumping = false;
@@ -138,7 +138,13 @@ export class Paged<T> {
 			if (pumping) return;
 			pumping = true;
 			try {
-				while (visible && this.hasMore) await this.more();
+				while (visible && this.hasMore) {
+					await this.more();
+					// The rows just read are drawn, and the observer told whether the end is
+					// still near, before another page is read: a read answered at once would
+					// otherwise read every page.
+					await nextFrames();
+				}
 			} catch {
 				// Leave the rest for the next time the end comes into view.
 			} finally {
@@ -159,4 +165,9 @@ export class Paged<T> {
 			observer.disconnect();
 		};
 	};
+}
+
+/** Waits two frames: the first draws what changed, and the observers report after it. */
+function nextFrames(): Promise<void> {
+	return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 }

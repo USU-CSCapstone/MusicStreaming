@@ -1,6 +1,6 @@
 <script lang="ts">
 	// What the menu specs open from its button: one of each kind of item in a popover, with a
-	// dialog the popover hosts. It removes the popover when it is asked to close, as a host does.
+	// dialog its content opens. It removes the popover when it is asked to close, as a host does.
 	import Menu from './Menu.svelte';
 	import MenuItem from './MenuItem.svelte';
 	import Popover from './Popover.svelte';
@@ -36,13 +36,11 @@
 			</MenuItem>
 			<MenuItem onselect={() => (dialog = true)}>Fig…</MenuItem>
 		</Menu>
-		{#snippet dialogs()}
-			{#if dialog}
-				<dialog aria-label="Fig" {@attach (d) => d.showModal()}>
-					<button type="button" onclick={() => ((dialog = false), close())}>Done</button>
-				</dialog>
-			{/if}
-		{/snippet}
+		{#if dialog}
+			<dialog aria-label="Fig" {@attach (d) => d.showModal()}>
+				<button type="button" onclick={() => ((dialog = false), close())}>Done</button>
+			</dialog>
+		{/if}
 	</Popover>
 {/if}
 

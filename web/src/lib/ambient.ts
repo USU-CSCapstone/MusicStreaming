@@ -3,6 +3,7 @@
 // are tested for holds for any artwork (`app.css`, `--ambient-chroma`).
 
 import { thumbHashToAverageRGBA } from 'thumbhash';
+import { thumbHashBytes } from './placeholder';
 
 /** The most chroma the layer takes: `--ambient-chroma`'s value in `app.css`. */
 export const MAX_CHROMA = 0.2;
@@ -33,7 +34,7 @@ export function ambientColour(placeholder: string | null): { h: number; c: numbe
 	if (!placeholder) return null;
 	let rgba;
 	try {
-		rgba = thumbHashToAverageRGBA(Uint8Array.from(atob(placeholder), (ch) => ch.charCodeAt(0)));
+		rgba = thumbHashToAverageRGBA(thumbHashBytes(placeholder));
 	} catch {
 		return null;
 	}

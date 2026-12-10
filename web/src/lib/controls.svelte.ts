@@ -5,6 +5,7 @@
 
 import { playback } from './playback.svelte';
 import { player } from './player.svelte';
+import { realtime } from './realtime.svelte';
 
 class Controls {
 	/**
@@ -30,6 +31,8 @@ class Controls {
 	duration = $derived(this.remote ? (this.track?.durationUs ?? 0) / 1e6 : player.duration);
 	waveform = $derived(this.remote ? playback.waveform : player.waveform);
 	volume = $derived(this.remote ? (playback.shown?.volume ?? 1) : player.volume);
+	/** Each device's volume before it was muted here, so unmuting one never takes another's. */
+	#unmuted = new Map<string, number>();
 	/** Now, as often as a position moving on elsewhere needs it. */
 	#now = $state(Date.now());
 	/** Seconds. */
@@ -83,6 +86,17 @@ class Controls {
 	setVolume(volume: number) {
 		if (!this.remote) player.setVolume(volume);
 		else if (!this.stopped) playback.setVolume(volume);
+	}
+
+	/** Mutes the device controlled, or gives it back the volume it had when muted here. */
+	toggleMute() {
+		const device = (this.remote ? playback.state?.activeDeviceId : realtime.deviceId) ?? '';
+		if (this.volume > 0) {
+			this.#unmuted.set(device, this.volume);
+			this.setVolume(0);
+		} else {
+			this.setVolume(this.#unmuted.get(device) || 1);
+		}
 	}
 
 	/** Whether what the other device was playing can play here: it is of this device's library. */

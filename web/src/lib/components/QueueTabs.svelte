@@ -1,8 +1,5 @@
 <script module lang="ts">
-	/** The tabs of the queue: what is coming, what has played, and the kept queues. */
-	export type QueueTab = 'upNext' | 'history' | 'kept';
-	/** The tabs below the phone's player: the queue's, and the lyrics. */
-	export type PlayerTab = QueueTab | 'lyrics';
+	import type { PlayerTab } from '$lib/queue/tabs';
 
 	/** The element id of tab `tab`, which its tab panel is labelled by. */
 	export const tabId = (tab: PlayerTab) => `queue-tab-${tab}`;

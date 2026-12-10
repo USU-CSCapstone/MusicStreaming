@@ -78,7 +78,7 @@ describe('the tabs', () => {
 			const style = (name: string) =>
 				getComputedStyle(tabs().getByRole('link', { name }).element());
 			const avatar = getComputedStyle(
-				tabs().getByRole('link', { name: 'Account: Sam' }).element().querySelector('.avatar')!
+				tabs().getByRole('link', { name: 'Account: Sam' }).element().querySelector('.ring')!
 			);
 			const accent = document.body.appendChild(document.createElement('span'));
 			accent.style.color = 'var(--accent)';

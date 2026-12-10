@@ -12,7 +12,8 @@
 	import LikeButton from '../LikeButton.svelte';
 	import LyricsBody from '../LyricsBody.svelte';
 	import QueueBody from '../QueueBody.svelte';
-	import QueueTabs, { TABPANEL, tabId, type PlayerTab } from '../QueueTabs.svelte';
+	import type { PlayerTab } from '$lib/queue/tabs';
+	import QueueTabs, { TABPANEL, tabId } from '../QueueTabs.svelte';
 	import Waveform from '../Waveform.svelte';
 	import { repeat, shuffle } from './Modes.svelte';
 	import Devices from './Devices.svelte';

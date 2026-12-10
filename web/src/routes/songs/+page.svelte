@@ -62,7 +62,6 @@
 			<MoreButton
 				target={{
 					kind: 'view',
-					label: all.label,
 					adding: all,
 					pin: filtered ? undefined : { kind: 'library', id: data.lib }
 				}}

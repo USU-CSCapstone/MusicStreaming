@@ -29,7 +29,8 @@
 		gap: var(--space-2);
 		height: 38px;
 		padding: 0 var(--space-5) 0 var(--space-4);
-		border: 0;
+		/* Transparent, so forced colours draw the button's edge. */
+		border: 1px solid transparent;
 		border-radius: 19px;
 		background: var(--accent);
 		color: var(--on-accent);

@@ -3,7 +3,8 @@
 	import { placing } from '$lib/queueing.svelte';
 	import Panel from './Panel.svelte';
 	import QueueBody from './QueueBody.svelte';
-	import QueueTabs, { TABPANEL, tabId, type QueueTab } from './QueueTabs.svelte';
+	import type { QueueTab } from '$lib/queue/tabs';
+	import QueueTabs, { TABPANEL, tabId } from './QueueTabs.svelte';
 
 	// The account's queue beside the page: what is coming, what has played, and the kept queues.
 	// Kept queues are a third tab, so they are reached the same way at every width, by touch, mouse

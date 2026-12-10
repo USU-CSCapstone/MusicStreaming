@@ -24,12 +24,12 @@
 	// menu key, is dragged into the queue as a card is, and takes songs, an album, an artist or
 	// another playlist dropped on it. Where the list
 	// cannot be read it says so in place, so nothing around it moves. More are read as the end
-	// comes into view of `sentinelRoot`, the element that scrolls the list, or of the window's
-	// scrolling page where there is none.
+	// comes into view of `sentinelRoot`, the element that scrolls the list, or of the page's
+	// `<main>` where there is none.
 	let {
 		library,
 		rail = false,
-		sentinelRoot = null
+		sentinelRoot
 	}: { library: string; rail?: boolean; sentinelRoot?: Element | null } = $props();
 
 	let list = $state<Paged<Playlist> | null>(null);
