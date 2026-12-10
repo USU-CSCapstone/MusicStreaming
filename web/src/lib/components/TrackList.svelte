@@ -167,7 +167,7 @@
 		if (!keep && before.length <= tracks.length && before.every((t, i) => t === tracks[i])) return;
 		dragStop();
 		clear();
-		for (const i of keep ?? []) selection.click(i, order, { shift: false, toggle: true });
+		if (keep) selection.set(keep);
 	});
 
 	function clear() {
