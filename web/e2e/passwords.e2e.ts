@@ -67,7 +67,7 @@ test('a password changed on the Profile page signs the other browser out, and it
 		});
 
 		// The owner makes a reset link; its page names the account, and the new password signs in.
-		await page.goto('/admin/accounts');
+		await page.goto('/settings/accounts');
 		await page.getByRole('searchbox', { name: 'Search accounts' }).fill(user.username);
 		await page.getByRole('button', { name: 'Search' }).click();
 		const row = page.getByRole('listitem').filter({ hasText: user.username });

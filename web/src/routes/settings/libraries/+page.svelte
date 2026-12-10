@@ -13,8 +13,10 @@
 		withPressed
 	} from '$lib/api/scans';
 	import type { Library, Scan } from '$lib/api/types';
-	import Icon from '$lib/components/Icon.svelte';
-	import PageHeader from '$lib/components/PageHeader.svelte';
+	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
+	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
+	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
 	import { plural } from '$lib/format';
 
 	let { data } = $props();
@@ -105,139 +107,73 @@
 	}
 </script>
 
-<PageHeader title="Libraries" subtitle="Your music, and how Jewelcase keeps up with it." />
-
-<section aria-label="Libraries">
-	{#if data.libraries.length === 0}
-		<p class="empty muted">No libraries yet.</p>
-	{:else}
-		<ul class="libraries">
-			{#each data.libraries as library (library.id)}
-				{@const list = shown(library.id)}
-				{@const { running, queued, last } = summarize(list)}
-				{@const queuedAlready = waiting(list) !== null}
-				<li class="card">
-					<div class="top">
-						<span class="icon"><Icon name="folder" size={20} /></span>
-						<div class="meta">
-							<h3>{library.name}</h3>
-							<p class="muted small">
-								{plural(library.trackCount, 'song')} · {plural(library.albumCount, 'album')} ·
-								{plural(library.artistCount, 'artist')}
-							</p>
-						</div>
+<SettingsPage title="Libraries" subtitle="Your music, and how Jewelcase keeps up with it.">
+	<section aria-label="Libraries">
+		{#if data.libraries.length === 0}
+			<p class="muted">No libraries yet.</p>
+		{:else}
+			<SettingsTile as="ul">
+				{#each data.libraries as library (library.id)}
+					{@const list = shown(library.id)}
+					{@const { running, queued, last } = summarize(list)}
+					{@const queuedAlready = waiting(list) !== null}
+					<SettingsRow
+						as="li"
+						name={library.name}
+						hint="{plural(library.trackCount, 'song')} · {plural(
+							library.albumCount,
+							'album'
+						)} · {plural(library.artistCount, 'artist')}"
+					>
+						{#snippet below()}
+							{#if running}
+								{@const where = folder(running)}
+								{@const found = findings(running)}
+								<div class="running">
+									<p>
+										<span class="dot" aria-hidden="true"></span>
+										<span
+											><strong>{TRIGGER_LABELS[running.trigger]}</strong> · {progress(
+												running
+											)}</span
+										>
+									</p>
+									{#if where}<p class="muted small where">In {where}</p>{/if}
+									{#if found}<p class="muted small">So far: {found}</p>{/if}
+								</div>
+							{/if}
+							{#if queued.length}
+								<p class="muted small">
+									{running ? 'Up next' : 'About to start'}: {inOrder(queued)}
+								</p>
+							{/if}
+							{#if !running && !queued.length}
+								<p class="muted small">{ended(last)}</p>
+							{/if}
+							{#if errors[library.id]}<p class="error" role="alert">{errors[library.id]}</p>{/if}
+						{/snippet}
 						<!-- A scan of the whole library already queued is what another press would get. -->
-						<button
-							type="button"
+						<SettingsButton
 							onclick={() => scan(library)}
 							disabled={queuedAlready}
 							aria-label="{queuedAlready ? 'Queued' : 'Scan now'}: {library.name}"
 						>
 							{queuedAlready ? 'Queued' : 'Scan now'}
-						</button>
-					</div>
-					{#if running}
-						{@const where = folder(running)}
-						{@const found = findings(running)}
-						<div class="running">
-							<p>
-								<span class="dot" aria-hidden="true"></span>
-								<span><strong>{TRIGGER_LABELS[running.trigger]}</strong> · {progress(running)}</span
-								>
-							</p>
-							{#if where}<p class="muted small where">In {where}</p>{/if}
-							{#if found}<p class="muted small">So far: {found}</p>{/if}
-						</div>
-					{/if}
-					{#if queued.length}
-						<p class="muted small">
-							{running ? 'Up next' : 'About to start'}: {inOrder(queued)}
-						</p>
-					{/if}
-					{#if !running && !queued.length}
-						<p class="muted small">{ended(last)}</p>
-					{/if}
-					{#if errors[library.id]}<p class="error" role="alert">{errors[library.id]}</p>{/if}
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+						</SettingsButton>
+					</SettingsRow>
+				{/each}
+			</SettingsTile>
+		{/if}
+	</section>
+</SettingsPage>
 
 <style>
-	section {
-		max-width: 760px;
-	}
-
-	.libraries {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	.card {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-l);
-		background: var(--surface);
-	}
-
-	.top {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	.icon {
-		display: grid;
-		place-items: center;
-		flex: none;
-		width: 40px;
-		height: 40px;
-		border-radius: var(--radius-m);
-		background: var(--accent-soft);
-		color: var(--accent);
-	}
-
-	.meta {
-		flex: 1;
-		min-width: 0;
-	}
-
-	h3 {
-		font-size: 16px;
-		overflow-wrap: anywhere;
-	}
-
 	p {
 		margin: 0;
 	}
 
 	.small {
 		font-size: 13px;
-	}
-
-	button {
-		flex: none;
-		height: 34px;
-		padding: 0 var(--space-4);
-		border: 0;
-		border-radius: 17px;
-		background: var(--accent);
-		color: var(--accent-text);
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	button:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 
 	.running {
@@ -280,9 +216,5 @@
 
 	.error {
 		color: var(--danger);
-	}
-
-	.empty {
-		margin: 0;
 	}
 </style>
