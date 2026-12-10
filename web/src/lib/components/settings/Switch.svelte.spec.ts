@@ -9,8 +9,10 @@ const emulate = (features: { name: string; value: string }[]) =>
 
 afterEach(() => emulate([]));
 
-const knob = (el: Element) => getComputedStyle(el, '::after').backgroundColor;
-const track = (el: Element) => getComputedStyle(el).backgroundColor;
+/** The drawn track, which sits beside the checkbox that works it. */
+const drawn = (input: Element) => input.parentElement!.querySelector('[aria-hidden="true"]')!;
+const knob = (el: Element) => getComputedStyle(drawn(el), '::after').backgroundColor;
+const track = (el: Element) => getComputedStyle(drawn(el)).backgroundColor;
 
 it('is a switch that reports its state', async () => {
 	const changes: boolean[] = [];
@@ -31,7 +33,7 @@ it('draws its on state in the accent, apart from its off state', async () => {
 	await view.getByRole('switch').click();
 
 	expect(track(off)).not.toBe(offTrack);
-	expect(getComputedStyle(off, '::after').left).not.toBe('2px');
+	expect(getComputedStyle(drawn(off), '::after').left).not.toBe('2px');
 });
 
 it('shows an off switch in forced colours as an outlined track with a knob apart from the page', async () => {
@@ -47,7 +49,7 @@ it('shows an off switch in forced colours as an outlined track with a knob apart
 		return resolved;
 	};
 
-	expect(getComputedStyle(off).borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+	expect(getComputedStyle(drawn(off)).borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
 	expect(knob(off)).toBe(system('CanvasText'));
 	expect(knob(off)).not.toBe(system('Canvas'));
 });

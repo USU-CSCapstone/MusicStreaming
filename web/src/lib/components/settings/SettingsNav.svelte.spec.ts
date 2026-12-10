@@ -1,5 +1,5 @@
 import { page as view } from 'vitest/browser';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
 const state = vi.hoisted(() => ({
@@ -23,6 +23,9 @@ vi.mock('$app/paths', () => ({
 
 const { logOut } = await import('$lib/session');
 const { default: SettingsNav } = await import('./SettingsNav.svelte');
+const { loggingOut } = await import('$lib/log-out.svelte');
+
+afterEach(() => loggingOut.cancel());
 
 it('names its groups and marks the section on screen', async () => {
 	state.page.data.me = { role: 'owner' };
@@ -60,27 +63,28 @@ it('as the rail keeps every link named', async () => {
 	}
 });
 
-it('Log out at its foot logs the account out, asks first about unsent changes and ignores a second press', async () => {
+it('Log out at its foot logs the account out and asks first about unsent changes', async () => {
 	state.page.data.me = { id: '1', role: 'owner' } as never;
-	vi.mocked(logOut).mockReset().mockResolvedValueOnce(null);
+	vi.mocked(logOut).mockReset().mockResolvedValueOnce({ unsent: 3, setAside: 0 });
 	render(SettingsNav);
 	await view.getByRole('button', { name: 'Log out' }).click();
 	expect(logOut).toHaveBeenCalledWith('1', false);
+	await vi.waitFor(() => expect(loggingOut.left).toEqual({ unsent: 3, setAside: 0 }));
+	// The question is the shell's to draw.
+	expect(view.getByRole('dialog').elements()).toHaveLength(0);
+});
 
-	// A log out still counting what is unsent takes no second press.
-	let answer: (left: { unsent: number; setAside: number }) => void = () => {};
+it('Log out at its foot waits while a log out started anywhere is under way', async () => {
+	state.page.data.me = { id: '1', role: 'owner' } as never;
+	let finish: (value: null) => void = () => {};
 	vi.mocked(logOut)
 		.mockReset()
-		.mockReturnValueOnce(new Promise((done) => (answer = done)));
-	const foot = view.getByRole('button', { name: 'Log out' });
-	await foot.click();
-	await expect.element(foot).toBeDisabled();
+		.mockReturnValueOnce(new Promise((done) => (finish = done)));
+	const elsewhere = loggingOut.start('1');
+	render(SettingsNav);
+	await expect.element(view.getByRole('button', { name: 'Log out' })).toBeDisabled();
 	expect(logOut).toHaveBeenCalledTimes(1);
-
-	answer({ unsent: 3, setAside: 0 });
-	await expect
-		.element(view.getByText("3 plays and changes haven't reached the server. Log out anyway?"))
-		.toBeVisible();
-	await view.getByRole('button', { name: 'Log out anyway' }).click();
-	await vi.waitFor(() => expect(logOut).toHaveBeenLastCalledWith('1', true));
+	finish(null);
+	await elsewhere;
+	await expect.element(view.getByRole('button', { name: 'Log out' })).toBeEnabled();
 });

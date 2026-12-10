@@ -2,13 +2,12 @@
 	import { page } from '$app/state';
 	import { changeMyPassword } from '$lib/api/client';
 	import type { User } from '$lib/api/types';
-	import LogOutDialog from '$lib/components/LogOutDialog.svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
-	import { LogOutFlow } from '$lib/log-out.svelte';
+	import { loggingOut } from '$lib/log-out.svelte';
 
 	const me = $derived(page.data.me);
 	const roles: Record<User['role'], string> = { owner: 'Owner', admin: 'Admin', user: 'User' };
@@ -43,8 +42,6 @@
 			changingPassword = false;
 		}
 	}
-
-	const logOut = new LogOutFlow(() => me?.id);
 </script>
 
 <SettingsPage title="Profile">
@@ -52,8 +49,8 @@
 		<SettingsSection title="You">
 			<SettingsTile>
 				<SettingsRow name={me.displayName} hint="{me.username} · {roles[me.role]}">
-					<SettingsButton onclick={() => logOut.start()} disabled={logOut.busy}>
-						{logOut.busy ? 'Logging out…' : 'Log out'}
+					<SettingsButton onclick={() => loggingOut.start(me?.id)} disabled={loggingOut.busy}>
+						{loggingOut.busy ? 'Logging out…' : 'Log out'}
 					</SettingsButton>
 				</SettingsRow>
 				<!-- Told in the app, not only in documentation (`requirements/users.md` §8). -->
@@ -101,7 +98,6 @@
 		</SettingsSection>
 	{/if}
 </SettingsPage>
-<LogOutDialog flow={logOut} />
 
 <style>
 	p {

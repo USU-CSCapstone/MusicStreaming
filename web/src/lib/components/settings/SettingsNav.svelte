@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { LogOutFlow } from '$lib/log-out.svelte';
+	import { loggingOut } from '$lib/log-out.svelte';
 	import { activeSection, groupsFor } from '$lib/settings/sections';
 	import Icon from '../Icon.svelte';
-	import LogOutDialog from '../LogOutDialog.svelte';
 	import NavLink from '../shell/NavLink.svelte';
 
 	// The settings' sections for the signed-in role, in place of the library's navigation. As part
@@ -13,8 +12,6 @@
 
 	const groups = $derived(groupsFor(page.data.me?.role ?? 'user'));
 	const active = $derived(activeSection(page.route.id));
-
-	const logOut = new LogOutFlow(() => page.data.me?.id);
 </script>
 
 <nav aria-label="Settings">
@@ -35,14 +32,13 @@
 		type="button"
 		class:rail
 		title={rail ? 'Log out' : undefined}
-		onclick={() => logOut.start()}
-		disabled={logOut.busy}
+		onclick={() => loggingOut.start(page.data.me?.id)}
+		disabled={loggingOut.busy}
 	>
 		<Icon name="logout" size={18} />
 		<span class:visually-hidden={rail}>Log out</span>
 	</button>
 </nav>
-<LogOutDialog flow={logOut} />
 
 <style>
 	nav {
