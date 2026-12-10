@@ -62,7 +62,8 @@
 	li {
 		position: relative;
 		content-visibility: auto;
-		contain-intrinsic-size: auto 60px;
+		/* The height it last drew, not a fixed one, as `CardTile` says. */
+		contain-intrinsic-size: auto none;
 	}
 
 	.row {
