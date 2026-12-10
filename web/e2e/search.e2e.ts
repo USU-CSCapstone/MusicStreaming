@@ -436,7 +436,8 @@ test.describe('on a server of its own, with many songs', () => {
 		await expect(songTitles(page)).toHaveCount(100);
 		await songTitles(page).last().scrollIntoViewIfNeeded();
 		await expect(songTitles(page)).toHaveCount(120);
-		const ranked = (await songTitles(page).allInnerTexts()).map((t) => t.trim());
+		// Not `innerText`: a row scrolled out of view skips its layout and reads as empty.
+		const ranked = (await songTitles(page).allTextContents()).map((t) => t.trim());
 		expect(new Set(ranked).size).toBe(120);
 
 		// Sorted, the server sorts every song found, not those loaded.
