@@ -1,6 +1,14 @@
 import type { Page } from '@playwright/test';
 import type { Server } from './server';
-import { createPlaylist, expect, test, fromHeaderMenu, newPlaylistNamed } from './test';
+import {
+	createPlaylist,
+	expect,
+	test,
+	fromHeaderMenu,
+	newPlaylistNamed,
+	removeSelected,
+	selectedRows
+} from './test';
 
 const SIGNAL = ['Signal Part 1', 'Signal Part 2', 'Signal Remix'];
 
@@ -177,25 +185,25 @@ test('selects songs and removes them, with Undo', async ({ page, server }) => {
 	const mix = await signalMix(server);
 	await page.goto(`/playlists/${mix}`);
 	const row = (title: string) => page.getByRole('button', { name: title, exact: true });
-	const bar = page.getByRole('toolbar', { name: 'Selected songs' });
+	const selected = selectedRows(page);
 	const titles = () => page.locator('.track .title');
 
 	// Click, Shift-click a range, and Ctrl/Cmd-click one back out.
 	await row('Signal Part 1').click();
 	await row('Signal Remix').click({ modifiers: ['Shift'] });
-	await expect(bar).toContainText('3 songs selected');
+	await expect(selected).toHaveCount(3);
 	await row('Signal Part 2').click({ modifiers: ['ControlOrMeta'] });
-	await expect(bar).toContainText('2 songs selected');
+	await expect(selected).toHaveCount(2);
 	// A click selects one song alone, even a selected one.
 	await row('Signal Remix').click();
-	await expect(bar).toContainText('1 song selected');
+	await expect(selected).toHaveCount(1);
 	await expect(row('Signal Remix')).toHaveAccessibleDescription('Selected');
 	await row('Signal Part 1').click({ modifiers: ['ControlOrMeta'] });
 
-	await bar.getByRole('button', { name: 'Remove' }).click();
+	await removeSelected(page);
 	await expect(titles()).toHaveText(['Signal Part 2']);
 	await expect(page.getByText('1 song · ')).toBeVisible();
-	await expect(bar).toBeHidden();
+	await expect(selected).toHaveCount(0);
 	await expect(page.getByRole('status')).toHaveText(/Removed 2 songs/);
 
 	await page.getByRole('button', { name: 'Undo' }).click();
@@ -203,16 +211,16 @@ test('selects songs and removes them, with Undo', async ({ page, server }) => {
 
 	// Everything, and then nothing.
 	await page.keyboard.press('ControlOrMeta+a');
-	await expect(bar).toContainText('3 songs selected');
+	await expect(selected).toHaveCount(3);
 	await page.keyboard.press('Escape');
-	await expect(bar).toBeHidden();
+	await expect(selected).toHaveCount(0);
 
 	// From the keyboard, Space on a title selects; the removal is saved.
 	await row('Signal Remix').focus();
 	await page.keyboard.press('Space');
-	await expect(bar).toContainText('1 song selected');
+	await expect(selected).toHaveCount(1);
 	await expect(page.getByRole('region', { name: 'Player' }).getByText('Signal Remix')).toBeHidden();
-	await bar.getByRole('button', { name: 'Remove' }).click();
+	await removeSelected(page);
 	// Edits are sent one at a time, so the next response may be the Undo's: wait for the server
 	// to hold the removal instead.
 	const items = `/libraries/${server.ids.library}/playlists/${mix}/items`;
@@ -238,7 +246,7 @@ test('reorders with Alt+arrows', async ({ page, server }) => {
 	const mix = await signalMix(server);
 	await page.goto(`/playlists/${mix}`);
 	const row = (title: string) => page.getByRole('button', { name: title, exact: true });
-	const bar = page.getByRole('toolbar', { name: 'Selected songs' });
+	const selected = selectedRows(page);
 	const titles = () => page.locator('.track .title');
 	let saves = 0;
 	page.on('response', (r) => r.request().method() === 'PATCH' && saves++);
@@ -262,7 +270,7 @@ test('reorders with Alt+arrows', async ({ page, server }) => {
 	await row('Signal Remix').click({ modifiers: ['ControlOrMeta'] });
 	await page.keyboard.press('Alt+ArrowUp');
 	await expect(titles()).toHaveText(['Signal Part 2', 'Signal Remix', 'Signal Part 1']);
-	await expect(bar).toContainText('2 songs selected');
+	await expect(selected).toHaveCount(2);
 
 	// Saved, in the order shown: four moves, as the press at the bottom moved nothing.
 	await expect.poll(() => saves).toBe(4);
@@ -355,7 +363,7 @@ test.describe('dragging', () => {
 		await page.mouse.up();
 		await expect(titles(page)).toHaveText(['Signal Part 2', 'Signal Remix', 'Signal Part 1']);
 		// The dragged song is the selection now.
-		await expect(page.getByRole('toolbar', { name: 'Selected songs' })).toContainText('1 song');
+		await expect(selectedRows(page)).toHaveCount(1);
 
 		await saved;
 		await page.reload();
@@ -382,7 +390,6 @@ test.describe('dragging', () => {
 		await dragRow(page, 2, [await edgeOf(page, 0, 'top')], async () => {
 			await expect(page.locator('.drop')).toBeVisible();
 			await expect(page.locator('.track.dragged')).toHaveCount(2);
-			await expect(page.getByRole('toolbar', { name: 'Selected songs' })).toBeHidden();
 		});
 		await expect(titles(page)).toHaveText(['Signal Part 1', 'Signal Remix', 'Signal Part 2']);
 		await expect(page.locator('.drop')).toBeHidden();
@@ -527,8 +534,8 @@ test.describe('adding to a playlist', () => {
 		await page.goto(`/playlists/${mix}`);
 		await expect(titles(page)).toHaveCount(3);
 		await page.keyboard.press('ControlOrMeta+a');
-		const bar = page.getByRole('toolbar', { name: 'Selected songs' });
-		await bar.getByRole('button', { name: 'Add to queue or playlist' }).click();
+		const selected = selectedRows(page);
+		await selected.first().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: /Road Trip/ }).click();
 
 		const dialog = page.getByRole('dialog', { name: 'Already in this playlist' });
@@ -536,7 +543,7 @@ test.describe('adding to a playlist', () => {
 		await dialog.getByRole('button', { name: 'Skip duplicates' }).click();
 		await expect(page.getByRole('status')).toHaveText(/Added 2 songs to “Road Trip”/);
 		// The selection is still there, for whatever comes next.
-		await expect(bar).toContainText('3 songs selected');
+		await expect(selected).toHaveCount(3);
 		await holds(server, 'Road Trip', 3);
 
 		await page.getByRole('button', { name: 'Open' }).click();
@@ -562,10 +569,7 @@ test.describe('adding to a playlist', () => {
 		const saved = page.waitForResponse(
 			(r) => r.request().method() === 'PATCH' && !!r.request().postDataJSON().ops?.[0].positions
 		);
-		await page
-			.getByRole('toolbar', { name: 'Selected songs' })
-			.getByRole('button', { name: 'Remove' })
-			.click();
+		await removeSelected(page);
 		expect((await saved).status()).toBe(200);
 		await expect(page.getByRole('status')).not.toHaveText(/another device/);
 		await page.reload();
@@ -789,12 +793,12 @@ test.describe('on a touch screen', () => {
 		const mix = await signalMix(server);
 		await page.goto(`/playlists/${mix}`);
 		const row = (title: string) => page.getByRole('button', { name: title, exact: true });
-		const bar = page.getByRole('toolbar', { name: 'Selected songs' });
+		const selected = selectedRows(page);
 
 		await row('Signal Part 2').tap();
 		const player = page.getByRole('region', { name: 'Player' });
 		await expect(player.getByText('Signal Part 2')).toBeVisible();
-		await expect(bar).toBeHidden();
+		await expect(selected).toHaveCount(0);
 
 		// A finger held down, as Chrome reports it.
 		const box = (await row('Signal Part 1').boundingBox())!;
@@ -803,14 +807,14 @@ test.describe('on a touch screen', () => {
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
 		await page.waitForTimeout(700);
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-		await expect(bar).toContainText('1 song selected');
+		await expect(selected).toHaveCount(1);
 		// The hold selects here, and opens no menu.
 		await expect(page.getByRole('menu')).toBeHidden();
 
 		await row('Signal Remix').tap();
-		await expect(bar).toContainText('2 songs selected');
+		await expect(selected).toHaveCount(2);
 		await row('Signal Part 1').tap();
-		await expect(bar).toContainText('1 song selected');
+		await expect(selected).toHaveCount(1);
 		await expect(row('Signal Remix')).toHaveAccessibleDescription('Selected');
 	});
 });
