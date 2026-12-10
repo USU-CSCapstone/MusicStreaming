@@ -1,23 +1,11 @@
-<script lang="ts" module>
-	import type { SortOption } from '$lib/collections/kinds';
-	import { FIELD_LABELS, type SortField, type TrackSort } from '$lib/sorting';
-
-	/** `fields` as a sort menu lists them: a choice steps its field, so each starts ascending. */
-	export function sortOptions(fields: readonly SortField[]): SortOption[] {
-		return fields.map((field) => ({ key: field, label: FIELD_LABELS[field], first: 'asc' }));
-	}
-
-	/** `sort` as a sort menu marks it. */
-	export const sortKeyed = (sort: TrackSort) => sort && { key: sort.field, order: sort.order };
-</script>
-
 <script lang="ts">
 	// A song list's sort and tag filters above it (`requirements/conventions.md` §4.1,
 	// `requirements/tags.md` §7). Choosing a field steps it as a column's heading does: ascending,
 	// descending, then the list's own order, unlike a collection's sort, which flips.
 	import type { Snippet } from 'svelte';
+	import type { SortOption } from '$lib/collections/kinds';
 	import { type TagFilter, shownFilter } from '$lib/filters';
-	import { nextSort, sortSaid } from '$lib/sorting';
+	import { FIELD_LABELS, nextSort, sortSaid, type SortField, type TrackSort } from '$lib/sorting';
 	import FilterBar from './FilterBar.svelte';
 	import SortMenu from './SortMenu.svelte';
 	import Toolbar from './Toolbar.svelte';
@@ -42,6 +30,14 @@
 		/** The page's own buttons, at the toolbar's end. */
 		children?: Snippet;
 	} = $props();
+
+	/** `fields` as a sort menu lists them: a choice steps its field, so each starts ascending. */
+	function sortOptions(fields: readonly SortField[]): SortOption[] {
+		return fields.map((field) => ({ key: field, label: FIELD_LABELS[field], first: 'asc' }));
+	}
+
+	/** `sort` as a sort menu marks it. */
+	const sortKeyed = (sort: TrackSort) => sort && { key: sort.field, order: sort.order };
 
 	// One chosen shows before its load finishes.
 	const shown = $derived(filter && shownFilter(filter));
