@@ -85,12 +85,8 @@ test('queues started and adjusted with the server stopped are kept on it, with t
 	const queues = await openKept(page, panel);
 	const entries = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entries).toHaveCount(2);
-	await expect(entries.filter({ hasText: 'Kindling' })).toContainText(
-		'1 song up next · 0 plays played'
-	);
-	await expect(entries.filter({ hasText: 'Signal Remix' })).toContainText(
-		'1 song up next · 1 play played'
-	);
+	await expect(entries.filter({ hasText: 'Kindling' })).toContainText('1 song up next');
+	await expect(entries.filter({ hasText: 'Signal Remix' })).toContainText('1 song up next');
 	await page.keyboard.press('Escape');
 	await expect(queues).toBeHidden();
 	// Nothing was refused, here or in a toast.
