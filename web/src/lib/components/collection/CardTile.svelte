@@ -103,7 +103,7 @@
 		display: flex;
 		padding: 3px 6px;
 		border-radius: 10px;
-		background: var(--surface);
+		background: var(--content-solid);
 		box-shadow: var(--shadow);
 	}
 

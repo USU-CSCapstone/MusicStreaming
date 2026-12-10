@@ -51,7 +51,7 @@
 		margin-bottom: var(--space-4);
 		padding: 3px;
 		border-radius: 18px;
-		background: var(--surface-2);
+		background: var(--fill);
 	}
 
 	a {
@@ -62,7 +62,7 @@
 		min-height: 30px;
 		padding: 0 var(--space-3);
 		border-radius: 15px;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-weight: 500;
 		text-decoration: none;
 	}
@@ -78,7 +78,7 @@
 	}
 
 	a.active {
-		background: var(--surface);
+		background: var(--overlay-solid);
 		box-shadow: var(--shadow);
 		color: var(--text);
 	}

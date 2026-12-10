@@ -63,7 +63,7 @@
 		gap: 2px;
 		padding: 3px;
 		border-radius: 12px;
-		background: var(--surface-2);
+		background: var(--fill);
 	}
 
 	.seg label {
@@ -76,7 +76,7 @@
 
 	.seg label:has(input:checked) {
 		background: var(--text);
-		color: var(--bg);
+		color: var(--material-base);
 		/* Forced colours replace the backgrounds, so the choice also carries an outline. */
 		outline: 2px solid transparent;
 	}
@@ -103,7 +103,7 @@
 	.seg label:has(input:focus-visible),
 	.swatch:has(input:focus-visible) {
 		box-shadow:
-			0 0 0 2px var(--surface),
+			0 0 0 2px var(--content-solid),
 			0 0 0 4px var(--accent);
 	}
 

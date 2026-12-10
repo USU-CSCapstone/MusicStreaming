@@ -245,15 +245,15 @@
 		width: min(520px, calc(100vw - 32px));
 		max-height: calc(100dvh - 32px);
 		padding: 0;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
-		box-shadow: 0 20px 60px #00000040;
+		box-shadow: 0 20px 60px var(--shadow-colour);
 	}
 
 	dialog::backdrop {
-		background: #00000066;
+		background: var(--material-scrim);
 	}
 
 	form {
@@ -275,7 +275,7 @@
 		width: 44px;
 		height: 44px;
 		border-radius: var(--radius-m);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 		flex-shrink: 0;
 	}
@@ -304,7 +304,7 @@
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.perm,
@@ -314,7 +314,7 @@
 		gap: var(--space-3);
 		padding: var(--space-2) var(--space-3);
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
+		background: var(--fill);
 		cursor: pointer;
 	}
 
@@ -353,7 +353,7 @@
 	.badge {
 		padding: 0 6px;
 		border-radius: 4px;
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 		font-size: 11px;
 		font-weight: 600;
@@ -365,7 +365,7 @@
 	}
 
 	.detail {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 13px;
 	}
 
@@ -381,14 +381,14 @@
 		margin: 0;
 		padding: var(--space-2) var(--space-3);
 		border-radius: var(--radius-m);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		font-size: 13px;
 	}
 
 	.needs {
 		margin: 0;
 		padding: 0 var(--space-3);
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 13px;
 	}
 
@@ -417,16 +417,16 @@
 	}
 
 	.secondary {
-		background: var(--surface-2);
+		background: var(--fill);
 	}
 
 	.secondary:hover:not(:disabled) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.primary {
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	button:disabled {

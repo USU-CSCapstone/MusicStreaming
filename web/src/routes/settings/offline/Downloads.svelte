@@ -489,7 +489,7 @@
 		padding: 0 var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}

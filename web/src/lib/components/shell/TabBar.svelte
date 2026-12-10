@@ -72,7 +72,7 @@
 		gap: 3px;
 		min-width: 0;
 		height: 60px;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 11px;
 		font-weight: 500;
 	}
