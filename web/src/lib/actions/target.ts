@@ -6,6 +6,7 @@ import { type Adding, cardAdding, songs } from '$lib/adding.svelte';
 import type { TrackSummary } from '$lib/api/types';
 import { type Card } from '$lib/cards';
 import type { PinKind } from '$lib/catalog/protocol';
+import type { Action } from './registry';
 import { plural } from '$lib/format';
 
 type Fetch = typeof fetch;
@@ -16,7 +17,7 @@ export type Pin = { kind: PinKind; id: string };
 /**
  * What an action applies to. A `card` is an album, artist, playlist or tag by `card.type`;
  * `adding` and `pin` override what it would be by default, for a page that lists it filtered or
- * sorted. `play` is supplied by whoever knows how to start it. A `queued` row is one of the
+ * sorted. `play` is supplied by whoever knows how to start it, and `own` by the page that shows it. A `queued` row is one of the
  * queue's, whose list supplies what removing it does, what moving it to the top does if it is an
  * Up Next row with songs above it (`toTop`), and what putting it next does if it is a History row
  * (`requeue`), as it keeps its own focus and selection.
@@ -24,7 +25,15 @@ export type Pin = { kind: PinKind; id: string };
 export type Target =
 	| { kind: 'track'; track: TrackSummary; play?: () => void }
 	| { kind: 'tracks'; tracks: TrackSummary[] }
-	| { kind: 'card'; card: Card; adding?: Adding; pin?: Pin | null; play?: () => void }
+	| {
+			kind: 'card';
+			card: Card;
+			adding?: Adding;
+			pin?: Pin | null;
+			play?: () => void;
+			/** The page's own actions on it, last, such as a playlist's Edit details and Delete. */
+			own?: Action[];
+	  }
 	| { kind: 'view'; label: string; adding: Adding; pin?: Pin }
 	| {
 			kind: 'queued';

@@ -4,10 +4,7 @@ import { createRawSnippet } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import DetailHeader from './DetailHeader.svelte';
 
-/**
- * A playlist header's buttons beside Play: Edit, Pin, Delete, Remove download and the menu, at
- * their widths.
- */
+/** Buttons beside Play, at widths that need more than one row of a phone. */
 const actions = createRawSnippet(() => ({
 	render: () =>
 		`<span style="display: contents">${[82, 38, 38, 170, 38]

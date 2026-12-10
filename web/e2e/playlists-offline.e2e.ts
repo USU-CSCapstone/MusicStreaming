@@ -1,4 +1,4 @@
-import { createPlaylist, expect, go, onDevice, test } from './test';
+import { createPlaylist, expect, go, onDevice, test, fromHeaderMenu } from './test';
 
 // Playlists are made, edited and deleted the same way with Work offline on as off: each is a
 // change the device makes at once and the server hears of when the device is online again, with
@@ -65,7 +65,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 	// And it is renamed.
 	await go(page, mixPath);
 	await expect(page.locator('.track .title')).toHaveText(['Signal Part 2']);
-	await page.getByRole('button', { name: 'Edit' }).click();
+	await fromHeaderMenu(page, 'Edit details');
 	const edit = page.getByRole('dialog', { name: 'Edit details' });
 	await edit.getByRole('textbox', { name: 'Title' }).fill('Offline Mix 2');
 	await edit.getByRole('button', { name: 'Save' }).click();
@@ -78,7 +78,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 		.locator('main')
 		.getByRole('link', { name: /Old Two/ })
 		.click();
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	await expect(page).toHaveURL(/\/playlists$/);
 	await expect(page.locator('main').getByRole('link', { name: /Old Two/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Undo' }).click();
@@ -87,7 +87,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 		.locator('main')
 		.getByRole('link', { name: /Old One/ })
 		.click();
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	await expect(page.locator('main').getByRole('link', { name: /Old One/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Dismiss' }).click();
 	await expect(page.getByText('3 playlists', { exact: true })).toBeVisible();
