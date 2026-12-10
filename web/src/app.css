@@ -22,6 +22,10 @@
 	--overlay-filter: blur(30px) saturate(170%);
 	--material-scrim: light-dark(oklch(0.2 0.02 285 / 0.4), oklch(0 0 0 / 0.5));
 	--material-content: var(--content-glass);
+	/* What sticks to the top of the scrolling page: clear, so the ambient layer shows through it,
+	   and blurred, so what scrolls under it does not. */
+	--material-sticky: transparent;
+	--sticky-filter: blur(24px);
 	--material-edge: var(--line);
 
 	--text: light-dark(oklch(0.2 0.015 285), oklch(0.97 0.005 285));
@@ -124,7 +128,9 @@
 		--material-chrome: var(--chrome-solid);
 		--material-overlay: var(--overlay-solid);
 		--material-content: var(--content-solid);
+		--material-sticky: var(--material-base);
 		--overlay-filter: none;
+		--sticky-filter: none;
 	}
 
 	[data-ambient] {
@@ -136,7 +142,9 @@
 	--material-chrome: var(--chrome-solid);
 	--material-overlay: var(--overlay-solid);
 	--material-content: var(--content-solid);
+	--material-sticky: var(--material-base);
 	--overlay-filter: none;
+	--sticky-filter: none;
 }
 
 :root[data-transparency='reduced'] [data-ambient] {
@@ -148,6 +156,7 @@
 		--material-chrome: Canvas;
 		--material-overlay: Canvas;
 		--material-content: Canvas;
+		--material-sticky: Canvas;
 		--material-edge: CanvasText;
 		--scrollbar: CanvasText;
 		--scrollbar-hover: CanvasText;
