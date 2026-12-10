@@ -439,7 +439,7 @@
 		padding: 0 var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}
@@ -452,7 +452,7 @@
 		padding: 0 14px;
 		border-radius: 17px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;
@@ -491,7 +491,7 @@
 		width: 36px;
 		height: 36px;
 		border-radius: 50%;
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		font-weight: 700;
 		text-transform: uppercase;
 	}
@@ -516,13 +516,13 @@
 		height: 36px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}
 
 	.panels :global(button[aria-expanded='true']) {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 	}
 

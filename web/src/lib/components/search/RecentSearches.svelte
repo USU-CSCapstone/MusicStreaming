@@ -97,7 +97,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: var(--space-1) var(--space-2);
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 	}
 
@@ -109,7 +109,7 @@
 	}
 
 	.clear-all:hover {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	ul {
@@ -128,7 +128,7 @@
 
 	li:hover,
 	li:focus-within {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.query {
@@ -151,11 +151,11 @@
 		width: 22px;
 		height: 22px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.icon:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

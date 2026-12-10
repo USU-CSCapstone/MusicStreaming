@@ -141,7 +141,7 @@
 	}
 
 	.restore:hover:not(:disabled) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.restore:disabled {
@@ -179,12 +179,12 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 	}
 
 	.delete:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--danger);
 	}
 
@@ -201,7 +201,7 @@
 	.retry {
 		align-self: flex-start;
 		padding: var(--space-2) var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
 		background: transparent;
 		color: var(--text);

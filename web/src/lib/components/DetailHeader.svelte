@@ -106,7 +106,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.buttons {

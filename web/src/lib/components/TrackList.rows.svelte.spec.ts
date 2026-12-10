@@ -26,11 +26,11 @@ const track = (id: string, title: string): TrackSummary => ({
 	liked: false
 });
 
-afterEach(() => document.documentElement.style.removeProperty('--accent-soft'));
+afterEach(() => document.documentElement.style.removeProperty('--accent-wash'));
 
 it('draws a selected row inside the row, not on the element that skips layout off screen', async () => {
 	// Restyling thousands of `content-visibility` rows at once is quadratic in Chromium.
-	document.documentElement.style.setProperty('--accent-soft', 'rgb(1, 2, 3)');
+	document.documentElement.style.setProperty('--accent-wash', 'rgb(1, 2, 3)');
 	render(TrackList, {
 		tracks: [track('1', 'Signal Part 1'), track('2', 'Signal Part 2')],
 		editable: true

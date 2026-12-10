@@ -45,7 +45,7 @@
 		border: 0;
 		border-radius: 50%;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		box-shadow: var(--shadow);
 		cursor: pointer;
 	}

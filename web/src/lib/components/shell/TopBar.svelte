@@ -45,15 +45,15 @@
 		padding: 0 var(--space-3);
 		border: 0;
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
-		color: var(--text-muted);
+		background: var(--fill);
+		color: var(--muted);
 		cursor: pointer;
 		font: inherit;
 		text-align: start;
 	}
 
 	.search:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

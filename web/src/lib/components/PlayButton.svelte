@@ -32,7 +32,7 @@
 		border: 0;
 		border-radius: 19px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		cursor: pointer;
 	}

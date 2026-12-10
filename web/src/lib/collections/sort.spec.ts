@@ -72,3 +72,13 @@ it('shows the page sorted, replacing its history entry', async () => {
 	);
 	expect(vi.mocked(goto).mock.calls[0][1]).toMatchObject({ replaceState: true });
 });
+
+it('shows the start sort as none, so the address is the plain one', async () => {
+	vi.mocked(goto).mockClear();
+	at.url = new URL('https://jewelcase.test/albums?tagAny=3&sort=artist&order=desc');
+	await showCollectionSorted(spec.start, spec);
+	expect(vi.mocked(goto).mock.calls[0][0]).toEqual(
+		new URL('https://jewelcase.test/albums?tagAny=3')
+	);
+	at.url = new URL('https://jewelcase.test/albums?tagAny=3');
+});

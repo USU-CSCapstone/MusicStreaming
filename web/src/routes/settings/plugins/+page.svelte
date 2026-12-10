@@ -436,7 +436,7 @@
 		padding: var(--space-5);
 		border: 2px dashed var(--line);
 		border-radius: var(--radius-l);
-		color: var(--text-muted);
+		color: var(--muted);
 		text-align: center;
 		cursor: pointer;
 	}
@@ -449,7 +449,7 @@
 	.drop.dragging,
 	.drop:focus-within {
 		border-color: var(--accent);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.plugin {
@@ -476,7 +476,7 @@
 		padding: 0 var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}
@@ -506,7 +506,7 @@
 
 	.switch.off {
 		cursor: default;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.switch input {
@@ -536,14 +536,14 @@
 		gap: 4px;
 		padding: 2px 10px;
 		border-radius: 12px;
-		background: var(--surface-2);
-		color: var(--text-muted);
+		background: var(--fill);
+		color: var(--muted);
 		font-size: 12px;
 		text-decoration: line-through;
 	}
 
 	.chips li.granted {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 		text-decoration: none;
 	}
@@ -554,11 +554,11 @@
 		gap: var(--space-2);
 		padding: var(--space-3);
 		border-radius: var(--radius-m);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.result.failed {
-		background: #dc26261a;
+		background: color-mix(in oklch, var(--danger) 10%, transparent);
 	}
 
 	.result p {
@@ -580,7 +580,7 @@
 	details summary {
 		cursor: pointer;
 		font-size: 13px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.log {
@@ -609,12 +609,12 @@
 
 	.confirm :global(.danger) {
 		border-color: transparent;
-		background: #dc2626;
-		color: #fff;
+		background: var(--danger);
+		color: var(--on-accent);
 	}
 
 	.confirm :global(.danger:hover:not(:disabled)) {
-		background: #b91c1c;
+		background: color-mix(in oklch, var(--danger), black 15%);
 	}
 
 	.error {
