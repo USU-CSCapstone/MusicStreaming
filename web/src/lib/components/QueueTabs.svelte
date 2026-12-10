@@ -7,9 +7,8 @@
 	export const TABPANEL = 'queue-tabpanel';
 
 	const LABEL: Record<PlayerTab, string> = {
-		upNext: 'Up Next',
+		upNext: 'Queue',
 		history: 'History',
-		kept: 'Kept',
 		lyrics: 'Lyrics'
 	};
 </script>
@@ -17,10 +16,11 @@
 <script lang="ts" generics="T extends PlayerTab">
 	import { queue } from '$lib/queue/client.svelte';
 
-	// The tab list "Queue", drawn as one segmented control: the queue panel's tabs, or the phone
-	// player's, which add Lyrics. Up Next and History show their counts in a few characters
-	// ("500K") so the tabs fit the narrowest panel; each tab's name carries the exact count. Left
-	// and Right, Home and End move between the tabs, as a tab list does.
+	// The tab list "Queue", drawn as one segmented control like the search's scopes, its tabs
+	// sharing the width: the queue panel's tabs, or the phone player's, which add Lyrics. Queue (Up
+	// Next) and History show their counts in a few characters ("500K") so the tabs fit the
+	// narrowest panel; each tab's name carries the exact count. Left and Right, Home and End move
+	// between the tabs, as a tab list does.
 	let {
 		tabs,
 		selected,
@@ -68,23 +68,26 @@
 </div>
 
 <style>
-	/* The tabs as one segmented control on the content material. */
+	/* The tabs as one pill on a fill, the chosen one raised, as the search's scopes are. */
 	.tabs {
 		display: flex;
+		flex: 1;
 		min-width: 0;
-		gap: 2px;
 		padding: 3px;
-		border-radius: var(--radius-m);
-		background: var(--material-content);
-		box-shadow: inset 0 0 0 1px var(--line);
+		border-radius: 18px;
+		background: var(--fill);
 	}
 
 	button {
 		display: inline-flex;
+		flex: 1 1 0;
+		align-items: center;
+		justify-content: center;
 		min-width: 0;
-		padding: 5px var(--space-2);
+		min-height: 30px;
+		padding: 0 var(--space-3);
 		border: 0;
-		border-radius: var(--radius-s);
+		border-radius: 15px;
 		background: transparent;
 		color: var(--muted);
 		font: inherit;
@@ -101,8 +104,9 @@
 	}
 
 	button[aria-selected='true'] {
-		background: var(--accent-wash);
-		color: var(--accent);
+		background: var(--overlay-solid);
+		box-shadow: var(--shadow);
+		color: var(--text);
 	}
 
 	button:focus-visible {

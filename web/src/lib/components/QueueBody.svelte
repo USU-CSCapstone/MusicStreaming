@@ -13,14 +13,13 @@
 	import { placing } from '$lib/queueing.svelte';
 	import type { QueueTab } from '$lib/queue/tabs';
 	import Icon from './Icon.svelte';
-	import KeptQueues from './KeptQueues.svelte';
 	import QueueList from './QueueList.svelte';
 
 	// What a tab of the account's queue shows, whichever device plays it (`requirements/queue.md`
 	// §2, §7), and why an edit did not stay: the queue panel's content, and the phone player's
 	// below its tabs. Choosing where something goes happens in Up Next, so while this is shown the
 	// choice stands; once it is gone (the panel closed, or Lyrics shown instead) the choice is given up.
-	let { tab, onrestored }: { tab: QueueTab; onrestored: () => void } = $props();
+	let { tab }: { tab: QueueTab } = $props();
 
 	$effect(() => () => {
 		placing.what = null;
@@ -48,11 +47,7 @@
 		</div>
 	{/if}
 	{#key tab}
-		{#if tab === 'kept'}
-			<KeptQueues {onrestored} />
-		{:else}
-			<QueueList {tab} />
-		{/if}
+		<QueueList {tab} />
 	{/key}
 </div>
 

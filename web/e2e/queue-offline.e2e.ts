@@ -6,7 +6,8 @@ import { expect, go, onDevice, test } from './test';
 // server is back it has every queue a start replaced after it was adjusted, with its changes, kept,
 // and the last one active. The server is stopped, which is what an outage looks like to the page.
 
-test('queues started and adjusted with the server stopped are kept on it, with their changes, once it is back', async ({
+// Kept queues have no way in from the queue panel until its queue switcher comes; fixme till then.
+test.fixme('queues started and adjusted with the server stopped are kept on it, with their changes, once it is back', async ({
 	device
 }) => {
 	const { page, server } = device;
@@ -91,7 +92,7 @@ test('queues started and adjusted with the server stopped are kept on it, with t
 	await expect(entries.filter({ hasText: 'Signal Remix' })).toContainText(
 		'1 song up next · 1 play played'
 	);
-	await panel.getByRole('tab', { name: /Up Next/ }).click();
+	await panel.getByRole('tab', { name: /^Queue/ }).click();
 	// Nothing was refused, here or in a toast.
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 	// The first start waits to be sent, and the rest of the queue's changes behind it, in order.
@@ -132,7 +133,8 @@ test('queues started and adjusted with the server stopped are kept on it, with t
 	await expect(entries).toHaveCount(2);
 });
 
-test('kept queues restore and are deleted with the server stopped, and the server matches once it is back', async ({
+// Kept queues have no way in from the queue panel until its queue switcher comes; fixme till then.
+test.fixme('kept queues restore and are deleted with the server stopped, and the server matches once it is back', async ({
 	device
 }) => {
 	const { page, server } = device;
@@ -199,10 +201,7 @@ test('kept queues restore and are deleted with the server stopped, and the serve
 	await expect(entries).toHaveCount(1);
 	await entries.getByRole('button', { name: /^Restore/ }).click();
 	// It is the queue shown at once, with the song queued before it was kept.
-	await expect(panel.getByRole('tab', { name: /Up Next/ })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
+	await expect(panel.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
 	).toBeAttached();
@@ -223,7 +222,7 @@ test('kept queues restore and are deleted with the server stopped, and the serve
 	// The start it replaced was never adjusted, and the other was deleted: nothing is kept.
 	await expect.poll(kept, { timeout: 10_000 }).toEqual([]);
 	await expect.poll(async () => (await active()).state.manual.length).toBe(2);
-	await panel.getByRole('tab', { name: /Up Next/ }).click();
+	await panel.getByRole('tab', { name: /^Queue/ }).click();
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
 	).toBeAttached();

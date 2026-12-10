@@ -198,7 +198,7 @@ test('a song hidden once queued leaves the queue, is skipped, and stays out of i
 	await hide(page, server, 'Signal Part 2');
 	const { panel, upNext } = await openQueue(page);
 	await expect.poll(upNext).toEqual(['Signal Remix']);
-	await expect(panel.getByRole('tab').first()).toHaveText(/Up Next 1/);
+	await expect(panel.getByRole('tab').first()).toHaveText(/Queue 1/);
 	// The queue keeps it, and the player passes over it.
 	expect(await listed(server, list)).toEqual([
 		tracks['Signal Part 1'],
