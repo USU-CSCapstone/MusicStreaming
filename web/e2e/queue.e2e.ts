@@ -498,8 +498,8 @@ test('Queue last lands above the line', async ({ page, server }) => {
 	]);
 	expect(above!.y + above!.height).toBeLessThanOrEqual(rule!.y);
 	expect(rule!.y + rule!.height).toBeLessThanOrEqual(below!.y);
-	// Nothing but the line's own row lies between them.
-	expect(below!.y - (above!.y + above!.height)).toBe(above!.height);
+	// Nothing but the line lies between them, and it is far shorter than a row.
+	expect(below!.y - (above!.y + above!.height)).toBe(16);
 });
 
 test('drops a song into Up Next where it lands', async ({ page, server }) => {

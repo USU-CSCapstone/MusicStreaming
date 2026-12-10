@@ -185,7 +185,7 @@
 					<aside class="pane lyrics" aria-label="Lyrics"><LyricsBody /></aside>
 				{:else}
 					<aside class="pane" aria-label="Queue">
-						<QueueBody {tab} />
+						<QueueBody --queue-gutter="var(--space-4)" {tab} />
 					</aside>
 				{/if}
 			</div>

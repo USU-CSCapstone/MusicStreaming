@@ -5,6 +5,7 @@ import { tick } from 'svelte';
 import type { SentEdit, TrackSummary } from '$lib/api/types';
 import type { DownloadStatus } from '$lib/catalog/protocol';
 import { connectivity } from '$lib/connectivity.svelte';
+import { LINE, ROW, Rows } from '$lib/queue/layout';
 import type { QueueRow } from '$lib/queue/protocol';
 import { realtime } from '$lib/realtime.svelte';
 import '../../app.css';
@@ -179,6 +180,9 @@ async function deleteFrom(name: string, within = page.getByRole('list'), nth = 0
 	await userEvent.keyboard('{Delete}');
 }
 
+/** How far down Up Next's list the gap before row `gap` is, its line short. */
+const gapTop = (gap: number) => new Rows(fake.queue.counts.manual, LINE).top(gap);
+
 /**
  * Presses `item`'s row by its `part` (its artwork) with a `pointerType` pointer, moves it to row
  * `gap` of the list's space and lets go there; a press with no `gap` is let go where it began.
@@ -189,7 +193,7 @@ function pressRow(item: string, gap?: number, pointerType = 'mouse', part = '.th
 	const box = body.getBoundingClientRect();
 	const at = (clientY: number) =>
 		({ clientX: box.x + 4, clientY, pointerId: 1, pointerType, button: 0, bubbles: true }) as const;
-	const to = gap === undefined ? box.y + 4 : scroller.getBoundingClientRect().top + gap * 56;
+	const to = gap === undefined ? box.y + 4 : scroller.getBoundingClientRect().top + gapTop(gap);
 	body.dispatchEvent(new PointerEvent('pointerdown', at(box.y + 4)));
 	scroller.dispatchEvent(new PointerEvent('pointermove', at(to)));
 	scroller.dispatchEvent(new PointerEvent('pointerup', at(to)));
@@ -756,7 +760,7 @@ const beside = (panel: Element) => ({ x: panel.getBoundingClientRect().left / 2,
 /** A point in the list, `gap` rows down it. */
 const inList = (gap: number) => {
 	const box = document.querySelector('.scroll')!.getBoundingClientRect();
-	return { x: box.left + 40, y: box.top + gap * 56 };
+	return { x: box.left + 40, y: box.top + gapTop(gap) };
 };
 /** The ghost that follows a drag. */
 const ghost = () => document.querySelector('.ghost');
@@ -962,18 +966,32 @@ describe('QueueList line', () => {
 		}
 	);
 
-	it('carries the Queue last icon at its left end, the rule running on to the right', async () => {
+	it('is short, its rule across the list and the Queue last icon in the padding left of it', async () => {
 		setUpNext([known(0), known(1)], 1);
 		mount();
+		// A host with padding each side, as the queue panel has.
+		const panel = document.querySelector('.scroll')!.parentElement!;
+		panel.style.setProperty('--queue-gutter', '24px');
+		panel.style.paddingInline = '24px';
 		await drawn(1);
 		const rule = line().element().getBoundingClientRect();
 		const icon = line().element().querySelector('svg')!.getBoundingClientRect();
 		const drawnRule = getComputedStyle(line().element(), '::after');
-		expect(icon.left - lineBox().left).toBeLessThanOrEqual(12);
+		expect(lineBox().height).toBe(LINE);
+		expect(icon.width).toBe(16);
+		// Centred in the padding, left of the rows, and shown: the scroller reaches into it.
+		expect(icon.right).toBeLessThanOrEqual(lineBox().left);
+		expect(icon.left).toBeGreaterThanOrEqual(panel.getBoundingClientRect().left);
+		// The scroller fills the host to its edges, so its scrollbar is at the host's right edge.
+		const scroller = document.querySelector('.scroll')!.getBoundingClientRect();
+		expect(icon.left).toBeGreaterThanOrEqual(scroller.left);
+		expect(scroller.left).toBe(panel.getBoundingClientRect().left);
+		expect(scroller.right).toBe(panel.getBoundingClientRect().right);
 		expect(getComputedStyle(line().element(), '::before').content).toBe('none');
 		expect(drawnRule.content).toBe('""');
 		expect(drawnRule.height).toBe('1px');
-		expect(rule.right - icon.right).toBeGreaterThan(lineBox().width / 2);
+		expect(rule.left - lineBox().left).toBeLessThanOrEqual(8);
+		expect(lineBox().right - rule.right).toBeLessThanOrEqual(8);
 	});
 
 	it('moves when the Manual Queue gains its first row, and when it empties', async () => {
@@ -1039,7 +1057,8 @@ describe('QueueList line', () => {
 					toEnd: box.top - scroller.scrollTop + scroller.scrollHeight - rows.at(-1)!.bottom
 				};
 			};
-			expect(scroller.scrollHeight).toBe(201 * 56);
+			// Every row is a row's height but the line, which is short.
+			expect(scroller.scrollHeight).toBe(200 * ROW + LINE);
 			for (const top of [0, 37 * 56 + 20, 100 * 56 - 7]) {
 				scroller.scrollTop = top;
 				await expect.poll(fit).toMatchObject({ seams: [0], covers: true });
@@ -1082,7 +1101,7 @@ describe('QueueList adding', () => {
 		const event = new DragEvent(type, {
 			bubbles: true,
 			cancelable: true,
-			clientY: top + gap * 56
+			clientY: top + gapTop(gap)
 		});
 		scroller.dispatchEvent(event);
 		return event;
@@ -1889,7 +1908,7 @@ describe('QueueList swipes', () => {
 			}) as const;
 		grip.dispatchEvent(new PointerEvent('pointerdown', at(box.x + 4, box.y + 4)));
 		// Across more than down, as a swipe would go, to the gap above the first row.
-		const top = scroller.getBoundingClientRect().top + 56;
+		const top = scroller.getBoundingClientRect().top + gapTop(1);
 		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x - 200, box.y)));
 		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x - 200, top)));
 		expect(document.querySelector<HTMLElement>('[data-item="k.2"] .front')!.style.translate).toBe(

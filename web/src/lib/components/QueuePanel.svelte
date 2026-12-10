@@ -27,7 +27,7 @@
 				<QueueTabs tabs={TABS} selected={tab} onselect={(t) => (tab = t)} />
 			</div>
 			<div class="tabpanel" id={TABPANEL} role="tabpanel" aria-labelledby={tabId(tab)}>
-				<QueueBody {tab} />
+				<QueueBody --queue-gutter="var(--space-5)" {tab} />
 			</div>
 		</div>
 	</Panel>
