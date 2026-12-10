@@ -891,8 +891,9 @@ the tab's name carries from one to the other.
   closes the dropdown. The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
   50 entries at a time with a Show more button. Each entry is named, as the switcher
   names the active queue, by its context (an album, artist or playlist by name, looked up in the
-  library of the song; otherwise by kind), and shows under it the song it was playing (the by-IDs
-  lookup), its Up Next count and when it was last active. Pressing the entry restores it (`player.restore`): the queue worker
+  library of the song; otherwise by kind), and shows under it its Up Next count and when it was
+  last active, two lines in all; the song it was playing (the by-IDs lookup) is said only in its
+  Restore button's name. Pressing the entry restores it (`player.restore`): the queue worker
   installs the state it holds at once (`#starting` keeps the queue playing from being followed
   meanwhile), then the player takes playback over here as a start does, plays the current item
   from `position` (`#resumeAt`, used when the item loads) and reports it as a start once the

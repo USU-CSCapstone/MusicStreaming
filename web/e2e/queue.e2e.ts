@@ -971,8 +971,9 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	const queues = await openKept(page, panel);
 	const entry = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entry).toHaveCount(1);
-	await expect(entry).toContainText('Signal Part 1');
-	await expect(entry).toContainText('Signal');
+	await expect(
+		entry.getByRole('button', { name: /^Restore Signal \(Signal Part 1\)/ })
+	).toBeVisible();
 	await expect(entry).toContainText('3 songs up next');
 
 	sent.reports.length = 0;

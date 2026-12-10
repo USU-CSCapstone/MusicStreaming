@@ -238,9 +238,11 @@ test('everything offline.md says works offline works with Work offline on and th
 	const queues = await openKept(page, panel);
 	const entries = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entries).toHaveCount(2);
-	await expect(entries.filter({ hasText: 'Kindling' })).toContainText('1 song up next');
+	await expect(
+		entries.filter({ has: page.getByRole('button', { name: /\(Kindling\)/ }) })
+	).toContainText('1 song up next');
 	await entries
-		.filter({ hasText: 'Signal Part 1' })
+		.filter({ has: page.getByRole('button', { name: /\(Signal Part 1\)/ }) })
 		.getByRole('button', { name: /^Restore/ })
 		.click();
 	await expect(panel.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
