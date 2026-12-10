@@ -1,26 +1,34 @@
 <script lang="ts">
 	import CollectionPage from '$lib/components/collection/CollectionPage.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import NewPlaylistDialog from '$lib/components/shell/NewPlaylistDialog.svelte';
+	import { startPlaylist } from '$lib/new-playlist.svelte';
 
 	let { data } = $props();
 
 	let creating = $state(false);
+
+	async function create(library: string) {
+		creating = true;
+		await startPlaylist(library);
+		creating = false;
+	}
 </script>
 
 <CollectionPage {data}>
 	{#snippet actions()}
 		<!-- On a phone the label goes, and the button keeps its name. -->
-		<button type="button" class="new" aria-label="New playlist" onclick={() => (creating = true)}>
+		<button
+			type="button"
+			class="new"
+			aria-label="New playlist"
+			disabled={creating}
+			onclick={() => create(data.lib)}
+		>
 			<Icon name="plus" size={18} />
 			<span class="label">New playlist</span>
 		</button>
 	{/snippet}
 </CollectionPage>
-
-{#if creating}
-	<NewPlaylistDialog library={data.lib} onclose={() => (creating = false)} />
-{/if}
 
 <style>
 	.new {

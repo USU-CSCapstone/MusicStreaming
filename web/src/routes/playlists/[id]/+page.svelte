@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { collection, opened, playables } from '$lib/adding.svelte';
 	import { deletePlaylist, editDetails } from '$lib/actions/registry';
+	import { takeNaming } from '$lib/new-playlist.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import PlaylistDetailsDialog, {
@@ -159,6 +160,15 @@
 		shownTracks.length ? () => player.play(shownTracks, 0, context, from) : undefined
 	);
 	let editing = $state(false);
+	/** Whether the title is being edited in place, as it starts for a playlist just made here. */
+	let renaming = $state(false);
+	$effect.pre(() => {
+		if (takeNaming(playlist.id)) renaming = true;
+	});
+
+	function rename(title: string) {
+		list.edit({ title });
+	}
 
 	/** Sends only what changed; nothing changed is no edit. */
 	function save({ title, description }: PlaylistDetails) {
@@ -213,6 +223,8 @@
 	seed={playlist.id}
 	shape={SHAPES.playlist}
 	onplay={play}
+	onrename={liked ? undefined : rename}
+	bind:renaming
 >
 	{#if playlist.description}<span>{playlist.description}</span>{/if}
 	<span>{plural(playlist.trackCount, 'song')} · {formatLength(playlist.durationUs)}</span>
