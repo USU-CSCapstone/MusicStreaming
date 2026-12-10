@@ -1057,7 +1057,7 @@ for (const offline of [false, true]) {
 		if (offline && browserName === 'webkit') await halt(device);
 		else if (offline) await page.getByRole('switch', { name: 'Work offline' }).check();
 		await go(page, '/settings/profile');
-		await page.getByRole('button', { name: 'Log out', exact: true }).click();
+		await page.getByRole('main').getByRole('button', { name: 'Log out', exact: true }).click();
 		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
 		// The form shows only once the wipe's reload has come: read the device after it.
 		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
