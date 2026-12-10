@@ -188,7 +188,7 @@ their own sections and do not change.
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
   track (artwork, title, artists, then Like, and a ⋯ while the song plays from the page's library, just after the
   title rather than at the cell's far edge) on the left; Previous, Play, Next, the time, the waveform
-  (up to 440px, a smooth outline from `wavePath`) and the duration in the centre; Shuffle and
+  (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
   Repeat, then Lyrics, Queue and Devices, then Mute, whose volume slider stands upright in a small
   card above it only while it is hovered or focused from the keyboard (or, with no hover, focused
   by a tap), so it takes no width in the bar, with the connectivity status (`OfflineBadge`)
