@@ -62,8 +62,10 @@
 		border-radius: var(--radius-m);
 		/* Paint containment clips to the box, which the padding leaves room inside. */
 		content-visibility: auto;
-		/* The content box, without the padding: about the height of a tile in a 160-200px column. */
-		contain-intrinsic-size: auto 205px;
+		/* Skipped, a tile holds the height it last drew, and none before it first draws: in
+		   Chromium a fixed size makes restyling every tile at once (a modal, `inert`, a theme)
+		   cost the square of their count. */
+		contain-intrinsic-size: auto none;
 		transition: transform 0.15s ease;
 	}
 
