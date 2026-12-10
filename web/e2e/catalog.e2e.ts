@@ -198,6 +198,8 @@ test('searching offline finds a synced track', async ({ device }) => {
 	await context.setOffline(true);
 	await workersAreCutOff(page, failed);
 	const searches = failed.length;
+	await go(page, '/search');
+	await expect(page).toHaveURL(/\/search$/);
 	await page.getByRole('searchbox', { name: 'Search the library' }).fill('kindl');
 	await expect(page).toHaveURL(/\/search\?q=kindl/);
 	await expect(page.getByText('Kindling').first()).toBeVisible();
@@ -223,7 +225,7 @@ test('the Lyrics tab of a device holding no lyrics finds none, says so, and keep
 	await expect(
 		page.getByRole('main').getByText(/lyrics were not searched on this device/i)
 	).toBeVisible();
-	await expect(page.getByRole('searchbox', { name: 'Search the library' }).first()).toHaveValue(
+	await expect(page.getByRole('searchbox', { name: 'Search the library' })).toHaveValue(
 		'second line'
 	);
 	const tabs = page.getByRole('navigation', { name: 'Search results' });

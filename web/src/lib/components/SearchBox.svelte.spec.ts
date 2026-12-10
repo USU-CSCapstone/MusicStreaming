@@ -2,11 +2,14 @@ import { page as view, userEvent } from 'vitest/browser';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
+const at = vi.hoisted(() => ({ url: new URL('http://localhost/search') }));
 vi.mock('$app/state', () => ({
 	page: {
 		data: { library: { id: '1' } },
-		url: new URL('http://localhost/albums'),
-		route: { id: '/albums' },
+		get url() {
+			return at.url;
+		},
+		route: { id: '/search' },
 		params: {}
 	}
 }));
@@ -26,6 +29,7 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 	catalog: { changes: 0, changedSince: () => false, onChanged: () => () => {} }
 }));
 
+const { goto } = await import('$app/navigation');
 const { listRecentSearches } = await import('$lib/api/client');
 const { settler } = await import('$lib/search/settler');
 const { default: SearchBox } = await import('./SearchBox.svelte');
@@ -35,6 +39,7 @@ const items = (...queries: string[]) => ({
 });
 
 beforeEach(() => {
+	at.url = new URL('http://localhost/search');
 	vi.mocked(listRecentSearches).mockResolvedValue(items('alpha', 'beta') as never);
 });
 
@@ -122,5 +127,19 @@ it('emptied, leaves the search it held at once, without waiting for the page to 
 	// Nothing here navigates, so no page has followed. Leaving may keep the search under a new ID,
 	// which the recent searches offered now have to be read with for it to be removed.
 	expect(settler.leave).toHaveBeenCalledTimes(1);
+	await expect.element(row('alpha')).toBeVisible();
+});
+
+it('emptied, stays on the search page, keeping the container offered, and offers the recent searches', async () => {
+	at.url = new URL('http://localhost/search?q=foo&from=album%3A31&within=album%3A31');
+	render(SearchBox, {});
+	const box = view.getByRole('searchbox', { name: 'Search the library' });
+	await box.fill('');
+	expect(goto).toHaveBeenLastCalledWith('/search?from=album%3A31', {
+		replaceState: true,
+		keepFocus: true,
+		noScroll: true
+	});
+	await expect.element(box).toHaveFocus();
 	await expect.element(row('alpha')).toBeVisible();
 });
