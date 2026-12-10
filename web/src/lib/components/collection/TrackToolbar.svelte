@@ -72,7 +72,8 @@
 		z-index: 3;
 		margin-bottom: var(--space-3);
 		padding-block: var(--space-2);
-		background: var(--material-base);
+		background: var(--material-sticky);
+		backdrop-filter: var(--sticky-filter);
 	}
 
 	/* The bar's own gap below it is this wrapper's, so the background does not reach into it. */

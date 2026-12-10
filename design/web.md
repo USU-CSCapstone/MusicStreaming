@@ -84,7 +84,8 @@ interface binds to (`player`, `controls`, `queue`, `playback`, `connectivity`) a
 their own sections and do not change.
 
 - **Tokens, not a library.** `app.css` holds the materials (`--material-base`, `-chrome`,
-  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-edge`), the text, muted and line
+  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-sticky` with `--sticky-filter`, clear
+  and blurred so a bar stuck over the page shows the ambient layer, `-edge`), the text, muted and line
   colours, the accents, radii, a z-index scale and the focus ring, in OKLCH. Each token is
   written once with `light-dark()`, so dark and light follow the system (`color-scheme`) until
   `data-theme` chooses one; `data-accent` picks one of four accents. The ambient layer's most
