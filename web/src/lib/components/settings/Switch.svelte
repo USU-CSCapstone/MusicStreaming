@@ -1,5 +1,5 @@
 <script lang="ts">
-	import SwitchTrack from './SwitchTrack.svelte';
+	import SwitchTrack from '../SwitchTrack.svelte';
 
 	/**
 	 * An on/off switch: a checkbox with `role="switch"`, laid invisibly over a `SwitchTrack`. It

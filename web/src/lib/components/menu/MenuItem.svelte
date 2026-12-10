@@ -2,7 +2,7 @@
 	// One entry of a `Menu`: an action, a radio or checkbox that says whether it is on, or a link.
 	import type { Snippet } from 'svelte';
 	import Icon, { type IconName } from '../Icon.svelte';
-	import SwitchTrack from '../settings/SwitchTrack.svelte';
+	import SwitchTrack from '../SwitchTrack.svelte';
 
 	let {
 		kind = 'action',

@@ -78,6 +78,9 @@ beforeEach(() => {
 	// The wait for the server is never over, so the page does not go to the login page.
 	vi.useFakeTimers({ toFake: ['setTimeout'] });
 });
+// `loggingOut` is the app's one flow and outlives each test. A log out confirmed here never
+// finishes (the wait above never ends), so it stays busy for the rest of the file: a later test
+// that presses Log out would be ignored. Put such a test before the one that confirms.
 afterEach(() => {
 	loggingOut.cancel();
 	vi.useRealTimers();
