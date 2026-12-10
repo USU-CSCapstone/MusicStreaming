@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Server } from './server';
 import { expect, go, test } from './test';
 
-// What the log set aside after it kept failing is listed on the account page, where it can be
+// What the log set aside after it kept failing is listed on Offline and downloads, where it can be
 // retried or discarded (`requirements/offline.md` §8: failures surfaced once and recoverable). The
 // page's clock is moved on a week, which is what sets a mutation aside without twenty tries.
 
@@ -45,7 +45,7 @@ async function likeUntilSetAside(page: Page, server: Server, title: string) {
 	await page.unroute(failing);
 }
 
-/** The account page's entry for the like of `title` set aside. */
+/** The Offline and downloads entry for the like of `title` set aside. */
 const entry = (page: Page, title: string) =>
 	page
 		.getByRole('region', { name: 'Changes not sent' })
@@ -56,7 +56,7 @@ test('a like set aside is listed with why, and Retry sends it', async ({ page, s
 	await page.clock.install();
 	await likeUntilSetAside(page, server, 'Signal Part 1');
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await expect(entry(page, 'Signal Part 1')).toContainText('It couldn’t be sent for a week.');
 	await entry(page, 'Signal Part 1').getByRole('button', { name: 'Retry' }).click();
 	await expect(page.getByRole('region', { name: 'Changes not sent' })).toBeHidden();
@@ -77,12 +77,12 @@ test('a like set aside and discarded is never sent, and stays taken back', async
 		if (request.url().includes('/like')) requests.push(request.url());
 	});
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await entry(page, 'Signal Part 2').getByRole('button', { name: 'Discard' }).click();
 	await expect(page.getByRole('region', { name: 'Changes not sent' })).toBeHidden();
 	// Still gone after a reload, and nothing went to the server.
 	await page.reload();
-	await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Offline and downloads' })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Changes not sent' })).toBeHidden();
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
 	await expect(heart(page, 'Signal Part 2')).toHaveAttribute('aria-pressed', 'false');

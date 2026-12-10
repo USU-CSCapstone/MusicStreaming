@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { inSettings } from '$lib/settings/sections';
 
 	let { showName = false }: { showName?: boolean } = $props();
 
@@ -11,9 +12,9 @@
 
 {#if me}
 	<a
-		href={resolve('/account')}
+		href={resolve('/settings')}
 		aria-label={showName ? undefined : `Account: ${me.displayName}`}
-		aria-current={page.route.id === '/account' ? 'page' : undefined}
+		aria-current={inSettings(page.route.id) ? 'page' : undefined}
 	>
 		<span class="avatar" aria-hidden="true">{initial}</span>
 		{#if showName}<span class="name">{me.displayName}</span>{/if}

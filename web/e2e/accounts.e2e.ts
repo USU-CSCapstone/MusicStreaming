@@ -60,7 +60,7 @@ test('the owner takes a user’s library away, suspends them, and restores them,
 	}
 });
 
-test('a user signs their other browser out from the Account page, and it ends up at the login page', async ({
+test('a user signs their other browser out from the Devices page, and it ends up at the login page', async ({
 	browser,
 	server
 }) => {
@@ -81,7 +81,7 @@ test('a user signs their other browser out from the Account page, and it ends up
 		await there.goto('/albums');
 		await expect(there.getByText('Signal', { exact: true }).first()).toBeVisible();
 
-		await here.goto('/account');
+		await here.goto('/settings/devices');
 		const devices = here.getByRole('list', { name: 'Devices' });
 		await expect(devices.getByRole('listitem').filter({ hasText: 'Second browser' })).toBeVisible();
 		await expect(here.getByRole('button', { name: 'Sign out First browser' })).toHaveCount(0);
@@ -158,7 +158,7 @@ test('a tab that missed another account signing in reloads as that account', asy
 		stale.on('console', (m) => seen.push(`console.${m.type()} ${m.text()}`));
 		stale.on('framenavigated', (f) => f === stale.mainFrame() && seen.push(`navigated ${f.url()}`));
 		await login(stale, server.url, a.username, a.password);
-		await stale.goto('/account');
+		await stale.goto('/settings/profile');
 		await expect(stale.getByText(`${a.username} ·`)).toBeVisible();
 
 		// Frozen, the tab hears nothing of the sign-in that follows in another.
@@ -168,7 +168,7 @@ test('a tab that missed another account signing in reloads as that account', asy
 		await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
 		const other = await context.newPage();
 		await login(other, server.url, b.username, b.password);
-		await other.goto('/account');
+		await other.goto('/settings/profile');
 		await expect(other.getByText(`${b.username} ·`)).toBeVisible();
 
 		await cdp.send('Page.setWebLifecycleState', { state: 'active' });
