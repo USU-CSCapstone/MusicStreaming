@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Server } from './server';
-import { createPlaylist, expect, test } from './test';
+import { createPlaylist, expect, test, fromHeaderMenu } from './test';
 
 const SIGNAL = ['Signal Part 1', 'Signal Part 2', 'Signal Remix'];
 
@@ -96,7 +96,7 @@ test('edits a playlist’s details and pins it', async ({ page }) => {
 	await create.getByRole('button', { name: 'Create' }).click();
 	await expect(page.getByRole('heading', { name: 'Road Trip' })).toBeVisible();
 
-	await page.getByRole('button', { name: 'Edit' }).click();
+	await fromHeaderMenu(page, 'Edit details');
 	const dialog = page.getByRole('dialog', { name: 'Edit details' });
 	const title = dialog.getByRole('textbox', { name: 'Title' });
 	await expect(title).toHaveValue('Road Trip');
@@ -132,7 +132,7 @@ test('cancelling an edit changes nothing', async ({ page }) => {
 	await page.getByRole('button', { name: 'Create' }).click();
 	await expect(page.getByRole('heading', { name: 'Road Trip' })).toBeVisible();
 
-	await page.getByRole('button', { name: 'Edit' }).click();
+	await fromHeaderMenu(page, 'Edit details');
 	const dialog = page.getByRole('dialog', { name: 'Edit details' });
 	await dialog.getByRole('textbox', { name: 'Title' }).fill('Something else');
 	await page.keyboard.press('Escape');
@@ -148,7 +148,7 @@ test('deletes a playlist, with a moment to undo it', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Road Trip' })).toBeVisible();
 
 	// Undo brings it back, and nothing was sent.
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	await expect(page).toHaveURL(/\/playlists$/);
 	await expect(page.getByText('1 playlist', { exact: true })).toBeVisible();
 	await expect(page.getByRole('status')).toHaveText(/Deleted “Road Trip”/);
@@ -161,7 +161,7 @@ test('deletes a playlist, with a moment to undo it', async ({ page }) => {
 		.locator('main')
 		.getByRole('link', { name: /Road Trip/ })
 		.click();
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	// Sent once the Undo has passed, which the log waits out.
 	const sent = page.waitForResponse((r) => r.request().method() === 'DELETE', { timeout: 20_000 });
 	await page.getByRole('button', { name: 'Dismiss' }).click();
