@@ -216,7 +216,9 @@ test('a line of a downloaded song’s lyrics finds it once the server stops, in 
 
 	// The first search of lyrics waits for the device to make them ready; the matches come with no
 	// further keystroke.
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	await go(page, '/search');
+	await expect(page).toHaveURL(/\/search$/);
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.fill('second line');
 	await expect(page).toHaveURL(/\/search\?q=second(\+|%20)line/);
 	// The notice stays for a second at least; `waitFor` looks often enough to see it.

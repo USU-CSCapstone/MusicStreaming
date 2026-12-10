@@ -11,6 +11,7 @@
 	import NowPlaying from '../player/NowPlaying.svelte';
 	import PlayerBar from '../player/PlayerBar.svelte';
 	import QueuePanel from '../QueuePanel.svelte';
+	import SearchPalette from '../search/SearchPalette.svelte';
 	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
 	import Ambient from './Ambient.svelte';
@@ -176,6 +177,7 @@
 	<!-- Outside what the phone's player makes inert, which would reach it in the top layer. -->
 	<ActionMenu />
 	<LogOutDialog />
+	<SearchPalette />
 </div>
 
 <style>
