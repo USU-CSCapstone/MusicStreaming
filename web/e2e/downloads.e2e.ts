@@ -19,7 +19,8 @@ import {
 	onDevice,
 	opfsFile,
 	test,
-	type Device
+	type Device,
+	fromHeaderMenu
 } from './test';
 
 // An album kept on the device with the Download button, against a real server, in Chromium,
@@ -84,14 +85,14 @@ async function listening(page: Page, from: RegExp) {
 
 /**
  * Opens `album` once the library is on the device and a service worker controls
- * the page, and pins it with its Download button.
+ * the page, and pins it from its header's ⋯ menu.
  */
 async function download({ page, context, server }: Device, album: string) {
 	await watchAudio(context);
 	await page.goto(`/albums/${album}`);
 	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-	await page.locator('main').getByRole('button', { name: 'Download' }).click();
+	await fromHeaderMenu(page, 'Download');
 }
 
 /** The path of `title`'s OPFS file, and the bytes of its source file in the server's library. */
@@ -604,7 +605,7 @@ test('a downloaded playlist deleted and undone keeps its pin and every file, and
 	expect(server.requests(audio)).toBe(2);
 
 	await go(page, `/playlists/${mix}`);
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	await expect(page.getByRole('status')).toHaveText(/Deleted “Kept Mix”/);
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(page.locator('main').getByRole('link', { name: /Kept Mix/ })).toBeVisible();
@@ -1243,18 +1244,13 @@ for (const { kind, files, path: at } of surfaces) {
 		await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 		const main = page.locator('main');
 
-		// A song's actions are on its row; the others', in the header, beside Play. The library is
-		// downloaded from its menu, having no button of its own.
+		// A song's actions are on its row; the others', in the header, beside Play.
 		const actions =
 			kind === 'track'
 				? main.getByRole('button', { name: 'Actions for Signal Part 2' })
 				: main.getByRole('button', { name: /^Actions for / }).first();
-		if (kind === 'track' || kind === 'library') {
-			await actions.click();
-			await page.getByRole('menuitem', { name: /^Download/ }).click();
-		} else {
-			await main.getByRole('button', { name: 'Download', exact: true }).click();
-		}
+		await actions.click();
+		await page.getByRole('menuitem', { name: /^Download/ }).click();
 		await downloaded(page, files);
 		expect(await audioFiles(page)).toHaveLength(files);
 
@@ -1280,8 +1276,11 @@ test('an album’s state shows on its header, its rows and its card, follows its
 	await downloaded(page, 3);
 	await expect(header.getByText('Downloaded', { exact: true })).toBeVisible();
 	await expect(main.locator('li.track').filter({ hasText: 'Downloaded' })).toHaveCount(3);
-	await expect(main.getByRole('button', { name: 'Remove download' })).toBeVisible();
-	await expect(main.getByRole('button', { name: 'Download', exact: true })).toHaveCount(0);
+	const actions = header.getByRole('button', { name: /^Actions for / });
+	await actions.click();
+	await expect(page.getByRole('menuitem', { name: 'Remove download' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Download', exact: true })).toHaveCount(0);
+	await page.keyboard.press('Escape');
 
 	// The albums list is another page of the same app, and its card says so.
 	await page.getByRole('link', { name: 'Albums', exact: true }).first().click();
@@ -1289,10 +1288,12 @@ test('an album’s state shows on its header, its rows and its card, follows its
 	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
 
 	await page.goBack();
-	await main.getByRole('button', { name: 'Remove download' }).click();
+	await fromHeaderMenu(page, 'Remove download');
 	await expect(header.getByText(/Downloaded|Downloading|Waiting to download/)).toHaveCount(0);
 	await expect(main.locator('li.track').filter({ hasText: 'Downloaded' })).toHaveCount(0);
-	await expect(main.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+	await actions.click();
+	await expect(page.getByRole('menuitem', { name: 'Download', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Remove download' })).toHaveCount(0);
 });
 
 test('an album’s pin is listed on the account page with its song count, and removing it there frees its files', async ({

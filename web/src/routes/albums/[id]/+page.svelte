@@ -4,7 +4,6 @@
 	import { albumCard } from '$lib/cards';
 	import ArtistLinks from '$lib/components/ArtistLinks.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
@@ -130,13 +129,6 @@
 		{#if completeness}· <span class="incomplete">{completeness}</span>{/if}
 	</span>
 	{#snippet actions()}
-		<DownloadButton
-			as="button"
-			kind="album"
-			library={data.lib}
-			id={album.id}
-			label={adding.label}
-		/>
 		{#if albumTracks.length}
 			<MoreButton
 				target={{
