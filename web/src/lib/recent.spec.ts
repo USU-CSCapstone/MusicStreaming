@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SearchSettler, STAND_MS, type Selected } from './recent';
+import { SearchSettler, STAND_MS, type Overlay, type Selected } from './recent';
 
 function settler() {
 	let now = 0;
@@ -77,5 +77,70 @@ describe('SearchSettler', () => {
 		s.settle();
 		s.leave();
 		expect(recorded).toEqual([]);
+	});
+
+	it('records a search that stood when the box is emptied, and not one that had not', () => {
+		const { s, recorded, wait } = settler();
+		s.shown('1', 'bon');
+		wait(STAND_MS);
+		s.shown('1', '');
+		s.shown('1', 'iver');
+		s.shown('1', ' ');
+		s.leave();
+		expect(recorded).toEqual([['1', 'bon', undefined, false]]);
+	});
+});
+
+describe('SearchSettler with an overlay', () => {
+	const bar = (o: Overlay) => o.shown('1', 'bar');
+
+	// Each starts with the page showing "foo", which has stood, and an overlay opened over it.
+	it.each<[string, (o: Overlay, run: ReturnType<typeof settler>) => void, string[][]]>([
+		['ended before its search stood', (o) => (bar(o), o.end()), []],
+		['ended after its search stood', (o, { wait }) => (bar(o), wait(STAND_MS), o.end()), [['bar']]],
+		[
+			'a result opened from it, the page left before it ends',
+			(o, { s }) => (bar(o), o.settle(album), s.settle(album), s.leave(), o.end()),
+			[['bar', 'album']]
+		],
+		[
+			'a result opened from it, ended before the page is left',
+			(o, { s }) => (bar(o), o.settle(album), o.end(), s.leave()),
+			[['bar', 'album']]
+		],
+		[
+			'ended, the page’s search followed from then',
+			(o, { s, wait }) => (wait(STAND_MS), o.end(), wait(STAND_MS - 1), s.leave()),
+			[]
+		],
+		[
+			'ended, the page’s search kept once it stands again',
+			(o, { s, wait }) => (wait(STAND_MS), o.end(), wait(STAND_MS), s.leave()),
+			[['foo']]
+		],
+		[
+			'the page’s search changed under it, which is the one followed after',
+			(o, { s, wait }) => (s.shown('1', 'baz'), o.end(), wait(STAND_MS), s.leave()),
+			[['baz']]
+		],
+		[
+			'the page cleared under it',
+			(o, { s, wait }) => (s.shown('1', ''), o.end(), wait(STAND_MS), s.leave()),
+			[]
+		],
+		[
+			'ended, then used again',
+			(o, { s }) => (o.end(), bar(o), o.settle(album), o.end(), s.leave()),
+			[]
+		]
+	])('%s', (_, steps, expected) => {
+		const run = settler();
+		run.s.shown('1', 'foo');
+		run.wait(STAND_MS);
+		const o = run.s.over();
+		steps(o, run);
+		const named = run.recorded.map(([, q, selected]) => (selected ? [q, 'album'] : [q]));
+		// Covering the page's search left it, as it stood.
+		expect(named).toEqual([['foo'], ...expected]);
 	});
 });
