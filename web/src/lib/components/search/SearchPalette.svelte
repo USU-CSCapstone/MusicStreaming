@@ -26,7 +26,7 @@
 	import { marks } from '$lib/marks.svelte';
 	import { player } from '$lib/player.svelte';
 	import { searchRecipe } from '$lib/queue';
-	import type { Selected } from '$lib/recent';
+	import type { Overlay, Selected } from '$lib/recent';
 	import { containerOf, scopeParams } from '$lib/search-scope';
 	import { tabHref } from '$lib/search-tabs';
 	import { palette } from '$lib/search/palette.svelte';
@@ -73,19 +73,13 @@
 	let dialog: HTMLDialogElement;
 	let input = $state<HTMLInputElement>();
 
-	/**
-	 * Whether this opening has shown a search of its own, which took the settler over from the
-	 * search page's search, if one was shown under it.
-	 */
-	let tookOver = false;
+	/** This opening's searches, over the one on screen, from its first search on. */
+	let overlay: Overlay | null = null;
 
 	// The dialog follows `palette`, and each opening starts empty.
 	$effect(() => {
 		if (palette.open) {
-			if (!dialog.open) {
-				dialog.showModal();
-				tookOver = false;
-			}
+			if (!dialog.open) dialog.showModal();
 			input?.focus();
 			return;
 		}
@@ -94,16 +88,22 @@
 		quick.query = '';
 	});
 
-	// The search shown is the one a result acted on keeps, once its results are in. The settler
-	// follows one search: the one it followed before, the search page's under the palette, is left
-	// first, which keeps it if it stood; the page shows its own again once the palette closes.
+	// The search shown is the one a result acted on keeps, once its results are in. It is shown
+	// over the search on screen, such as the search page's under the palette.
 	$effect(() => {
 		if (!palette.open || quick.busy || !quick.query.trim()) return;
-		if (!tookOver) {
-			settler.leave();
-			tookOver = true;
-		}
-		settler.shown(libraryId, quick.query);
+		overlay ??= settler.over();
+		overlay.shown(libraryId, quick.query);
+	});
+
+	// However the palette closes, its search is left, kept if it stood, and the one under it is
+	// followed again.
+	$effect(() => {
+		if (!palette.open) return;
+		return () => {
+			overlay?.end();
+			overlay = null;
+		};
 	});
 
 	const results = $derived(quick.results);
@@ -203,31 +203,20 @@
 		};
 	}
 
-	// Any navigation closes it as it starts: a result opened, a link followed, Back. Closed here,
-	// in the same turn as the page's own `beforeNavigate`, a search page under it sees the settler
-	// as the palette left it rather than showing its own search again first, which would take the
-	// palette's result for its own.
+	// Any navigation closes it as it starts: a result opened, a link followed, Back.
 	beforeNavigate(() => {
 		if (palette.open) palette.hide();
 	});
-
-	/** Closes the palette, keeping its search if it stood long enough to be one. */
-	function dismiss() {
-		if (tookOver) settler.leave();
-		palette.hide();
-	}
 
 	/**
 	 * Acts on `entry` as `how` says, which keeps the search with it. Opening or playing is done
 	 * with the palette; queueing leaves it open for more.
 	 */
 	function act(entry: Entry, how: 'open' | 'play' | 'queueNext') {
-		settler.settle(entry.selected);
+		overlay?.settle(entry.selected);
 		if (how === 'queueNext') return run(entry.target, 'queueNext');
-		// Kept now, so it is not kept again by a page left for the result.
-		settler.leave();
 		if (how === 'open' && entry.kind === 'card') {
-			// Closed as the navigation starts (below), not before it.
+			// Closed as the navigation starts (above).
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in cards.ts
 			void goto(entry.card.href);
 			return;
@@ -312,10 +301,10 @@
 		// Escape closed it. Not a close asked for here, whose event may come after it has opened
 		// again, or after the palette has gone.
 		const closed = e.currentTarget;
-		if (palette.open && closed.isConnected && !closed.open) dismiss();
+		if (palette.open && closed.isConnected && !closed.open) palette.hide();
 	}}
 	onclick={(e) => {
-		if (e.target === dialog) dismiss();
+		if (e.target === dialog) palette.hide();
 	}}
 >
 	<div class="box">
@@ -451,6 +440,7 @@
 		id={entry.id}
 		class="option {look}"
 		class:active={options[active]?.id === entry.id}
+		style:--art="{size}px"
 		role="option"
 		aria-selected={options[active]?.id === entry.id}
 		onclick={() => act(entry, 'open')}
@@ -697,6 +687,12 @@
 		background: var(--surface-hover);
 	}
 
+	/* Artwork fills what it is given: each option gives it the size it asks for. */
+	.option :global(.art) {
+		flex: none;
+		width: var(--art);
+	}
+
 	/* The top result is drawn as its tile; the tile shows which is active. */
 	.option.top {
 		flex-direction: column;
@@ -800,6 +796,14 @@
 		font-size: 13px;
 		font-weight: 600;
 		text-decoration: none;
+	}
+
+	/* Forced colours drop the active row's fill; the top result's tile has its outline. */
+	@media (forced-colors: active) {
+		.option.active:not(.top) {
+			outline: 2px solid Highlight;
+			outline-offset: -2px;
+		}
 	}
 
 	/* A phone's width: one column, the dialog edge to edge. */
