@@ -21,7 +21,16 @@
 	import { artistName, formatDuration, plural } from '$lib/format';
 	import { player } from '$lib/player.svelte';
 	import { queue } from '$lib/queue/client.svelte';
-	import { anchorAt, MAX_SPACE, ROW, upNextPieces, upNextRow, upNextRows } from '$lib/queue/layout';
+	import {
+		anchorAt,
+		LINE,
+		MAX_SPACE,
+		ROW,
+		Rows,
+		upNextPieces,
+		upNextRow,
+		upNextRows
+	} from '$lib/queue/layout';
 	import type { QueueRow } from '$lib/queue/protocol';
 	import { realtime } from '$lib/realtime.svelte';
 	import { lookup, trackKey } from '$lib/queue/summaries';
@@ -30,8 +39,9 @@
 	import Artwork from './Artwork.svelte';
 	import Icon from './Icon.svelte';
 
-	// A tab of the queue as a list of rows that are all `ROW` tall, so only the rows in view, and
-	// a few beyond, are read from the queue and drawn however long it is
+	// A tab of the queue as a list of rows that are all `ROW` tall but Up Next's line, which is
+	// short, so only the rows in view, and a few beyond, are read from the queue and drawn however
+	// long it is
 	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context, the
 	// line where Queue last adds songs between them, and edits both (`requirements/queue.md` §2,
 	// §3): anything moves anywhere, by dragging the row (by touch, its grip) or with Alt+↑/↓, and
@@ -60,16 +70,22 @@
 	let scroller = $state<HTMLDivElement>();
 	let scrollTop = $state(0);
 	let height = $state(0);
+	/**
+	 * Where the rows are. Up Next's line is short, but while something is being placed it is a
+	 * row's height, to hold its Add last button.
+	 */
+	const rows = $derived(new Rows(up ? manual : null, placing.what ? ROW : LINE));
+	/** The whole list's length, in pixels. */
+	const length = $derived(rows.top(total));
 	/** The height drawn: a list taller than `MAX_SPACE` scrolls through a scaled range. */
-	const space = $derived(Math.min(total * ROW, MAX_SPACE));
+	const space = $derived(Math.min(length, MAX_SPACE));
 	/** Where in the whole list a scroll position is: past `MAX_SPACE`, a pixel scrolls more than one. */
-	const at = (top: number) =>
-		space > height ? (top * (total * ROW - height)) / (space - height) : top;
+	const at = (top: number) => (space > height ? (top * (length - height)) / (space - height) : top);
 	const offset = $derived(at(scrollTop));
-	const first = $derived(Math.max(0, Math.floor(offset / ROW) - OVERSCAN));
-	const last = $derived(Math.min(total, Math.ceil((offset + height) / ROW) + OVERSCAN));
+	const first = $derived(Math.max(0, Math.floor(rows.at(offset)) - OVERSCAN));
+	const last = $derived(Math.min(total, Math.ceil(rows.at(offset + height)) + OVERSCAN));
 	/** Where row `v` is drawn, in the scrolled content. */
-	const topOf = (v: number) => v * ROW - offset + scrollTop;
+	const topOf = (v: number) => rows.top(v) - offset + scrollTop;
 
 	/**
 	 * What names a row in this list: an Up Next item, or a History play with its item, as
@@ -455,10 +471,10 @@
 		aim();
 	}
 
-	/** The gap nearest `clientY`, from the scroll position, as every row is the same height. */
+	/** The gap nearest `clientY`, from the scroll position. */
 	function gapAt(clientY: number) {
 		const y = clientY - scroller!.getBoundingClientRect().top + at(scroller!.scrollTop);
-		return Math.max(0, Math.min(total, Math.round(y / ROW)));
+		return Math.max(0, Math.min(total, Math.round(rows.at(y))));
 	}
 
 	/** The gap nearest the pointer. */
@@ -797,9 +813,13 @@
 					</div>
 				</li>
 				{#if drawn.line}
-					<li class="row line" style:top="{topOf(manual)}px">
+					<li
+						class="row line"
+						style:top="{topOf(manual)}px"
+						style:height="{rows.top(manual + 1) - rows.top(manual)}px"
+					>
 						<span class="rule" role="separator" aria-label="Queue last adds songs here">
-							<Icon name="queueLast" size={16} />
+							<span class="mark"><Icon name="queueLast" size={16} /></span>
 						</span>
 						{#if placing.what}
 							<button
@@ -845,11 +865,16 @@
 <span class="visually-hidden" role="status" aria-live="polite">{said}</span>
 
 <style>
+	/* Reaches into its host's padding each side (`--queue-gutter`), and pads itself back by as
+	   much, so the rows stay where they were, the scrollbar is at the host's edge, and the line's
+	   icon has the padding on the left to sit in, inside what scrolls. */
 	.scroll {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
 		position: relative;
+		margin-inline: calc(-1 * var(--queue-gutter, 0px));
+		padding-inline: var(--queue-gutter, 0px);
 	}
 
 	.scroll.dragging {
@@ -904,18 +929,27 @@
 		user-select: none;
 	}
 
+	/* Lined up with the rows' cells, so its icon sits under their artwork. */
 	.line {
 		gap: var(--space-3);
-		padding-inline: var(--space-2);
 	}
 
-	/* The Queue last icon at the left end of a rule that runs across the row. */
+	/* A rule across the row, with the Queue last icon left of the list, in the padding its host
+	   gives it (`--queue-gutter`), which the scroller reaches into. */
 	.rule {
 		display: flex;
 		flex: 1;
 		align-items: center;
-		gap: var(--space-2);
 		color: var(--muted);
+	}
+
+	.mark {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: calc(-1 * var(--queue-gutter, 0px));
+		display: grid;
+		place-items: center;
+		width: var(--queue-gutter, 0px);
 	}
 
 	.rule::after {

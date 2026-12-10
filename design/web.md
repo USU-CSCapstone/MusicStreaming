@@ -134,8 +134,8 @@ their own sections and do not change.
 - **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
   bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
   reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
-  now-playing section and no text headings: one line, with the Queue last icon at its left end,
-  sits between the Manual Queue and the context's items, where Queue last inserts. On desktop a
+  now-playing section and no text headings: one short line, with the Queue last icon in the
+  padding to its left, sits between the Manual Queue and the context's items, where Queue last inserts. On desktop a
   selected row is removed with Delete or Backspace.
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
   track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
@@ -634,13 +634,18 @@ the tab's name carries from one to the other.
 - **Up Next** is the Manual Queue's items, then one line carrying the Queue last icon, then the
   context's items; with nothing queued by hand the line leads the list. Nothing above the Manual
   Queue and no text headings are drawn. The line (`role="separator"`, "Queue last adds songs here")
-  is where Queue last inserts: the menu's Queue last icon at its left end, and a thin rule from it
-  to the right edge. For screen readers the two
+  is where Queue last inserts: a thin rule across the list, 16px tall (`LINE`), with the menu's
+  Queue last icon left of the list, in the padding the host names (`--queue-gutter`: the panel's
+  and the phone player's). The list's scroller reaches into that padding on both sides and pads
+  itself back, so the rows stay put, the icon is inside what scrolls, and the scrollbar is at the
+  panel's edge. For screen readers the two
   runs are groups named with their counts, "Queued by you, 2 songs" and "Up next, 10 songs", inside
   the list "Up Next".
 - **Rows are one fixed height, so the list is virtualized by arithmetic** (`queue/layout.ts`,
-  `QueueList.svelte`): the line is a row of the same height as the items (row `manual`, after the
-  Manual Queue's), and the CSS takes that height from `ROW`. The rows to draw come from the scroll
+  `QueueList.svelte`): every item is `ROW` tall and the line (row `manual`, after the Manual
+  Queue's) `LINE` tall, or `ROW` while something is being placed, to hold its Add last button.
+  `Rows` turns a row into its top and a point into a row and back, with the one short row taken
+  into account. The rows to draw come from the scroll
   position, and the worker is asked for those rows only (`rows('upNext', offset, limit)`, the Manual
   Queue's first). Each is drawn as soon as the worker names its item, and shows its track once the
   batch lookup by IDs has it (`queue/summaries.ts`, at most 100 IDs per library per request, never
