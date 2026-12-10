@@ -681,7 +681,7 @@
 					<!-- A finger's way to move rows; the keyboard moves them with Alt+↑/↓ from the title. -->
 					<span
 						class="grip"
-						title="Drag to move; Alt+↑/↓ moves from the keyboard"
+						title="Drag to move"
 						aria-hidden="true"
 						onpointerdown={(e) => gripDown(e, item)}
 					>
