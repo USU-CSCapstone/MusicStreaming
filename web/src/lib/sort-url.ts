@@ -2,7 +2,7 @@
 // list as it was sorted.
 
 import { page } from '$app/state';
-import { readSortParams, showSortParams, writeSortParams } from './sort-params';
+import { readSortParams, showSortParams } from './sort-params';
 import type { SortField, TrackSort } from './sorting';
 
 /** The sort `params` hold, if it is one this list offers; otherwise unsorted. */
@@ -18,11 +18,6 @@ export function readSort(params: URLSearchParams, fields: readonly SortField[]):
  */
 export function currentSort(fields: readonly SortField[]): TrackSort {
 	return readSort(page.url.searchParams, fields);
-}
-
-/** `url` with `sort` in place of the sort it had, and everything else as it was. */
-export function withSort(url: URL, sort: TrackSort): URL {
-	return writeSortParams(url, sort && { key: sort.field, order: sort.order });
 }
 
 /**

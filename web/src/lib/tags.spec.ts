@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tagTypeName, tagTypePlural } from './tags';
+import { tagTypeHref, tagTypeName, tagTypePlural } from './tags';
 
 describe('a tag type', () => {
 	const types = [
@@ -24,4 +24,8 @@ describe('a tag type', () => {
 		expect(tagTypeName('colour')).toBe('Colour');
 		expect(tagTypePlural('colour')).toBe('Colour');
 	});
+});
+
+it('opens a type’s tags at its own page', () => {
+	expect(tagTypeHref('acousticbrainz.energy')).toBe('/tags?type=acousticbrainz.energy');
 });

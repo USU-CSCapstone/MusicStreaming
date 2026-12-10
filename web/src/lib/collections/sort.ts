@@ -2,7 +2,7 @@
 // reload or Back returns to the list as it was sorted. The sort a collection starts with leaves
 // no parameter.
 
-import { readSortParams, showSortParams, writeSortParams } from '../sort-params';
+import { readSortParams, showSortParams } from '../sort-params';
 import type { CollectionSort, CollectionSpec } from './kinds';
 
 export type { CollectionSort };
@@ -28,15 +28,6 @@ export function chooseSort(
 	if (key === current.key) return { key, order: current.order === 'asc' ? 'desc' : 'asc' };
 	const first = spec.sorts.find((option) => option.key === key)?.first ?? 'asc';
 	return { key, order: first };
-}
-
-/** `url` with `sort` in place of the sort it had, and everything else as it was. */
-export function withCollectionSort(
-	url: URL,
-	sort: CollectionSort,
-	spec: Pick<CollectionSpec<unknown>, 'start'>
-): URL {
-	return writeSortParams(url, isStart(sort, spec) ? null : sort);
 }
 
 /**
