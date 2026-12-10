@@ -1,13 +1,12 @@
 <script lang="ts">
 	import LibraryNav from '$lib/components/shell/LibraryNav.svelte';
-	import { sections } from '$lib/sections';
+	import { librarySections } from '$lib/sections';
 </script>
 
 <svelte:head><title>Library · Jewelcase</title></svelte:head>
 
 <h1>Library</h1>
-<!-- Home is the tab beside this one. -->
-<LibraryNav sections={sections.filter((s) => s.route !== '/')} />
+<LibraryNav sections={librarySections} />
 
 <style>
 	h1 {
