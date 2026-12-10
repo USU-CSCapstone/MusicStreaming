@@ -8,7 +8,6 @@
 	// reached by Tab: they are buttons and links, not results. No key is printed anywhere in it.
 	// Results come from the same `search()` the page uses, so offline the device answers them.
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { actionsFor, type ActionId } from '$lib/actions/registry';
 	import { cardTarget, trackTarget, type Target } from '$lib/actions/target';
@@ -32,7 +31,7 @@
 	import { palette } from '$lib/search/palette.svelte';
 	import { QuickSearch } from '$lib/search/quick.svelte';
 	import { settler } from '$lib/search/settler';
-	import { tagTypeName, tagTypePlural } from '$lib/tags';
+	import { tagTypeHref, tagTypeName, tagTypePlural } from '$lib/tags';
 	import Artwork from '../Artwork.svelte';
 	import Icon from '../Icon.svelte';
 	import RecentSearches from './RecentSearches.svelte';
@@ -341,15 +340,17 @@
 					<ul class="tiles">
 						{#each tagTypes as type, i (type.key)}
 							<li>
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in tags.ts -->
 								<a
 									class="tile"
 									style:--hue={(i * 67 + 250) % 360}
-									href="{resolve('/tags')}?{new URLSearchParams({ type: type.key })}"
+									href={tagTypeHref(type.key)}
 									onclick={() => palette.hide()}
 								>
 									<Icon name="tag" size={18} />
 									{tagTypePlural(type.key, tagTypes)}
 								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							</li>
 						{/each}
 					</ul>

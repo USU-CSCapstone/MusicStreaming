@@ -92,7 +92,9 @@ it('greets with the library’s name and song count, and lists the newest album 
 	await expect.element(page.getByText('Music · 1,284 songs')).toBeVisible();
 	const shelf = page.getByRole('region', { name: 'Recently added' });
 	await expect.element(shelf.getByRole('listitem').first()).toHaveTextContent('Newest');
-	await expect.element(shelf.getByRole('link', { name: 'Show all' })).toBeVisible();
+	await expect
+		.element(shelf.getByRole('link', { name: 'Show all' }))
+		.toHaveAttribute('href', '/albums?sort=dateAdded&order=desc');
 });
 
 it('shows recent playlists as quick tiles and the first tag type’s tags as a shelf', async () => {
@@ -106,9 +108,11 @@ it('shows recent playlists as quick tiles and the first tag type’s tags as a s
 	const quick = page.getByRole('list', { name: 'Recent playlists' });
 	expect(quick.getByRole('link').elements()).toHaveLength(2);
 	await expect.element(quick.getByRole('link').first()).toHaveTextContent('Road Trip');
+	const browse = page.getByRole('region', { name: 'Browse by genre' });
+	await expect.element(browse).toHaveTextContent('Ambient');
 	await expect
-		.element(page.getByRole('region', { name: 'Browse by genre' }))
-		.toHaveTextContent('Ambient');
+		.element(browse.getByRole('link', { name: 'Show all' }))
+		.toHaveAttribute('href', '/tags?type=genre');
 });
 
 it('says No albums yet once, in place of empty shelves', async () => {

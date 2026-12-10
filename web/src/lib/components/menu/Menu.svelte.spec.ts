@@ -72,7 +72,7 @@ describe('Menu.svelte keys', () => {
 		expect(focused()).toBe('Date');
 	});
 
-	it('keeps Space and Enter from the layout, which would toggle playback', async () => {
+	it('keeps Space and Enter from the window’s shortcuts, which would toggle playback', async () => {
 		const onselect = vi.fn();
 		const seen = vi.fn((e: KeyboardEvent) => e.key);
 		addEventListener('keydown', seen);
