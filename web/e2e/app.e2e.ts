@@ -32,8 +32,8 @@ test.describe('on a server of its own, logged out', () => {
 		await page.getByLabel('Password', { exact: true }).fill(strong);
 		await page.getByLabel('Confirm password').fill(strong);
 		await page.getByRole('button', { name: 'Create account' }).click();
-		await expect(page).toHaveURL(/\/albums$/);
-		await expect(page.getByRole('heading', { level: 1, name: 'Albums' })).toBeVisible();
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByRole('heading', { level: 1, name: /^Good / })).toBeVisible();
 	});
 
 	test('logging in returns to the page that asked for it', async ({ page, server }) => {
@@ -61,8 +61,13 @@ const recentSearches = (server: Server) => async () =>
 
 test('sidebar sections route to their views', async ({ page }) => {
 	await page.goto('/');
-	await expect(page).toHaveURL(/\/albums$/);
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByRole('heading', { level: 1, name: /^Good / })).toBeVisible();
 	const nav = page.getByRole('navigation', { name: 'Library' }).first();
+	await expect(nav.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 
 	for (const [label, path] of [
 		['Artists', '/artists'],
@@ -200,7 +205,7 @@ test('a search that found nothing is kept once the user leaves it', async ({ pag
 
 test('setup is not offered once it is done', async ({ page }) => {
 	await page.goto('/setup');
-	await expect(page).toHaveURL(/\/albums$/);
+	await expect(page).toHaveURL(/\/$/);
 });
 
 test('logging out ends the session', async ({ page }) => {
