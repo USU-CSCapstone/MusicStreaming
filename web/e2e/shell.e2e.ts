@@ -319,6 +319,49 @@ for (const [name, sidebar] of [
 	}
 }
 
+/** The phone's tab bar. */
+const phoneTabs = (page: Page) => page.getByRole('navigation', { name: 'Tabs' });
+
+test('on a phone, Library leads to Genres', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await expect(phoneTabs(page).getByRole('link', { name: 'Home' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+	await phoneTabs(page).getByRole('link', { name: 'Library' }).click();
+	await expect(page).toHaveURL(/\/library$/);
+	await expect(main(page).getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+	await expect(phoneTabs(page).getByRole('link', { name: 'Library' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+
+	await main(page).getByRole('link', { name: 'Genres' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Genres' })).toBeVisible();
+	// Still inside Library.
+	await expect(phoneTabs(page).getByRole('link', { name: 'Library' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+});
+
+test('on a phone, the avatar tab leads to a playlist', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await phoneTabs(page).getByRole('link', { name: 'Account: owner' }).click();
+	await expect(page).toHaveURL(/\/me$/);
+	await expect(main(page).getByRole('heading', { level: 1, name: 'owner' })).toBeVisible();
+	await expect(main(page).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+		'href',
+		'/settings'
+	);
+
+	await main(page).getByRole('link', { name: 'Liked Songs' }).click();
+	await expect(page).toHaveURL(/\/playlists\/[^/]+$/);
+	await expect(main(page).getByRole('heading', { level: 1, name: 'Liked Songs' })).toBeVisible();
+});
+
 /** The phone's player. */
 const nowPlaying = (page: Page) => page.getByRole('region', { name: 'Now playing' });
 
@@ -354,9 +397,9 @@ test('Back closes the phone’s player', async ({ page, server }) => {
 	await expect(player(page).getByRole('button', { name: 'Expand' })).toBeFocused();
 
 	// A tab, and a link in the player, close it and leave no entry for it: Back goes to the album.
-	const tabs = page.getByRole('navigation', { name: 'Library' });
+	const tabs = page.getByRole('navigation', { name: 'Tabs' });
 	for (const [go, to] of [
-		[() => tabs.getByRole('link', { name: 'Songs' }), /\/songs$/],
+		[() => tabs.getByRole('link', { name: 'Library' }), /\/library$/],
 		[
 			() => nowPlaying(page).getByRole('link', { name: 'Aurora Lane' }),
 			new RegExp(`/artists/${server.ids.artists['Aurora Lane']}$`)
@@ -453,10 +496,10 @@ test('a player closed by a refresh of the page’s data is not found open again 
 		await player(page).getByRole('button', { name: 'Expand' }).click();
 		await expect(nowPlaying(page)).toBeVisible();
 		await page
-			.getByRole('navigation', { name: 'Library' })
-			.getByRole('link', { name: 'Songs' })
+			.getByRole('navigation', { name: 'Tabs' })
+			.getByRole('link', { name: 'Library' })
 			.click();
-		await expect(page).toHaveURL(/\/songs$/);
+		await expect(page).toHaveURL(/\/library$/);
 		await expect(nowPlaying(page)).toBeHidden();
 	} finally {
 		await context.close();
@@ -491,7 +534,7 @@ test('the phone’s player starts with the artwork', async ({ page, server }) =>
 		const art = (await shown.getByRole('link', { name: 'Open album' }).boundingBox())!;
 
 		// Over the page and the mini-player, down to the tab bar, which stays.
-		const bar = (await page.getByRole('navigation', { name: 'Library' }).boundingBox())!;
+		const bar = (await page.getByRole('navigation', { name: 'Tabs' }).boundingBox())!;
 		expect(box.y, size).toBeLessThanOrEqual((await main(page).boundingBox())!.y);
 		expect(Math.abs(box.y + box.height - bar.y), size).toBeLessThan(1);
 		expect(bar.y + bar.height, size).toBeLessThanOrEqual(height);
