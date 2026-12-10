@@ -104,9 +104,11 @@
 		bottom: 4px;
 	}
 
+	/* The rows sit in from the popover's edge as the menus' items do, with room above and below. */
 	.list {
 		width: 344px;
 		max-width: 100%;
+		padding: var(--space-1) var(--space-2);
 	}
 
 	.list.phone {
