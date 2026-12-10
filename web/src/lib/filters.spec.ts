@@ -17,7 +17,8 @@ import {
 	withFilter,
 	withoutTags
 } from './filters';
-import { readSort, withSort } from './sort-url';
+import { readSort } from './sort-url';
+import { writeSortParams } from './sort-params';
 import { FIELDS } from './sorting';
 
 const at = vi.hoisted(() => ({ url: new URL('https://jewelcase.test/songs') }));
@@ -113,10 +114,7 @@ describe('withFilter', () => {
 
 	it('round-trips through readFilter, and a sort keeps it', () => {
 		const filter: TagFilter = { all: ['32'], any: ['31', '30'] };
-		const sorted = withSort(withFilter(url, filter), {
-			field: 'title',
-			order: 'asc'
-		});
+		const sorted = writeSortParams(withFilter(url, filter), { key: 'title', order: 'asc' });
 		expect(readFilter(sorted.searchParams)).toEqual(filter);
 	});
 

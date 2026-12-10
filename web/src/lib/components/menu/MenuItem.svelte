@@ -75,7 +75,7 @@
 	}
 
 	.item:focus-visible {
-		background: color-mix(in oklch, var(--text) 10%, transparent);
+		background: var(--fill-hover);
 		outline: none;
 	}
 
@@ -105,7 +105,7 @@
 
 	@media (hover: hover) {
 		.item:hover {
-			background: color-mix(in oklch, var(--text) 10%, transparent);
+			background: var(--fill-hover);
 			text-decoration: none;
 		}
 	}
