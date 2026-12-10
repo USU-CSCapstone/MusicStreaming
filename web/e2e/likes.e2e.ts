@@ -193,7 +193,7 @@ test('a song hidden once queued leaves the queue, is skipped, and stays out of i
 	const first = await openQueue(page);
 	await expect.poll(first.upNext).toEqual(['Signal Part 2', 'Signal Remix']);
 	// The panel covers the album at this width.
-	await first.panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 
 	await hide(page, server, 'Signal Part 2');
 	const { panel, upNext } = await openQueue(page);
