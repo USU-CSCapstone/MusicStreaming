@@ -13,18 +13,16 @@
 	} from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
 	import { tagTypeName, tagTypePlural } from '$lib/tags';
-	import TagPicker from './TagPicker.svelte';
+	import TagPicker from '../TagPicker.svelte';
 
 	let {
 		libraryId,
 		type,
-		variant,
 		filter,
 		onfilter
 	}: {
 		libraryId: string;
 		type: TagType;
-		variant: 'button' | 'heading';
 		/** The filter as it shows, the one chosen while its load has not finished (`shownFilter`). */
 		filter: TagFilter;
 		onfilter: (filter: TagFilter) => void;
@@ -42,7 +40,6 @@
 <TagPicker
 	{libraryId}
 	{type}
-	{variant}
 	label={tagTypeName(type.key, page.data.tagTypes)}
 	labels={tagTypePlural(type.key, page.data.tagTypes)}
 	{chosen}

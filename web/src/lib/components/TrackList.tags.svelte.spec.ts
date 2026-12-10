@@ -1,4 +1,4 @@
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Tag, TagType, TrackSummary } from '$lib/api/types';
@@ -74,14 +74,6 @@ describe('TrackList.svelte tag columns', () => {
 		await expect.element(page.getByRole('link', { name: 'Calm' })).toBeVisible();
 	});
 
-	it('filters from the heading where the list does', async () => {
-		const changes: TagFilter[] = [];
-		render(TrackList, { tracks, filter: UNFILTERED, onfilter: (f: TagFilter) => changes.push(f) });
-		await page.getByRole('button', { name: 'Filter by genre' }).click();
-		await page.getByRole('checkbox', { name: /Jazz/ }).click();
-		expect(changes).toEqual([{ all: [], any: ['31'] }]);
-	});
-
 	it('leaves out a hidden type, unless the filter names it', async () => {
 		prefs.showTagColumn('mood', false);
 		render(TrackList, { tracks });
@@ -89,9 +81,7 @@ describe('TrackList.svelte tag columns', () => {
 		await expect.element(page.getByText('Mood', { exact: true })).not.toBeInTheDocument();
 
 		render(TrackList, { tracks, filter: { all: [], any: ['32'] }, onfilter: () => {} });
-		await expect
-			.element(page.getByRole('button', { name: 'Filter by mood, 1 chosen' }))
-			.toBeVisible();
+		await expect.element(page.getByText('Mood', { exact: true })).toBeVisible();
 	});
 
 	it('keeps its headings for a filter that leaves nothing, and offers to clear it', async () => {
@@ -103,11 +93,7 @@ describe('TrackList.svelte tag columns', () => {
 			onfilter: (f: TagFilter) => changes.push(f)
 		});
 		await expect.element(page.getByText('No songs carry these tags.')).toBeVisible();
-		// One tag can come out, not only all of them.
-		await page.getByRole('button', { name: 'Filter by genre, 1 chosen' }).click();
-		await page.getByRole('checkbox', { name: /Jazz/ }).click();
-		await userEvent.keyboard('{Escape}');
 		await page.getByRole('button', { name: 'Clear filters' }).click();
-		expect(changes).toEqual([{ all: ['32'], any: [] }, UNFILTERED]);
+		expect(changes).toEqual([UNFILTERED]);
 	});
 });
