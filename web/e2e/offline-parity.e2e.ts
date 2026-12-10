@@ -282,8 +282,8 @@ test('everything offline.md says works offline works with Work offline on and th
 	expect(sections).toContain('Plugins');
 	expect(sections).toContain('Libraries');
 	for (const [name, path] of [
-		['Plugins', '/admin/plugins'],
-		['Libraries', '/admin/libraries']
+		['Plugins', '/settings/plugins'],
+		['Libraries', '/settings/libraries']
 	]) {
 		await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name }).click();
 		await expect(page).toHaveURL(path);

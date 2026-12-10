@@ -203,7 +203,7 @@ it('puts a search in the address, and a new search replaces the rows of the last
 	const view = render(Accounts, open([account('2', 'ada')], as('owner')) as never);
 	await page.getByRole('searchbox', { name: 'Search accounts' }).fill('bo b');
 	await page.getByRole('button', { name: 'Search' }).click();
-	expect(fake.went).toEqual(['/jc/admin/accounts?q=bo+b']);
+	expect(fake.went).toEqual(['/jc/settings/accounts?q=bo+b']);
 
 	// The load that the new address ran hands the page its first page.
 	await view.rerender(open([account('3', 'bob')], as('owner'), 'bo b') as never);
@@ -429,7 +429,7 @@ it('lets Escape close the dialog without suspending', async () => {
 
 it('reads the first page of a search from the server', async () => {
 	fake.more = { items: [], nextCursor: null, total: 0 };
-	const url = new URL('http://x/admin/accounts?q=bo');
+	const url = new URL('http://x/settings/accounts?q=bo');
 	const loaded = await load({ fetch, url } as never);
 	expect(fake.asked).toEqual([{ q: 'bo' }]);
 	expect(loaded).toMatchObject({ q: 'bo', libraries: LIBRARIES });

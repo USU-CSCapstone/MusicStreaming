@@ -6,11 +6,9 @@ import { expect, test } from './test';
 // seen here: their wording is left to the unit tests of `$lib/api/scans`, and how scans queue to
 // the server's. That a user is offered no Libraries waits for accounts other than the owner.
 
-/** The card of the server's one library, which is named "Music". */
+/** The row of the server's one library, which is named "Music". */
 const card = (page: Page) =>
-	page
-		.getByRole('listitem')
-		.filter({ has: page.getByRole('heading', { name: 'Music', exact: true }) });
+	page.getByRole('listitem').filter({ has: page.getByText('Music', { exact: true }) });
 
 test('an admin scans a library and watches it through to the end', async ({ page, server }) => {
 	// The shared server may still be scanning changed files, as after a plugin saves into the music.
@@ -19,9 +17,12 @@ test('an admin scans a library and watches it through to the end', async ({ page
 		.toBe(false);
 	const scans = `/admin/libraries/${server.ids.library}/scans`;
 	const before = new Set((await server.api(scans)).items.map((s: { id: string }) => s.id));
-	await page.goto('/albums');
-	await page.getByRole('link', { name: 'Libraries' }).click();
-	await expect(page).toHaveURL(/\/admin\/libraries$/);
+	await page.goto('/settings/profile');
+	await page
+		.getByRole('navigation', { name: 'Settings' })
+		.getByRole('link', { name: 'Libraries' })
+		.click();
+	await expect(page).toHaveURL(/\/settings\/libraries$/);
 	await expect(card(page).getByText('4 songs · 2 albums · 2 artists')).toBeVisible();
 	await expect(card(page).getByText(/^Last scanned /)).toBeVisible();
 
@@ -71,7 +72,7 @@ test('a press the server refuses is undone, and says why', async ({ page }) => {
 				})
 			: route.fallback()
 	);
-	await page.goto('/admin/libraries');
+	await page.goto('/settings/libraries');
 	await card(page).getByRole('button', { name: 'Scan now: Music' }).click();
 	await expect(card(page).getByRole('alert')).toHaveText('The scan could not be recorded.');
 	await expect(card(page).getByRole('button', { name: 'Scan now: Music' })).toBeEnabled();
@@ -83,6 +84,6 @@ test('on a phone, an admin reaches Libraries from their account', async ({ page 
 	await page.goto('/settings');
 	const admin = page.getByRole('main');
 	await admin.getByRole('link', { name: 'Libraries' }).click();
-	await expect(page).toHaveURL(/\/admin\/libraries$/);
+	await expect(page).toHaveURL(/\/settings\/libraries$/);
 	await expect(page.getByRole('button', { name: 'Scan now: Music' })).toBeVisible();
 });
