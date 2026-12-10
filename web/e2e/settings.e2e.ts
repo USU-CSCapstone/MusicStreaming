@@ -87,8 +87,10 @@ test('every Log out asks before deleting what has not reached the server', async
 	page,
 	server
 }) => {
-	// Working offline, a like cannot reach the server, so one change is left unsent.
+	// Working offline, a like cannot reach the server, so one change is left unsent. The library
+	// is on the device first, or its album page would have no songs to like.
 	await page.goto('/settings/offline');
+	await expect(page.getByRole('heading', { name: 'Libraries on this device' })).toBeVisible();
 	await page.getByRole('switch', { name: 'Work offline' }).check();
 	await go(page, `/albums/${server.ids.albums.Signal}`);
 	await page.getByRole('button', { name: 'Like “Signal Part 1”' }).first().click();
@@ -117,7 +119,8 @@ test('every Log out asks before deleting what has not reached the server', async
 	await page.getByRole('main').getByRole('button', { name: 'Log out' }).click();
 	await expect(question).toBeVisible();
 	await page.getByRole('button', { name: 'Log out anyway' }).click();
-	await expect(page).toHaveURL(/\/login$/);
+	// Offline, logging out waits up to 3 s on the server before it goes on.
+	await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
 });
 
 test('the old account address is gone', async ({ page }) => {
