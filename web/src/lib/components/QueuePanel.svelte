@@ -98,7 +98,7 @@
 					{#if tab === 'kept'}
 						<KeptQueues onrestored={() => (tab = 'upNext')} />
 					{:else}
-						<QueueList {tab} />
+						<QueueList --queue-gutter="var(--space-5)" {tab} />
 					{/if}
 				{/key}
 			</div>
