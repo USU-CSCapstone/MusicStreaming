@@ -9,7 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { PlayContext, TagType, TrackSummary } from '$lib/api/types';
-	import { type TagFilter, UNFILTERED, chosenTags, isFiltered, shownFilter } from '$lib/filters';
+	import { type TagFilter, chosenTags, isFiltered, shownFilter } from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { fullText } from '$lib/full-text';
@@ -64,7 +64,6 @@
 		onremove,
 		onmove,
 		filter,
-		onfilter,
 		detail
 	}: {
 		tracks: TrackSummary[];
@@ -111,8 +110,6 @@
 		onmove?: (moves: RowMove[]) => void;
 		/** The tag filter the rows are narrowed by, which a `TrackToolbar` above the list changes. */
 		filter?: TagFilter;
-		/** The filter as the user changed it. */
-		onfilter?: (filter: TagFilter) => void;
 		/**
 		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
 		 * search found it by.
@@ -581,11 +578,6 @@
 {#snippet emptyNote()}
 	<p class="empty muted">
 		{empty}
-		{#if tagFiltered && onfilter}
-			<button type="button" class="clear-filters" onclick={() => onfilter({ ...UNFILTERED })}>
-				Clear filters
-			</button>
-		{/if}
 	</p>
 {/snippet}
 
@@ -1320,14 +1312,5 @@
 		.bar-action :global(svg) {
 			display: none;
 		}
-	}
-
-	.clear-filters {
-		margin-left: var(--space-2);
-		border: 0;
-		background: none;
-		color: var(--accent);
-		font: inherit;
-		cursor: pointer;
 	}
 </style>
