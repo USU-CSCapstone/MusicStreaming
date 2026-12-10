@@ -169,7 +169,10 @@ their own sections and do not change.
   56px of icons and covers, as tall as its content, and every link keeps its name as hidden text and
   a tooltip. Its outer element is a plain wrapper that holds the brand and either the "Library"
   navigation or, under the settings, `SettingsNav` ("Settings").
-- **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
+- **Right panel.** One slot, the queue or the lyrics. While a song, a selection or a card is
+  dragged with the lyrics open, the queue takes their place, so Up Next is there to drop in, and
+  the lyrics come back when the drag ends, unless the queue was closed meanwhile (`lift` and
+  `drop` in `dragging.ts`). Devices is a popover from its button, and a
   bottom sheet on a phone. The queue panel's tabs are Queue (Up Next) and History, drawn as the
   search's scopes are, a pill on `--fill` with the chosen tab raised on `--overlay-solid`, each
   tab an equal share of the width (Home shows the kept queues); it has no
