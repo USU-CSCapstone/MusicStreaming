@@ -267,17 +267,22 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(main.getByRole('button', { name: 'Signal Remix', exact: true })).toBeHidden();
 
 	// What needs the server says so in place, and the page keeps its layout.
+	expect(await destinations.allInnerTexts()).toEqual(links);
 	await go(page, '/account');
 	await expect(page.getByRole('switch', { name: 'Work offline' })).toBeChecked();
-	expect(await destinations.allInnerTexts()).toEqual(links);
+	// The sidebar then lists the settings' sections, the administration ones included, as online.
+	const settings = page.getByRole('navigation', { name: 'Settings' }).getByRole('link');
+	const sections = await settings.allInnerTexts();
+	expect(sections).toContain('Plugins');
+	expect(sections).toContain('Libraries');
 	for (const [name, path] of [
 		['Plugins', '/admin/plugins'],
 		['Libraries', '/admin/libraries']
 	]) {
-		await sidebar.getByRole('link', { name }).click();
+		await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name }).click();
 		await expect(page).toHaveURL(path);
 		await expect(page.getByRole('heading', { name: 'Unavailable offline' })).toBeVisible();
-		expect(await destinations.allInnerTexts()).toEqual(links);
+		expect(await settings.allInnerTexts()).toEqual(sections);
 	}
 
 	// Nothing reached the server while it was away.
