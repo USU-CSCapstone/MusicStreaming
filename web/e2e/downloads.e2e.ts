@@ -20,7 +20,8 @@ import {
 	opfsFile,
 	test,
 	type Device,
-	fromHeaderMenu
+	fromHeaderMenu,
+	removeSelected
 } from './test';
 
 // An album kept on the device with the Download button, against a real server, in Chromium,
@@ -545,10 +546,7 @@ test('a song added to a downloaded playlist is downloaded, and one removed is fr
 	// The album's page has a row of the same name until the playlist's is shown, where a click plays.
 	await expect(page.getByRole('heading', { name: 'Kept Mix' })).toBeVisible();
 	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
-	await page
-		.getByRole('toolbar', { name: 'Selected songs' })
-		.getByRole('button', { name: 'Remove' })
-		.click();
+	await removeSelected(page);
 	await expect.poll(() => server.requests(patch)).toBe(patched + 1);
 	await expect.poll(() => downloadProgress(page)).toMatchObject({ done: 1, total: 1 });
 	// Time for a deletion pass, which must not take the file yet.

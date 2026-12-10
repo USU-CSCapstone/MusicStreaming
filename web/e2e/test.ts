@@ -489,3 +489,12 @@ export const test = base.extend<
 		}
 	}
 });
+
+/** The rows selected in the page's song list. */
+export const selectedRows = (page: Page) => page.locator('main .track.selected');
+
+/** Removes the selected songs from the playlist open, from a selected row's context menu. */
+export async function removeSelected(page: Page) {
+	await selectedRows(page).first().click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Remove from playlist' }).click();
+}

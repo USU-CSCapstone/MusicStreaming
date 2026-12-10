@@ -1,7 +1,7 @@
 import type { Page, Request } from '@playwright/test';
 import { activeQueue, observe } from './observe';
 import { type Server, setupOwner } from './server';
-import { createPlaylist, expect, login, settle, test, touchStroke } from './test';
+import { createPlaylist, expect, login, settle, test, touchStroke, removeSelected } from './test';
 
 // The queue against a real server: the page's starts and edits are read off its requests, what
 // the server made of them off its API.
@@ -1115,10 +1115,7 @@ test('a playlist with edits not yet saved starts from the rows shown, then by re
 	await page.goto(`/playlists/${mix}`);
 	const release = await hold(page, `**/playlists/${mix}`, (r) => r.method() === 'PATCH');
 	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
-	await page
-		.getByRole('toolbar', { name: 'Selected songs' })
-		.getByRole('button', { name: 'Remove' })
-		.click();
+	await removeSelected(page);
 	await expect(shownTitles(page)).toHaveText(['Signal Part 1', 'Signal Part 2']);
 	const play = playButton(page);
 	await play.click();
@@ -1153,10 +1150,7 @@ test('a sorted playlist queued while an edit saves goes in the order shown', asy
 	await expect.poll(() => sent.starts.length).toBe(1);
 	const release = await hold(page, `**/playlists/${mix}`, (r) => r.method() === 'PATCH');
 	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
-	await page
-		.getByRole('toolbar', { name: 'Selected songs' })
-		.getByRole('button', { name: 'Remove' })
-		.click();
+	await removeSelected(page);
 	await expect(shownTitles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
 	await main(page).getByRole('button', { name: 'Actions for “Signal Mix”' }).click();
 	await page.getByRole('menuitem', { name: 'Queue last' }).click();
@@ -1182,10 +1176,7 @@ test('a playlist sorted by date added plays the rows shown once songs were put b
 	// The first row, so that its coming back dated now would move it.
 	await page.getByRole('button', { name: shown[0], exact: true }).click();
 	let save = saved();
-	await page
-		.getByRole('toolbar', { name: 'Selected songs' })
-		.getByRole('button', { name: 'Remove' })
-		.click();
+	await removeSelected(page);
 	await save;
 	save = saved();
 	await page.getByRole('button', { name: 'Undo' }).click();

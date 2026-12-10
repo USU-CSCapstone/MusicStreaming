@@ -260,7 +260,7 @@ their own sections and do not change.
   palette's Shift and Alt Enter run the `play` and `queueNext` actions of the same list directly,
   with no menu, since a popover cannot open over a modal it is not inside. The items: Play, Queue next, Queue last, Add to Up Next…, Add to or Remove from Liked
   Songs, Hide song, Download or Remove download, Go to album, Go to artist, Copy link and Add to
-  playlist, then any of the page's own a card target carries (`own`): a playlist's page adds Edit
+  playlist, Remove from playlist on a row of a playlist that can be edited, then any of the page's own a card target carries (`own`): a playlist's page adds Edit
   details and Delete playlist, and an empty playlist's menu holds only those. Download lives only
   in these menus; no page header has a button of its own for it. `actionMenu` holds the one menu
   open, its target and what it sits beside; `ActionMenu` is mounted outside `<main>` and the player,
@@ -308,7 +308,9 @@ their own sections and do not change.
   Ctrl or Cmd+A selects the rows loaded so far, ↑/↓ on a title move focus to the row above or below
   (and scroll it into view), and Shift+↑/↓ also extend the selection from its anchor, as a Shift-click
   does (the queue's rows move focus only). In an editable playlist Delete or Backspace removes the
-  selection. Loading more rows keeps the selection; a new
+  selection, and a row's menu has Remove from playlist for its song or the selection it is in; there
+  is no bar for a selection, whose row's menus act on all of it. A click outside the list, but not
+  in a menu, dialog or popover, lets the selection go. Loading more rows keeps the selection; a new
   sort, a filter or another page of songs clears it. Double-click, Enter or Play plays; on touch a
   tap plays and a hold opens the menu (in an editable playlist the hold selects). A row, or the
   selection it is in, drags onto a playlist in the sidebar, which warns of songs already there as
@@ -903,7 +905,7 @@ the tab's name carries from one to the other.
   server has answered the restore. The panel then shows Up Next. The trash button deletes with one press, and
   `queue_active` is explained: the active queue is replaced by a start. A failed restore is
   shown and nothing changes. The list and a restore work the same offline (`design/queue.md` §7).
-- **Adding to the queue** (`queueing.svelte.ts`). Every ⋯ menu (song rows and the selection bar,
+- **Adding to the queue** (`queueing.svelte.ts`). Every ⋯ menu (song rows and the selection they are in,
   album, artist and playlist cards and detail headers, the Songs page and the search Songs
   header) opens Queue next, Queue last and Add to Up Next…, above Add to playlist (which a view
   with no entity, such as all songs, lacks). They are an `add` at `manualStart` / `manualEnd`, or
