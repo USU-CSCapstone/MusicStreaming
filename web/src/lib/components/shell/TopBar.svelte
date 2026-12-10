@@ -1,13 +1,13 @@
 <script lang="ts">
-	import AccountLink from '../AccountLink.svelte';
 	import SearchBox from '../SearchBox.svelte';
+	import AccountMenu from './AccountMenu.svelte';
 
 	// Search and the account; going back and forward is the browser's.
 </script>
 
 <header>
 	<div class="search"><SearchBox /></div>
-	<div class="account"><AccountLink /></div>
+	<div class="account"><AccountMenu /></div>
 </header>
 
 <style>
@@ -21,6 +21,7 @@
 		gap: var(--space-2);
 		padding: var(--space-2) var(--space-6);
 	}
+
 
 	.search {
 		flex: 1;

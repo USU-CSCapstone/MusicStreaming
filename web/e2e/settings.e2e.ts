@@ -71,6 +71,18 @@ test('under settings the sidebar lists the sections, and goes back to the librar
 	await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
 });
 
+test('Work offline from the avatar menu shows in the player', async ({ page }) => {
+	await page.goto('/albums');
+	const player = page.getByRole('region', { name: 'Player' }).getByRole('status');
+	await page.getByRole('banner').getByRole('button', { name: 'Account: owner' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Work offline' }).click();
+	await expect(player).toHaveText('Working offline');
+	// Put back, as the choice is kept on the device.
+	await page.getByRole('banner').getByRole('button', { name: 'Account: owner' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Work offline' }).click();
+	await expect(page.getByText('Working offline')).toHaveCount(0);
+});
+
 test('the old account address is gone', async ({ page }) => {
 	await page.goto('/account');
 	await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible();
