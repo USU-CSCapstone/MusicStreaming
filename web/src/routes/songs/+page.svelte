@@ -8,7 +8,7 @@
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
-	import { isFiltered, showFiltered } from '$lib/filters';
+	import { isFiltered, showFiltered, shownFilter } from '$lib/filters';
 	import { plural } from '$lib/format';
 	import { Paged } from '$lib/paged.svelte';
 	import { shownStatus } from '$lib/downloads/shown.svelte';
@@ -96,7 +96,7 @@
 	sentinel={tracks.sentinel}
 	sort={data.sort}
 	onsort={showSorted}
-	filter={data.filter}
+	filtered={isFiltered(shownFilter(data.filter))}
 	{context}
 	{from}
 	empty={filtered
