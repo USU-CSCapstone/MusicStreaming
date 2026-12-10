@@ -8,6 +8,7 @@
 
 <script lang="ts">
 	import { controls } from '$lib/controls.svelte';
+	import { carried } from '$lib/dragging';
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { ART_THUMB, PLAYER_HEIGHT, shell } from '$lib/shell.svelte';
@@ -25,7 +26,8 @@
 	import Volume from './Volume.svelte';
 
 	// The player bar in one row: what plays, with Like and ⋯ beside it | the transport and the waveform, centred |
-	// the queue's modes, the panels, Devices and the volume. It controls this device's player, or
+	// the queue's modes, the panels, Devices and the volume; something dragged over Queue opens the
+	// queue to be dropped in. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
 	// As the bar narrows, the artwork and then the title give way, then the times leave; every
 	// control stays.
@@ -146,6 +148,7 @@
 			aria-pressed={shell.panel === 'queue'}
 			title="Queue"
 			onclick={() => shell.toggle('queue')}
+			ondragenter={() => carried.what && shell.open('queue')}
 		>
 			<Icon name="queue" size={18} />
 		</button>
