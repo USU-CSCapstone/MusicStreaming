@@ -165,7 +165,10 @@ their own sections and do not change.
   a bar narrower than 900px the connectivity badge is a dot, its words kept as its title and for
   screen readers, so that offline the bar still holds. A wider window
   brings the kept size back. It lies over the sidebar and the page, so while something plays the
-  sidebar ends above it (`shell.artOverhang`, scrolling as a whole where it is then short), and
+  sidebar's box still runs down to the player bar, as the panel on the right does, with the
+  artwork on its foot, and its content ends above it (`shell.artOverhang` as `--art-clearance`,
+  scrolling as a whole where it is then short); the rail, only as tall as its content, ends above
+  it; and
   the page, where the artwork is wider than the sidebar, ends its content above it; both follow
   the drawn size, so a drag moves only the artwork and the page lays out once, when it is over.
   Where there is no hover the Shrink and Enlarge button and the corner handle's mark are always

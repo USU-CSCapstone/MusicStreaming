@@ -278,6 +278,12 @@ for (const [name, sidebar] of [
 				expect(overlaps, await el.innerText()).toBe(false);
 			}
 			expect(covered.length).toBeGreaterThan(15);
+			// A sidebar runs down to the player bar, level with the page, the artwork on its foot;
+			// the rail is only as tall as its content.
+			const chrome = (await page.locator('.sidebar.chrome').boundingBox())!;
+			const pageCell = (await page.locator('.page').boundingBox())!;
+			if (sidebar > 56) expect(chrome.y + chrome.height).toBe(pageCell.y + pageCell.height);
+			else expect(chrome.y + chrome.height).toBeLessThanOrEqual(under.y);
 
 			// Every control of the sidebar can be reached, by scrolling it if it is short: it is a
 			// scroller, not a box that only clips.
