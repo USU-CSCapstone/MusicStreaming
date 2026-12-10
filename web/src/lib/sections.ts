@@ -5,6 +5,7 @@ export type Section = { href: string; route: string; label: string; icon: IconNa
 
 /** The top-level sections, in sidebar and tab-bar order. */
 export const sections: Section[] = [
+	{ href: resolve('/'), route: '/', label: 'Home', icon: 'home' },
 	{ href: resolve('/albums'), route: '/albums', label: 'Albums', icon: 'album' },
 	{ href: resolve('/artists'), route: '/artists', label: 'Artists', icon: 'artist' },
 	{ href: resolve('/songs'), route: '/songs', label: 'Songs', icon: 'song' },

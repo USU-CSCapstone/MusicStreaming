@@ -1,17 +1,24 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { Card } from '$lib/cards';
 	import CardTile from './CardTile.svelte';
 
-	/** A titled region with its tiles in one row that scrolls sideways, and a link to all of them. */
+	/**
+	 * A titled region with its tiles, from `cards` and then `children`, in one row that scrolls
+	 * sideways, and a link to all of them.
+	 */
 	let {
 		title,
-		cards,
-		more
+		cards = [],
+		more,
+		children
 	}: {
 		title: string;
-		cards: Card[];
+		cards?: Card[];
 		/** Where all of them are, which shows a "Show all" link. */
 		more?: string;
+		/** Tiles of its own, after those of `cards`. */
+		children?: Snippet;
 	} = $props();
 
 	const heading = $props.id();
@@ -29,10 +36,15 @@
 		{#each cards as card (card.id)}
 			<CardTile {card} />
 		{/each}
+		{@render children?.()}
 	</ul>
 </section>
 
 <style>
+	section {
+		margin-bottom: var(--space-6);
+	}
+
 	header {
 		display: flex;
 		align-items: baseline;
