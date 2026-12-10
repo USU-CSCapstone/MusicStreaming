@@ -3,6 +3,7 @@
 	import { controls } from '$lib/controls.svelte';
 	import { nowPlaying } from '$lib/now-playing.svelte';
 	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
+	import { shortcuts } from '$lib/shortcuts.svelte';
 	import { viewport } from '$lib/viewport.svelte';
 	import LogOutDialog from '../LogOutDialog.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
@@ -12,6 +13,7 @@
 	import PlayerBar from '../player/PlayerBar.svelte';
 	import QueuePanel from '../QueuePanel.svelte';
 	import SearchPalette from '../search/SearchPalette.svelte';
+	import ShortcutsDialog from '../ShortcutsDialog.svelte';
 	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
 	import Ambient from './Ambient.svelte';
@@ -105,6 +107,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={shortcuts.handle} />
+
 <div class="shell" style:grid-template-columns={columns}>
 	<Ambient />
 	<div class="side">
@@ -178,6 +182,7 @@
 	<ActionMenu />
 	<LogOutDialog />
 	<SearchPalette />
+	<ShortcutsDialog />
 </div>
 
 <style>

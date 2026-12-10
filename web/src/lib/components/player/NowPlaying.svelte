@@ -55,12 +55,22 @@
 		if (nowPlaying.request.tabs) region!.scrollTo({ top: tabsArea!.offsetTop });
 	});
 
+	/** Escape closes the player, unless it closes a menu or dialog over it, or ends typing. */
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || e.defaultPrevented) return;
+		if (e.target instanceof Element && e.target.closest('input, textarea, dialog, [popover]'))
+			return;
+		void nowPlaying.close();
+	}
+
 	beforeNavigate((nav) => {
 		if (nav.type === 'popstate' || nav.willUnload || !nav.to) return;
 		nav.cancel();
 		void nowPlaying.leave(nav.to.url);
 	});
 </script>
+
+<svelte:window {onkeydown} />
 
 <section class="now-playing" aria-label="Now playing" tabindex="-1" bind:this={region}>
 	<div class="screen">

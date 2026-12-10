@@ -141,15 +141,11 @@ async function searchFor(query: string) {
 	await expect.element(option(/Blue Album/).first()).toBeVisible();
 }
 
-it.each([
-	['/', '/'],
-	['Ctrl+K', '{Control>}k{/Control}'],
-	['Cmd+K', '{Meta>}k{/Meta}']
-])('%s opens it, and Escape closes it, focus going back', async (_, keys) => {
+it('Escape closes it, focus going back', async () => {
 	render(SearchPalette);
 	const before = document.body.appendChild(document.createElement('button'));
 	before.focus();
-	await userEvent.keyboard(keys);
+	palette.show();
 	await expect.element(dialog()).toBeVisible();
 	await expect.element(box()).toHaveFocus();
 	await expect.element(box()).toHaveValue('');
@@ -158,16 +154,6 @@ it.each([
 	expect(palette.open).toBe(false);
 	expect(document.activeElement).toBe(before);
 	before.remove();
-});
-
-it('types "/" into a field rather than opening', async () => {
-	render(SearchPalette);
-	const field = document.body.appendChild(document.createElement('input'));
-	field.focus();
-	await userEvent.keyboard('/');
-	expect(field.value).toBe('/');
-	expect(palette.open).toBe(false);
-	field.remove();
 });
 
 it('prints no keys, in the palette or on the top bar’s button', async () => {

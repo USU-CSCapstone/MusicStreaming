@@ -253,7 +253,10 @@ their own sections and do not change.
   headings); there are no genre or year columns, and no setting for them. A click on an empty part of a row
   selects it, Shift and Ctrl or Cmd extend and toggle the selection (`Selection`, in every list),
   and the row's Play button and links act instead. Space on a title selects it too, in every list,
-  and Ctrl or Cmd+A selects the rows loaded so far. Loading more rows keeps the selection; a new
+  Ctrl or Cmd+A selects the rows loaded so far, ↑/↓ on a title move focus to the row above or below
+  (and scroll it into view), and Shift+↑/↓ also extend the selection from its anchor, as a Shift-click
+  does (the queue's rows move focus only). In an editable playlist Delete or Backspace removes the
+  selection. Loading more rows keeps the selection; a new
   sort, a filter or another page of songs clears it. Double-click, Enter or Play plays; on touch a
   tap plays and a hold opens the menu (in an editable playlist the hold selects). A row, or the
   selection it is in, drags onto a playlist in the sidebar, which warns of songs already there as
@@ -347,8 +350,13 @@ their own sections and do not change.
   Space and Enter select and stop at the menu, so the layout's Space (play and pause) never sees
   them.
 - **Keyboard.** No key is printed on a control. `SHORTCUTS` lists each with its label and group, one
-  `window` listener runs them, and a dialog draws the same list: Space, `/` and Ctrl or Cmd+K for
-  search, `?` for the list, Escape, and the list keys.
+  `window` listener (`shortcuts.handle`, in `Shell`) runs them, and a dialog draws the same list:
+  Space, `/` and Ctrl or Cmd+K for search, `?` for the list (also "Keyboard shortcuts" in the avatar
+  menu), Escape, and the list keys. A key typed into a field is the field's, except Ctrl or Cmd+K,
+  and Space on a button, link, slider or menu item is theirs. Entries without a `run` (the list
+  keys, the palette's arrows and Enter, Escape) are handled where they happen and listed for the
+  help. Escape also closes the phone's player, as Back does; Delete removes the selected rows
+  of an editable playlist.
 - **Phones** (up to 767px). The tab bar is Home, Search, Library and the avatar, which opens `/me`
   (the user's playlists, New playlist, and a gear to `/settings`); `/library` lists destinations
   only. There is no top bar. The mini-player sits above the tab bar and opens the phone's player
