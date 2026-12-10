@@ -1,46 +1,17 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { plural } from '$lib/format';
 	import { inSettings } from '$lib/settings/sections';
-	import type { IconName } from '../Icon.svelte';
 	import SettingsNav from '../settings/SettingsNav.svelte';
 	import LibraryNav from './LibraryNav.svelte';
-	import NavLink from './NavLink.svelte';
 	import SidebarPlaylists from './SidebarPlaylists.svelte';
 
-	// The library's destinations, the user's playlists, and at its foot the admin links and the
-	// library's name; under the settings, their sections in place of all that. As the rail it
-	// holds icons and covers only.
-	type AdminLink = { route: string; href: string; icon: IconName; label: string; ownerOnly?: true };
-	const ADMIN: AdminLink[] = [
-		{
-			route: '/admin/libraries',
-			href: resolve('/admin/libraries'),
-			icon: 'folder',
-			label: 'Libraries'
-		},
-		{ route: '/admin/accounts', href: resolve('/admin/accounts'), icon: 'user', label: 'Accounts' },
-		{ route: '/admin/invites', href: resolve('/admin/invites'), icon: 'plus', label: 'Invites' },
-		{
-			route: '/admin/audit',
-			href: resolve('/admin/audit'),
-			icon: 'list',
-			label: 'Audit log',
-			ownerOnly: true
-		},
-		{ route: '/admin/plugins', href: resolve('/admin/plugins'), icon: 'plugin', label: 'Plugins' }
-	];
-
+	// The library's destinations, the user's playlists, and at its foot the library's name; under
+	// the settings, their sections in place of all that. As the rail it holds icons and covers only.
 	let { rail = false }: { rail?: boolean } = $props();
 
 	const library = $derived(page.data.library);
-	// Libraries and plugins are administered, so only admins and the owner see them
-	// (`requirements/users.md` §1); the audit log is the owner's alone (§8).
-	const admin = $derived(page.data.me !== null && page.data.me.role !== 'user');
-	const owner = $derived(page.data.me?.role === 'owner');
-	const adminLinks = $derived(ADMIN.filter((link) => owner || !link.ownerOnly));
 </script>
 
 <div class="sidebar" class:rail>
@@ -56,21 +27,6 @@
 			{#if library}
 				<hr />
 				<SidebarPlaylists library={library.id} {rail} />
-			{/if}
-			{#if admin}
-				<ul class="foot">
-					{#each adminLinks as link (link.route)}
-						<li>
-							<NavLink
-								href={link.href}
-								icon={link.icon}
-								label={link.label}
-								active={page.route.id?.startsWith(link.route) ?? false}
-								{rail}
-							/>
-						</li>
-					{/each}
-				</ul>
 			{/if}
 			{#if library && !rail}
 				<footer class="muted">
@@ -148,26 +104,12 @@
 		background: var(--line);
 	}
 
-	.foot {
-		list-style: none;
-		margin: auto 0 0;
-		padding: var(--space-2) 0 0;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		flex: none;
-	}
-
 	footer {
 		margin-top: auto;
 		display: flex;
 		flex-direction: column;
 		padding: var(--space-2) var(--space-3) 0;
 		font-size: 12px;
-	}
-
-	.foot + footer {
-		margin-top: 0;
 	}
 
 	.name {

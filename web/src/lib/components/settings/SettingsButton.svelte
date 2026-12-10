@@ -8,8 +8,11 @@
 <button type="button" {...rest}>{@render children?.()}</button>
 
 <style>
+	/* The pill keeps its label on one line when a narrow row squeezes it. */
 	button {
+		flex: none;
 		height: 34px;
+		white-space: nowrap;
 		padding: 0 14px;
 		border: 1px solid var(--line);
 		border-radius: 17px;

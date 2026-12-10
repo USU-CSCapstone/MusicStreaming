@@ -529,8 +529,8 @@ test('admin pages say they need the server when offline', async ({ page }) => {
 	// Shown, not hidden: the links stay, and each page says why it has nothing.
 	const sidebar = page.getByRole('navigation', { name: 'Settings' });
 	for (const [name, path] of [
-		['Plugins', '/admin/plugins'],
-		['Libraries', '/admin/libraries']
+		['Plugins', '/settings/plugins'],
+		['Libraries', '/settings/libraries']
 	]) {
 		await sidebar.getByRole('link', { name }).click();
 		await expect(page).toHaveURL(path);

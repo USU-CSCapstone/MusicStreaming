@@ -33,19 +33,12 @@ vi.mock('$lib/api/client', async (actual) => ({
 
 const { default: Sidebar } = await import('./Sidebar.svelte');
 
-it.each([
-	['owner', true],
-	['admin', false],
-	['user', false]
-])('shows the Audit log link to the %s: %s', async (role, shown) => {
-	state.page.data.me = { id: '1', username: 'sam', displayName: 'Sam', role };
+it('keeps the administration links out of the library’s nav', async () => {
+	state.page.data.me = { id: '1', username: 'sam', displayName: 'Sam', role: 'owner' };
 	render(Sidebar);
 	await expect.element(view.getByRole('link', { name: 'Albums' })).toBeVisible();
-	const link = view.getByRole('link', { name: 'Audit log' });
-	if (shown) {
-		await expect.element(link).toHaveAttribute('href', '/admin/audit');
-	} else {
-		expect(link.elements()).toHaveLength(0);
+	for (const name of ['Libraries', 'Accounts', 'Invites', 'Audit log', 'Plugins']) {
+		expect(view.getByRole('link', { name }).elements()).toHaveLength(0);
 	}
 });
 
@@ -59,19 +52,7 @@ it('the rail’s links are named', async () => {
 		.getByRole('link')
 		.elements()
 		.map((el) => el.getAttribute('title') ?? el.textContent);
-	expect(names).toEqual([
-		'Albums',
-		'Artists',
-		'Songs',
-		'Playlists',
-		'Genres',
-		'Liked Songs',
-		'Libraries',
-		'Accounts',
-		'Invites',
-		'Audit log',
-		'Plugins'
-	]);
+	expect(names).toEqual(['Albums', 'Artists', 'Songs', 'Playlists', 'Genres', 'Liked Songs']);
 	for (const name of names) {
 		await expect.element(view.getByRole('link', { name, exact: true })).toBeVisible();
 	}
