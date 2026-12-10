@@ -77,6 +77,7 @@
 </nav>
 
 <style>
+	/* Its content ends above the raised artwork, which lies over its foot (`Shell`). */
 	.sidebar {
 		display: flex;
 		flex-direction: column;
@@ -84,7 +85,7 @@
 		box-sizing: border-box;
 		flex: 1 1 auto;
 		min-height: 0;
-		padding: var(--space-3) var(--space-2);
+		padding: var(--space-3) var(--space-2) calc(var(--space-3) + var(--art-clearance, 0px));
 		/* A short sidebar scrolls as a whole, as the playlists keep a floor and scroll inside it. */
 		overflow: hidden auto;
 		scrollbar-width: none;
