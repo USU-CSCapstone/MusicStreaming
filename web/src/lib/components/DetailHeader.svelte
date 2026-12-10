@@ -8,6 +8,9 @@
 	import type { IconName } from './Icon.svelte';
 	import PlayButton from './PlayButton.svelte';
 
+	/** The artwork's side, in px. */
+	const ART = 208;
+
 	let {
 		kind,
 		title,
@@ -43,7 +46,7 @@
 
 <header>
 	<div class="art">
-		<Artwork {image} {seed} size={200} {icon} {shape} {hue} />
+		<Artwork {image} {seed} size={ART} {icon} {shape} {hue} />
 	</div>
 	<div class="text">
 		<span class="kind muted">{kind}</span>
@@ -63,12 +66,12 @@
 	header {
 		display: flex;
 		align-items: flex-end;
-		gap: var(--space-5);
+		gap: 26px;
 		margin-bottom: var(--space-6);
 	}
 
 	.art {
-		width: 200px;
+		width: 208px;
 		flex-shrink: 0;
 	}
 
@@ -87,13 +90,15 @@
 	.kind {
 		font-size: 12px;
 		font-weight: 600;
-		letter-spacing: 0.04em;
+		letter-spacing: 0.06em;
 		text-transform: uppercase;
 	}
 
 	h1 {
-		font-size: 36px;
-		letter-spacing: -0.015em;
+		font-size: 44px;
+		font-weight: 700;
+		line-height: 1.05;
+		letter-spacing: -0.025em;
 		overflow-wrap: anywhere;
 	}
 
@@ -109,7 +114,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
-		margin-top: var(--space-2);
+		margin-top: var(--space-3);
 	}
 
 	@media (max-width: 767px) {
@@ -121,7 +126,7 @@
 		}
 
 		.art {
-			width: min(200px, 60vw);
+			width: min(208px, 60vw);
 		}
 
 		.text {
@@ -133,7 +138,7 @@
 		}
 
 		h1 {
-			font-size: 26px;
+			font-size: 30px;
 		}
 
 		.meta {
