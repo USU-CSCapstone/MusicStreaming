@@ -294,7 +294,8 @@ their own sections and do not change.
   tap plays and a hold opens the menu (in an editable playlist the hold selects). A row, or the
   selection it is in, drags onto a playlist in the sidebar, which warns of songs already there as
   the menu's playlist picker does (`AddingToPlaylist`), or into the queue, which opens as the drag
-  passes over the player's Queue button; in an unsorted playlist a drag reorders instead. On a
+  passes over the player's Queue button; in an unsorted playlist a drag reorders instead. A
+  sidebar playlist drags as a card does, into the queue or onto another playlist, never onto itself. On a
   phone a swipe right on a song queues it last and a swipe left queues it next; in the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
   at the screen's left edge is left to the browser's back gesture, swipes are horizontal only
   (`touch-action: pan-y pinch-zoom`, so a pinch still zooms), and every swipe's action is also in the row's menu.

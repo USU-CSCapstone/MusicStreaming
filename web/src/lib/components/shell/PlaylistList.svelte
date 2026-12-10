@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { contextMenu } from '$lib/actions/context-menu';
 	import { cardTarget } from '$lib/actions/target';
-	import type { Adding } from '$lib/adding.svelte';
+	import { cardAdding, type Adding } from '$lib/adding.svelte';
 	import { ApiError } from '$lib/api/root';
 	import { listPlaylists } from '$lib/api/client';
 	import type { Playlist } from '$lib/api/types';
@@ -11,7 +11,7 @@
 	import { playlistCard } from '$lib/cards';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { deleted } from '$lib/deletions.svelte';
-	import { carried, drop } from '$lib/dragging';
+	import { canDrag, carried, drop, lift } from '$lib/dragging';
 	import { plural } from '$lib/format';
 	import { DEPENDS } from '$lib/live.svelte';
 	import { marks } from '$lib/marks.svelte';
@@ -21,7 +21,8 @@
 
 	// The user's playlists, Liked Songs first, as many as have been scrolled to; a new one joins
 	// them as soon as the device has it. Each opens its menu on a right-click, a long press or the
-	// menu key, and takes songs, an album, an artist or a playlist dropped on it. Where the list
+	// menu key, is dragged into the queue as a card is, and takes songs, an album, an artist or
+	// another playlist dropped on it. Where the list
 	// cannot be read it says so in place, so nothing around it moves. More are read as the end
 	// comes into view of `sentinelRoot`, the element that scrolls the list, or of the page's
 	// `<main>` where there is none.
@@ -43,14 +44,18 @@
 	let drops = $state<{ id: number; what: Adding; playlist: Playlist }[]>([]);
 	let dropCount = 0;
 
-	/** What is being dragged, if a playlist here can take it: what names songs, from this library. */
-	function droppable(): Adding | null {
+	/**
+	 * What is being dragged, if `playlist` can take it: what names songs, from this library, and is
+	 * not the playlist itself.
+	 */
+	function droppable(playlist: Playlist): Adding | null {
 		const { what, libraryId } = carried;
-		return what?.refs.length && libraryId === library ? what : null;
+		if (!what?.refs.length || libraryId !== library) return null;
+		return what.refs.some((r) => r.type === 'playlist' && r.id === playlist.id) ? null : what;
 	}
 
 	function dragOver(e: DragEvent, playlist: Playlist) {
-		if (!droppable()) return;
+		if (!droppable(playlist)) return;
 		e.preventDefault();
 		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
 		over = playlist.id;
@@ -61,7 +66,7 @@
 	}
 
 	function dropOn(e: DragEvent, playlist: Playlist) {
-		const what = droppable();
+		const what = droppable(playlist);
 		over = null;
 		if (!what) return;
 		e.preventDefault();
@@ -135,6 +140,9 @@
 					aria-current={current ? 'page' : undefined}
 					class:current
 					title={rail ? card.title : undefined}
+					draggable={canDrag}
+					ondragstart={(e) => lift(e, cardAdding(fetch, library, card), library)}
+					ondragend={drop}
 				>
 					<span class="cover">
 						<Artwork

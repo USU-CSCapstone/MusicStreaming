@@ -374,6 +374,16 @@ describe('a drop on a playlist', () => {
 		expect(adds.to).toEqual(['“Song 1” to Gym', '2 songs to Road Trip']);
 	});
 
+	it('takes nothing when what is carried is the playlist itself', async () => {
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+		const itself = { label: '“Road Trip”', count: 2, refs: [{ type: 'playlist', id: 'a' }] };
+		Object.assign(carried, { what: { ...itself, tracks: async () => [] }, libraryId: '1' });
+		expect(dragEvent('dragover', 'Road Trip')).toBe(false);
+		expect(dragEvent('drop', 'Road Trip')).toBe(false);
+		expect(adds.to).toEqual([]);
+	});
+
 	it.each([
 		['nothing is carried', null, '1'],
 		[
@@ -389,5 +399,24 @@ describe('a drop on a playlist', () => {
 		expect(dragEvent('dragover', 'Road Trip')).toBe(false);
 		expect(dragEvent('drop', 'Road Trip')).toBe(false);
 		expect(adds.to).toEqual([]);
+	});
+});
+
+describe('a drag from a playlist', () => {
+	it('carries the playlist, as a card does, to the queue or another playlist, and lets go at its end', async () => {
+		render(SidebarPlaylists, { library: '1' });
+		const link = view.getByRole('link', { name: 'Road Trip' });
+		await expect.element(link).toHaveAttribute('draggable', 'true');
+		const fire = (type: string) =>
+			link
+				.element()
+				.dispatchEvent(new DragEvent(type, { bubbles: true, dataTransfer: new DataTransfer() }));
+
+		fire('dragstart');
+		expect(carried.libraryId).toBe('1');
+		expect(carried.what?.refs).toEqual([{ type: 'playlist', id: 'a' }]);
+		expect(carried.what?.label).toBe('“Road Trip”');
+		fire('dragend');
+		expect(carried.what).toBeNull();
 	});
 });
