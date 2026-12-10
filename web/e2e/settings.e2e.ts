@@ -71,6 +71,13 @@ test('under settings the sidebar lists the sections, and goes back to the librar
 	await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
 });
 
+test('the old account address is gone', async ({ page }) => {
+	await page.goto('/account');
+	await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible();
+	await page.goto('/account/hidden');
+	await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible();
+});
+
 test.describe('on a phone', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
 

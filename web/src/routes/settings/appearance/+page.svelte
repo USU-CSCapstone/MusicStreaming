@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
+	import SwitchRow from '$lib/components/settings/SwitchRow.svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import { ACCENTS, prefs, type Theme } from '$lib/prefs.svelte';
 
@@ -11,7 +13,7 @@
 </script>
 
 <SettingsPage title="Appearance">
-	<div class="group">
+	<SettingsTile>
 		<div class="set">
 			<div>
 				<div class="name" id="theme">Theme</div>
@@ -48,46 +50,25 @@
 			</div>
 		</div>
 
-		<label class="set">
-			<div>
-				<div class="name">Colour from the artwork</div>
-				<div class="hint muted">Tint the background with what is playing</div>
-			</div>
-			<input type="checkbox" role="switch" bind:checked={prefs.ambient} />
-		</label>
-
-		<label class="set">
-			<div>
-				<div class="name">Reduce transparency</div>
-				<div class="hint muted">Solid surfaces instead of glass</div>
-			</div>
-			<input type="checkbox" role="switch" bind:checked={prefs.reduceTransparency} />
-		</label>
-	</div>
+		<SwitchRow
+			name="Colour from the artwork"
+			hint="Tint the background with what is playing"
+			bind:checked={prefs.ambient}
+		/>
+		<SwitchRow
+			name="Reduce transparency"
+			hint="Solid surfaces instead of glass"
+			bind:checked={prefs.reduceTransparency}
+		/>
+	</SettingsTile>
 </SettingsPage>
 
 <style>
-	.group {
-		background: var(--material-content);
-		border: 1px solid var(--line);
-		border-radius: 16px;
-	}
-
 	.set {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 20px;
-		padding: 14px 18px;
-		border-bottom: 1px solid var(--line);
-	}
-
-	.set:last-child {
-		border-bottom: 0;
-	}
-
-	label.set {
-		cursor: pointer;
 	}
 
 	.name {
@@ -159,48 +140,7 @@
 		cursor: pointer;
 	}
 
-	input[role='switch'] {
-		appearance: none;
-		flex: none;
-		position: relative;
-		width: 40px;
-		height: 24px;
-		margin: 0;
-		border-radius: 12px;
-		/* As visible off as the waveform's rest, on a light tile too. */
-		background: color-mix(in oklch, var(--text) 22%, transparent);
-		cursor: pointer;
-	}
-
-	input[role='switch']::after {
-		content: '';
-		position: absolute;
-		top: 3px;
-		left: 3px;
-		width: 18px;
-		height: 18px;
-		border-radius: 50%;
-		background: #fff;
-	}
-
-	input[role='switch']:checked {
-		background: var(--accent);
-	}
-
-	input[role='switch']:checked::after {
-		left: 19px;
-	}
-
-	input[role='switch']:focus-visible {
-		outline: var(--focus-ring);
-		outline-offset: 2px;
-	}
-
 	@media (forced-colors: active) {
-		input[role='switch']:checked {
-			background: Highlight;
-		}
-
 		.seg label:has(input:checked) {
 			outline-color: Highlight;
 		}
