@@ -250,10 +250,14 @@ their own sections and do not change.
   own column, linked, from about 600px of list width (a narrower list drops the album and the
   headings); there are no genre or year columns, and no setting for them. A click on an empty part of a row
   selects it, Shift and Ctrl or Cmd extend and toggle the selection (`Selection`, in every list),
-  and the row's Play button and links act instead. Double-click, Enter or Play plays; on touch a
-  tap plays and a hold opens the menu. A selection drags onto a playlist in the sidebar or into
-  the queue. On a phone a swipe right on a song queues it last and a swipe left queues it next; in
-  the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
+  and the row's Play button and links act instead. Space on a title selects it too, in every list,
+  and Ctrl or Cmd+A selects the rows loaded so far. Loading more rows keeps the selection; a new
+  sort, a filter or another page of songs clears it. Double-click, Enter or Play plays; on touch a
+  tap plays and a hold opens the menu (in an editable playlist the hold selects). A row, or the
+  selection it is in, drags onto a playlist in the sidebar, which warns of songs already there as
+  the menu's playlist picker does (`AddingToPlaylist`), or into the queue, which opens as the drag
+  passes over the player's Queue button; in an unsorted playlist a drag reorders instead. On a
+  phone a swipe right on a song queues it last and a swipe left queues it next; in the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
   at the screen's left edge is left to the browser's back gesture, swipes are horizontal only
   (`touch-action: pan-y pinch-zoom`, so a pinch still zooms), and every swipe's action is also in the row's menu.
 - **Settings are routes.** `/settings` is a hub listing the sections at every size, and

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { observe } from './observe';
 import type { Server } from './server';
-import { expect, settle, test, touchStroke } from './test';
+import { createPlaylist, expect, settle, test, touchStroke } from './test';
 
 // A song's ⋯ in a list opens the shell's action menu, against a real server.
 
@@ -87,10 +87,80 @@ test('right-click opens a card’s menu at the pointer and suppresses the browse
 	await expect(menu.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
 });
 
+test('a click selects a song, and a double click or Enter plays it', async ({ page }) => {
+	await page.goto('/songs');
+	const title = (name: string) => page.locator('main').getByRole('button', { name, exact: true });
+	const player = page.getByRole('region', { name: 'Player' });
+	const bar = page.getByRole('toolbar', { name: 'Selected songs' });
+
+	await title('Signal Part 1').click();
+	await expect(bar).toContainText('1 song selected');
+	await expect(player.getByText('Signal Part 1')).toBeHidden();
+
+	await title('Signal Part 2').dblclick();
+	await expect(player.getByText('Signal Part 2')).toBeVisible();
+
+	await title('Signal Remix').focus();
+	await page.keyboard.press('Enter');
+	await expect(player.getByText('Signal Remix')).toBeVisible();
+});
+
+test('a selection drops onto a playlist in the sidebar, in order, with one toast', async ({
+	page,
+	server
+}) => {
+	const name = `Dropped ${Date.now()}`;
+	const id = await createPlaylist(server, name, []);
+	await page.goto('/songs?sort=title&order=desc');
+	const titles = page.locator('main .track .title');
+	await expect(titles).toHaveText(['Signal Remix', 'Signal Part 2', 'Signal Part 1', 'Kindling']);
+	const row = (title: string) => page.locator('main li.track').filter({ hasText: title });
+	await row('Signal Remix').locator('.duration').click();
+	await row('Signal Part 1')
+		.locator('.duration')
+		.click({ modifiers: ['Shift'] });
+	await expect(page.getByRole('toolbar', { name: 'Selected songs' })).toContainText(
+		'3 songs selected'
+	);
+
+	const target = page.getByRole('region', { name: 'Your playlists' }).getByRole('link', { name });
+	await row('Signal Part 2').locator('.duration').dragTo(target);
+	await expect(page.getByRole('status')).toHaveText(new RegExp(`Added 3 songs to “${name}”`));
+	await expect(page.getByRole('status')).toHaveCount(1);
+	await holds(server, name, 3);
+	const items = await server.api(`/libraries/${server.ids.library}/playlists/${id}/items`);
+	expect(items.items.map((i: { track: { title: string } }) => i.track.title)).toEqual([
+		'Signal Remix',
+		'Signal Part 2',
+		'Signal Part 1'
+	]);
+});
+
+test('hovering the player’s Queue button while dragging a song opens the queue', async ({
+	page
+}) => {
+	await page.goto('/songs');
+	const row = page.locator('main li.track').filter({ hasText: 'Signal Part 2' });
+	await row.locator('.title').dblclick();
+	const player = page.getByRole('region', { name: 'Player' });
+	await expect(player.getByText('Signal Part 2')).toBeVisible();
+	const panel = page.getByRole('complementary', { name: 'Queue' });
+	await expect(panel).toBeHidden();
+
+	const from = (await row.locator('.duration').boundingBox())!;
+	const queue = (await player.getByRole('button', { name: 'Queue' }).boundingBox())!;
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(queue.x + queue.width / 2, queue.y + queue.height / 2, { steps: 8 });
+	await expect(panel).toBeVisible();
+	await page.mouse.up();
+});
+
 test.describe('on a phone’s touch screen', () => {
 	test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
 	test('a hold opens a song’s actions', async ({ page }) => {
+		const sent = observe(page);
 		await page.goto('/songs');
 		const title = page.getByRole('button', { name: 'Signal Part 2', exact: true });
 		const box = (await title.boundingBox())!;
@@ -107,7 +177,8 @@ test.describe('on a phone’s touch screen', () => {
 		await expect(sheet).toBeVisible();
 		await expect(sheet.getByRole('menuitem', { name: 'Queue last' })).toBeVisible();
 		// The hold played nothing, as a tap would have.
-		await expect(page.getByRole('region', { name: 'Player' })).toBeHidden();
+		await page.waitForTimeout(300);
+		expect(sent.starts).toEqual([]);
 	});
 
 	test('swipes queue a song', async ({ page, server }) => {

@@ -157,7 +157,7 @@ test('a tag-filtered view starts by a recipe carrying its filter', async ({ page
 	const sent = observe(page);
 	await page.goto(`/songs?tagAny=${Ambient}`);
 	await expect(shownTitles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
-	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
 	await expect.poll(() => sent.starts.length).toBe(1);
 	// The start names the filter, not the songs, and the server's resolve is the rows shown.
@@ -518,6 +518,38 @@ test('drops a song into Up Next where it lands', async ({ page, server }) => {
 	await expect.poll(manual).toEqual(['Signal Part 2', 'Signal Part 1', 'Signal Remix']);
 });
 
+test('drops a selection into Up Next where it lands, in the list’s order', async ({
+	page,
+	server
+}) => {
+	const sent = observe(page);
+	const { player, panel, manual } = await playAlbum(page, server);
+	await player.getByRole('button', { name: 'Queue' }).click();
+	await expect.poll(manual).toEqual(['Signal Part 2', 'Signal Remix']);
+
+	// Part 1 and the Remix selected, and dragged by Part 1 onto the gap above the last row.
+	const row = (title: string) => main(page).locator('li.track', { hasText: title }).first();
+	await row('Signal Remix').locator('.duration').click();
+	await row('Signal Part 1')
+		.locator('.duration')
+		.click({ modifiers: ['ControlOrMeta'] });
+	const list = panel.getByRole('list', { name: 'Up Next' });
+	const last = (await panel.locator('[data-item]').last().boundingBox())!;
+	await row('Signal Part 1')
+		.locator('.duration')
+		.dragTo(list, { targetPosition: { x: 80, y: last.y - (await list.boundingBox())!.y + 2 } });
+	await expect
+		.poll(() => sent.edits.at(-1))
+		.toMatchObject({
+			type: 'add',
+			source: { tracks: ids(server, 'Signal Part 1', 'Signal Remix') },
+			before: { type: 'before', item: expect.stringMatching(/\.2$/) }
+		});
+	await expect
+		.poll(manual)
+		.toEqual(['Signal Part 2', 'Signal Part 1', 'Signal Remix', 'Signal Remix']);
+});
+
 test('adds to a chosen point of Up Next from the keyboard', async ({ page, server }) => {
 	const sent = observe(page);
 	const { panel, manual } = await playAlbum(page, server);
@@ -802,7 +834,7 @@ test('queues every song a search finds', async ({ page, server }) => {
 	// In the order the server found them.
 	const found = (await shownTitles(page).allInnerTexts()).map((t) => t.trim());
 	expect(found.toSorted()).toEqual(['Signal Part 1', 'Signal Part 2', 'Signal Remix']);
-	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).dblclick();
 	await expect(player(page).getByText('Signal Part 2')).toBeVisible();
 	await expect.poll(() => sent.starts.length).toBe(1);
 	// A search is not filtered by tag (`requirements/search.md` §5), so its recipe has no filters.
@@ -824,7 +856,7 @@ test('a sorted Songs tab of a search plays and queues every song found in its so
 	// Sorted by the server, so the rows are the first of every song found in that order.
 	await page.goto('/search?q=signal&type=tracks&sort=title&order=desc');
 	await expect(shownTitles(page)).toHaveText(['Signal Remix', 'Signal Part 2', 'Signal Part 1']);
-	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).dblclick();
 	await expect(player(page).getByText('Signal Part 2')).toBeVisible();
 	await expect.poll(() => sent.starts.length).toBe(1);
 	const sorted = { type: 'search', q: 'signal', sort: 'name', order: 'desc' };
