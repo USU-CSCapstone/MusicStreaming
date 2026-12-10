@@ -113,7 +113,7 @@ test('the palette plays a result, opens one and queues one next, and keeps the s
 
 	// Shift+Enter plays the top result, a song, from the search's songs, as the page plays it.
 	let box = await openPalette(page);
-	await box.pressSequentially('signal remix');
+	await box.fill('signal remix');
 	const top = palette(page)
 		.getByRole('option', { name: /^Signal Remix/ })
 		.first();
@@ -134,7 +134,7 @@ test('the palette plays a result, opens one and queues one next, and keeps the s
 
 	// Alt+Enter queues the top result next, and the palette stays for more.
 	box = await openPalette(page);
-	await box.pressSequentially('kindling');
+	await box.fill('kindling');
 	await expect(
 		palette(page)
 			.getByRole('option', { name: /^Kindling/ })
@@ -155,7 +155,7 @@ test('the palette plays a result, opens one and queues one next, and keeps the s
 
 	// Enter opens the top result, an album, at its page.
 	box = await openPalette(page);
-	await box.pressSequentially('hearth');
+	await box.fill('hearth');
 	await expect(
 		palette(page)
 			.getByRole('option', { name: /^Hearth/ })

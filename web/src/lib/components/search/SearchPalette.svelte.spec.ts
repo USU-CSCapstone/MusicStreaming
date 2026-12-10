@@ -38,8 +38,10 @@ vi.mock('$lib/api/client', async (original) => ({
 	search: vi.fn(),
 	listRecentSearches: vi.fn()
 }));
+// The palette's searches, shown over the one on screen.
+const overlay = vi.hoisted(() => ({ shown: vi.fn(), settle: vi.fn(), end: vi.fn() }));
 vi.mock('$lib/search/settler', () => ({
-	settler: { settle: vi.fn(), shown: vi.fn(), leave: vi.fn() },
+	settler: { over: vi.fn(() => overlay) },
 	searchesApplied: () => Promise.resolve(),
 	changeSearches: vi.fn(() => true)
 }));
@@ -194,8 +196,8 @@ it('Enter opens the active result, and keeps the search with it', async () => {
 	await expect.element(option(/Blue Album/).first()).toHaveAttribute('aria-selected', 'true');
 	await userEvent.keyboard('{Enter}');
 	expect(goto).toHaveBeenCalledWith('/albums/31');
-	expect(settler.shown).toHaveBeenLastCalledWith('1', 'blue');
-	expect(settler.settle).toHaveBeenCalledWith({ type: 'album', id: '31' });
+	expect(overlay.shown).toHaveBeenLastCalledWith('1', 'blue');
+	expect(overlay.settle).toHaveBeenCalledWith({ type: 'album', id: '31' });
 	await expect.poll(() => palette.open).toBe(false);
 });
 
@@ -221,9 +223,22 @@ it.each([
 		{ type: 'search', query: 'blue', section: 'tracks' },
 		{ recipe: { type: 'search', q: 'blue' }, total: 2 }
 	);
-	expect(settler.settle).toHaveBeenCalledWith({ type: 'track', id: '12' });
+	expect(overlay.settle).toHaveBeenCalledWith({ type: 'track', id: '12' });
 	expect(goto).not.toHaveBeenCalled();
 	expect(palette.open).toBe(false);
+});
+
+it('draws each result’s artwork at its size, beside its title', async () => {
+	await searchFor('blue');
+	for (const [name, size] of [
+		[/Blue Album/, 112],
+		[/Holiday/, 40],
+		[/^Weezer/, 44]
+	] as const) {
+		const row = option(name).first().element();
+		expect(row.querySelector('.art')!.getBoundingClientRect().width).toBe(size);
+		expect(row.querySelector('.title')!.getBoundingClientRect().width).toBeGreaterThan(0);
+	}
 });
 
 it('Alt+Enter queues the active result next and stays open for more', async () => {
@@ -233,7 +248,7 @@ it('Alt+Enter queues the active result next and stays open for more', async () =
 	const [what, library, before] = vi.mocked(addToQueue).mock.calls[0];
 	expect(await what.tracks()).toEqual([undone]);
 	expect([library, before]).toEqual(['1', { type: 'manualStart' }]);
-	expect(settler.settle).toHaveBeenCalledWith({ type: 'track', id: '11' });
+	expect(overlay.settle).toHaveBeenCalledWith({ type: 'track', id: '11' });
 	expect(player.play).not.toHaveBeenCalled();
 	expect(palette.open).toBe(true);
 });
@@ -266,25 +281,35 @@ it('records the query its results answered when Enter comes while a newer one is
 	await userEvent.type(box(), 'e');
 	await expect.poll(() => vi.mocked(search).mock.calls.at(-1)?.[2]).toBe('blue');
 	await userEvent.keyboard('{Enter}');
-	expect(settler.shown).toHaveBeenLastCalledWith('1', 'blu');
-	expect(settler.settle).toHaveBeenCalledWith({ type: 'album', id: '31' });
+	expect(overlay.shown).toHaveBeenLastCalledWith('1', 'blu');
+	expect(overlay.settle).toHaveBeenCalledWith({ type: 'album', id: '31' });
 });
 
-it('closed, keeps the search it showed, and leaves the page’s alone if it showed none', async () => {
+it('shows its searches over the one on screen from its first, and ends them however it closes', async () => {
 	render(SearchPalette);
 	palette.show();
 	await expect.element(box()).toHaveFocus();
 	await userEvent.keyboard('{Escape}');
 	await expect.poll(() => palette.open).toBe(false);
-	expect(settler.leave).not.toHaveBeenCalled();
+	expect(settler.over).not.toHaveBeenCalled();
 
-	palette.show();
-	await userEvent.type(box(), 'blue');
-	await expect.element(option(/Blue Album/).first()).toBeVisible();
-	// The search it took the settler over from is left first.
-	expect(settler.leave).toHaveBeenCalledOnce();
-	await userEvent.keyboard('{Escape}');
-	await expect.poll(() => vi.mocked(settler.leave).mock.calls.length).toBe(2);
+	for (const close of [
+		() => userEvent.keyboard('{Escape}'),
+		async () =>
+			dialog()
+				.element()
+				.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+		async () => nav.before.forEach((callback) => callback())
+	]) {
+		vi.clearAllMocks();
+		palette.show();
+		await userEvent.type(box(), 'blue');
+		await expect.element(option(/Blue Album/).first()).toBeVisible();
+		expect(settler.over).toHaveBeenCalledOnce();
+		expect(overlay.end).not.toHaveBeenCalled();
+		await close();
+		await expect.poll(() => overlay.end.mock.calls.length).toBe(1);
+	}
 });
 
 it('keeps a typed Space in the box, from the page’s keys', async () => {

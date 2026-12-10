@@ -99,33 +99,44 @@ beforeEach(() => {
 	fake.now = 0;
 	fake.navigating = null;
 	fake.leaving.length = 0;
-	// Nothing followed: an empty search, which nothing records.
+	// Off whatever search the last test left, with nothing followed.
 	settler.shown('1', '');
 	fake.recorded.length = 0;
 });
 
-/** The search page, showing "foo", which finds the album `blue`, and the palette over it. */
-function renderSearch() {
-	render(Search, {
+/** A navigation to the search page, another query of the same search or none. */
+const toSearch = {
+	to: { route: { id: '/search' } },
+	willUnload: false
+} as unknown as BeforeNavigate;
+
+/** The search page's props, showing `q`, which finds the album `blue`. */
+function props(q: string) {
+	return {
 		data: {
 			lib: '1',
 			library: { id: '1', trackCount: 2 },
 			tagTypes: [],
-			q: 'foo',
+			q,
 			tab: null,
 			container: null,
 			within: false,
 			since: 0,
 			section: null,
 			results: {
-				query: 'foo',
+				query: q,
 				top: null,
 				libraryEmpty: false,
 				nearMisses: [],
 				sections: [{ type: 'albums', items: [{ type: 'album', album: blue }], total: 1 }]
 			}
 		}
-	} as never);
+	} as never;
+}
+
+/** The search page, showing "foo", and the palette over it. */
+function renderSearch() {
+	render(Search, props('foo'));
 	render(SearchPalette);
 }
 
@@ -183,4 +194,27 @@ it('keeps a result opened from the palette with the palette’s search alone, an
 	fake.now = 10_000;
 	await type('baz');
 	expect(fake.recorded).toHaveLength(2);
+});
+
+it('keeps the page’s search that stood when its box is cleared', async () => {
+	const { rerender } = render(Search, props('foo'));
+	fake.now = 5_000;
+	fake.leaving.forEach((leave) => leave(toSearch));
+	await rerender(props(''));
+	expect(fake.recorded).toEqual([['1', 'foo', undefined]]);
+});
+
+it('keeps the palette’s search that stood when a navigation closes it, Back to the search page included', async () => {
+	renderSearch();
+	fake.now = 5_000;
+	await type('bar');
+	fake.now = 10_000;
+	fake.leaving.forEach((leave) => leave(toSearch));
+	await expect.poll(() => palette.open).toBe(false);
+	await expect
+		.poll(() => fake.recorded)
+		.toEqual([
+			['1', 'foo', undefined],
+			['1', 'bar', undefined]
+		]);
 });
