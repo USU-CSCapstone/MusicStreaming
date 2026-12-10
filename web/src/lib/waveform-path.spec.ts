@@ -75,10 +75,19 @@ describe('wavePath', () => {
 		for (const c of top.filter((c) => c.name === 'Q')) expect(c.nums[1]).toBeLessThanOrEqual(18);
 	});
 
-	it('resamples to about one point per 7px', () => {
+	it('resamples to about one point per 3px', () => {
 		const curves = (wavePath(points, 140, 32).match(/Q/g) ?? []).length;
-		expect(curves).toBeGreaterThan(2 * 17);
-		expect(curves).toBeLessThan(2 * 23);
+		expect(curves).toBeGreaterThan(2 * 42);
+		expect(curves).toBeLessThan(2 * 50);
+	});
+
+	it('keeps a short quiet break in a loud passage', () => {
+		// Six quiet points among 600 loud ones, about half a second of a minute's song, 440px wide.
+		const loud = Uint8Array.from({ length: 600 }, (_, i) => (i >= 300 && i < 306 ? 10 : 240));
+		const { top } = edges(wavePath(loud, 440, 40));
+		// Away from the rounded ends, the top edge comes down toward the middle line at the break.
+		const middle = top.map(end).filter(([x]) => x > 100 && x < 340);
+		expect(Math.max(...middle.map(([, y]) => y))).toBeGreaterThan(5);
 	});
 
 	it('draws a plain rounded bar without points', () => {

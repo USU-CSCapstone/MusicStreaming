@@ -139,7 +139,7 @@ their own sections and do not change.
   removes it.
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
   track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
-  (up to 440px, a smooth outline from `wavePath`) and the duration in the centre; Shuffle and
+  (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
   Repeat, then Lyrics, Queue and Devices, then Mute and the volume with the connectivity status on
   the right. The artist's name goes to the artist and the artwork to the album. The artwork
   (`PlayerArt`) is anchored in the bar and rises above it, resized from a corner handle (96 to
