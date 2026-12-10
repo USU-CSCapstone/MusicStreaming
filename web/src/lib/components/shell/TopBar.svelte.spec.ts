@@ -26,28 +26,12 @@ vi.mock('$app/paths', () => ({
 
 const { default: TopBar } = await import('./TopBar.svelte');
 
-it('holds Back, Forward, the search button and the account menu', async () => {
+it('holds the search button and the account menu, and leaves Back and Forward to the browser', async () => {
 	render(TopBar);
 	await expect.element(view.getByRole('banner')).toBeVisible();
-	await expect.element(view.getByRole('button', { name: 'Back' })).toBeVisible();
-	await expect.element(view.getByRole('button', { name: 'Forward' })).toBeVisible();
 	await expect.element(view.getByRole('button', { name: 'Search the library' })).toBeVisible();
 	await expect
 		.element(view.getByRole('button', { name: 'Account: Sam' }))
 		.toHaveAttribute('aria-haspopup', 'menu');
-});
-
-it('has Forward disabled until there is somewhere forward to go', async () => {
-	render(TopBar);
-	await expect.element(view.getByRole('button', { name: 'Forward' })).toBeDisabled();
-});
-
-it('Back goes back and Forward goes forward', async () => {
-	const start = location.href;
-	history.pushState(null, '', '/elsewhere');
-	render(TopBar);
-	await view.getByRole('button', { name: 'Back' }).click();
-	await expect.poll(() => location.href).toBe(start);
-	await view.getByRole('button', { name: 'Forward' }).click();
-	await expect.poll(() => location.pathname).toBe('/elsewhere');
+	expect(view.getByRole('button', { name: /^(Back|Forward)$/ }).elements()).toHaveLength(0);
 });
