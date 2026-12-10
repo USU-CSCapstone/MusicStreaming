@@ -15,7 +15,10 @@
 	import type { AdminUser } from '$lib/api/types';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
-	import PageHeader from '$lib/components/PageHeader.svelte';
+	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
+	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
+	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
+	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
 	import AccountDevices from './AccountDevices.svelte';
 	import AccountLibraries from './AccountLibraries.svelte';
 
@@ -63,7 +66,7 @@
 		e.preventDefault();
 		const params = new URLSearchParams({ q: query.trim() });
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() plus a query string
-		void goto(`${resolve('/admin/accounts')}?${params}`, { keepFocus: true });
+		void goto(`${resolve('/settings/accounts')}?${params}`, { keepFocus: true });
 	}
 
 	/**
@@ -162,136 +165,150 @@
 	}
 </script>
 
-<PageHeader
+<SettingsPage
 	title="Accounts"
 	subtitle="Find an account and manage its access, status, password and role."
-/>
-
-<section aria-labelledby="all-title">
-	<h2 id="all-title">All accounts</h2>
-	{#if issued}
-		<div class="made">
-			<h3>Reset link for {issued.username}</h3>
-			<CopyLink url={issued.link} />
-			<p class="muted small">
-				It is shown only now, and lasts 24 hours. It works only where this address works: if you are
-				using an address on your home network, people elsewhere cannot open it. Making another link
-				replaces this one.
-			</p>
-			<button type="button" onclick={() => (issued = null)}>Done</button>
-		</div>
-	{/if}
-	<form class="search" role="search" onsubmit={search}>
-		<input
-			type="search"
-			aria-label="Search accounts"
-			placeholder="Name or username"
-			bind:value={query}
-		/>
-		<button type="submit">Search</button>
-	</form>
-	{#if list.items.length === 0}
-		<p class="muted">{data.q ? 'No account matches that search.' : 'No accounts.'}</p>
-	{:else}
-		{#if selected.length > 0}
-			<div class="bulk" role="group" aria-label="Selected accounts">
-				<strong>{selected.length} selected</strong>
-				<select aria-label="Library for the selection" bind:value={bulkLibrary} disabled={bulkBusy}>
-					<option value="">Choose a library</option>
-					{#each data.libraries as library (library.id)}
-						<option value={library.id}>{library.name}</option>
-					{/each}
-				</select>
-				<button type="button" disabled={blocked} onclick={() => change('grant')}>Grant</button>
-				<button type="button" disabled={blocked} onclick={() => change('revoke')}>Revoke</button>
-				<button type="button" disabled={bulkBusy} onclick={() => (selected = [])}>Clear</button>
-				{#if selected.length > MOST_AT_ONCE}
-					<p class="muted small">Change at most 1,000 accounts at once. Clear some.</p>
-				{/if}
-				{#if bulkError}<p class="error" role="alert">{bulkError}</p>{/if}
-			</div>
-		{/if}
-		<ul class="accounts">
-			{#each list.items as row (row.id)}
-				<li class="card">
-					<div class="top">
-						{#if outranks(row)}
-							<input
-								type="checkbox"
-								aria-label="Select {row.username}"
-								value={row.id}
-								bind:group={selected}
-							/>
-						{/if}
-						<div class="who">
-							<strong>{row.displayName}</strong>
-							<span class="muted small">{row.username}</span>
-						</div>
-						{#if outranks(row)}
-							{#if row.status === 'suspended'}
-								<button type="button" disabled={busy[row.id]} onclick={() => restore(row)}>
-									Restore
-								</button>
-							{:else}
-								<button type="button" onclick={() => (suspending = row)}>Suspend</button>
-							{/if}
-						{/if}
-					</div>
-					<p class="tags small">
-						<span>{ROLES[row.role]}</span>
-						{#if row.status === 'suspended'}<span class="flag">Suspended</span>{/if}
-						{#if row.resetPending}<span class="flag">Reset pending</span>{/if}
+>
+	<SettingsSection title="All accounts">
+		{#if issued}
+			<SettingsTile>
+				<div class="made">
+					<h3>Reset link for {issued.username}</h3>
+					<CopyLink url={issued.link} />
+					<p class="muted small">
+						It is shown only now, and lasts 24 hours. It works only where this address works: if you
+						are using an address on your home network, people elsewhere cannot open it. Making
+						another link replaces this one.
 					</p>
-					{#if outranks(row)}
-						<div class="panels">
-							<button
-								type="button"
-								aria-expanded={panel[row.id] === 'libraries'}
-								onclick={() => toggle(row, 'libraries')}
-							>
-								Libraries
-							</button>
-							<button
-								type="button"
-								aria-expanded={panel[row.id] === 'devices'}
-								onclick={() => toggle(row, 'devices')}
-							>
-								Devices
-							</button>
-							<button type="button" onclick={() => (resetting = row)}>Reset password</button>
-							{#if data.me?.role === 'owner' && row.status === 'active'}
-								{#if row.role === 'user'}
-									<button type="button" onclick={() => (promoting = row)}>Make admin</button>
-								{:else if row.role === 'admin'}
-									<button type="button" onclick={() => (demoting = row)}>Remove admin</button>
-									<button type="button" onclick={() => (handing = row)}>Make owner</button>
+					<SettingsButton onclick={() => (issued = null)}>Done</SettingsButton>
+				</div>
+			</SettingsTile>
+		{/if}
+		<div class="find">
+			<form class="search" role="search" onsubmit={search}>
+				<input
+					type="search"
+					aria-label="Search accounts"
+					placeholder="Name or username"
+					bind:value={query}
+				/>
+				<SettingsButton type="submit">Search</SettingsButton>
+			</form>
+			<a class="invite" href={resolve('/settings/invites')}>Invite</a>
+		</div>
+		{#if list.items.length === 0}
+			<p class="muted">{data.q ? 'No account matches that search.' : 'No accounts.'}</p>
+		{:else}
+			{#if selected.length > 0}
+				<SettingsTile>
+					<div class="bulk" role="group" aria-label="Selected accounts">
+						<strong>{selected.length} selected</strong>
+						<select
+							aria-label="Library for the selection"
+							bind:value={bulkLibrary}
+							disabled={bulkBusy}
+						>
+							<option value="">Choose a library</option>
+							{#each data.libraries as library (library.id)}
+								<option value={library.id}>{library.name}</option>
+							{/each}
+						</select>
+						<SettingsButton disabled={blocked} onclick={() => change('grant')}>Grant</SettingsButton
+						>
+						<SettingsButton disabled={blocked} onclick={() => change('revoke')}>
+							Revoke
+						</SettingsButton>
+						<SettingsButton disabled={bulkBusy} onclick={() => (selected = [])}>
+							Clear
+						</SettingsButton>
+						{#if selected.length > MOST_AT_ONCE}
+							<p class="muted small">Change at most 1,000 accounts at once. Clear some.</p>
+						{/if}
+						{#if bulkError}<p class="error" role="alert">{bulkError}</p>{/if}
+					</div>
+				</SettingsTile>
+			{/if}
+			<SettingsTile as="ul">
+				{#each list.items as row (row.id)}
+					<li class="account">
+						<div class="top">
+							{#if outranks(row)}
+								<input
+									type="checkbox"
+									aria-label="Select {row.username}"
+									value={row.id}
+									bind:group={selected}
+								/>
+							{/if}
+							<span class="avatar" aria-hidden="true">{row.displayName.charAt(0)}</span>
+							<div class="who">
+								<strong>{row.displayName}</strong>
+								<span class="muted small">{row.username}</span>
+							</div>
+							<p class="tags small">
+								<span>{ROLES[row.role]}</span>
+								{#if row.status === 'suspended'}<span class="flag">Suspended</span>{/if}
+								{#if row.resetPending}<span class="flag">Reset pending</span>{/if}
+							</p>
+							{#if outranks(row)}
+								{#if row.status === 'suspended'}
+									<SettingsButton disabled={busy[row.id]} onclick={() => restore(row)}>
+										Restore
+									</SettingsButton>
+								{:else}
+									<SettingsButton onclick={() => (suspending = row)}>Suspend</SettingsButton>
 								{/if}
 							{/if}
-							<button type="button" onclick={() => (deleting = row)}>Delete</button>
 						</div>
-						{#if panel[row.id] === 'libraries'}
-							<!-- Restarts on a new row, so the boxes show the grants the server now has. -->
-							{#key row}
-								<AccountLibraries
-									{row}
-									libraries={data.libraries}
-									onsaved={(user) => list.replace(user)}
-								/>
-							{/key}
-						{:else if panel[row.id] === 'devices'}
-							<AccountDevices {row} />
+						{#if outranks(row)}
+							<div class="panels">
+								<SettingsButton
+									aria-expanded={panel[row.id] === 'libraries'}
+									onclick={() => toggle(row, 'libraries')}
+								>
+									Libraries
+								</SettingsButton>
+								<SettingsButton
+									aria-expanded={panel[row.id] === 'devices'}
+									onclick={() => toggle(row, 'devices')}
+								>
+									Devices
+								</SettingsButton>
+								<SettingsButton onclick={() => (resetting = row)}>Reset password</SettingsButton>
+								{#if data.me?.role === 'owner' && row.status === 'active'}
+									{#if row.role === 'user'}
+										<SettingsButton onclick={() => (promoting = row)}>Make admin</SettingsButton>
+									{:else if row.role === 'admin'}
+										<SettingsButton onclick={() => (demoting = row)}>Remove admin</SettingsButton>
+										<SettingsButton onclick={() => (handing = row)}>Make owner</SettingsButton>
+									{/if}
+								{/if}
+								<SettingsButton onclick={() => (deleting = row)}>Delete</SettingsButton>
+							</div>
+							{#if panel[row.id] === 'libraries'}
+								<!-- Restarts on a new row, so the boxes show the grants the server now has. -->
+								{#key row}
+									<AccountLibraries
+										{row}
+										libraries={data.libraries}
+										onsaved={(user) => list.replace(user)}
+									/>
+								{/key}
+							{:else if panel[row.id] === 'devices'}
+								<AccountDevices {row} />
+							{/if}
 						{/if}
-					{/if}
-					{#if rowError[row.id]}<p class="error" role="alert">{rowError[row.id]}</p>{/if}
-				</li>
-			{/each}
-		</ul>
-		{#if listError}<p class="error" role="alert">{listError}</p>{/if}
-		{#if list.hasMore}
-			<button type="button" class="more" onclick={more}>Load more</button>
+						{#if rowError[row.id]}<p class="error" role="alert">{rowError[row.id]}</p>{/if}
+					</li>
+				{/each}
+			</SettingsTile>
+			{#if listError}<p class="error" role="alert">{listError}</p>{/if}
+			{#if list.hasMore}
+				<div><SettingsButton onclick={more}>Load more</SettingsButton></div>
+			{/if}
 		{/if}
-	{/if}
-</section>
+	</SettingsSection>
+</SettingsPage>
 
 {#if suspending}
 	{@const row = suspending}
@@ -392,27 +409,27 @@
 {/if}
 
 <style>
-	section {
-		max-width: 760px;
-		margin-bottom: var(--space-6);
-	}
-
 	.made {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: var(--space-2);
-		margin-bottom: var(--space-4);
 	}
 
 	.made h3 {
 		margin: 0;
 	}
 
-	.search {
+	.find {
 		display: flex;
 		gap: var(--space-3);
-		margin-bottom: var(--space-4);
+	}
+
+	.search {
+		display: flex;
+		flex: 1;
+		gap: var(--space-3);
+		min-width: 0;
 	}
 
 	.search input {
@@ -420,37 +437,44 @@
 		min-width: 0;
 		height: 36px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
 		background: var(--surface);
 		color: var(--text);
 		font: inherit;
 	}
 
-	.accounts {
+	.invite {
+		display: inline-flex;
+		align-items: center;
+		flex: none;
+		height: 34px;
+		padding: 0 14px;
+		border-radius: 17px;
+		background: var(--accent);
+		color: var(--accent-text);
+		font-weight: 600;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	/* The same finger-sized target as the settings buttons beside it. */
+	@media (pointer: coarse) {
+		.invite {
+			height: 44px;
+		}
+	}
+
+	.account {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-		margin: 0 0 var(--space-3);
-		padding: 0;
-		list-style: none;
-	}
-
-	.card {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		padding: var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-l);
-		background: var(--surface);
 		overflow-wrap: anywhere;
 	}
 
 	.top {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
 		gap: var(--space-3);
 	}
 
@@ -458,6 +482,18 @@
 		flex-shrink: 0;
 		width: 20px;
 		height: 20px;
+	}
+
+	.avatar {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 36px;
+		height: 36px;
+		border-radius: 50%;
+		background: var(--surface-hover);
+		font-weight: 700;
+		text-transform: uppercase;
 	}
 
 	.who {
@@ -475,21 +511,17 @@
 		gap: var(--space-3);
 	}
 
-	.bulk {
-		margin-bottom: var(--space-4);
-	}
-
 	.bulk select {
 		min-width: 0;
 		height: 36px;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
 		background: var(--surface);
 		color: var(--text);
 		font: inherit;
 	}
 
-	.panels button[aria-expanded='true'] {
+	.panels :global(button[aria-expanded='true']) {
 		background: var(--accent-soft);
 		color: var(--accent);
 	}
@@ -511,28 +543,6 @@
 
 	.small {
 		font-size: 13px;
-	}
-
-	button {
-		flex-shrink: 0;
-		min-height: 36px;
-		padding: 0 var(--space-4);
-		border: 0;
-		border-radius: 18px;
-		background: var(--surface-2);
-		color: inherit;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.search button {
-		background: var(--accent);
-		color: var(--accent-text);
-	}
-
-	button:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 
 	.error {

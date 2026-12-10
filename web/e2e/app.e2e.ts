@@ -280,7 +280,7 @@ test('a user who opens an admin page is told it is for admins', async ({ browser
 	try {
 		const page = await context.newPage();
 		await login(page, server.url, user.username, user.password);
-		for (const path of ['/admin/invites', '/admin/plugins']) {
+		for (const path of ['/settings/invites', '/settings/plugins']) {
 			await page.goto(path);
 			await expect(page.getByRole('heading', { name: 'Admins only' })).toBeVisible();
 			await expect(page.getByText('This page is for the admins of this server.')).toBeVisible();

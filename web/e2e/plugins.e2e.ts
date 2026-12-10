@@ -4,15 +4,18 @@ import { TEST_PLUGIN } from './server';
 
 /** Opens the Plugins page and gives the plugin file to the install box. */
 async function startInstall(page: Page) {
-	await page.goto('/admin/plugins');
+	await page.goto('/settings/plugins');
 	await page.locator('input[type=file]').setInputFiles(TEST_PLUGIN);
 }
 
 test('installs a plugin, approving some of its permissions', async ({ page, server }) => {
 	const libraryName = (await server.api('/libraries')).items[0].name;
-	await page.goto('/albums');
-	await page.getByRole('link', { name: 'Plugins' }).click();
-	await expect(page).toHaveURL(/\/admin\/plugins$/);
+	await page.goto('/settings/profile');
+	await page
+		.getByRole('navigation', { name: 'Settings' })
+		.getByRole('link', { name: 'Plugins' })
+		.click();
+	await expect(page).toHaveURL(/\/settings\/plugins$/);
 	await expect(page.getByText('No plugins installed.')).toBeVisible();
 
 	await page.locator('input[type=file]').setInputFiles(TEST_PLUGIN);
@@ -55,7 +58,7 @@ test('cancelling a fresh install removes the plugin', async ({ page }) => {
 });
 
 test('explains why a file will not install', async ({ page }) => {
-	await page.goto('/admin/plugins');
+	await page.goto('/settings/plugins');
 	await page.locator('input[type=file]').setInputFiles({
 		name: 'notes.wasm',
 		mimeType: 'application/wasm',
