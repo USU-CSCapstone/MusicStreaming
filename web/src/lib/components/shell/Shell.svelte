@@ -67,8 +67,10 @@
 	// Always three tracks, so a change of one is a change of length, never of the grid's shape.
 	const columns = $derived(`${sidebarTrack}px minmax(0, 1fr) ${panelTrack}px`);
 
-	// What the raised artwork, which is there while something plays, leaves clear: the sidebar ends
-	// above it, and the page, where the artwork is wider than the sidebar and reaches under it,
+	// What the raised artwork, which is there while something plays, leaves clear: the sidebar runs
+	// down to the player bar, as the panel on the right does, the artwork lying on its foot, and
+	// ends its content above it (`--art-clearance`); the rail, only as tall as its content, ends
+	// above it; and the page, where the artwork is wider than the sidebar and reaches under it,
 	// ends its content above it. These read the drawn size, not a drag's, so they change once,
 	// when the drag is over.
 	const artOverhang = $derived(controls.track ? shell.artOverhang : 0);
@@ -114,7 +116,12 @@
 	<div class="side">
 		<!-- A phone has no sidebar, so it is not mounted there: its playlists would be read for no one. -->
 		{#if !viewport.phone}
-			<div class="sidebar chrome" class:rail style:margin-bottom="{artOverhang}px">
+			<div
+				class="sidebar chrome"
+				class:rail
+				style:margin-bottom={rail ? `${artOverhang}px` : null}
+				style:--art-clearance={rail ? null : `${artOverhang}px`}
+			>
 				<Sidebar {rail} />
 			</div>
 		{/if}
