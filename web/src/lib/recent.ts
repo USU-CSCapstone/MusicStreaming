@@ -18,6 +18,26 @@ export type Record = (
 	closing: boolean
 ) => void;
 
+/**
+ * A surface that shows its own searches over the one on screen, such as the search palette,
+ * until it ends.
+ */
+export interface Overlay {
+	/** `query` is on screen in the overlay, in library `libraryId`, as the user types it. */
+	shown(libraryId: string, query: string): void;
+	/** The user submitted the overlay's search, or acted on `selected` among its results. */
+	settle(selected?: Selected): void;
+	/**
+	 * The overlay has closed, however it closed: its search is left, kept if it stood, and the
+	 * search it covered is followed again from now. Once ended, it does nothing.
+	 */
+	end(): void;
+}
+
+/**
+ * Follows the one search on screen and records it once it settles. Showing an empty query
+ * leaves the search shown before it, as moving off it does.
+ */
 export class SearchSettler {
 	#record: Record;
 	#now: () => number;
@@ -25,6 +45,8 @@ export class SearchSettler {
 	#query = '';
 	#since = 0;
 	#recorded = false;
+	/** The open overlay, and the search shown under it, which was left when it was covered. */
+	#cover: { overlay: Overlay; libraryId: string; query: string } | null = null;
 
 	constructor(record: Record, now = () => Date.now()) {
 		this.#record = record;
@@ -33,23 +55,67 @@ export class SearchSettler {
 
 	/** `query` is on screen in library `libraryId`, as the user types it. */
 	shown(libraryId: string, query: string) {
+		if (this.#cover) Object.assign(this.#cover, { libraryId, query });
+		else this.#follow(libraryId, query);
+	}
+
+	/** The user submitted the search, or acted on `selected` among its results. */
+	settle(selected?: Selected) {
+		if (!this.#cover) this.#settle(selected);
+	}
+
+	/** The user is leaving the search, `closing` the page or not. */
+	leave(closing = false) {
+		if (this.#cover) this.#cover.query = '';
+		else this.#leave(closing);
+	}
+
+	/**
+	 * Opens an overlay, which the settler follows instead until it ends. The search shown now is
+	 * left, kept if it stood. An overlay still open is ended first.
+	 */
+	over(): Overlay {
+		this.#cover?.overlay.end();
+		const ours = () => this.#cover?.overlay === overlay;
+		const overlay: Overlay = {
+			shown: (libraryId, query) => {
+				if (ours()) this.#follow(libraryId, query);
+			},
+			settle: (selected) => {
+				if (ours()) this.#settle(selected);
+			},
+			end: () => {
+				if (!ours()) return;
+				const { libraryId, query } = this.#cover!;
+				this.#cover = null;
+				this.#leave(false);
+				this.#follow(libraryId, query);
+			}
+		};
+		const covered = { libraryId: this.#libraryId, query: this.#query };
+		this.#leave(false);
+		this.#cover = { overlay, ...covered };
+		return overlay;
+	}
+
+	#follow(libraryId: string, query: string) {
 		const q = query.trim();
 		if (libraryId === this.#libraryId && q === this.#query) return;
+		// Emptying the box is leaving the search it held.
+		if (!q) this.#leave(false);
 		this.#libraryId = libraryId;
 		this.#query = q;
 		this.#since = this.#now();
 		this.#recorded = false;
 	}
 
-	/** The user submitted the search, or acted on `selected` among its results. */
-	settle(selected?: Selected) {
+	#settle(selected?: Selected) {
 		if (!this.#query || (this.#recorded && !selected)) return;
 		this.#recorded = true;
 		this.#record(this.#libraryId, this.#query, selected, false);
 	}
 
-	/** The user is leaving the search, `closing` the page or not. */
-	leave(closing = false) {
+	#leave(closing: boolean) {
 		const stood = this.#now() - this.#since >= STAND_MS;
 		if (this.#query && !this.#recorded && stood) {
 			this.#record(this.#libraryId, this.#query, undefined, closing);
