@@ -248,7 +248,7 @@ test('everything offline.md says works offline works with Work offline on and th
 		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
 	).toBeAttached();
 	await expect(panel.getByRole('alert')).toHaveCount(0);
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 
 	// Playlists: made, added to from a menu, edited, and deleted with and without Undo.
 	await go(page, '/playlists');
