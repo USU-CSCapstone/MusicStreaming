@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { type ClickMods, Selection } from './selection.svelte';
 
@@ -55,5 +56,34 @@ describe('Selection', () => {
 		expect(selection.keys).toEqual([1]);
 		selection.click(2, [0, 1, 2], shift);
 		expect(selection.keys).toEqual([1, 2]);
+	});
+
+	it('sets exactly the rows given, the last one the anchor', () => {
+		const selection = new Selection<string>();
+		selection.all(order);
+		selection.set(['d', 'b']);
+		expect(selection.keys).toEqual(['d', 'b']);
+		selection.click('a', order, shift);
+		expect(selection.keys).toEqual(['a', 'b']);
+	});
+
+	it('selects all of thirty thousand rows, each reading it, at once', () => {
+		// A set changed key by key would notify every reading row once per key: N² work, seconds here.
+		const selection = new Selection<number>();
+		const rows = Array.from({ length: 30_000 }, (_, i) => i);
+		const stop = $effect.root(() => {
+			for (const i of rows) $effect(() => void selection.has(i));
+		});
+		flushSync();
+		const start = performance.now();
+		selection.all(rows);
+		flushSync();
+		selection.click(0, rows, plain);
+		selection.click(29_999, rows, shift);
+		flushSync();
+		selection.clear();
+		flushSync();
+		stop();
+		expect(performance.now() - start).toBeLessThan(500);
 	});
 });
