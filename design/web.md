@@ -128,8 +128,8 @@ their own sections and do not change.
   (`--overlay-solid`, above). A panel that overlays the page on a narrow window is solid for the same reason. An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
-  it off. The phone's player, solid over the app, has a layer of its own behind it (in `Shell`, so
-  it stays put as the player scrolls), which starts in the playing track's colour.
+  it off. The phone's player, solid over the app, has a layer of its own behind it (outside its
+  scroller, so it stays put as the player scrolls), which starts in the playing track's colour.
 - **The shell is a grid around `<main>`, which stays the one page scroller.** Artwork's lazy
   decode, the track list's sticky head (`--page-top`), `Paged`'s sentinel and the e2e locators all
   depend on it. `Shell` lays out the sidebar, the main column (top bar over the page), the right
@@ -249,8 +249,11 @@ their own sections and do not change.
   `now-playing.svelte.ts` with the chosen tab), so Back closes it without leaving the page; any
   other navigation from it (a tab of the tab bar, the album or an artist) goes back first and then
   on, so the entry never lingers, and a window that grows past a phone's closes it the same way.
-  Focus moves into it on opening and back to what had it on closing. There is no close button and
-  no drag to dismiss it. Synced lyrics keep their line in the middle of their own scroller only,
+  Focus moves into it on opening and back to what had it on closing. There is no close button: from
+  its first screen a finger pulls it down (`pull-down.ts`, touch events, since only a cancelable
+  first `touchmove` can stop the scroll), and let go past 120px or flicked it slides away and
+  closes as Back does; short, it slides back. A finger whose first move is up or across scrolls or
+  seeks as before. It slides inside its own grid area, so the tab bar stays over it. Synced lyrics keep their line in the middle of their own scroller only,
   so the player does not move while its first screen is shown. `Transport` and `Modes` also export
   each button as a snippet taking its size, which is how the mini-player has only Play and Next and
   the phone's player sets Shuffle and Repeat either side of the transport. All three share

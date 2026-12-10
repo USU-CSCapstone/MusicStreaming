@@ -442,6 +442,70 @@ test('Back with Devices open in the phone’s player closes both', async ({ page
 test.describe('on a touch screen', () => {
 	test.use({ hasTouch: true });
 
+	test('a pull down on the phone’s player closes it, and one too short or upward leaves it', async ({
+		page,
+		server
+	}) => {
+		const album = new RegExp(`/albums/${server.ids.albums.Signal}$`);
+		await openPhonePlayer(page, server);
+		const cdp = await page.context().newCDPSession(page);
+		const art = (await nowPlaying(page).getByRole('link', { name: 'Open album' }).boundingBox())!;
+		const x = art.x + art.width / 2;
+		const y = art.y + art.height / 3;
+		/** A finger down on the artwork, moved `dy` in steps, then lifted. */
+		async function stroke(dy: number) {
+			const at = (by: number) => [{ x, y: y + by }];
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+			for (let i = 1; i <= 8; i++) {
+				await cdp.send('Input.dispatchTouchEvent', {
+					type: 'touchMove',
+					touchPoints: at((dy * i) / 8)
+				});
+				await page.waitForTimeout(16);
+			}
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		}
+
+		// Short of the threshold, slowly: it slides back, still open, on the album's page.
+		const sheet = nowPlaying(page).locator('..');
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+		for (let by = 10; by <= 60; by += 10) {
+			await cdp.send('Input.dispatchTouchEvent', {
+				type: 'touchMove',
+				touchPoints: [{ x, y: y + by }]
+			});
+			await page.waitForTimeout(16);
+		}
+		// It follows the finger, under the tab bar, which stays over it.
+		await expect(sheet).toHaveCSS('translate', '0px 60px');
+		const tabs = page.getByRole('navigation', { name: 'Tabs' });
+		const bar = (await tabs.boundingBox())!;
+		const hit = await page.evaluate(
+			([hx, hy]) => document.elementFromPoint(hx, hy)?.closest('nav')?.getAttribute('aria-label'),
+			[bar.x + 4, bar.y + 4]
+		);
+		expect(hit).toBe('Tabs');
+		await page.waitForTimeout(300);
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await expect(sheet).not.toHaveAttribute('style', /translate/);
+		await expect(nowPlaying(page)).toBeVisible();
+
+		// Upward, it scrolls toward the queue instead, and the player stays.
+		await stroke(-200);
+		await expect.poll(() => nowPlaying(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await expect(nowPlaying(page)).toBeVisible();
+		await nowPlaying(page).evaluate((el) => el.scrollTo({ top: 0 }));
+		await settle(page);
+
+		// Far enough down, it closes to the mini-player, which leaves no entry behind.
+		await stroke(260);
+		await expect(nowPlaying(page)).toBeHidden();
+		await expect(page).toHaveURL(album);
+		await expect(player(page).getByRole('button', { name: 'Expand' })).toBeVisible();
+		await page.goBack();
+		await expect(page).not.toHaveURL(album);
+	});
+
 	test('the playing song’s ⋯ in the phone’s player opens its sheet, and Back closes the sheet with the player', async ({
 		page,
 		context,

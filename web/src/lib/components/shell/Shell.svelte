@@ -182,8 +182,7 @@
 		{#if viewport.phone}<MiniPlayer />{:else}<PlayerBar />{/if}
 	</div>
 	{#if playerOpen}
-		<!-- The phone's player has the ambient colour behind it too, over its solid ground. -->
-		<div class="now-playing"><Ambient /><NowPlaying /></div>
+		<div class="now-playing"><NowPlaying /></div>
 	{/if}
 	<div class="tabs"><TabBar /></div>
 	<!-- Outside what the phone's player makes inert, which would reach it in the top layer. -->
@@ -372,15 +371,14 @@
 			border-top: 1px solid var(--material-edge);
 		}
 
-		/* Over the page and the mini-player, under the toasts. */
+		/* Over the page and the mini-player, under the toasts. A pull slides the player down inside
+		   this, so the tab bar below stays over it. */
 		.now-playing {
 			grid-row: 1 / 3;
 			grid-column: 1 / -1;
 			z-index: var(--z-now-playing);
-			position: relative;
-			isolation: isolate;
 			min-height: 0;
-			background: var(--chrome-solid);
+			overflow: hidden;
 		}
 
 		.tabs {
