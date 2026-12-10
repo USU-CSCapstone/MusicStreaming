@@ -410,6 +410,16 @@ describe('TrackList.svelte selecting', () => {
 			await expect.element(row('Signal Part 1')).toHaveFocus();
 		});
 
+		it('↑ and ↓ step between the last row of one chunk and the first of the next', async () => {
+			const sixty = Array.from({ length: 60 }, (_, i) => track(`${i}`, `Song ${i}`));
+			render(TrackList, { tracks: sixty });
+			focus('Song 49');
+			await userEvent.keyboard('{ArrowDown}');
+			await expect.element(row('Song 50')).toHaveFocus();
+			await userEvent.keyboard('{ArrowUp}');
+			await expect.element(row('Song 49')).toHaveFocus();
+		});
+
 		it('Shift+↓↓ then Shift+↑ selects the run from the anchor to the row focus is on', async () => {
 			render(TrackList, { tracks: four });
 			await row('Signal Part 2').click();
