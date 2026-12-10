@@ -1,9 +1,9 @@
 // The app's keyboard shortcuts as data: one list that the window's one listener runs and the help
-// dialog draws (`ShortcutsDialog`). Keys the lists, the palette and the phone's player already
-// handle where they happen are listed without a `run`, so the help is complete.
+// dialog draws (`ShortcutsDialog`). Keys the lists and the phone's player already handle where
+// they happen are listed without a `run`, so the help is complete.
 
 import { controls } from './controls.svelte';
-import { palette } from './search/palette.svelte';
+import { focusSearch } from './search/box';
 
 export type Shortcut = {
 	/**
@@ -21,17 +21,13 @@ let help = $state(false);
 
 export const SHORTCUTS: readonly Shortcut[] = [
 	{ keys: ['Space'], label: 'Play or pause', group: 'Playback', run: () => controls.toggle() },
-	{ keys: ['/'], label: 'Search the library', group: 'Search', run: () => palette.show() },
+	{ keys: ['/'], label: 'Search the library', group: 'Search', run: () => void focusSearch() },
 	{
 		keys: ['Ctrl/Cmd', 'K'],
 		label: 'Search the library, also while typing',
 		group: 'Search',
-		run: () => palette.show()
+		run: () => void focusSearch()
 	},
-	{ keys: ['↑ / ↓'], label: 'Move between results in the search', group: 'Search' },
-	{ keys: ['Enter'], label: 'Open the search result', group: 'Search' },
-	{ keys: ['Shift', 'Enter'], label: 'Play the search result', group: 'Search' },
-	{ keys: ['Alt', 'Enter'], label: 'Queue the search result next', group: 'Search' },
 	{ keys: ['↑ / ↓'], label: 'Move between songs', group: 'Lists' },
 	{ keys: ['Shift', '↑ / ↓'], label: 'Extend the selection in a song list', group: 'Lists' },
 	{ keys: ['Enter'], label: 'Play the song', group: 'Lists' },
@@ -57,7 +53,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
 	{
 		keys: ['Escape'],
 		label:
-			'Close the menu, dialog, search, panel or phone player, cancel a drag, or let go of a selection',
+			'Close the menu, dialog, panel or phone player, clear the search, cancel a drag, or let go of a selection',
 		group: 'General'
 	}
 ];

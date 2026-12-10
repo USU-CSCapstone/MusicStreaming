@@ -63,7 +63,7 @@ and commit the result.
 | `src/lib/components/shell/` | The frame: `Shell`, `Sidebar`, `LibraryNav`, `NavLink`, `SidebarPlaylists`, `PlaylistList`, `TopBar`, `TabBar`, `AccountMenu`, `Resizer` and `Ambient` |
 | `src/lib/components/player/` | `PlayerBar`, `MiniPlayer`, `NowPlaying` (the phone's player), `PlayerArt`, `PlayerStatus`, `OfflineBadge`, `Transport`, `Modes`, `Devices` and `PlayingMore` |
 | `src/lib/components/menu/` | `Popover`, `Menu`, `MenuItem`, `MoreButton`, `ActionMenu`, `PlaylistPicker` and `placement.ts` |
-| `src/lib/components/search/`, `home/`, `settings/` | `SearchPalette` and `RecentSearches`; `KeptShelf`; the settings pages' parts: `SettingsPage`, `SettingsNav`, `SettingsSection`, `SettingsTile`, `SettingsRow`, `SettingsButton`, `SwitchRow` and `Switch` |
+| `src/lib/components/search/`, `home/`, `settings/` | `RecentSearches`; `KeptShelf`; the settings pages' parts: `SettingsPage`, `SettingsNav`, `SettingsSection`, `SettingsTile`, `SettingsRow`, `SettingsButton`, `SwitchRow` and `Switch` |
 | `src/routes/`              | One route per view: `/` (Home), `/albums`, `/albums/[id]`, `/artists`, `/artists/[id]`, `/playlists`, `/playlists/[id]`, `/tags`, `/tags/[id]`, `/songs`, `/search`, `/library` and `/me` (the phone's tabs), `/settings` and `/settings/<section>` (`profile`, `appearance`, `devices`, `offline`, `hidden`, `connections`, `libraries`, `accounts`, `invites`, `plugins`, `audit`); the public pages `/setup`, `/login`, `/invite` and `/reset` without the shell (*Interface* below)   |
 | `src/routes/settings/accounts/` | The Accounts page: lists accounts by `AdminList` with Load more; a search submits to `?q=` so the load runs again and the page starts from the new first page. Each row shows role, suspended and reset pending, and offers Suspend (through `ConfirmDialog`; it drops a reset link shown for the account) or Restore (at once), and Reset password (through `ConfirmDialog` with the admin's password; the link, built as `{origin}{base}/reset#{code}`, shows once inline above the list until Done, another link, or leaving the page), and, for the owner only, Make admin (on an active user), Remove admin and Make owner (on an active admin), each through `ConfirmDialog` with the owner's password and a plain account of what changes (Make admin and Remove admin replace the row with the server's answer; Make owner says the viewer becomes an admin and cannot undo it alone, and then runs `invalidateAll()` so the page shows what an admin sees, and drops a shown reset link and the selection), and Delete (through `ConfirmDialog`, `danger`, with the admin's password and a plain account of what goes and what stays; the row then leaves the list with `AdminList.remove`, the selection, and any reset link shown for it), only on an account the viewer outranks (owner over admin over user), as the server decides. A row also opens a Libraries panel (the account's grants, saved together; on an admin's row it says admins reach every library and the grants are what the account keeps if made a user again) and a Devices panel (its signed-in devices, each signed out singly), and a row can be selected for a bulk Grant or Revoke of one library from a bar above the list. The panels are route-local components (`AccountLibraries.svelte`, `AccountDevices.svelte`), the first under `src/routes/`; a bulk change refreshes an open Libraries panel to what the server answered |
 | `src/lib/components/ConfirmDialog.svelte` | The shared confirmation: a modal `<dialog>` with a title, body, Cancel and a confirm button (`danger` styles it), and with `password` a labelled `current-password` field whose value `action` receives. A throw from `action` keeps it open and shows the message; success calls `onclose`, as Cancel and Escape do |
@@ -114,16 +114,15 @@ their own sections and do not change.
   `AddingToPlaylist`), which are read closely and stay still while they are open. The contrast
   tests cover each solid as they cover each material. The literal colours that remain, and why: the switch knob's `#fff` in `SwitchTrack` (white
   in either theme, over the accent or the track); the artwork stand-ins, `hsl()` from a hue
-  (`Artwork` and the browse tiles of `SearchPalette`), whose colour is the item's own and no
-  theme's; the stack outlines behind an album's artwork (`rgb()` in `Artwork`) and the browse
-  tile's text shadow (`rgb()` in `SearchPalette`), which have to read over artwork of any colour;
+  (`Artwork`), whose colour is the item's own and no theme's; the stack outlines behind an album's
+  artwork (`rgb()` in `Artwork`), which have to read over artwork of any colour;
   and the copies of the page background that cannot read a token: the `theme-color` metas in
   `app.html`, `THEME_COLORS` in `appearance.ts` and the web manifest's `theme_color` and
   `background_color`, which is the dark one since a manifest cannot follow the system's theme.
 - **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
   mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
   under them, and a blur there costs a frame on a low-power client. Real blur is for the transient
-  overlays one passes through (menus, popovers, sheets, the palette, the shortcuts help), where
+  overlays one passes through (menus, popovers, sheets, the shortcuts help), where
   `--overlay-filter` is the one switch; the dialogs that hold a form or a decision are solid
   (`--overlay-solid`, above). A panel that overlays the page on a narrow window is solid for the same reason. An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
@@ -260,9 +259,7 @@ their own sections and do not change.
   `Target`: a track, a selection, a card (album, artist, playlist or tag) or a whole view. `ActionMenu`,
   one host in the shell, presents them in a `Popover` on desktop and a bottom sheet with the
   entity's header on a phone. A ⋯ (`MoreButton`), a right-click, a long press and the keyboard's
-  menu key (`contextMenu`) all go through it, so every way in offers the same items; the search
-  palette's Shift and Alt Enter run the `play` and `queueNext` actions of the same list directly,
-  with no menu, since a popover cannot open over a modal it is not inside. The items: Play, Queue next, Queue last, Add to Up Next…, Add to or Remove from Liked
+  menu key (`contextMenu`) all go through it, so every way in offers the same items. The items: Play, Queue next, Queue last, Add to Up Next…, Add to or Remove from Liked
   Songs, Hide song, Download or Remove download, Go to album, Go to artist, Copy link and Add to
   playlist, Remove from playlist on a row of a playlist that can be edited, then any of the page's own a card target carries (`own`): a playlist's page adds Edit
   details and Delete playlist, and an empty playlist's menu holds only those. Download lives only
@@ -359,29 +356,19 @@ their own sections and do not change.
   biggest tags). A library with no albums says "No albums yet" once instead of empty shelves. It
   reads only what the API has, from the device when offline, and reads again in place when a scan
   changes the library (`DEPENDS.home`).
-- **Search has one model.** The recent-search `settler` is shared, and `QuickSearch` (debounced,
-  the latest answer wins) feeds the palette from the same `search()` call the page uses, so
-  both work offline as search does. The top bar's "Search the library" is a button drawn as a
-  field, and it, `/` (not while typing in a field) and Ctrl or Cmd+K open the palette
-  (`SearchPalette`, one host in the shell; `palette` says whether it is open): a modal `<dialog>`
-  "Search" with a combobox over a listbox of results, a top result, songs, "Albums, artists and
-  playlists" and "In the lyrics", and "All N results", which opens `/search` offered to keep to the
-  page it was opened over. Focus stays in the box: the arrows move the active result
-  (`aria-activedescendant`), Enter opens it (a song, which has no page, plays), Shift+Enter plays
-  and Alt+Enter queues it next, which leaves the palette open; a click is Enter, and the top
-  result also has Play and Queue next for the pointer. Acting on a result keeps the search with
-  it; closing it keeps one that stood, as leaving the page does. Keys typed in it stay in it, so
-  Space types a space. Empty, it shows the recent searches and a tile for each tag type, reached by
-  Tab. It prints no key; the top bar's button and the combobox name their keys in
-  `aria-keyshortcuts`. The settler follows one search at a time, and emptying the box leaves the
-  search it held, kept if it stood. The palette's searches are an overlay (`settler.over()`): its
-  first search of an opening covers the one on screen (the search page's under it, left and kept if
-  it stood), and while it is open the page's own `shown` and `leave` only move the covered search.
-  However the palette closes (Escape, a result, a link, Back), one effect ends the overlay, which
-  leaves its search, kept if it stood, and follows the covered search again from then. Any
-  navigation closes the palette as it starts (its `beforeNavigate`), so opening a result closes it
-  at once and focus starts at the new page. `/search` stays the full page, with its own box,
-  which emptied stays on `/search` and offers the recent searches, and the phone's search.
+- **Search is a page, with one box.** `/search` shows a search's results; its box is the top
+  bar's `SearchBox`, on every page, and on a phone, which has no top bar, the page draws its own.
+  Typing in it shows `/search?q=…` as the user types: from the search page each keystroke takes
+  the place of the search shown, on the same tab and keeping the container offered or kept to, so
+  Back leaves search in one step; from another page the first keystroke is a new entry, offered to
+  keep to the container that page shows (`containerOf`), so Back returns to the page. Away from
+  `/search` the box is empty, and emptying or Escape there goes nowhere; emptied on `/search` it
+  stays there. Focused and empty it offers the recent searches. `/` (not while typing in a field)
+  and Ctrl or Cmd+K focus it, with what it holds selected (`search/box.ts`, which each drawn box
+  puts its field in); on a phone away from search they go to `/search` and focus its box. The box
+  names its keys in `aria-keyshortcuts`. The recent-search `settler` follows the one search on
+  screen, the search page's, and emptying the box leaves the search it held, kept if it stood; Enter
+  or acting on a result keeps it, and so does leaving it after it stood.
 - **Menus.** One surface, `Popover`, serves every transient overlay. It is a native popover
   (`popover="auto"`), so it sits in the top layer, above the panels and the player and still
   usable when the rest of the page is `inert`, and a press outside dismisses it. Its position is
@@ -419,7 +406,7 @@ their own sections and do not change.
   Space, `/` and Ctrl or Cmd+K for search, `?` for the list (also "Keyboard shortcuts" in the avatar
   menu), Escape, and the list keys. A key typed into a field is the field's, except Ctrl or Cmd+K,
   and Space on a button, link, slider or menu item is theirs. Entries without a `run` (the list
-  keys, the palette's arrows and Enter, Escape) are handled where they happen and listed for the
+  keys, Escape) are handled where they happen and listed for the
   help. Escape also closes the phone's player, as Back does; Delete removes the selected rows
   of an editable playlist.
 - **Phones** (up to 767px). The tab bar is Home, Search, Library and the avatar, which opens `/me`
@@ -586,7 +573,7 @@ Every write the app makes, a play, a like or hide, a playlist's creation, edit o
 - **The queue in the log** (`design/queue.md` §7). The queue worker applies a start, edit or restore, and a kept queue's deletion, at once, with the core and the kept queues it holds, and posts the mutation to the page (`enqueue`), whose sender logs and sends it as the `queue` scope; the page tells the worker what became of each (`settled`), with the server's answer. The worker does no sending of its own, and reads the queue from the server only once nothing it gave the log is unsent. It keeps one record in the database's `queue` store, the queue the server last confirmed, and when the app opens it shows that with the log's unsent mutations on top, in the order they were made, whichever tab made them (*Queue worker*, below). The mutations' definitions are `mutations/queue.ts`.
 - **The database** is `jewelcase-outbox-<user>` in IndexedDB, behind a small port (`store.ts`): IndexedDB in browsers, memory in node specs and where the browser has no IndexedDB or Web Locks, which keeps nothing past the page. **The name is that of the first version's database, which held only an outbox, and stays: a new name would strand what version 2 held unsent.** Its stores are `mutations`, the log; `dead`, the mutations set aside; `queue`, the confirmed queue; `kept`, the account's kept queues with their states (version 4); and `lists`, the queue's lists by hash, each with its JSON body (version 5), each keyed by `key`. Every record carries a revision that changes with each write, so a delete can leave a newer write in place; the tab instance that owns it; when it was made; and how many answered failures it has had (a list's revision, owner and failures carry nothing). A store is added by raising the database's version, which `onupgradeneeded` creates without touching the others. The upgrade from version 2 to 3, inside its one transaction (`migrate.ts`), turns every play, each track's latest mark and each unconfirmed edit of a playlist chain that version 2's `plays`, `marks` and `playlists` lanes held into a mutation of the log, keeping an edit's own idempotency key so one that had applied is not applied twice, turns what version 2 set aside in `dead` into mutations set aside the same way, so they can be retried or discarded, and deletes the lanes. Version 2's queue records, each tab's unsent start and edits, are not moved: they were made on a queue of another shape and cannot be replayed safely, so a queue started or changed offline and not sent before the upgrade is lost. Only browsers that ran the unreleased version 2 hold any.
 - **The server** carries out every signed-in write once for an account and `Idempotency-Key`, and sends the stored answer, kept 8 days (a day longer than the log's 7), to a repeat however late (`crates/server/src/api/idempotency.rs`, `design/database.md` §6). The answer is stored by a write of its own after the handler's, so a crash between them lets a retry meet the handler's own checks (a playlist's version or taken id). A queue edit's `editId` is its key when the request sends none. The client mints the ids it needs so the page can open what it made before the server answers: `createPlaylist` and `recordRecentSearch` take a positive 63-bit `id` (`409 id_taken` if used), so a removal names the same search on the device and the server whether or not its record has been sent, a like may carry the `likedId` Liked Songs is created with, and `playId` and a queue's `queueId` are minted already. Every signed-in answer names its account in `X-Jewelcase-User`.
-- **What a page shows.** A page reads the device's rows, which already hold what is pending, so a like made offline still shows liked after a reload and a playlist's page shows its pending edits, whoever made them. A playlist page whose library is on the device reads the device alone, and a new playlist opens at its own address at once; where the library is not on the device, creating one online waits for the server's answer and offline is logged with a note that it will be created on reconnect. The search page's box and the palette offer the device's recent searches, online and offline, and records, removes and clears them through the log (`mutations/searches.ts`); only a library not on the device is read from the server. The device lists them without the server's 30-day window, which it has no clock for in its shared read: those aged out leave it when the feed's tombstones arrive.
+- **What a page shows.** A page reads the device's rows, which already hold what is pending, so a like made offline still shows liked after a reload and a playlist's page shows its pending edits, whoever made them. A playlist page whose library is on the device reads the device alone, and a new playlist opens at its own address at once; where the library is not on the device, creating one online waits for the server's answer and offline is logged with a note that it will be created on reconnect. The search box offers the device's recent searches, online and offline, and records, removes and clears them through the log (`mutations/searches.ts`); only a library not on the device is read from the server. The device lists them without the server's 30-day window, which it has no clock for in its shared read: those aged out leave it when the feed's tombstones arrive.
 - **Plays are checkpointed.** The play under way is logged whenever the page becomes hidden and every 30 seconds while it plays, each time in full under its own ID, which merges into the one before, and the server keeps the largest listen time, so a page closed without warning loses at most the last 30 seconds. When the page closes, the play's end is also sent by a request that outlives it.
 - **Logging out with unsent work** sends what it can, and if mutations remain, asks before deleting them (*Device data belongs to one account*, above). Those the server ended the session with are counted before the wipe and the login page tells how many were discarded.
 - **To add a mutation:** declare a `Definition` in `mutations/<feature>.ts` (`scope`, `send`, `what`, and `apply`, `merge`, `batch`, `depends`, `silent` or `refused` only where the feature needs them), add it to the registry, and call `sender.enqueue(name, args)` where the action is made. Never reuse a name for other arguments: a log written by an older build is sent by a newer one. A write the device must show needs a write in `crates/catalog/src/mutate.rs` for the server's handler and the device to share.

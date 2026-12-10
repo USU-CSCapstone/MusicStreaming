@@ -1,16 +1,24 @@
 import { page as view, userEvent } from 'vitest/browser';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
-const at = vi.hoisted(() => ({ url: new URL('http://localhost/search') }));
+const at = vi.hoisted(() => ({
+	url: new URL('http://localhost/search'),
+	route: '/search',
+	params: {} as Record<string, string>
+}));
 vi.mock('$app/state', () => ({
 	page: {
 		data: { library: { id: '1' } },
 		get url() {
 			return at.url;
 		},
-		route: { id: '/search' },
-		params: {}
+		get route() {
+			return { id: at.route };
+		},
+		get params() {
+			return at.params;
+		}
 	}
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -34,6 +42,9 @@ const items = (...queries: string[]) => ({
 
 beforeEach(() => {
 	at.url = new URL('http://localhost/search');
+	at.route = '/search';
+	at.params = {};
+	vi.mocked(goto).mockClear();
 	vi.mocked(listRecentSearches).mockResolvedValue(items('alpha', 'beta') as never);
 });
 
@@ -124,4 +135,33 @@ it('emptied, stays on the search page, keeping the container offered, and offers
 	});
 	await expect.element(box).toHaveFocus();
 	await expect.element(row('alpha')).toBeVisible();
+});
+
+describe('on another page, as the top bar’s', () => {
+	beforeEach(() => {
+		at.url = new URL('http://localhost/albums/31?q=not-a-search');
+		at.route = '/albums/[id]';
+		at.params = { id: '31' };
+	});
+
+	it('holds no query, and typing goes to search as a new entry, offering to keep to the page’s album', async () => {
+		render(SearchBox, {});
+		const box = view.getByRole('searchbox', { name: 'Search the library' });
+		await expect.element(box).toHaveValue('');
+		await box.fill('sig');
+		expect(goto).toHaveBeenLastCalledWith('/search?q=sig&from=album%3A31', {
+			replaceState: false,
+			keepFocus: true,
+			noScroll: true
+		});
+	});
+
+	it('emptied, or let go with Escape, stays on the page', async () => {
+		render(SearchBox, {});
+		const box = view.getByRole('searchbox', { name: 'Search the library' });
+		await box.click();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(box).not.toHaveFocus();
+		expect(goto).not.toHaveBeenCalled();
+	});
 });

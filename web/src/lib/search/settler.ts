@@ -39,5 +39,5 @@ export const settler = new SearchSettler((libraryId, query, selected, closing) =
 });
 
 // Closing the page or the app, which a phone may do without warning, leaves whatever search is
-// on screen, the search page's or the palette's over any page.
+// on screen.
 if (typeof window !== 'undefined') addEventListener('pagehide', () => settler.leave(true));
