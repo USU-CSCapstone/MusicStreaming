@@ -6,10 +6,10 @@
 	import Shelf from '../collection/Shelf.svelte';
 
 	/**
-	 * The newest of the account's kept queues, each named by what it came from over how much is
-	 * left and the song it stopped on, on a card of its own shape so that it is not taken for an
-	 * album; pressing one makes it the active queue and plays it here where it was left. Without
-	 * any kept queue there is no shelf. All of them list in the Queue panel's Kept tab.
+	 * The newest of the account's kept queues, each worded and pictured as the queue's switcher shows
+	 * it, on a card of its own shape so that it is not taken for an album; pressing one makes it the
+	 * active queue and plays it here where it was left. Without any kept queue there is no shelf.
+	 * All of them list in the queue's switcher.
 	 */
 
 	/** How many cards the shelf draws. */

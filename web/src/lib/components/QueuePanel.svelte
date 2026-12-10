@@ -4,10 +4,12 @@
 	import Panel from './Panel.svelte';
 	import QueueBody from './QueueBody.svelte';
 	import type { QueueTab } from '$lib/queue/tabs';
+	import QueueSwitcher from './QueueSwitcher.svelte';
 	import QueueTabs, { TABPANEL, tabId } from './QueueTabs.svelte';
 
-	// The account's queue beside the page: what is coming (the Queue tab) and what has played. The
-	// player bar has Shuffle and Repeat.
+	// The account's queue beside the page: what is coming (the Queue tab) and what has played, with
+	// the switcher between it and the kept queues beside its heading. The player bar has Shuffle and
+	// Repeat.
 
 	const TABS: readonly QueueTab[] = ['upNext', 'history'];
 	let tab = $state<QueueTab>('upNext');
@@ -19,6 +21,7 @@
 
 {#if shell.panel === 'queue'}
 	<Panel title="Queue" onclose={() => shell.close()}>
+		{#snippet tools()}<QueueSwitcher />{/snippet}
 		<div class="queue">
 			<div class="bar">
 				<QueueTabs tabs={TABS} selected={tab} onselect={(t) => (tab = t)} />

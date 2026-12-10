@@ -1,13 +1,12 @@
 import type { StartQueue } from '../src/lib/api/types';
-import { expect, go, onDevice, test } from './test';
+import { expect, go, onDevice, openKept, test } from './test';
 
 // Queues started and changed with the server stopped behave as they do online
 // (`requirements/offline.md` §6, `requirements/queue.md` §6): nothing is refused, and once the
 // server is back it has every queue a start replaced after it was adjusted, with its changes, kept,
 // and the last one active. The server is stopped, which is what an outage looks like to the page.
 
-// Kept queues have no way in from the queue panel until its queue switcher comes; fixme till then.
-test.fixme('queues started and adjusted with the server stopped are kept on it, with their changes, once it is back', async ({
+test('queues started and adjusted with the server stopped are kept on it, with their changes, once it is back', async ({
 	device
 }) => {
 	const { page, server } = device;
@@ -83,8 +82,8 @@ test.fixme('queues started and adjusted with the server stopped are kept on it, 
 	await expect.poll(titles).toEqual(['Signal Part 2', 'Signal Remix']);
 	// The two adjusted queues are kept at once, with their changes, as they are online; the third is
 	// the one playing.
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	const entries = panel.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
+	const queues = await openKept(page, panel);
+	const entries = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entries).toHaveCount(2);
 	await expect(entries.filter({ hasText: 'Kindling' })).toContainText(
 		'1 song up next · 0 plays played'
@@ -92,7 +91,8 @@ test.fixme('queues started and adjusted with the server stopped are kept on it, 
 	await expect(entries.filter({ hasText: 'Signal Remix' })).toContainText(
 		'1 song up next · 1 play played'
 	);
-	await panel.getByRole('tab', { name: /^Queue/ }).click();
+	await page.keyboard.press('Escape');
+	await expect(queues).toBeHidden();
 	// Nothing was refused, here or in a toast.
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 	// The first start waits to be sent, and the rest of the queue's changes behind it, in order.
@@ -129,12 +129,11 @@ test.fixme('queues started and adjusted with the server stopped are kept on it, 
 	const toasts = await page.evaluate(() => (window as unknown as { toasts: string[] }).toasts);
 	expect(toasts.filter((text) => /Couldn’t|did not apply|refused/.test(text))).toEqual([]);
 	// The server's list replaces the device's, and agrees.
-	await panel.getByRole('tab', { name: 'Kept' }).click();
+	await openKept(page, panel);
 	await expect(entries).toHaveCount(2);
 });
 
-// Kept queues have no way in from the queue panel until its queue switcher comes; fixme till then.
-test.fixme('kept queues restore and are deleted with the server stopped, and the server matches once it is back', async ({
+test('kept queues restore and are deleted with the server stopped, and the server matches once it is back', async ({
 	device
 }) => {
 	const { page, server } = device;
@@ -191,8 +190,8 @@ test.fixme('kept queues restore and are deleted with the server stopped, and the
 	await server.halt();
 	await expect(player.getByText('Offline')).toBeVisible({ timeout: 15_000 });
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	const entries = panel.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
+	const queues = await openKept(page, panel);
+	const entries = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entries).toHaveCount(2);
 	await entries
 		.filter({ hasText: 'Kindling' })
@@ -213,8 +212,8 @@ test.fixme('kept queues restore and are deleted with the server stopped, and the
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
 	).toBeAttached();
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	await expect(panel.getByText(/kept here for 30 days/)).toBeVisible();
+	await expect((await openKept(page, panel)).getByText(/kept here for 30 days/)).toBeVisible();
+	await page.keyboard.press('Escape');
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 
 	await server.restart();
