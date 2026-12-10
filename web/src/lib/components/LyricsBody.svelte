@@ -92,10 +92,11 @@
 		text-align: center;
 	}
 
+	/* The first line starts at the top; room below lets the last lines come up to the middle. */
 	.synced {
 		list-style: none;
 		margin: 0;
-		padding: 30% 0;
+		padding: 0 0 30%;
 	}
 
 	.synced button {
