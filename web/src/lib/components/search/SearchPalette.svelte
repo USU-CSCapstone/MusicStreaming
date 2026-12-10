@@ -312,6 +312,7 @@
 			role="combobox"
 			aria-label="Search the library"
 			aria-autocomplete="list"
+			aria-keyshortcuts="Shift+Enter Alt+Enter"
 			aria-expanded={options.length > 0}
 			aria-controls={options.length ? listId : undefined}
 			aria-activedescendant={options[active]?.id}
