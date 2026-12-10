@@ -89,9 +89,12 @@
 	});
 
 	// The search shown is the one a result acted on keeps, once its results are in. It is shown
-	// over the search on screen, such as the search page's under the palette.
+	// over the search on screen, such as the search page's under the palette. Emptied, the field
+	// leaves the search it held, at once.
 	$effect(() => {
-		if (!palette.open || quick.busy || !quick.query.trim()) return;
+		if (!palette.open) return;
+		if (!quick.query.trim()) return overlay?.shown(libraryId, '');
+		if (quick.busy) return;
 		overlay ??= settler.over();
 		overlay.shown(libraryId, quick.query);
 	});
@@ -232,8 +235,15 @@
 			?.run?.();
 	}
 
-	function showAll() {
+	/** Closes onto the search page showing this search, which goes on there as the same one. */
+	function handOn() {
+		overlay?.handOn();
+		overlay = null;
 		palette.hide();
+	}
+
+	function showAll() {
+		handOn();
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in search-tabs.ts
 		void goto(allHref);
 	}
@@ -426,7 +436,7 @@
 		</div>
 		<footer>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in search-tabs.ts -->
-			<a class="all" href={allHref} onclick={() => palette.hide()}>
+			<a class="all" href={allHref} onclick={handOn}>
 				All {total} results <Icon name="forward" size={16} />
 			</a>
 		</footer>

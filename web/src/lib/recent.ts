@@ -32,6 +32,11 @@ export interface Overlay {
 	 * search it covered is followed again from now. Once ended, it does nothing.
 	 */
 	end(): void;
+	/**
+	 * The overlay has closed onto a page that shows its search: the search goes on there as the
+	 * same one, not yet kept, and the search it covered is let go. Once handed on, it does nothing.
+	 */
+	handOn(): void;
 }
 
 /**
@@ -53,21 +58,32 @@ export class SearchSettler {
 		this.#now = now;
 	}
 
-	/** `query` is on screen in library `libraryId`, as the user types it. */
+	/**
+	 * `query` is on screen in library `libraryId`, as the user types it. While an overlay is open,
+	 * it is the search under it.
+	 */
 	shown(libraryId: string, query: string) {
 		if (this.#cover) Object.assign(this.#cover, { libraryId, query });
 		else this.#follow(libraryId, query);
 	}
 
-	/** The user submitted the search, or acted on `selected` among its results. */
+	/**
+	 * The user submitted the search, or acted on `selected` among its results. While an overlay is
+	 * open, the search under it was left when it was covered, and this does nothing.
+	 */
 	settle(selected?: Selected) {
 		if (!this.#cover) this.#settle(selected);
 	}
 
-	/** The user is leaving the search, `closing` the page or not. */
+	/**
+	 * The user is leaving the search, `closing` the page or not. While an overlay is open, this
+	 * lets go of the search under it; closing the page leaves the overlay's search as well, since
+	 * nothing else will.
+	 */
 	leave(closing = false) {
-		if (this.#cover) this.#cover.query = '';
-		else this.#leave(closing);
+		if (!this.#cover) return this.#leave(closing);
+		this.#cover.query = '';
+		if (closing) this.#leave(true);
 	}
 
 	/**
@@ -90,6 +106,9 @@ export class SearchSettler {
 				this.#cover = null;
 				this.#leave(false);
 				this.#follow(libraryId, query);
+			},
+			handOn: () => {
+				if (ours()) this.#cover = null;
 			}
 		};
 		const covered = { libraryId: this.#libraryId, query: this.#query };
