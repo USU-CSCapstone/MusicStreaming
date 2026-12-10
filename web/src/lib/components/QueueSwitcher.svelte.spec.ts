@@ -131,6 +131,32 @@ describe('QueueSwitcher', () => {
 		await expect.element(queues).not.toBeInTheDocument();
 	});
 
+	it.each([
+		[1280, 800],
+		[390, 800]
+	])('scrolls a long list of kept queues in one place, the list, at %ipx', async (w, h) => {
+		await page.viewport(w, h);
+		hold(
+			'a',
+			'1',
+			Array.from({ length: 30 }, (_, i) => kept(`k${i}`, String(i + 2)))
+		);
+		render(QueueSwitcher);
+		await named().click();
+		const surface = page.getByRole('group', { name: 'Queues' }).element() as HTMLElement;
+		await expect.poll(() => surface.querySelectorAll('li').length).toBe(30);
+		// What can scroll: a box that clips with a scrollbar, and has more than it shows.
+		const scrolls = [surface, ...surface.querySelectorAll<HTMLElement>('*')].filter((el) => {
+			const { overflowX, overflowY } = getComputedStyle(el);
+			const can = (o: string) => o === 'auto' || o === 'scroll';
+			return (
+				(can(overflowY) && el.scrollHeight > el.clientHeight + 1) ||
+				(can(overflowX) && el.scrollWidth > el.clientWidth + 1)
+			);
+		});
+		expect(scrolls.map((el) => el.className)).toEqual([expect.stringContaining('kept')]);
+	});
+
 	it('says why a step did not happen, and offers no step with no queue beside', async () => {
 		fake.restore = async () => 'That queue is no longer kept.';
 		hold('a', '1', [kept('b', '2')]);
