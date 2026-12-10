@@ -5,6 +5,8 @@ import type { AlbumSummary, Playlist, Tag } from '$lib/api/types';
 
 const fake = vi.hoisted(() => ({
 	albums: [] as unknown[],
+	playlists: [] as unknown[],
+	tags: [] as unknown[],
 	changed: null as ((library: string, kinds: string[]) => void) | null
 }));
 
@@ -44,11 +46,12 @@ vi.mock('$lib/player.svelte', () => ({ player: { restore: async () => null } }))
 vi.mock('$lib/api/client', async (actual) => ({
 	...(await actual<typeof import('$lib/api/client')>()),
 	listAlbums: async () => ({ items: fake.albums, nextCursor: null, total: fake.albums.length }),
-	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 }),
-	listTags: async () => ({ items: [], nextCursor: null, total: 0 })
+	listPlaylists: async () => ({ items: fake.playlists, nextCursor: null, total: 0 }),
+	listTags: async () => ({ items: fake.tags, nextCursor: null, total: 0 })
 }));
 
 const { default: Home } = await import('./+page.svelte');
+const { deleted } = await import('$lib/deletions.svelte');
 
 const album = (id: string, title: string) =>
 	({
@@ -77,7 +80,10 @@ const data = (changes: { albums?: AlbumSummary[]; playlists?: Playlist[]; tags?:
 
 beforeEach(() => {
 	fake.albums = [];
+	fake.playlists = [];
+	fake.tags = [];
 	fake.changed = null;
+	deleted.clear();
 });
 
 it('greets with the library’s name and song count, and lists the newest album first', async () => {
@@ -125,4 +131,38 @@ it('shows an album a scan adds, in place', async () => {
 			timeout: 5000
 		})
 		.toHaveTextContent('Fresh');
+});
+
+it('reorders the quick tiles and the tag shelf when playlists or tags change, in place', async () => {
+	render(Home, {
+		data: data({
+			playlists: [playlist('Road Trip'), playlist('Late Night')],
+			tags: [tag('Ambient')]
+		})
+	});
+	const quick = page.getByRole('list', { name: 'Recent playlists' });
+	await expect.element(quick.getByRole('link').first()).toHaveTextContent('Road Trip');
+	await vi.waitFor(() => expect(fake.changed).not.toBeNull());
+
+	fake.playlists = [playlist('Late Night'), playlist('Road Trip')];
+	fake.changed!('11', ['playlists']);
+	await expect
+		.element(quick.getByRole('link').first(), { timeout: 5000 })
+		.toHaveTextContent('Late Night');
+
+	fake.tags = [tag('Jazz')];
+	fake.changed!('11', ['tags']);
+	await expect
+		.element(page.getByRole('region', { name: 'Browse by genre' }), { timeout: 5000 })
+		.toHaveTextContent('Jazz');
+});
+
+it('leaves out a playlist deleted here while its Undo is on offer', async () => {
+	render(Home, { data: data({ playlists: [playlist('Road Trip'), playlist('Late Night')] }) });
+	const quick = page.getByRole('list', { name: 'Recent playlists' });
+	await expect.element(quick.getByRole('link').first()).toHaveTextContent('Road Trip');
+
+	deleted.add('Road Trip');
+	await expect.element(quick.getByRole('link').first()).toHaveTextContent('Late Night');
+	expect(quick.getByRole('link').elements()).toHaveLength(1);
 });

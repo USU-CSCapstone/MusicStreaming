@@ -5,6 +5,7 @@
 	import { cardTarget } from '$lib/actions/target';
 	import { albumCard, playlistCard, tagCard } from '$lib/cards';
 	import { COLLECTIONS } from '$lib/collections/kinds';
+	import { deleted } from '$lib/deletions.svelte';
 	import { plural } from '$lib/format';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import { tagTypeName } from '$lib/tags';
@@ -29,6 +30,8 @@
 			data.since
 		)
 	);
+	// Deleted ones go at once, while their Undo is still on offer.
+	const quick = $derived(shown.value.playlists.filter((p) => !deleted.has(p.id)));
 	const library = $derived(page.data.library);
 	const tagTypes = $derived(page.data.tagTypes ?? []);
 	const typeName = $derived(data.tagType ? tagTypeName(data.tagType, tagTypes) : '');
@@ -47,9 +50,9 @@
 	subtitle={library ? `${library.name} · ${plural(library.trackCount, 'song')}` : undefined}
 />
 
-{#if shown.value.playlists.length > 0}
+{#if quick.length > 0}
 	<ul class="quick" aria-label="Recent playlists">
-		{#each shown.value.playlists.map(playlistCard) as card (card.id)}
+		{#each quick.map(playlistCard) as card (card.id)}
 			<li {@attach contextMenu(() => cardTarget(card))}>
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 				<a href={card.href}>
