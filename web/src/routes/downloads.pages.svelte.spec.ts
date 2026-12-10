@@ -158,22 +158,6 @@ const pages = [
 					}
 				}
 			} as never)
-	],
-	[
-		'Songs',
-		'library',
-		'11',
-		() =>
-			render(Songs, {
-				data: {
-					lib: '11',
-					since: 0,
-					sort: null,
-					filter: { all: [], any: [] },
-					query: { sort: 'dateAdded', order: 'desc' },
-					tracks: list(tracks)
-				}
-			} as never)
 	]
 ] as const;
 
@@ -288,4 +272,26 @@ it("a filtered album's ⋯ plays only the songs shown", async () => {
 	expect(play.mock.calls[0][0].map((t) => t.id)).toEqual(['2']);
 	play.mockRestore();
 	at.url = new URL('https://jewelcase.test/');
+});
+
+it('the Songs page downloads the library from its ⋯ menu, and has no Download button', async () => {
+	render(Songs, {
+		data: {
+			lib: '11',
+			since: 0,
+			sort: null,
+			filter: { all: [], any: [] },
+			query: { sort: 'dateAdded', order: 'desc' },
+			tracks: list(tracks)
+		}
+	} as never);
+	const menu = page.getByRole('button', { name: /^Actions for / }).first();
+	expect(page.getByRole('button', { name: 'Download' }).elements()).toHaveLength(0);
+	await menu.click();
+	await page.getByRole('menuitem', { name: 'Download', exact: true }).click();
+	expect(pin).toHaveBeenCalledExactlyOnceWith('library', '11', '11');
+
+	await menu.click();
+	await page.getByRole('menuitem', { name: 'Remove download' }).click();
+	expect(unpin).toHaveBeenCalledExactlyOnceWith('library', '11', '11');
 });
