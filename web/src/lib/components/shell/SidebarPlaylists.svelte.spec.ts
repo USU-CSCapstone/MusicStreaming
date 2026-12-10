@@ -50,10 +50,18 @@ vi.mock('$lib/api/client', async (actual) => ({
 	}
 }));
 
-const adds = vi.hoisted(() => ({ repeated: [] as string[], to: [] as string[] }));
+const adds = vi.hoisted(() => ({
+	repeated: [] as string[],
+	to: [] as string[],
+	/** What the check for duplicates waits on before it answers. */
+	held: Promise.resolve()
+}));
 vi.mock('$lib/adding.svelte', async (actual) => ({
 	...(await actual<typeof import('$lib/adding.svelte')>()),
-	alreadyIn: async () => adds.repeated,
+	alreadyIn: async () => {
+		await adds.held;
+		return adds.repeated;
+	},
 	addTo: async (_f: unknown, to: Playlist, what: { label: string }) =>
 		void adds.to.push(`${what.label} to ${to.title}`)
 }));
@@ -80,6 +88,7 @@ beforeEach(() => {
 	rows.failure = null;
 	adds.repeated = [];
 	adds.to.length = 0;
+	adds.held = Promise.resolve();
 });
 
 afterEach(() => {
@@ -237,6 +246,23 @@ describe('a drop on a playlist', () => {
 		await dialog.getByRole('button', { name: 'Add anyway' }).click();
 		expect(adds.to).toEqual(['3 songs to Road Trip']);
 		await expect.element(dialog).not.toBeInTheDocument();
+	});
+
+	it('adds a second drop of its own while the first is still being checked', async () => {
+		rows.playlists = [...rows.playlists, playlist('g', 'Gym')];
+		let release = () => {};
+		adds.held = new Promise((done) => (release = done));
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Gym' })).toBeVisible();
+
+		Object.assign(carried, { what: songs(three.slice(0, 2)), libraryId: '1' });
+		dragEvent('drop', 'Gym');
+		Object.assign(carried, { what: songs(three.slice(0, 1)), libraryId: '1' });
+		dragEvent('drop', 'Road Trip');
+		release();
+		await vi.waitFor(() =>
+			expect(adds.to.toSorted()).toEqual(['2 songs to Gym', '“Song 1” to Road Trip'])
+		);
 	});
 
 	it.each([

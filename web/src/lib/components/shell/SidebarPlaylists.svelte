@@ -40,8 +40,9 @@
 
 	/** The playlist something is dragged over that it can be dropped on. */
 	let over = $state<string | null>(null);
-	/** What was dropped on a playlist, while it is being added. */
-	let dropped = $state<{ what: Adding; playlist: Playlist } | null>(null);
+	/** What was dropped on each playlist, while it is being added: a drop waits for none before it. */
+	let drops = $state<{ id: number; what: Adding; playlist: Playlist }[]>([]);
+	let dropCount = 0;
 
 	/** What is being dragged, if a playlist here can take it: what names songs, from this library. */
 	function droppable(): Adding | null {
@@ -66,7 +67,7 @@
 		if (!what) return;
 		e.preventDefault();
 		drop();
-		dropped = { what, playlist };
+		drops.push({ id: ++dropCount, what, playlist });
 	}
 
 	$effect(() => marks.note(list?.items ?? []));
@@ -207,13 +208,9 @@
 	/>
 {/if}
 
-{#if dropped}
-	<AddingToPlaylist
-		what={dropped.what}
-		playlist={dropped.playlist}
-		ondone={() => (dropped = null)}
-	/>
-{/if}
+{#each drops as { id, what, playlist } (id)}
+	<AddingToPlaylist {what} {playlist} ondone={() => (drops = drops.filter((d) => d.id !== id))} />
+{/each}
 
 <style>
 	/* Never shrinks under what follows it: the sidebar scrolls instead. */
