@@ -45,7 +45,7 @@ afterEach(() => {
 describe('HiddenSongs.svelte', () => {
 	it('lists the hidden songs under a count, and Unhide brings one back, with Undo', async () => {
 		render(HiddenSongs, { library: '1', first, since: 0 });
-		await expect.element(page.getByRole('heading', { name: 'Hidden Songs' })).toBeVisible();
+		await expect.element(page.getByRole('heading', { name: 'Hidden songs' })).toBeVisible();
 		// A list to unhide from, not to play.
 		await expect.element(page.getByRole('button', { name: 'Play' })).not.toBeInTheDocument();
 		await expect.element(page.getByText('2 songs')).toBeVisible();

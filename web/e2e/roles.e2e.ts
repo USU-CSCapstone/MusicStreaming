@@ -91,7 +91,7 @@ test('the owner makes an admin and removes them, hands ownership on, and the new
 		await owner.goto('/albums');
 		await expect(owner.getByRole('link', { name: 'Accounts' })).toBeVisible();
 		await expect(owner.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
-		await owner.goto('/account');
+		await owner.goto('/settings');
 		await expect(owner.getByRole('main').getByRole('link', { name: 'Invites' })).toBeVisible();
 		await expect(owner.getByRole('main').getByRole('link', { name: 'Audit log' })).toHaveCount(0);
 	} finally {

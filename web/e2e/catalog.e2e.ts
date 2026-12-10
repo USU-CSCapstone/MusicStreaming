@@ -438,9 +438,9 @@ test('a refused realtime connection with HTTP answering still reads the server f
 	await expect(page.getByRole('heading', { name: 'Not on this device yet' })).toHaveCount(0);
 });
 
-/** Turns Work offline on or off from the account page, where it lives. */
+/** Turns Work offline on or off from the settings, where it lives. */
 async function workOffline(page: Page, on: boolean) {
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	const toggle = page.getByRole('switch', { name: 'Work offline' });
 	await expect(toggle).toBeVisible();
 	await (on ? toggle.check() : toggle.uncheck());
@@ -506,7 +506,7 @@ test('Work offline stops network requests and the library still browses', async 
 });
 
 test('admin pages say they need the server when offline', async ({ page }) => {
-	await page.goto('/account');
+	await page.goto('/settings/offline');
 	const sections = page.getByRole('heading', { level: 2 });
 	await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
 	const online = await sections.allTextContents();
@@ -599,7 +599,7 @@ test.describe('the device belongs to one account', () => {
 		// The browser still says it is online, so nothing tells the app to try the server again.
 		await server.halt();
 		await workersAreCutOff(page, failed);
-		await go(page, '/account');
+		await go(page, '/settings/profile');
 		await page.getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
@@ -654,7 +654,7 @@ test.describe('the device belongs to one account', () => {
 		const { context, server } = device;
 		await server.halt();
 		await workersAreCutOff(page, failures(context));
-		await go(page, '/account');
+		await go(page, '/settings/profile');
 		await page.getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await server.restart();

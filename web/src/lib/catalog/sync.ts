@@ -290,7 +290,7 @@ class Offline extends Error {}
 class Closed extends Error {}
 
 /**
- * The device has no room for a snapshot: the account page says how much is missing, so nothing else
+ * The device has no room for a snapshot: Offline and downloads says how much is missing, so nothing else
  * reports it.
  */
 class NoRoom extends Error {}
@@ -2250,7 +2250,7 @@ export class CatalogSync {
 	 * to, and a journal. The sizes come from a `HEAD`, and a download kept of another file is
 	 * deleted first, as the import would delete it. Where the browser gives no estimate, or the
 	 * server no sizes (it is building, or refuses), there is nothing to check against and the
-	 * download goes on to meet those answers itself. Records what is short for the account page,
+	 * download goes on to meet those answers itself. Records what is short for Offline and downloads,
 	 * and clears it once there is room.
 	 */
 	async #room(id: string) {
