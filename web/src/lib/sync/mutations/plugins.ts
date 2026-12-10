@@ -1,8 +1,8 @@
 // Sharing searches with a plugin (`requirements/search.md` §6): turned on or off at once on the
-// account page and sent in its turn, in the recent searches' own scope, so a plugin is told only of
+// connections page and sent in its turn, in the recent searches' own scope, so a plugin is told only of
 // the searches made while sharing was on, whatever reaches the server when. It changes nothing in
 // the device's catalog. One the server refuses is told, and the page puts its switch back
-// (`routes/account/+page.svelte`).
+// (`routes/settings/connections/+page.svelte`).
 
 import { setMySearchSharing } from '$lib/api/client';
 import type { Definition } from '../mutation';

@@ -110,7 +110,7 @@ test('settings are saved, and a secret is never shown again', async ({ page }) =
 	);
 });
 
-test('connects a plugin with its own token on the account page, and disconnects it', async ({
+test('connects a plugin with its own token on the Connections page, and disconnects it', async ({
 	page,
 	server
 }) => {
@@ -118,8 +118,8 @@ test('connects a plugin with its own token on the account page, and disconnects 
 	await page.getByRole('button', { name: 'Approve all' }).click();
 	await expect(page.getByRole('dialog')).toBeHidden();
 
-	await page.goto('/account');
-	const connections = page.getByRole('region', { name: 'Connections' });
+	await page.goto('/settings/connections');
+	const connections = page.getByRole('region', { name: 'Plugins' });
 	await connections.getByRole('button', { name: 'Connect…' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Connect Test Plugin' });

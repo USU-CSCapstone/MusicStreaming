@@ -32,6 +32,6 @@ it('holds the search box and the account link, and leaves Back and Forward to th
 	await expect.element(view.getByRole('searchbox', { name: 'Search the library' })).toBeVisible();
 	await expect
 		.element(view.getByRole('link', { name: 'Account: Sam' }))
-		.toHaveAttribute('href', '/account');
+		.toHaveAttribute('href', '/settings');
 	expect(view.getByRole('button', { name: /^(Back|Forward)$/ }).elements()).toHaveLength(0);
 });

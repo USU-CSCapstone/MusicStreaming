@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The Downloads section of the account page (`requirements/offline.md` §5, §10, §11): how the
+	// The Downloads section of Offline and downloads (`requirements/offline.md` §5, §10, §11): how the
 	// downloads are going, why they stopped, what each pin holds, the budget and the platform's
 	// limits. What the device holds is read when the section opens, after this tab's own removal,
 	// and on an announcement while the section is in view, never per file.
@@ -12,6 +12,10 @@
 	import { limits, readEnv } from '$lib/downloads/limits';
 	import { plural } from '$lib/format';
 	import { RELOAD_MS } from '$lib/live.svelte';
+	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
+	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
+	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
 	import { toast } from '$lib/toast.svelte';
 
 	let { libraries }: { libraries: { id: string; name: string }[] } = $props();
@@ -287,220 +291,182 @@
 	}
 </script>
 
-<section bind:this={section} aria-labelledby="downloads">
-	<h2 id="downloads">Downloads</h2>
-	<p class="muted">Songs kept on this device so they play offline.</p>
-
-	{#if now?.checking}
-		<p>Checking what’s on this device…</p>
-	{:else if now?.paused}
-		{@const pause = paused(now.paused)}
-		<p>{pause.said}</p>
-		{#if pause.fix}
-			<p class="muted">
-				{pause.fix}
-				{#if now.paused.reason === 'budget'}
-					<button type="button" onclick={() => budgetInput?.focus()}>Change the limit</button>
-				{/if}
-			</p>
-		{/if}
-	{/if}
-
-	{#if now && now.total > 0}
-		<p>
-			{plural(now.done, 'song')} of {plural(now.total, 'song')} downloaded{now.done < now.total
-				? `, ${plural(now.total - now.done, 'song')} left`
-				: ''}.
-		</p>
-	{/if}
-	{#if now && now.active > 0}
-		<p>Downloading {plural(now.active, 'song')} now.</p>
-	{/if}
-	{#if unplayable > 0}
-		<p class="muted">
-			{plural(unplayable, 'song')} can’t be played in this browser, so {unplayable === 1
-				? 'it is'
-				: 'they are'}
-			not downloaded.
-		</p>
-	{/if}
-
-	<h3>Limit</h3>
-	<p>
-		{#if deviceBudget.value === null}
-			No limit: downloads may use up to what the browser allows{quota === null
-				? ''
-				: `, about ${size(quota)}`}.
-		{:else}
-			Downloads may use up to {size(deviceBudget.value)}.
-		{/if}
-	</p>
-	<form onsubmit={setLimit}>
-		<label>
-			Limit in GB
-			<input
-				bind:this={budgetInput}
-				bind:value={entry}
-				type="number"
-				inputmode="decimal"
-				min="0.01"
-				step="any"
-				required
-			/>
-		</label>
-		<button type="submit">Set limit</button>
-		<button
-			type="button"
-			disabled={deviceBudget.value === null}
-			onclick={() => deviceBudget.set(null)}
-		>
-			No limit
-		</button>
-	</form>
-
-	{#if quota !== null}
-		<p class="muted">The browser allows up to {size(quota)}, so a larger limit is set to that.</p>
-	{/if}
-
-	<h3>What is on this device</h3>
-	{#if shared}
-		<p class="muted">
-			A song in more than one download is counted in each, so the songs below may add up to more
-			than the library holds. The space used includes songs still being downloaded.
-		</p>
-	{/if}
-	{#each libraries as library (library.id)}
-		{@const reading = held[library.id]}
-		{@const { kept, gone } = split(library.id)}
-		<h4>{library.name}</h4>
-		{#if reading}
-			<p>
-				{plural(reading.summary.done.items, 'song')} downloaded, using
-				{size(
-					reading.summary.done.bytes +
-						reading.summary.downloading.bytes +
-						reading.summary.queued.bytes +
-						reading.summary.failed.bytes
-				)}.
-				<span class="muted">Art uses {size(reading.summary.art.bytes)}.</span>
-			</p>
-			{#if kept.length === 0 && gone.length === 0}
-				<p class="muted">Nothing is downloaded.</p>
-			{/if}
-			<ul>
-				{#each kept.slice(0, limit(library.id)) as pin (pin.kind + pin.id)}
-					{@const name = nameOf(library.id, pin)}
-					<li>
-						<div>
-							<strong>{name}</strong>
-							<span class="muted">{plural(pin.tracks, 'song')} · {size(pin.bytes)} space used</span>
-						</div>
-						<button
-							type="button"
-							aria-label="Remove download of {name}"
-							disabled={removing[keyOf(library.id, pin.kind, pin.id)]}
-							onclick={() => remove(library.id, pin, name)}
+<div bind:this={section}>
+	<SettingsSection title="Downloads">
+		<SettingsTile>
+			<SettingsRow name="Kept for offline" hint="Songs kept on this device so they play offline.">
+				{#snippet below()}
+					{#if now?.checking}
+						<p>Checking what’s on this device…</p>
+					{:else if now?.paused}
+						{@const pause = paused(now.paused)}
+						<p>{pause.said}</p>
+						{#if pause.fix}
+							<p class="muted">
+								{pause.fix}
+								{#if now.paused.reason === 'budget'}
+									<SettingsButton onclick={() => budgetInput?.focus()}>
+										Change the limit
+									</SettingsButton>
+								{/if}
+							</p>
+						{/if}
+					{/if}
+					{#if now && now.total > 0}
+						<p>
+							{plural(now.done, 'song')} of {plural(now.total, 'song')} downloaded{now.done <
+							now.total
+								? `, ${plural(now.total - now.done, 'song')} left`
+								: ''}.
+						</p>
+					{/if}
+					{#if now && now.active > 0}
+						<p>Downloading {plural(now.active, 'song')} now.</p>
+					{/if}
+					{#if unplayable > 0}
+						<p class="muted">
+							{plural(unplayable, 'song')} can’t be played in this browser, so {unplayable === 1
+								? 'it is'
+								: 'they are'}
+							not downloaded.
+						</p>
+					{/if}
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow
+				name="Limit"
+				hint={deviceBudget.value === null
+					? `No limit: downloads may use up to what the browser allows${
+							quota === null ? '' : `, about ${size(quota)}`
+						}.`
+					: `Downloads may use up to ${size(deviceBudget.value)}.`}
+			>
+				{#snippet below()}
+					<form onsubmit={setLimit}>
+						<label>
+							Limit in GB
+							<input
+								bind:this={budgetInput}
+								bind:value={entry}
+								type="number"
+								inputmode="decimal"
+								min="0.01"
+								step="any"
+								required
+							/>
+						</label>
+						<SettingsButton type="submit">Set limit</SettingsButton>
+						<SettingsButton
+							disabled={deviceBudget.value === null}
+							onclick={() => deviceBudget.set(null)}
 						>
-							Remove
-						</button>
-					</li>
-				{/each}
-			</ul>
-			{#if kept.length > limit(library.id)}
-				<button type="button" onclick={() => (listed[library.id] = limit(library.id) + PINS_SHOWN)}>
-					Show more ({(kept.length - limit(library.id)).toLocaleString()})
-				</button>
+							No limit
+						</SettingsButton>
+					</form>
+					{#if quota !== null}
+						<p class="muted">
+							The browser allows up to {size(quota)}, so a larger limit is set to that.
+						</p>
+					{/if}
+				{/snippet}
+			</SettingsRow>
+			{#if shared}
+				<p class="muted">
+					A song in more than one download is counted in each, so the songs below may add up to more
+					than the library holds. The space used includes songs still being downloaded.
+				</p>
 			{/if}
-			{#if gone.length > 0}
-				<p class="muted">These are no longer in the library, so nothing of them is kept.</p>
-				<ul>
-					{#each gone as pin (pin.kind + pin.id)}
-						{@const name = nameOf(library.id, pin)}
-						<li>
-							<div><strong>{name}</strong></div>
-							<button
-								type="button"
-								aria-label="Remove download of {name}"
-								disabled={removing[keyOf(library.id, pin.kind, pin.id)]}
-								onclick={() => remove(library.id, pin, name)}
-							>
-								Remove
-							</button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		{/if}
-	{/each}
+		</SettingsTile>
 
-	{#if platformLimits.length > 0}
-		<h3>Limits of this browser</h3>
-		<ul class="limits">
-			{#each platformLimits as said (said)}
-				<li>{said}</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+		{#each libraries as library (library.id)}
+			{@const reading = held[library.id]}
+			{@const { kept, gone } = split(library.id)}
+			<SettingsSection title={library.name}>
+				{#if reading}
+					<SettingsTile>
+						<SettingsRow
+							name="{plural(reading.summary.done.items, 'song')} downloaded, using {size(
+								reading.summary.done.bytes +
+									reading.summary.downloading.bytes +
+									reading.summary.queued.bytes +
+									reading.summary.failed.bytes
+							)}."
+							hint="Art uses {size(reading.summary.art.bytes)}."
+						/>
+						{#if kept.length === 0 && gone.length === 0}
+							<p class="muted">Nothing is downloaded.</p>
+						{/if}
+					</SettingsTile>
+					{#if kept.length > 0}
+						<SettingsTile as="ul">
+							{#each kept.slice(0, limit(library.id)) as pin (pin.kind + pin.id)}
+								{@const name = nameOf(library.id, pin)}
+								<SettingsRow
+									as="li"
+									{name}
+									hint="{plural(pin.tracks, 'song')} · {size(pin.bytes)} space used"
+								>
+									<SettingsButton
+										aria-label="Remove download of {name}"
+										disabled={removing[keyOf(library.id, pin.kind, pin.id)]}
+										onclick={() => remove(library.id, pin, name)}
+									>
+										Remove
+									</SettingsButton>
+								</SettingsRow>
+							{/each}
+						</SettingsTile>
+					{/if}
+					{#if kept.length > limit(library.id)}
+						<div>
+							<SettingsButton onclick={() => (listed[library.id] = limit(library.id) + PINS_SHOWN)}>
+								Show more ({(kept.length - limit(library.id)).toLocaleString()})
+							</SettingsButton>
+						</div>
+					{/if}
+					{#if gone.length > 0}
+						<p class="muted note">
+							These are no longer in the library, so nothing of them is kept.
+						</p>
+						<SettingsTile as="ul">
+							{#each gone as pin (pin.kind + pin.id)}
+								{@const name = nameOf(library.id, pin)}
+								<SettingsRow as="li" {name}>
+									<SettingsButton
+										aria-label="Remove download of {name}"
+										disabled={removing[keyOf(library.id, pin.kind, pin.id)]}
+										onclick={() => remove(library.id, pin, name)}
+									>
+										Remove
+									</SettingsButton>
+								</SettingsRow>
+							{/each}
+						</SettingsTile>
+					{/if}
+				{/if}
+			</SettingsSection>
+		{/each}
+
+		{#if platformLimits.length > 0}
+			<SettingsSection title="Limits of this browser">
+				<SettingsTile as="ul">
+					{#each platformLimits as said (said)}
+						<SettingsRow as="li" name={said} />
+					{/each}
+				</SettingsTile>
+			</SettingsSection>
+		{/if}
+	</SettingsSection>
+</div>
 
 <style>
-	section {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: var(--space-3);
-		max-width: 560px;
-	}
-
-	h2 {
-		font-size: 18px;
-	}
-
-	h3,
-	h4 {
-		margin: var(--space-2) 0 0;
-		font-size: 16px;
-	}
-
-	h4 {
-		font-size: 14px;
-	}
-
 	p {
 		margin: 0;
+		font-size: 13px;
 	}
 
-	ul {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		width: 100%;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	.limits {
-		padding-left: var(--space-4);
-		list-style: disc;
-	}
-
-	li {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
-	}
-
-	li div {
-		flex: 1;
-		min-width: 0;
-	}
-
-	strong {
-		display: block;
-		font-size: 16px;
-		overflow-wrap: anywhere;
+	.note {
+		padding: 0 4px;
 	}
 
 	form {
@@ -508,7 +474,7 @@
 		flex-wrap: wrap;
 		align-items: flex-end;
 		gap: var(--space-2);
-		width: 100%;
+		margin-top: var(--space-2);
 	}
 
 	label {
@@ -521,35 +487,15 @@
 		width: 8rem;
 		height: 36px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
 		background: var(--surface);
 		color: var(--text);
 		font: inherit;
 	}
 
-	button {
-		height: 36px;
-		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-		font-weight: 500;
-		cursor: pointer;
-	}
-
-	button:hover {
-		background: var(--surface-hover);
-	}
-
-	button:disabled {
-		opacity: 0.6;
-		cursor: default;
-	}
-
 	/* A finger needs a larger target than a pointer does. */
 	@media (pointer: coarse) {
-		button,
 		input {
 			height: 44px;
 		}

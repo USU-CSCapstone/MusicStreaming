@@ -19,7 +19,7 @@ async function devices(page: Page) {
 	return Object.fromEntries(items.map((d) => [d.name, d.id]));
 }
 
-test('a password changed on the Account page signs the other browser out, and it signs in again as the same device; then a reset link from the owner sets another, once', async ({
+test('a password changed on the Profile page signs the other browser out, and it signs in again as the same device; then a reset link from the owner sets another, once', async ({
 	page,
 	browser,
 	server
@@ -49,7 +49,7 @@ test('a password changed on the Account page signs the other browser out, and it
 
 		// The change signs the second browser out, to the login page.
 		const changed = `e2e-${randomUUID()}`;
-		await here.goto('/account');
+		await here.goto('/settings/profile');
 		await here.getByLabel('Current password').fill(user.password);
 		await here.getByLabel('New password', { exact: true }).fill(changed);
 		await here.getByLabel('New password again').fill(changed);
