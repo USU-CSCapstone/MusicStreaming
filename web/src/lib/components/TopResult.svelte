@@ -48,6 +48,7 @@
 		onact: (selected?: Selected) => void;
 	} = $props();
 
+	const heading = $props.id();
 	const libraryId = $derived(page.data.library?.id ?? '');
 	// An album, artist, playlist or tag is what its card is; a track is the song alone.
 	const card = $derived<Card | null>(resultCard(result));
@@ -110,12 +111,13 @@
 </script>
 
 {#if !hidden}
-	<section class="top" aria-label="Top result">
+	<section class="top" aria-labelledby={heading}>
+		<h2 id={heading} class="label muted">Top result</h2>
 		<div class="art">
 			{#if card}
-				<Artwork image={card.image} seed={card.id} size={120} icon={card.icon} shape={card.shape} />
+				<Artwork image={card.image} seed={card.id} size={112} icon={card.icon} shape={card.shape} />
 			{:else if track}
-				<Artwork image={track.album.image} seed={track.album.id} size={120} icon="song" />
+				<Artwork image={track.album.image} seed={track.album.id} size={112} icon="song" />
 			{/if}
 		</div>
 		<div class="text">
@@ -164,18 +166,28 @@
 
 <style>
 	.top {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
 		align-items: center;
-		gap: var(--space-5);
+		gap: var(--space-2) var(--space-5);
 		margin-bottom: var(--space-6);
 		padding: var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--surface-2);
+	}
+
+	.label {
+		grid-column: 1 / -1;
+		margin: 0;
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
 	}
 
 	.art {
-		width: 120px;
+		width: 112px;
 		flex-shrink: 0;
 	}
 
@@ -198,7 +210,7 @@
 		max-width: 100%;
 		overflow: hidden;
 		color: var(--text);
-		font-size: 24px;
+		font-size: 20px;
 		font-weight: 700;
 		text-decoration: none;
 		text-overflow: ellipsis;
@@ -259,7 +271,7 @@
 		}
 
 		.title {
-			font-size: 20px;
+			font-size: 18px;
 		}
 	}
 </style>
