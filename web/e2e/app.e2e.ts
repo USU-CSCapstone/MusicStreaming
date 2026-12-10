@@ -280,9 +280,9 @@ test('lyrics follow the playing track', async ({ page }) => {
 
 	await player.getByRole('button', { name: 'Next' }).click();
 	await expect(panel.getByText('No lyrics for this song.')).toBeVisible();
-	// The first Escape lets go of the row the double-click selected; the next closes the panel.
-	await page.keyboard.press('Escape');
-	await expect(panel).toBeVisible();
+	// Pressing Lyrics, outside the list, let go of the row the double-click selected, so Escape
+	// closes the panel.
+	await expect(page.locator('main .track.selected')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(panel).toBeHidden();
 });
