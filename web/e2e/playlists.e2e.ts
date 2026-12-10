@@ -502,7 +502,10 @@ test.describe('adding to a playlist', () => {
 		const saved = page.waitForResponse(
 			(r) => r.request().method() === 'PATCH' && !!r.request().postDataJSON().ops?.[0].positions
 		);
-		await page.getByRole('toolbar').getByRole('button', { name: 'Remove' }).click();
+		await page
+			.getByRole('toolbar', { name: 'Selected songs' })
+			.getByRole('button', { name: 'Remove' })
+			.click();
 		expect((await saved).status()).toBe(200);
 		await expect(page.getByRole('status')).not.toHaveText(/another device/);
 		await page.reload();

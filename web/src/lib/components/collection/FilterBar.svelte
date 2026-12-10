@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { type TagFilter, UNFILTERED, chosenTags, withoutTags } from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
-	import FilterPicker from '../FilterPicker.svelte';
+	import FilterPicker from './FilterPicker.svelte';
 	import Icon from '../Icon.svelte';
 
 	let {
@@ -26,7 +26,7 @@
 </script>
 
 {#each page.data.tagTypes ?? [] as type (type.key)}
-	<FilterPicker {libraryId} {type} variant="button" {filter} {onfilter} />
+	<FilterPicker {libraryId} {type} {filter} {onfilter} />
 {/each}
 {#each chosen as id (id)}
 	{@const known = knownTags.get(libraryId, id)}
