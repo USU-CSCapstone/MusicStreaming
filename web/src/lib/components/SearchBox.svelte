@@ -1,14 +1,11 @@
-<script lang="ts" module>
-	/** Where clearing the box returns to: the page the user was on before searching. */
-	let returnTo: string | null = null;
-</script>
-
 <script lang="ts">
+	// The search page's box. Results update as the user types, with no submit step
+	// (`requirements/search.md` §7), and an empty box offers the recent searches (§6).
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { readTab, tabParams } from '$lib/search-tabs';
-	import { FROM_PARAM, WITHIN_PARAM, containerOf, scopeParams } from '$lib/search-scope';
+	import { FROM_PARAM, WITHIN_PARAM, scopeParams } from '$lib/search-scope';
 	import { settler } from '$lib/search/settler';
 	import Icon from './Icon.svelte';
 	import RecentSearches from './search/RecentSearches.svelte';
@@ -16,55 +13,50 @@
 	let input: HTMLInputElement;
 	let list = $state<HTMLElement>();
 	let text = $state(page.url.searchParams.get('q') ?? '');
-	const searching = $derived(page.route.id === '/search');
 	const libraryId = $derived(page.data.library?.id ?? '');
 
 	// Recent searches are offered while the box is focused and empty (`requirements/search.md` §6).
 	let focused = $state(false);
 	const offering = $derived(focused && !text);
 
-	// Follow the URL, so leaving search clears the box and Back restores it. Not while
-	// typing: a navigation finishing mid-word must not undo the keystrokes after it.
+	// Follow the URL, so Back restores the box. Not while typing: a navigation finishing mid-word
+	// must not undo the keystrokes after it.
 	$effect(() => {
-		const q = searching ? (page.url.searchParams.get('q') ?? '') : '';
+		const q = page.url.searchParams.get('q') ?? '';
 		if (document.activeElement !== input) text = q;
 	});
 
-	function search() {
-		if (!searching) returnTo = page.url.pathname + page.url.search;
-		// Results update as the user types, with no submit step (`requirements/search.md` §7).
-		// Each keystroke replaces the entry, so Back leaves search in one step. The tab stays, and
-		// so does the container the search was started from, offered or kept to
-		// (`requirements/search.md` §5).
+	/**
+	 * Shows the search for `query` in place of the one shown, on the same tab and with the same
+	 * container offered or kept to (`requirements/search.md` §5). Each keystroke replaces the
+	 * entry, so Back leaves search in one step.
+	 */
+	function show(query: string) {
 		const params = page.url.searchParams;
-		const tab = searching ? readTab(params) : null;
-		const from = searching ? params.get(FROM_PARAM) : containerOf(page.route.id, page.params);
-		const within = searching && params.has(WITHIN_PARAM);
-		const query = new URLSearchParams({
-			q: text,
-			...tabParams(tab),
-			...scopeParams(from, within)
+		const from = params.get(FROM_PARAM);
+		const search = new URLSearchParams({
+			...(query && { q: query }),
+			...(query && tabParams(readTab(params))),
+			...scopeParams(from, query !== '' && params.has(WITHIN_PARAM))
 		});
+		const rest = search.size ? `?${search}` : '';
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() plus a query string
-		void goto(`${resolve('/search')}?${query}`, {
-			replaceState: searching,
+		void goto(`${resolve('/search')}${rest}`, {
+			replaceState: true,
 			keepFocus: true,
 			noScroll: true
 		});
 	}
 
 	function oninput() {
-		if (text.trim()) search();
+		if (text.trim()) show(text);
 		else clear();
 	}
 
+	/** Empties the box, which stays, offering the recent searches. */
 	function clear() {
 		text = '';
-		if (searching) {
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- a path this app was already on
-			void goto(returnTo ?? resolve('/'), { replaceState: true, keepFocus: true });
-		}
-		returnTo = null;
+		show('');
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -101,7 +93,7 @@
 
 	function choose(query: string) {
 		text = query;
-		search();
+		show(query);
 	}
 </script>
 
