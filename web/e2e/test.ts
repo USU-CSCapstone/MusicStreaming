@@ -497,3 +497,14 @@ export async function removeSelected(page: Page) {
 	await selectedRows(page).first().click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Remove from playlist' }).click();
 }
+
+/**
+ * Opens the queue's switcher in `where`, the queue panel or the phone's player, and gives the
+ * dropdown it opens, which lists the kept queues.
+ */
+export async function openKept(page: Page, where: Locator): Promise<Locator> {
+	await where.getByRole('button', { name: /^Queues, now/ }).click();
+	const queues = page.getByRole('group', { name: 'Queues' });
+	await expect(queues).toBeVisible();
+	return queues;
+}

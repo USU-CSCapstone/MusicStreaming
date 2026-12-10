@@ -2,14 +2,27 @@
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
 
-	// A panel beside the page, opened from the player: a title, a line under it, and what it shows.
-	// It fills the shell's panel column, which draws its frame. Escape closes it.
+	// A panel beside the page, opened from the player: a title, a line under it, any controls at
+	// the header's end, and what it shows. It fills the shell's panel column, which draws its
+	// frame. Escape closes it, as does its Close button where it has one, and the player's button
+	// that opened it.
 	let {
 		title,
 		subtitle,
 		onclose,
+		closeButton = true,
+		tools,
 		children
-	}: { title: string; subtitle?: string; onclose: () => void; children: Snippet } = $props();
+	}: {
+		title: string;
+		subtitle?: string;
+		onclose: () => void;
+		/** Whether the header ends in a Close button. */
+		closeButton?: boolean;
+		/** Controls at the header's end, before Close: the queue's switcher. */
+		tools?: Snippet;
+		children: Snippet;
+	} = $props();
 
 	const id = $props.id();
 	let panel: HTMLElement;
@@ -40,9 +53,14 @@
 				<p class="muted">{subtitle}</p>
 			{/if}
 		</div>
-		<button type="button" aria-label="Close {title.toLowerCase()}" onclick={close}>
-			<Icon name="close" size={18} />
-		</button>
+		{#if tools}
+			<div class="tools">{@render tools()}</div>
+		{/if}
+		{#if closeButton}
+			<button type="button" aria-label="Close {title.toLowerCase()}" onclick={close}>
+				<Icon name="close" size={18} />
+			</button>
+		{/if}
 	</header>
 	<div class="body">
 		{@render children()}
@@ -59,15 +77,26 @@
 
 	header {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-3);
-		padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
+		/* As much above as below, so the title sits in the middle of its band. */
+		padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5);
 		border-bottom: 1px solid var(--line);
 	}
 
 	.meta {
 		min-width: 0;
+	}
+
+	/* At the header's end, before Close, taking what the title leaves. */
+	.tools {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		justify-content: flex-end;
+		min-width: 0;
+		min-height: 32px;
 	}
 
 	h2 {

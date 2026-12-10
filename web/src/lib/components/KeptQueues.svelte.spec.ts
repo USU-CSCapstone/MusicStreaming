@@ -76,39 +76,48 @@ describe('KeptQueues', () => {
 		render(KeptQueues);
 		const list = page.getByRole('list', { name: 'Kept queues' });
 		const first = list.getByRole('listitem').first();
-		await expect.element(first).toHaveTextContent('Song 1');
+		// Two lines: what it came from, as the switcher names it, then how much and when; the song
+		// it was playing only in its button's name.
+		await expect.element(first).not.toHaveTextContent('Song 1');
+		await expect
+			.element(first.getByRole('button', { name: /^Restore Signal \(Song 1\)/ }))
+			.toBeVisible();
 		await expect.element(first).toHaveTextContent('Signal');
 		await expect.element(first).toHaveTextContent('4 songs up next');
-		await expect.element(first).toHaveTextContent('2 plays played');
+		await expect.element(first).not.toHaveTextContent('played');
 		await expect.element(first).toHaveTextContent('3 days ago');
+		// Named as the switcher names a queue: by what it came from.
+		expect(first.element().querySelector('.title')?.textContent).toBe('Signal');
 		const second = list.getByRole('listitem').nth(1);
-		await expect.element(second).toHaveTextContent('Nothing was playing');
+		await expect
+			.element(second.getByRole('button', { name: /\(Nothing was playing\)/ }))
+			.toBeVisible();
 		await expect.element(second).toHaveTextContent('Your library');
 	});
 
 	it("shows the device's list as it changes, an entry that stays kept in place", async () => {
 		render(KeptQueues);
-		await expect.element(page.getByText('Song 2')).toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: /\(Song 2\)/ })).toBeInTheDocument();
 		const second = page.getByRole('listitem').nth(1).element();
 		hold([kept(3), kept(1), kept(2)]);
-		await expect.element(page.getByText('Song 3')).toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: /\(Song 3\)/ })).toBeInTheDocument();
 		expect(page.getByRole('listitem').nth(2).element()).toBe(second);
 		hold([kept(3)]);
-		await expect.element(page.getByText('Song 2')).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: /\(Song 2\)/ })).not.toBeInTheDocument();
 	});
 
 	it('draws the list a part at a time', async () => {
 		hold(Array.from({ length: 60 }, (_, i) => kept(i + 1)));
 		render(KeptQueues);
 		await expect
-			.element(page.getByRole('button', { name: /^Restore Song 50\b/ }))
+			.element(page.getByRole('button', { name: /^Restore .*Song 50\b/ }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByRole('button', { name: /^Restore Song 51\b/ }))
+			.element(page.getByRole('button', { name: /^Restore .*Song 51\b/ }))
 			.not.toBeInTheDocument();
 		await page.getByRole('button', { name: 'Show more' }).click();
 		await expect
-			.element(page.getByRole('button', { name: /^Restore Song 60\b/ }))
+			.element(page.getByRole('button', { name: /^Restore .*Song 60\b/ }))
 			.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
 	});
@@ -124,11 +133,11 @@ describe('KeptQueues', () => {
 		fake.restore = restored;
 		const onrestored = vi.fn();
 		render(KeptQueues, { onrestored });
-		await page.getByRole('button', { name: /Restore Song 1/ }).click();
+		await page.getByRole('button', { name: /^Restore .*Song 1\b/ }).click();
 		expect(restored).toHaveBeenCalledWith('q1');
 		await expect.poll(() => onrestored).toHaveBeenCalledTimes(1);
 
-		await page.getByRole('button', { name: /Restore Song 2/ }).click();
+		await page.getByRole('button', { name: /^Restore .*Song 2\b/ }).click();
 		await expect.element(page.getByRole('alert')).toHaveTextContent('That queue is gone.');
 		expect(onrestored).toHaveBeenCalledTimes(1);
 	});
