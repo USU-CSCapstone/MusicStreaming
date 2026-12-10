@@ -1,7 +1,10 @@
 import { bars } from './waveform';
 
-/** Horizontal distance between the outline's control points, in pixels. */
-const SPACING = 7;
+/**
+ * Horizontal distance between the outline's control points, in pixels: close enough that a
+ * short break or the edge of a section shows where it is, and no closer, which would draw noise.
+ */
+const SPACING = 3;
 /** Half the thickness of the plain bar, and the least half-height the shape thins to. */
 const MIN_HALF = 2;
 
@@ -13,7 +16,7 @@ const at = ([x, y]: Point) => `${f(x)} ${f(y)}`;
 /**
  * A closed SVG path for the waveform in a `width` by `height` pixel box: one continuous
  * shape mirrored about the middle, its outline a quadratic curve through the midpoints of
- * `points` resampled to about one per 7px, closed by rounded ends. Null `points` give a
+ * `points` resampled to about one per 3px, closed by rounded ends. Null `points` give a
  * plain rounded bar. Empty when the box has no area.
  */
 export function wavePath(points: Uint8Array | null, width: number, height: number): string {
