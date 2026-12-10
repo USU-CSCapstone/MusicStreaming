@@ -52,6 +52,8 @@
 		margin: 0;
 		padding: 0;
 		overflow-x: auto;
+		/* Sideways rows show no scrollbar; they scroll by wheel, trackpad, touch and Tab. */
+		scrollbar-width: none;
 		list-style: none;
 	}
 
