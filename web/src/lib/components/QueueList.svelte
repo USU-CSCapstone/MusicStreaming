@@ -41,9 +41,9 @@
 	// a few beyond, are read from the queue and drawn however long it is
 	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context, the
 	// line where Queue last adds songs between them, and edits both (`requirements/queue.md` §2,
-	// §3): anything moves anywhere, by dragging the row (by touch, its grip) or with Alt+↑/↓, and to
-	// the top from its menu or by a swipe right; any row is removed with Delete, by dragging it out
-	// of the panel, from its menu, or by touch with its button or a swipe left. History shows what
+	// §3): anything moves anywhere, by dragging the row (by touch, its grip at the row's end) or with
+	// Alt+↑/↓, and to the top from its menu or by a swipe right; any row is removed with Delete, by
+	// dragging it out of the panel, from its menu, or by touch with a swipe left. History shows what
 	// played, newest first: choosing a row goes back to it,
 	// and a row is removed or put at the front of Up Next, from its menu or by touch with its
 	// buttons. A row's menu opens on a right-click, a long press or the menu key. Every change is
@@ -62,8 +62,8 @@
 	const history = $derived(queue.counts.history);
 	const total = $derived(up ? upNextRows(upNext) : history);
 	/**
-	 * Whether rows carry their touch controls (grip, remove, and in History select and queue
-	 * next): on a phone, or wherever the primary pointer is a finger. A mouse gets plain rows.
+	 * Whether rows carry their touch controls (in Up Next the grip, in History select, queue next
+	 * and remove): on a phone, or wherever the primary pointer is a finger. A mouse gets plain rows.
 	 */
 	const touchRows = $derived(viewport.phone || viewport.touch);
 
@@ -683,17 +683,7 @@
 					>
 						<Icon name="plus" size={16} />
 					</button>
-				{:else if up && touchRows}
-					<!-- A finger's way to move rows; the keyboard moves them with Alt+↑/↓ from the title. -->
-					<span
-						class="grip"
-						title="Drag to move"
-						aria-hidden="true"
-						onpointerdown={(e) => gripDown(e, item)}
-					>
-						<Icon name="grip" size={18} />
-					</span>
-				{:else if touchRows}
+				{:else if !up && touchRows}
 					<!-- History's rows do not move, so the handle's place is a way to select by touch. -->
 					<button
 						type="button"
@@ -753,8 +743,6 @@
 					>
 						<Icon name="plus" size={16} />
 					</button>
-				{/if}
-				{#if touchRows}
 					<button
 						type="button"
 						class="action"
@@ -764,6 +752,20 @@
 					>
 						<Icon name="close" size={16} />
 					</button>
+				{/if}
+				{#if up && touchRows && !placing.what}
+					<!-- A finger's way to move rows, at the row's end; the keyboard moves them with
+					     Alt+↑/↓ from the title. A swipe left or the menu removes a row. Its press is
+					     claimed on the grip itself, not where Svelte delegates it, so the row's swipe,
+					     listening on the way up, sees it claimed and leaves it alone. -->
+					<span
+						class="grip"
+						title="Drag to move"
+						aria-hidden="true"
+						onpointerdowncapture={(e) => gripDown(e, item)}
+					>
+						<Icon name="grip" size={18} />
+					</span>
 				{/if}
 			</div>
 		</SwipeRow>
@@ -975,7 +977,7 @@
 		display: grid;
 		place-items: center;
 		flex-shrink: 0;
-		width: 24px;
+		width: 40px;
 		height: 40px;
 		color: var(--faint);
 		cursor: grab;
