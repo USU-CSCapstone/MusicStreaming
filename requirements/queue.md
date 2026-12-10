@@ -44,7 +44,11 @@ Two tabs, because "what's coming" and "what just played" are different questions
 - **Anything can move anywhere.** Drag one track or many — within the Manual Queue, within the context, or across the boundary between them.
 - **Remove from any position**, in Up Next or History.
 - **Add at a position.** Dropping a track, album, artist, or playlist onto a specific point inserts it there rather than at the end.
-- **Reordering and removal are direct** — a visible grab handle for dragging, and single-gesture removal — and work equally by touch, mouse, and keyboard.
+- **Reordering and removal are direct, in the form that suits each input, and every edit can be made by touch, mouse, and keyboard alike.**
+  - **Touch:** a row shows a visible grab handle, and a single swipe removes it. A finger needs a target to drag by and a gesture to act with.
+  - **Mouse:** the whole row is the handle. A track leaves the queue by a key press, by dragging it out, or from its menu.
+  - **Keyboard:** a track can be moved and removed without leaving the keyboard.
+  - **The trade:** a pointer needs no handle or remove button on every row, so the mouse gives up a visible affordance for a quieter list. The row's drag cursor and its menu carry what the handle and button would have shown.
 
 ---
 
