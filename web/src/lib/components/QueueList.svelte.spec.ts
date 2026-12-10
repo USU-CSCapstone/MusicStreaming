@@ -1815,7 +1815,13 @@ describe('QueueList swipes', () => {
 		first.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
 		const other = swipeRow('k.1', 60, false);
 		await expect.poll(() => other.style.translate).toBe('60px');
+		expect(document.querySelector('.behind')?.classList.contains('danger')).toBe(false);
 		other.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
+		const leftward = swipeRow('k.1', -60, false);
+		await expect.poll(() => leftward.style.translate).toBe('-60px');
+		// Taking a song away is drawn red.
+		expect(document.querySelector('.behind')?.classList.contains('danger')).toBe(true);
+		leftward.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
 		swipeRow('k.2', 120);
 		swipeRow('k.1', -40);
 		await new Promise((r) => setTimeout(r, 50));
