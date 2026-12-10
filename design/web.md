@@ -128,7 +128,8 @@ their own sections and do not change.
   (`--overlay-solid`, above). A panel that overlays the page on a narrow window is solid for the same reason. An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
-  it off.
+  it off. The phone's player, solid over the app, has a layer of its own behind it (in `Shell`, so
+  it stays put as the player scrolls), which starts in the playing track's colour.
 - **The shell is a grid around `<main>`, which stays the one page scroller.** Artwork's lazy
   decode, the track list's sticky head (`--page-top`), `Paged`'s sentinel and the e2e locators all
   depend on it. `Shell` lays out the sidebar, the main column (top bar over the page), the right
