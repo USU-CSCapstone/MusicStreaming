@@ -8,7 +8,7 @@
 	/**
 	 * The newest of the account's kept queues as tiles, each showing the song it was playing and
 	 * what it came from; pressing one makes it the active queue and plays it here where it was
-	 * left. Without any kept queue there is no shelf. All of them list in the Queue panel's Kept tab.
+	 * left. Without any kept queue there is no shelf. All of them list in the queue's switcher.
 	 */
 
 	/** How many tiles the shelf draws. */

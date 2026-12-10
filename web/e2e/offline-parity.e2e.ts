@@ -7,7 +7,8 @@ import {
 	onDevice,
 	test,
 	fromHeaderMenu,
-	newPlaylistNamed
+	newPlaylistNamed,
+	openKept
 } from './test';
 
 // The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
@@ -33,8 +34,7 @@ async function search(page: Page, query: string, result: string, shown?: () => P
 	await box.fill('');
 }
 
-// Kept queues have no way in from the queue panel until its queue switcher comes; fixme till then.
-test.fixme('everything offline.md says works offline works with Work offline on and the server stopped, and reaches the server after', async ({
+test('everything offline.md says works offline works with Work offline on and the server stopped, and reaches the server after', async ({
 	device
 }) => {
 	test.setTimeout(180_000);
@@ -235,8 +235,8 @@ test.fixme('everything offline.md says works offline works with Work offline on 
 		'false'
 	);
 	await expect.poll(queued).toEqual(['Signal Part 2', 'Signal Remix']);
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	const entries = panel.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
+	const queues = await openKept(page, panel);
+	const entries = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entries).toHaveCount(2);
 	await expect(entries.filter({ hasText: 'Kindling' })).toContainText('1 song up next');
 	await entries

@@ -2,7 +2,7 @@
 // to send it. The queue itself, which can be hundreds of thousands of items, never leaves the
 // worker. The worker's starts, edits, restores and kept queues' deletions go through here to the
 // page's one log, which sends them, and what became of each goes back to it. The worker also keeps
-// the account's kept queues, which the Kept tab lists from here.
+// the account's kept queues, which the queue's switcher lists from here.
 
 import { API } from '$lib/api/client';
 import { connectivity } from '$lib/connectivity.svelte';
