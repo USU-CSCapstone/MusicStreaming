@@ -11,8 +11,8 @@
 	}: {
 		name: string;
 		hint?: string;
-		/** `li` in a tile that is a `ul`. */
-		as?: 'div' | 'li';
+		/** `li` in a tile that is a `ul`; `label` for a row whose whole face toggles its control. */
+		as?: 'div' | 'li' | 'label';
 		/** More under the hint, as a line a button does not belong to. */
 		below?: Snippet;
 		/** The row's buttons or figures. */
@@ -35,6 +35,10 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 20px;
+	}
+
+	label.row {
+		cursor: pointer;
 	}
 
 	.text {
