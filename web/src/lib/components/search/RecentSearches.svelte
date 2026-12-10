@@ -18,17 +18,27 @@
 
 	let recent = $state<RecentSearch[]>([]);
 
+	/** Reads `libraryId`'s list, dropping the answer if another library is shown by then. */
 	async function load() {
-		if (!libraryId) return;
+		const asked = libraryId;
+		if (!asked) return;
+		let items: RecentSearch[] = [];
 		try {
 			await searchesApplied();
-			recent = (await listRecentSearches(fetch, libraryId)).items;
+			items = (await listRecentSearches(fetch, asked)).items;
 		} catch {
-			recent = [];
+			// A list that cannot be read shows none.
 		}
+		if (asked === libraryId) recent = items;
 	}
 
-	$effect(() => void load());
+	// A library switch clears the old list at once, so neither its words nor its Clear all
+	// stand in for the new library's while that loads.
+	$effect(() => {
+		void libraryId;
+		recent = [];
+		void load();
+	});
 
 	function remove(r: RecentSearch) {
 		recent = recent.filter((other) => other.id !== r.id);

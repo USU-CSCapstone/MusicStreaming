@@ -41,6 +41,7 @@ const fake = vi.hoisted(() => ({
 		volume: 1,
 		toggle: () => {},
 		setVolume: vi.fn(),
+		toggleMute: vi.fn(),
 		/** As the real controls say: this fake's player has no library. */
 		get libraryId() {
 			return (this.remote ? fake.playback.libraryId : null) ?? '';
@@ -81,6 +82,7 @@ beforeEach(() => {
 	fake.realtime.connected = true;
 	connectivity.reach();
 	fake.controls.setVolume.mockClear();
+	fake.controls.toggleMute.mockClear();
 	fake.playback.transfer.mockClear();
 	fake.playback.devices = [
 		device('1', 'Desk', 'desktop'),
@@ -360,16 +362,16 @@ describe('PlayerBar.svelte', () => {
 			expect(shown()).toBe(false);
 			await tap(mute);
 			await expect.poll(shown).toBe(true);
-			expect(fake.controls.setVolume).not.toHaveBeenCalled();
+			expect(fake.controls.toggleMute).not.toHaveBeenCalled();
 			await tap(mute);
-			await expect.poll(() => fake.controls.setVolume.mock.lastCall?.[0]).toBe(0);
+			await expect.poll(() => fake.controls.toggleMute.mock.calls.length).toBe(1);
 			expect(shown()).toBe(true);
 		});
 
 		it('mutes at once for a mouse click', async () => {
 			render(PlayerBar);
 			await page.getByRole('button', { name: 'Mute' }).click();
-			expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0);
+			expect(fake.controls.toggleMute).toHaveBeenCalledOnce();
 		});
 
 		it('closes on a tap elsewhere even where the speaker never took focus', async () => {
@@ -416,7 +418,7 @@ describe('PlayerBar.svelte', () => {
 			(mute as HTMLElement).focus();
 			outside.focus();
 			await expect.poll(open).toBe(false);
-			expect(fake.controls.setVolume).not.toHaveBeenCalled();
+			expect(fake.controls.toggleMute).not.toHaveBeenCalled();
 		});
 	});
 
@@ -648,18 +650,6 @@ describe('PlayerBar.svelte', () => {
 	it('cannot go back while stopped', async () => {
 		render(PlayerBar);
 		await expect.element(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
-	});
-
-	it('unmutes to the volume it had before', async () => {
-		Object.assign(fake.controls, { stopped: false, volume: 0.4 });
-		render(PlayerBar);
-		const mute = page.getByRole('button', { name: 'Mute' });
-		await mute.click();
-		expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0);
-		// The fake is not reactive: the same button now unmutes.
-		fake.controls.volume = 0;
-		await mute.click();
-		expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0.4);
 	});
 
 	describe('Devices', () => {

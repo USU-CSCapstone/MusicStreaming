@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Playlist } from './api/types';
-import type { AlbumSummary, ArtistSummary, Tag } from './api/types';
-import { albumCard, artistCard, LIKED_HUE, playlistCard, tagCard } from './cards';
+import type { AlbumSummary, ArtistSummary, SearchResult, Tag } from './api/types';
+import { albumCard, artistCard, LIKED_HUE, playlistCard, resultKind, tagCard } from './cards';
 
 const playlist = {
 	id: 'p1',
@@ -31,5 +31,18 @@ describe('card shapes', () => {
 		);
 		expect(playlistCard(playlist).shape).toBe('stack');
 		expect(tagCard({ id: 't', trackCount: 1 } as Tag).shape).toBe('hex');
+	});
+});
+
+describe('resultKind', () => {
+	it.each([
+		[{ album: { id: 'a', artists: [], trackCount: 1 } }, 'Album'],
+		[{ artist: { id: 'r', trackCount: 1, albumCount: 0 } }, 'Artist'],
+		[{ playlist }, 'Playlist'],
+		[{ tag: { id: 't', type: 'era', value: 'Nineties' } }, 'Decade'],
+		[{ track: { id: 's' } }, null]
+	])('names %o as %s', (result, kind) => {
+		const tagTypes = [{ key: 'era', name: 'Decade', tagCount: 1 }];
+		expect(resultKind(result as unknown as SearchResult, tagTypes as never)).toBe(kind);
 	});
 });

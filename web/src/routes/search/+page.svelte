@@ -229,6 +229,8 @@
 
 <svelte:head><title>{data.q ? `${data.q} · ` : ''}Search · Jewelcase</title></svelte:head>
 
+<!-- The box comes first on screen, so the page's heading is for assistive technology only. -->
+<h1 class="visually-hidden">Search</h1>
 <!-- The page's own box; the top bar's opens the palette instead. -->
 <div class="box"><SearchBox /></div>
 
@@ -308,7 +310,7 @@
 					<a class="all" {href}>Show all {section.total}</a>
 				{/if}
 				{#if section.type === 'tracks' && everySong}<MoreButton
-						target={{ kind: 'view', label: everySong.label, adding: everySong }}
+						target={{ kind: 'view', adding: everySong }}
 						variant="outlined"
 					/>{/if}
 			{/snippet}

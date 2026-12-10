@@ -175,6 +175,9 @@ it('fits a phone, and Load more is reached and pressed by keyboard', async () =>
 		) as never
 	);
 	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(375);
+	// The first stop is the way back to the Settings hub.
+	await userEvent.tab();
+	await expect.element(page.getByRole('link', { name: 'Settings' })).toHaveFocus();
 	await userEvent.tab();
 	await expect.element(page.getByRole('button', { name: 'Load more' })).toHaveFocus();
 	await userEvent.keyboard('{Enter}');

@@ -1,4 +1,4 @@
-import { page as view } from 'vitest/browser';
+import { page as view, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Playlist, TrackSummary } from '$lib/api/types';
@@ -197,6 +197,25 @@ it('New playlist opens the dialog to name it', async () => {
 	await expect.element(view.getByRole('dialog', { name: 'New playlist' })).toBeVisible();
 });
 
+it.each([
+	['Escape', () => userEvent.keyboard('{Escape}')],
+	['Cancel', () => view.getByRole('button', { name: 'Cancel' }).click()]
+])(
+	'the new playlist dialog gives focus back to New playlist when dismissed by %s',
+	async (_, dismiss) => {
+		render(SidebarPlaylists, { library: '1' });
+		const button = view.getByRole('button', { name: 'New playlist' });
+		(button.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		const dialog = view.getByRole('dialog', { name: 'New playlist' });
+		await expect.element(dialog).toBeVisible();
+
+		await dismiss();
+		await expect.element(dialog).not.toBeInTheDocument();
+		await expect.element(button).toHaveFocus();
+	}
+);
+
 async function createPlaylistNamed(name: string) {
 	render(SidebarPlaylists, { library: '1' });
 	await view.getByRole('button', { name: 'New playlist' }).click();
@@ -316,6 +335,43 @@ describe('a drop on a playlist', () => {
 		await vi.waitFor(() =>
 			expect(adds.to.toSorted()).toEqual(['2 songs to Gym', '“Song 1” to Road Trip'])
 		);
+	});
+
+	it('gives focus back to what had it when its question is cancelled', async () => {
+		adds.repeated = ['2'];
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+		const before = view.getByRole('button', { name: 'New playlist' });
+		(before.element() as HTMLElement).focus();
+		Object.assign(carried, { what: songs(three), libraryId: '1' });
+		dragEvent('drop', 'Road Trip');
+
+		const dialog = view.getByRole('dialog', { name: 'Already in this playlist' });
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		await expect.element(before).toHaveFocus();
+		expect(adds.to).toEqual([]);
+	});
+
+	it('leaves a drop still asking when another one finishes', async () => {
+		rows.playlists = [...rows.playlists, playlist('g', 'Gym')];
+		adds.repeated = ['1'];
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Gym' })).toBeVisible();
+
+		Object.assign(carried, { what: songs(three.slice(0, 2)), libraryId: '1' });
+		dragEvent('drop', 'Road Trip');
+		const first = view.getByRole('dialog').filter({ hasText: 'Road Trip' });
+		await expect.element(first).toBeVisible();
+		Object.assign(carried, { what: songs(three.slice(0, 1)), libraryId: '1' });
+		dragEvent('drop', 'Gym');
+		const second = view.getByRole('dialog').filter({ hasText: 'Gym' });
+		await second.getByRole('button', { name: 'Add anyway' }).click();
+		await expect.element(second).not.toBeInTheDocument();
+
+		await expect.element(first).toBeVisible();
+		await first.getByRole('button', { name: 'Add anyway' }).click();
+		expect(adds.to).toEqual(['“Song 1” to Gym', '2 songs to Road Trip']);
 	});
 
 	it('takes nothing when what is carried is the playlist itself', async () => {

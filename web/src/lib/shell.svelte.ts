@@ -1,4 +1,4 @@
-import { stored } from './stored.svelte';
+import { asBoolean, stored } from './stored.svelte';
 import { viewport } from './viewport.svelte';
 
 /** The panels that open beside the page, one at a time. */
@@ -23,15 +23,13 @@ const clamp = (px: number, { min, max }: Range) => Math.min(max, Math.max(min, M
 const sizeOf = (range: Range) => (raw: unknown) =>
 	typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, range) : undefined;
 
-const flag = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
-
 const sidebarWidth = stored('jewelcase.shell.sidebar', SIDEBAR.start, (raw) =>
 	raw === RAIL ? RAIL : sizeOf(SIDEBAR)(raw)
 );
 const panelWidth = stored('jewelcase.shell.panel', PANEL.start, sizeOf(PANEL));
 const artSize = stored('jewelcase.shell.art', ART.start, sizeOf(ART));
-const artExpanded = stored('jewelcase.shell.artExpanded', true, flag);
-const playlistsOpen = stored('jewelcase.shell.playlists', true, flag);
+const artExpanded = stored('jewelcase.shell.artExpanded', true, asBoolean);
+const playlistsOpen = stored('jewelcase.shell.playlists', true, asBoolean);
 
 let panel = $state<PanelName | null>(null);
 /** The widest the player bar can hold the raised artwork, once it is on the page. */
