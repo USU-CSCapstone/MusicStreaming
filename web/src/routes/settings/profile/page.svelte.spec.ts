@@ -104,6 +104,7 @@ it('asks before deleting what has not reached the server, and deletes only on ye
 	// No is no: nothing is deleted, and the button is back.
 	await page.getByRole('button', { name: 'Cancel' }).click();
 	expect(fake.calls).toEqual([]);
+	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 	await expect.element(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
 
 	await page.getByRole('button', { name: 'Log out', exact: true }).click();
