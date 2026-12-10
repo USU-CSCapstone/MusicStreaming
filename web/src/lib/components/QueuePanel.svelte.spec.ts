@@ -108,6 +108,23 @@ describe('QueuePanel', () => {
 		await expect.element(history).toHaveAttribute('aria-selected', 'true');
 	});
 
+	it('has the switcher in its header’s corner, no Close button, and its title in the middle of the header', async () => {
+		render(QueuePanel);
+		const header = document.querySelector('aside.panel header')!.getBoundingClientRect();
+		const title = page.getByRole('heading', { name: 'Queue' }).element().getBoundingClientRect();
+		const switcher = page
+			.getByRole('group', { name: 'Switch queue' })
+			.element()
+			.getBoundingClientRect();
+		expect(page.getByRole('button', { name: 'Close queue' }).query()).toBeNull();
+		const middle = (box: DOMRect) => box.top + box.height / 2;
+		expect(Math.abs(middle(title) - middle(header))).toBeLessThan(2);
+		expect(Math.abs(middle(switcher) - middle(header))).toBeLessThan(2);
+		// At the end, with only the header's padding after it.
+		expect(header.right - switcher.right).toBeLessThan(20);
+		expect(switcher.left).toBeGreaterThan(title.right);
+	});
+
 	it('shares the width between its tabs, the chosen one raised', async () => {
 		render(QueuePanel);
 		const [up, history] = page.getByRole('tab').elements();

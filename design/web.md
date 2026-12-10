@@ -175,8 +175,9 @@ their own sections and do not change.
   dragged with the lyrics open, the queue takes their place, so Up Next is there to drop in, and
   the lyrics come back when the drag ends, unless the queue was closed meanwhile (`lift` and
   `drop` in `dragging.ts`). Devices is a popover from its button, and a
-  bottom sheet on a phone. The queue panel's heading has the queue's switcher beside it (*Kept
-  queues*, below), and its tabs are Queue (Up Next) and History, drawn as the
+  bottom sheet on a phone. The queue panel's header has no Close button (the player's Queue button
+  and Escape close it): the queue's switcher takes its corner (*Kept queues*, below), the title
+  centred on the same line, and its tabs are Queue (Up Next) and History, drawn as the
   search's scopes are, a pill on `--fill` with the chosen tab raised on `--overlay-solid`, each
   tab an equal share of the width; it has no
   now-playing section and no text headings: one short line, with the Queue last icon in the
@@ -895,7 +896,8 @@ the tab's name carries from one to the other.
   same edits. A row that is still being learned or cannot be read cannot be rewound to or
   re-queued, and can be removed. An empty History says nothing has played.
 - **Kept queues** (`requirements/queue.md` §6) are reached from the queue's switcher
-  (`QueueSwitcher.svelte`), beside the panel's heading (the `Panel`'s `tools`) and above the phone
+  (`QueueSwitcher.svelte`), in the corner of the panel's header (the `Panel`'s `tools`, with
+  `closeButton` off) and above the phone
   player's tabs: a dropdown named for what the active queue came from opens the list below
   (`KeptQueues.svelte`) in a `Popover`, and Previous and Next on either side of it restore the
   queue before or after the active one at one press, so two queues are a press apart. They step
