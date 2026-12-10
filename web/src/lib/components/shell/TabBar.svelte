@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { containerOf, scopeParams } from '$lib/search-scope';
-	import { inSection, sections } from '$lib/sections';
+	import { inSection, librarySections } from '$lib/sections';
 	import { inSettings } from '$lib/settings/sections';
 	import Icon from '../Icon.svelte';
 
@@ -23,7 +23,7 @@
 	const inLibrary = $derived(
 		route === '/library' ||
 			route?.startsWith('/tags') === true ||
-			sections.some((s) => s.route !== '/' && inSection(route, s))
+			librarySections.some((s) => inSection(route, s))
 	);
 
 	const tabs = $derived([
@@ -81,9 +81,16 @@
 		text-decoration: none;
 	}
 
+	/* The current tab is the accent's, not only a shade brighter than the rest. */
 	a.active {
-		color: var(--text);
+		color: var(--accent);
 		font-weight: 600;
+	}
+
+	/* The avatar has no label to colour: a ring marks it, which forced colours keep. */
+	a.active .avatar {
+		outline: 2px solid var(--text);
+		outline-offset: 2px;
 	}
 
 	.avatar {
@@ -96,5 +103,13 @@
 		color: var(--on-accent);
 		font-size: 13px;
 		font-weight: 700;
+	}
+
+	/* Forced colours give every tab the one link colour: the current label is underlined. */
+	@media (forced-colors: active) {
+		a.active span:not(.avatar) {
+			text-decoration: underline;
+			text-underline-offset: 3px;
+		}
 	}
 </style>
