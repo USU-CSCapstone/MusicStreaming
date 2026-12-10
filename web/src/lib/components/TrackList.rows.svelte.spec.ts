@@ -89,20 +89,23 @@ it('draws the drop line, and drops, at the row the pointer is over in a later ch
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
 	rows[120].scrollIntoView({ block: 'center' });
 	await drawn();
-	const pointer = (type: string, y: number) =>
-		new PointerEvent(type, {
+	// A mouse drags with the browser's own drag events.
+	const data = new DataTransfer();
+	const drag = (type: string, y: number) =>
+		new DragEvent(type, {
 			bubbles: true,
-			button: 0,
-			pointerId: 1,
-			pointerType: 'mouse',
+			cancelable: true,
+			dataTransfer: data,
 			clientX: rows[118].getBoundingClientRect().left + 300,
 			clientY: y
 		});
 	const from = rows[118].getBoundingClientRect();
-	rows[118].dispatchEvent(pointer('pointerdown', from.top + from.height / 2));
+	rows[118].dispatchEvent(drag('dragstart', from.top + from.height / 2));
+	// The rows are marked once the browser has drawn its picture of them.
+	await new Promise((resolve) => setTimeout(resolve, 20));
 	// Into the upper half of row 120: the gap before it.
 	const target = rows[120].getBoundingClientRect();
-	rows[118].dispatchEvent(pointer('pointermove', target.top + 5));
+	rows[120].dispatchEvent(drag('dragover', target.top + 5));
 	await drawn();
 
 	const list = document.querySelector('ol')!.getBoundingClientRect();
@@ -110,6 +113,7 @@ it('draws the drop line, and drops, at the row the pointer is over in a later ch
 	expect(Math.abs(line.top + 1 - target.top)).toBeLessThan(2);
 	expect(line.top).toBeGreaterThan(list.top + 100 * 40);
 
-	rows[118].dispatchEvent(pointer('pointerup', target.top + 5));
+	rows[120].dispatchEvent(drag('drop', target.top + 5));
+	rows[118].dispatchEvent(drag('dragend', target.top + 5));
 	expect(onmove).toHaveBeenCalledWith([{ indexes: [118], to: 119 }]);
 });
