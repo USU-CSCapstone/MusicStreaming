@@ -67,7 +67,7 @@ test('under settings the sidebar lists the sections, and goes back to the librar
 	);
 
 	await nav.getByRole('link', { name: 'Back to library' }).click();
-	await expect(page).toHaveURL(/\/albums$/);
+	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
 });
 
