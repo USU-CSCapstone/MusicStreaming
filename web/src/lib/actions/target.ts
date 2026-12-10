@@ -17,14 +17,15 @@ export type Pin = { kind: PinKind; id: string };
 /**
  * What an action applies to. A `card` is an album, artist, playlist or tag by `card.type`;
  * `adding` and `pin` override what it would be by default, for a page that lists it filtered or
- * sorted. `play` is supplied by whoever knows how to start it, and `own` by the page that shows it. A `queued` row is one of the
+ * sorted. `play` is supplied by whoever knows how to start it, and `own` by the page that shows it.
+ * A song or a selection in a list the user edits, a playlist, carries `remove`, which takes it out. A `queued` row is one of the
  * queue's, whose list supplies what removing it does, what moving it to the top does if it is an
  * Up Next row with songs above it (`toTop`), and what putting it next does if it is a History row
  * (`requeue`), as it keeps its own focus and selection.
  */
 export type Target =
-	| { kind: 'track'; track: TrackSummary; play?: () => void }
-	| { kind: 'tracks'; tracks: TrackSummary[] }
+	| { kind: 'track'; track: TrackSummary; play?: () => void; remove?: () => void }
+	| { kind: 'tracks'; tracks: TrackSummary[]; remove?: () => void }
 	| {
 			kind: 'card';
 			card: Card;
@@ -46,12 +47,15 @@ export type Target =
 /** The target of a card, with its defaults. */
 export const cardTarget = (card: Card): Target => ({ kind: 'card', card });
 
-/** The target of a song, which has a Play item if `play` says how to start it. */
-export const trackTarget = (track: TrackSummary, play?: () => void): Target => ({
-	kind: 'track',
-	track,
-	play
-});
+/**
+ * The target of a song, which has a Play item if `play` says how to start it and Remove from
+ * playlist if `remove` says how to take its row out.
+ */
+export const trackTarget = (
+	track: TrackSummary,
+	play?: () => void,
+	remove?: () => void
+): Target => ({ kind: 'track', track, play, remove });
 
 /** What names the target: a song's bare title, a card's quoted, a selection's size, a view's label. */
 export function labelOf(target: Target): string {

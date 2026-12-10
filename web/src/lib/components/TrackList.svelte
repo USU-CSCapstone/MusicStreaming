@@ -16,7 +16,6 @@
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
-	import { actionMenu } from '$lib/actions/menu.svelte';
 	import { contextMenu, contextMenuWithoutHold } from '$lib/actions/context-menu';
 	import { HOLD_MS, SLOP } from '$lib/long-press';
 	import { queueActions } from '$lib/actions/registry';
@@ -188,6 +187,17 @@
 	}
 
 	/**
+	 * A click anywhere but the list gives the selection up, except in a menu, dialog or popover,
+	 * which may be acting on it.
+	 */
+	function clickAway(e: MouseEvent) {
+		if (!selection.size || !listEl) return;
+		const at = e.target as Element;
+		if (listEl.contains(at) || at.closest('[popover], dialog, [role="menu"]')) return;
+		clear();
+	}
+
+	/**
 	 * Alt+↑/↓: each selected row steps one place, as lines do in an editor, so a scattered
 	 * selection stays scattered. A row at the edge, or against one that cannot move, stays.
 	 */
@@ -350,8 +360,9 @@
 		next.scrollIntoView({ block: 'nearest' });
 	}
 
-	function remove() {
-		onremove?.(selectedIndexes);
+	/** Takes rows `indexes` out of the list, as its menu's Remove or the Delete key asks. */
+	function removeRows(indexes: number[]) {
+		onremove?.(indexes);
 		clear();
 	}
 
@@ -467,7 +478,7 @@
 			focusedIn(e.target as Element)
 		) {
 			e.preventDefault();
-			remove();
+			removeRows(selectedIndexes);
 		} else if (
 			(e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
 			e.altKey &&
@@ -536,8 +547,10 @@
 	 */
 	function rowTarget(i: number): Target {
 		const chosen = rowTracks(i);
-		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen };
-		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined);
+		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const remove = onremove && (() => removeRows(indexes));
+		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen, remove };
+		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined, remove);
 	}
 
 	/** What swiping a row by touch does, as its menu does: left queues its song next, right last. */
@@ -545,8 +558,6 @@
 		const queue = queueActions(trackTarget(track), { fetch, libraryId, path: page.url.pathname });
 		return { left: swipeOf(queue, 'queueNext'), right: swipeOf(queue, 'queueLast') };
 	}
-
-	let barButton = $state<HTMLButtonElement>();
 
 	/** The wait before a mouse's drag marks the rows it lifted, which the browser has drawn by then. */
 	let lifting: ReturnType<typeof setTimeout> | undefined;
@@ -645,7 +656,7 @@
 	}
 </script>
 
-<svelte:window {onkeydown} ondragover={dragOverPage} ondrop={dropOnPage} />
+<svelte:window {onkeydown} onclick={clickAway} ondragover={dragOverPage} ondrop={dropOnPage} />
 
 <!-- Song `i` of the list, after its disc's heading where it starts one. -->
 {#snippet row(track: TrackSummary, i: number)}
@@ -836,39 +847,6 @@
 <span class="visually-hidden" aria-live="polite">
 	{moved || (selection.size ? `${plural(selection.size, 'song')} selected` : '')}
 </span>
-{#if selection.size > 0 && !drag?.started}
-	<!-- Floats over the bottom of the list as it scrolls, so the rows never jump. It steps
-	     aside during a drag, so as not to hide where the rows would land. -->
-	<div class="bar-anchor">
-		<div class="bar" role="toolbar" aria-label="Selected songs">
-			<span class="count"
-				>{selection.size.toLocaleString()}<span class="unit"
-					>{` ${selection.size === 1 ? 'song' : 'songs'}`}</span
-				> selected</span
-			>
-			<button
-				bind:this={barButton}
-				type="button"
-				class="bar-action"
-				aria-haspopup="menu"
-				aria-expanded={!!barButton && actionMenu.isOpenAt(barButton)}
-				aria-label="Add to queue or playlist"
-				onclick={() => actionMenu.toggle({ kind: 'tracks', tracks: selectedTracks }, barButton!)}
-			>
-				<Icon name="plus" size={16} />
-				<span>Add <span class="unit">to…</span></span>
-			</button>
-			{#if onremove}
-				<button type="button" class="bar-action" onclick={remove}>
-					<Icon name="trash" size={16} /> Remove
-				</button>
-			{/if}
-			<button type="button" class="bar-close" aria-label="Clear selection" onclick={clear}>
-				<Icon name="close" size={16} />
-			</button>
-		</div>
-	</div>
-{/if}
 
 <style>
 	.list {
@@ -1133,64 +1111,6 @@
 		}
 	}
 
-	.bar-anchor {
-		position: sticky;
-		bottom: var(--space-4);
-		height: 0;
-		z-index: 5;
-	}
-
-	.bar {
-		position: absolute;
-		bottom: 0;
-		left: 50%;
-		transform: translateX(-50%);
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-		border: 1px solid var(--line);
-		border-radius: 24px;
-		background: var(--content-solid);
-		box-shadow: var(--shadow);
-		white-space: nowrap;
-	}
-
-	.count {
-		min-width: 0;
-		margin-right: var(--space-2);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		font-weight: 500;
-	}
-
-	.bar button {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		height: 36px;
-		border: 0;
-		border-radius: 18px;
-		background: transparent;
-		color: var(--text);
-		cursor: pointer;
-	}
-
-	.bar-action {
-		padding: 0 var(--space-3);
-		font-weight: 500;
-	}
-
-	.bar .bar-close {
-		justify-content: center;
-		width: 36px;
-		color: var(--muted);
-	}
-
-	.bar button:hover {
-		background: var(--fill-hover);
-	}
-
 	.track.current .title,
 	.track.current .num {
 		color: var(--accent);
@@ -1356,19 +1276,6 @@
 
 		.album .track .num {
 			display: grid;
-		}
-
-		/* The bar fits the screen: "3 selected", and Remove keeps its word but not its icon. */
-		.unit {
-			display: none;
-		}
-
-		.bar {
-			max-width: calc(100vw - 2 * var(--space-3));
-		}
-
-		.bar-action :global(svg) {
-			display: none;
 		}
 	}
 
