@@ -4,8 +4,6 @@
 	export const META_MIN = 40;
 	/** The title's width the raised artwork leaves it; with the thumb the title may shrink to `META_MIN`. */
 	export const META_ROOM = 120;
-	/** The volume slider's width on the narrowest bars, where the thumb and the title's floor leave too little. */
-	export const VOLUME_MIN = 40;
 </script>
 
 <script lang="ts">
@@ -30,8 +28,9 @@
 	// the queue's modes, the panels, Devices and the volume; something dragged over Queue opens the
 	// queue to be dropped in. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
-	// As the bar narrows, the artwork and then the title give way, then the times leave, and on
-	// the narrowest bars the volume slider narrows; every control stays.
+	// As the bar narrows, the artwork and then the title give way, then the times leave; every
+	// control stays. The volume is its button alone until it is hovered or focused, when its slider
+	// stands up above it.
 
 	const track = $derived(controls.track);
 	const library = $derived(controls.libraryId);
@@ -85,7 +84,6 @@
 	style:--player-height="{PLAYER_HEIGHT}px"
 	style:--meta-min="{metaFloor}px"
 	style:--seek-min="{SEEK_MIN}px"
-	style:--volume-min="{VOLUME_MIN}px"
 	bind:this={bar}
 	bind:contentRect={barRect}
 >
@@ -156,25 +154,32 @@
 		</button>
 		<Devices variant="bar" />
 		<span class="volume">
-			<button
-				type="button"
-				class="icon-btn"
-				disabled={controls.stopped}
-				aria-label={controls.volume > 0 ? 'Mute' : 'Unmute'}
-				onclick={() => controls.toggleMute()}
-			>
-				<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
-			</button>
-			<input
-				type="range"
-				min="0"
-				max="1"
-				step="0.01"
-				aria-label="Volume"
-				disabled={controls.stopped}
-				value={controls.volume}
-				oninput={(e) => controls.setVolume(Number(e.currentTarget.value))}
-			/>
+			<span class="knob">
+				<button
+					type="button"
+					class="icon-btn"
+					disabled={controls.stopped}
+					aria-label={controls.volume > 0 ? 'Mute' : 'Unmute'}
+					onclick={() => controls.toggleMute()}
+				>
+					<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
+				</button>
+				<span class="pop">
+					<span class="card">
+						<input
+							type="range"
+							min="0"
+							max="1"
+							step="0.01"
+							aria-label="Volume"
+							aria-orientation="vertical"
+							disabled={controls.stopped}
+							value={controls.volume}
+							oninput={(e) => controls.setVolume(Number(e.currentTarget.value))}
+						/>
+					</span>
+				</span>
+			</span>
 		</span>
 	</div>
 </section>
@@ -311,20 +316,72 @@
 		cursor: default;
 	}
 
+	/* The slider stands above the button, hidden until the button or the slider is hovered or
+	   focused from the keyboard, so Tab reaches it from the button and a press does not leave it
+	   standing once the pointer has gone. The pop's padding bridges the gap, so the pointer keeps
+	   it open on its way up. */
+	.knob {
+		position: relative;
+		display: flex;
+	}
+
+	.pop {
+		position: absolute;
+		bottom: 100%;
+		left: 50%;
+		z-index: 1;
+		padding-bottom: var(--space-2);
+		translate: -50% 0;
+		visibility: hidden;
+		opacity: 0;
+		transition:
+			opacity 0.12s ease,
+			visibility 0.12s;
+	}
+
+	.knob:hover .pop,
+	.knob:has(:focus-visible) .pop {
+		visibility: visible;
+		opacity: 1;
+	}
+
+	/* With no hover, a tap that focuses the button shows it. */
+	@media (hover: none) {
+		.knob:focus-within .pop {
+			visibility: visible;
+			opacity: 1;
+		}
+	}
+
+	.card {
+		display: flex;
+		padding: var(--space-3) var(--space-2);
+		border-radius: var(--radius-m);
+		background: var(--overlay-solid);
+		box-shadow: var(--shadow);
+	}
+
+	/* Vertical, its low end at the bottom. */
 	input[type='range'] {
-		width: 84px;
+		width: 20px;
+		height: 100px;
+		margin: 0;
+		writing-mode: vertical-lr;
+		direction: rtl;
 		accent-color: var(--accent);
 	}
 
-	/* Narrower bars: the left cell closes up and the volume slider narrows, which leaves the title
-	   and the Seek the room the ⋯ took, with some to spare for text wider than this machine's. */
+	@media (prefers-reduced-motion: reduce) {
+		.pop {
+			transition: none;
+		}
+	}
+
+	/* Narrower bars: the left cell closes up, which leaves the title and the Seek the room the ⋯
+	   took, with some to spare for text wider than this machine's. */
 	@container player-bar (width < 1000px) {
 		.now {
 			gap: var(--space-1);
-		}
-
-		input[type='range'] {
-			width: 60px;
 		}
 	}
 
@@ -334,15 +391,11 @@
 		}
 	}
 
-	/* The narrowest bars: the right cell gives up its dividers and some of the volume slider. */
+	/* The narrowest bars: the right cell gives up its dividers. */
 	@container player-bar (width < 800px) {
 		.modes::after,
 		.volume::before {
 			display: none;
-		}
-
-		input[type='range'] {
-			width: var(--volume-min);
 		}
 	}
 </style>

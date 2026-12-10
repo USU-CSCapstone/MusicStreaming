@@ -80,7 +80,7 @@ test('the player’s controls share a row', async ({ page, server }) => {
 		player(page).getByRole('slider', { name: 'Seek' }),
 		player(page).getByRole('button', { name: 'Shuffle' }),
 		player(page).getByRole('button', { name: 'Queue' }),
-		player(page).getByRole('slider', { name: 'Volume' })
+		player(page).getByRole('button', { name: 'Mute' })
 	];
 	for (const control of controls) {
 		const box = (await control.boundingBox())!;
@@ -131,7 +131,7 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
 });
 
 /**
- * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 40px,
+ * Says the bar keeps a Seek of 120px, Shuffle, Repeat and the volume's button,
  * with the centre at least the column gap from the right cell and nothing overflowing.
  */
 async function expectBarHolds(page: Page, label: string) {
@@ -145,7 +145,7 @@ async function expectBarHolds(page: Page, label: string) {
 					seek: room.seek >= 120,
 					gap: room.gap >= room.columnGap,
 					overflow: room.overflow <= 0,
-					volume: room.volume >= 40
+					volume: room.volume > 0
 				};
 			},
 			{ message: label }
@@ -176,7 +176,7 @@ async function expectThumbOrRoom(page: Page, drawn: number, width: number) {
 }
 
 /**
- * What the player bar's cells leave: the Seek's and the volume slider's widths, and the gap from
+ * What the player bar's cells leave: the Seek's and the volume button's widths, and the gap from
  * the centre to the right cell beside the gap the bar's columns ask for.
  */
 function barRoom(page: Page) {
@@ -191,7 +191,7 @@ function barRoom(page: Page) {
 		};
 		return {
 			seek: bar.querySelector('.wave')!.getBoundingClientRect().width,
-			volume: bar.querySelector('input[type="range"]')!.getBoundingClientRect().width,
+			volume: bar.querySelector('.knob > button')!.getBoundingClientRect().width,
 			gap: edge('.options', 'left') - edge('.centre', 'right'),
 			columnGap: parseFloat(getComputedStyle(bar).columnGap),
 			overflow: bar.scrollWidth - bar.clientWidth
