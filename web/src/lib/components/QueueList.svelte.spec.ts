@@ -1412,7 +1412,7 @@ describe.each([
 	});
 	afterEach(() => emulateTouch(false));
 
-	it('moves a row by its grip, selects with a press on it, and removes with its button', async () => {
+	it('moves a row by its grip at its end, selects with a press on it, and has no Remove button', async () => {
 		const edits: SentEdit[] = [];
 		fake.queue.edit = (e) => {
 			edits.push(e);
@@ -1431,8 +1431,14 @@ describe.each([
 		// A press on the row beside the grip does nothing.
 		pressRow('k.0');
 		await expect.element(row('k.0')).not.toHaveClass('selected');
-		await page.getByRole('button', { name: 'Remove Song 0' }).click();
-		expect(edits.at(-1)).toEqual({ type: 'remove', items: ['k.0'] });
+		// The grip is the row's last cell, at its right; a swipe left or the menu removes it.
+		const cells = row('k.0').element().querySelector('.cells')!;
+		expect(cells.lastElementChild?.classList.contains('grip')).toBe(true);
+		expect(
+			cells.querySelector('.grip')!.getBoundingClientRect().right -
+				cells.getBoundingClientRect().right
+		).toBeGreaterThan(-8);
+		expect(page.getByRole('button', { name: 'Remove Song 0' }).query()).toBeNull();
 	});
 
 	it(`${removesOutside ? 'removes' : 'keeps'} a row dragged by its grip out of the panel`, async () => {
@@ -1901,12 +1907,12 @@ describe('QueueList swipes', () => {
 		grip.dispatchEvent(new PointerEvent('pointerdown', at(box.x + 4, box.y + 4)));
 		// Across more than down, as a swipe would go, to the gap above the first row.
 		const top = scroller.getBoundingClientRect().top + gapTop(1);
-		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x + 200, box.y)));
-		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x + 200, top)));
+		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x - 200, box.y)));
+		scroller.dispatchEvent(new PointerEvent('pointermove', at(box.x - 200, top)));
 		expect(document.querySelector<HTMLElement>('[data-item="k.2"] .front')!.style.translate).toBe(
 			''
 		);
-		scroller.dispatchEvent(new PointerEvent('pointerup', at(box.x + 200, top)));
+		scroller.dispatchEvent(new PointerEvent('pointerup', at(box.x - 200, top)));
 		await expect
 			.poll(() => edits)
 			.toEqual([{ type: 'move', items: ['k.2'], before: { type: 'before', item: 'k.0' } }]);
