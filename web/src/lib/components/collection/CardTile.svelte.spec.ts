@@ -78,13 +78,40 @@ it('reaches Play by keyboard right after the link, and shows it from the link on
 	await expect.poll(reveal).toBe('1');
 });
 
-it('reserves about the height it has once drawn while it is skipped', async () => {
-	tile();
-	const li = document.querySelector('li')!;
-	const reserved = parseFloat(getComputedStyle(li).containIntrinsicBlockSize.split(' ')[1]);
-	const padding = parseFloat(getComputedStyle(li).paddingTop) * 2;
-	li.style.contentVisibility = 'visible';
-	expect(Math.abs(li.getBoundingClientRect().height - (reserved + padding))).toBeLessThan(12);
+it('restyles thousands of skipped tiles at once faster than a fixed intrinsic size lets them', async () => {
+	// A modal, `inert` or a theme restyles every tile at once. With a fixed intrinsic size that
+	// costs Chromium time that grows with the square of the tiles: about 67 ms for 4,000 on a
+	// desktop, against 16 ms with the size each last drew. Timed against that in the same run,
+	// so a busy machine slows both alike.
+	const { default: CollectionView } = await import('../CollectionView.svelte');
+	const cards = Array.from({ length: 4000 }, (_, i) => ({ ...album, id: String(i + 1) }));
+	const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+
+	/** The median time to toggle `inert` over the grid, restyling and laying out every tile. */
+	async function restyle() {
+		const { container, unmount } = render(CollectionView, { cards, view: 'grid' });
+		Object.assign(container.style, { width: '1100px', height: '800px', overflow: 'auto' });
+		// Scrolled through, as paging in would, so every tile has drawn once and is skipped again.
+		for (let top = 0; top < container.scrollHeight; top += 4000) {
+			container.scrollTop = top;
+			await drawn();
+		}
+		const times = Array.from({ length: 6 }, () => {
+			const start = performance.now();
+			container.inert = !container.inert;
+			void container.offsetHeight;
+			return performance.now() - start;
+		});
+		unmount();
+		return times.sort((a, b) => a - b)[3];
+	}
+
+	const own = await restyle();
+	const fixed = document.head.appendChild(document.createElement('style'));
+	fixed.textContent = 'li { contain-intrinsic-size: auto 205px !important; }';
+	const reference = await restyle();
+	fixed.remove();
+	expect(own).toBeLessThan(reference / 2);
 });
 
 it('is one link to its page, with no ⋯', async () => {
