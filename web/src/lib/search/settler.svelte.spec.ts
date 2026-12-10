@@ -1,8 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { STAND_MS } from '$lib/recent';
 
-// The app's settler keeps the search on screen when the page closes, wherever it is shown: the
-// search palette may be open over any page, not only the search page.
+// The app's settler keeps the search on screen when the page closes.
 
 const enqueue = vi.hoisted(() => vi.fn(() => ({ applied: Promise.resolve() })));
 vi.mock('$lib/sync/sender', () => ({ sender: { enqueue } }));
