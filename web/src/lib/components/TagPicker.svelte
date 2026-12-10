@@ -20,7 +20,6 @@
 		labels,
 		chosen,
 		ontoggle,
-		variant = 'button',
 		match,
 		onmatch,
 		onclear
@@ -35,8 +34,6 @@
 		chosen: readonly string[];
 		/** A tag checked or unchecked. */
 		ontoggle: (tag: Tag) => void;
-		/** `heading`: a column's heading in a list of songs; `button`: a button of its own. */
-		variant?: 'button' | 'heading';
 		/** Whether the filter's chosen tags of a type must all match, or any; neither for a mix. */
 		match?: TagMatch;
 		/** All or any chosen, offered once two of this type are. */
@@ -143,13 +140,10 @@
 <button
 	bind:this={button}
 	type="button"
-	class={variant === 'heading' ? 'heading-trigger' : 'trigger'}
+	class="trigger"
 	class:active={chosen.length > 0}
 	aria-expanded={open}
-	aria-label="{variant === 'heading' ? `Filter by ${label.toLowerCase()}` : label}{chosen.length
-		? `, ${chosen.length} chosen`
-		: ''}"
-	title={variant === 'heading' ? `Filter by ${label.toLowerCase()}` : undefined}
+	aria-label="{label}{chosen.length ? `, ${chosen.length} chosen` : ''}"
 	onclick={() => (open ? close() : show())}
 >
 	{label}
@@ -257,35 +251,6 @@
 	.trigger:hover,
 	.trigger[aria-expanded='true'] {
 		background: var(--surface-hover);
-	}
-
-	/* As a column's heading: its text, with the heading's own colour until a tag is chosen. */
-	.heading-trigger {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		min-width: 0;
-		padding: 0;
-		border: 0;
-		border-radius: 4px;
-		background: none;
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
-	}
-
-	.heading-trigger:hover,
-	.heading-trigger[aria-expanded='true'] {
-		color: var(--text);
-	}
-
-	.heading-trigger.active {
-		color: var(--accent);
-	}
-
-	.heading-trigger:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
 	}
 
 	.chosen {

@@ -35,7 +35,7 @@ vi.mock('$lib/api/client', async (actual) => ({
 const { default: TagPicker } = await import('./TagPicker.svelte');
 
 /**
- * The genre picker, or with `key` another type's, as a column's heading, with `chosen` chosen and
+ * The genre picker, or with `key` another type's, with `chosen` chosen and
  * matched by `match`, `null` for a mix; and what it hands back.
  */
 function show(chosen: string[] = [], match: TagMatch | null = 'any', key = 'genre') {
@@ -46,7 +46,6 @@ function show(chosen: string[] = [], match: TagMatch | null = 'any', key = 'genr
 		label: key === 'genre' ? 'Genre' : 'Mood',
 		labels: key === 'genre' ? 'Genres' : 'Moods',
 		chosen,
-		variant: 'heading',
 		match: match ?? undefined,
 		ontoggle: (t: Tag) => did.push(t.id),
 		onmatch: (m: TagMatch) => did.push(m),
@@ -55,16 +54,16 @@ function show(chosen: string[] = [], match: TagMatch | null = 'any', key = 'genr
 	return did;
 }
 
-const heading = page.getByRole('button', { name: /^Filter by genre/ });
+const trigger = page.getByRole('button', { name: /^Genre/ });
 
 describe('TagPicker.svelte', () => {
 	it("lists a type's tags most used first, and finds them ignoring case and accents", async () => {
 		const did = show();
-		await heading.click();
+		await trigger.click();
 		// It opens on its search, so typing finds a tag at once.
 		await expect.element(page.getByRole('searchbox', { name: 'Find a genre' })).toHaveFocus();
 		// A group, not a menu: the button says only whether it is open.
-		await expect.element(heading).not.toHaveAttribute('aria-haspopup');
+		await expect.element(trigger).not.toHaveAttribute('aria-haspopup');
 		const genres = page.getByRole('list', { name: 'Genres' }).getByRole('checkbox');
 		await expect.element(genres.nth(0)).toHaveAccessibleName(/Rock/);
 		await expect.element(genres.nth(2)).toHaveAccessibleName(/Hip-Hop/);
@@ -78,17 +77,15 @@ describe('TagPicker.svelte', () => {
 
 	it('says how many are chosen, and offers all or any once two are', async () => {
 		show(['30']);
-		await expect
-			.element(page.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
-			.toBeVisible();
-		await page.getByRole('button', { name: /^Filter by genre/ }).click();
+		await expect.element(page.getByRole('button', { name: 'Genre, 1 chosen' })).toBeVisible();
+		await page.getByRole('button', { name: /^Genre/ }).click();
 		await expect.element(page.getByRole('radiogroup')).not.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Clear' })).toBeVisible();
 	});
 
 	it('switches to all, and clears its own tags', async () => {
 		const did = show(['30', '31']);
-		await heading.click();
+		await trigger.click();
 		await expect.element(page.getByRole('radio', { name: 'Any' })).toBeChecked();
 		await page.getByRole('radio', { name: 'All' }).click();
 		await page.getByRole('button', { name: 'Clear' }).click();
@@ -97,14 +94,14 @@ describe('TagPicker.svelte', () => {
 
 	it('shows neither all nor any for a mix of the two', async () => {
 		show(['30', '31'], null);
-		await heading.click();
+		await trigger.click();
 		await expect.element(page.getByRole('radio', { name: 'Any' })).not.toBeChecked();
 		await expect.element(page.getByRole('radio', { name: 'All' })).not.toBeChecked();
 	});
 
 	it('has the server search a type of more tags than a page holds', async () => {
 		const did = show([], 'any', 'mood');
-		await page.getByRole('button', { name: /^Filter by mood/ }).click();
+		await page.getByRole('button', { name: /^Mood/ }).click();
 		const moods = page.getByRole('list', { name: 'Moods' }).getByRole('checkbox');
 		await expect.element(moods).toHaveAccessibleName(/Dark/);
 		await expect.element(page.getByText('1,499 more. Search to find them.')).toBeVisible();
@@ -114,12 +111,12 @@ describe('TagPicker.svelte', () => {
 		expect([asked, did]).toEqual([[undefined, 'calm'], ['41']]);
 	});
 
-	it('closes on Escape, handing focus back to its heading', async () => {
+	it('closes on Escape, handing focus back to its button', async () => {
 		show();
-		await heading.click();
+		await trigger.click();
 		await expect.element(page.getByRole('group', { name: 'Genre filter' })).toBeVisible();
 		await userEvent.keyboard('{Escape}');
 		await expect.element(page.getByRole('group', { name: 'Genre filter' })).not.toBeInTheDocument();
-		await expect.element(heading).toHaveFocus();
+		await expect.element(trigger).toHaveFocus();
 	});
 });
