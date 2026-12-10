@@ -56,7 +56,7 @@ and commit the result.
 | `src/lib/queue.ts`         | What a start from a view sends (`PlayFrom`), and when Previous restarts rather than steps back                                                          |
 | `src/lib/sorting.ts`       | What each track list sorts by, and each sort's name in the API (`listTracks`' names, and `addedToPlaylist`) |
 | `src/lib/track-sort.ts`    | Sorting a list the page holds by the core's comparator through `core-wasm`, the order the server reproduces for a recipe (`design/general.md` §3). Only the pages that sort locally import it, so no other page waits for the core; they and the queue worker download the one WebAssembly file between them (`design/general.md` §7.1) |
-| `src/lib/sort-params.ts`   | The one reader and writer of the `?sort=&order=` URL form (`readSortParams`, `writeSortParams`, `showSortParams`, which replaces the history entry); `sort-url.ts` (track lists, `TrackSort`) and `collections/sort.ts` (collections, `CollectionSort`) each speak it in their own terms |
+| `src/lib/sort-params.ts`   | The one reader and writer of the `?sort=&order=` URL form (`readSortParams`, `writeSortParams`, `showSortParams`, which replaces the history entry); `sort-url.ts` (track lists, `TrackSort`) and `collections/sort.ts` (collections, `CollectionSort`) each speak it in their own terms, and Home's link to the newest albums is written with it |
 | `src/lib/collections/`     | What a collection page is made of: `kinds.ts` (`COLLECTIONS`, one description per kind), `sort.ts` (its sort in the URL, the start sort leaving none) and `load.ts` (`loadCollection`, the first rows in the URL's sort and filter, and `pagedCollection`, the list that grows from them) |
 | `src/lib/components/collection/` | `CollectionPage`: a collection's header and its cards or list, from the data `loadCollection` returns; a page may add buttons to its header (Playlists' New playlist); the toolbar under it holds Sort, the tag filters with their chips (`FilterBar`, a `FilterPicker` for each tag type), and the view toggle; `TrackToolbar` is the same toolbar over a song list, with that list's own fields, filters where the list has them (Songs, albums, playlists) and the page's buttons at its end. The pieces: `Toolbar`, `SortMenu`, `FilterPicker`, `CardTile`, `CardRow` and `CardPlay` (a card as a tile or a row, with its Play), `Section` (a titled part of a page with a view toggle) and `Shelf` (a row of cards that scrolls sideways) |
 | `src/lib/components/`      | Shared pieces, by what they draw: pages (`PageHeader`, `DetailHeader`, `CollectionView`, `HiddenSongs`, `KeptQueues`), songs (`TrackList`, `SwipeRow`, `ArtistLinks`, `TagLinks`, `LikeButton`, `PlayButton`, `UnavailableBadge`, `DownloadButton`, `DownloadState`), cards and art (`Artwork`, `Icon`, `ViewToggle`), search (`SearchBox`, `SearchScope`, `SearchTabs`, `TopResult`, `LyricMatches`), the queue and lyrics (`Panel`, `QueuePanel`, `QueueBody`, `QueueList`, `QueueTabs`, `LyricsPanel`, `LyricsBody`, `DeviceList`, `Waveform`), tags and playlists (`TagPicker`, `AddingToPlaylist`, `PlaylistDetailsDialog`), dialogs and notices (`ConfirmDialog`, `PermissionDialog`, `SettingsDialog`, `ShortcutsDialog`, `LogOutDialog`, `Toast`, `CopyLink`, `AuthForm`), and `SwitchTrack`, the one drawing of a switch (*Interface* below) |
@@ -102,7 +102,14 @@ their own sections and do not change.
   use tokens only: `--text`, `--muted`, `--faint`, `--line`, `--on-accent`, `--accent`,
   `--accent-wash`, `--danger`, `--warn`, the fills `--fill` and `--fill-hover` (a tint of the text,
   so they show on any material), `--wave-rest`, `--shadow`, `--shadow-colour`, and the materials
-  above. The literal colours that remain, and why: the switch knob's `#fff` in `SwitchTrack` (white
+  above. Under the materials is a solid tier, `--chrome-solid`, `--content-solid` and
+  `--overlay-solid`, which the materials become when transparency is reduced and which a component
+  may use directly where it must be opaque whatever is under it: the chrome of the phone's player
+  and of a panel over the page, the pills, tabs and buttons drawn on the page (`--content-solid`),
+  and, on `--overlay-solid`, toasts, field dropdowns and the dialogs that hold a form or a
+  decision (`ConfirmDialog`, `PlaylistDetailsDialog`, `SettingsDialog`, `PermissionDialog`,
+  `AddingToPlaylist`), which are read closely and stay still while they are open. The contrast
+  tests cover each solid as they cover each material. The literal colours that remain, and why: the switch knob's `#fff` in `SwitchTrack` (white
   in either theme, over the accent or the track); the artwork stand-ins, `hsl()` from a hue
   (`Artwork` and the browse tiles of `SearchPalette`), whose colour is the item's own and no
   theme's; the stack outlines behind an album's artwork (`rgb()` in `Artwork`) and the browse
@@ -112,9 +119,10 @@ their own sections and do not change.
   `background_color`, which is the dark one since a manifest cannot follow the system's theme.
 - **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
   mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
-  under them, and a blur there costs a frame on a low-power client. Real blur is for transient
-  overlays (menus, popovers, sheets, the palette, dialogs), where `--overlay-filter` is the one
-  switch. A panel that overlays the page on a narrow window is solid for the same reason. An
+  under them, and a blur there costs a frame on a low-power client. Real blur is for the transient
+  overlays one passes through (menus, popovers, sheets, the palette, the shortcuts help), where
+  `--overlay-filter` is the one switch; the dialogs that hold a form or a decision are solid
+  (`--overlay-solid`, above). A panel that overlays the page on a narrow window is solid for the same reason. An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
   it off. The phone's player, solid over the app, has a layer of its own behind it (in `Shell`, so
@@ -345,11 +353,15 @@ their own sections and do not change.
   result also has Play and Queue next for the pointer. Acting on a result keeps the search with
   it; closing it keeps one that stood, as leaving the page does. Keys typed in it stay in it, so
   Space types a space. Empty, it shows the recent searches and a tile for each tag type, reached by
-  Tab. It prints no key. The settler follows one search at a time: the palette's first search of
-  an opening leaves the one it follows (the search page's under it, kept if it stood), and the page
-  shows its own again when the palette closes, unless it is being left. Any navigation closes the
-  palette as it starts (its `beforeNavigate`), so opening a result closes it at once and focus
-  starts at the new page. `/search` stays the full page, with its own box,
+  Tab. It prints no key; the top bar's button and the combobox name their keys in
+  `aria-keyshortcuts`. The settler follows one search at a time, and emptying the box leaves the
+  search it held, kept if it stood. The palette's searches are an overlay (`settler.over()`): its
+  first search of an opening covers the one on screen (the search page's under it, left and kept if
+  it stood), and while it is open the page's own `shown` and `leave` only move the covered search.
+  However the palette closes (Escape, a result, a link, Back), one effect ends the overlay, which
+  leaves its search, kept if it stood, and follows the covered search again from then. Any
+  navigation closes the palette as it starts (its `beforeNavigate`), so opening a result closes it
+  at once and focus starts at the new page. `/search` stays the full page, with its own box,
   which emptied stays on `/search` and offers the recent searches, and the phone's search.
 - **Menus.** One surface, `Popover`, serves every transient overlay. It is a native popover
   (`popover="auto"`), so it sits in the top layer, above the panels and the player and still
@@ -381,8 +393,8 @@ their own sections and do not change.
   (`menuitem`, `menuitemradio`, `menuitemcheckbox`, with `aria-checked`), or, with `href`, an
   `<a role="menuitem">` that middle-click and open-in-new-tab work on. A disabled item stays in
   the menu and in reach of the keyboard, shows its reason and names it with `aria-describedby`.
-  Space and Enter select and stop at the menu, so the layout's Space (play and pause) never sees
-  them.
+  Space and Enter select and stop at the menu, so the window's shortcuts (Space plays and pauses)
+  never see them.
 - **Keyboard.** No key is printed on a control. `SHORTCUTS` lists each with its label and group, one
   `window` listener (`shortcuts.handle`, in `Shell`) runs them, and a dialog draws the same list:
   Space, `/` and Ctrl or Cmd+K for search, `?` for the list (also "Keyboard shortcuts" in the avatar
@@ -393,7 +405,9 @@ their own sections and do not change.
   of an editable playlist.
 - **Phones** (up to 767px). The tab bar is Home, Search, Library and the avatar, which opens `/me`
   (the user's playlists, New playlist, and a gear to `/settings`); `/library` lists destinations
-  only. There is no top bar. The mini-player sits above the tab bar and opens the phone's player
+  only, `librarySections` (every section but Home) and the tag types, and its tab is current on
+  them. The current tab is drawn in the accent and bolder, the avatar with a ring when `/me` or a
+  settings page is open, and in forced colours the current label is underlined. There is no top bar. The mini-player sits above the tab bar and opens the phone's player
   over the page; the queue and the lyrics are its tabs, and the other panels and menus are
   full-width sheets. Nothing is only for touch or only for a mouse.
 - **Left out.** Windowing of long lists (they page in as before), preferences that follow the

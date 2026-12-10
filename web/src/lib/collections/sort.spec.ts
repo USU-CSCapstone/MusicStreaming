@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { COLLECTIONS } from './kinds';
-import { chooseSort, readCollectionSort, showCollectionSorted, withCollectionSort } from './sort';
+import { chooseSort, readCollectionSort, showCollectionSorted } from './sort';
 
 const at = vi.hoisted(() => ({ url: new URL('https://jewelcase.test/albums?tagAny=3') }));
 vi.mock('$app/state', () => ({ page: at }));
@@ -29,20 +29,6 @@ describe('readCollectionSort', () => {
 		// Songs are a tag's to sort by, not an album's.
 		expect(readCollectionSort(params('sort=trackCount'), spec)).toEqual(spec.start);
 		expect(readCollectionSort(params('sort=trackCount'), COLLECTIONS.tag).key).toBe('trackCount');
-	});
-});
-
-describe('withCollectionSort', () => {
-	const url = new URL('https://jewelcase.test/albums?tagAny=3&sort=artist&order=desc#top');
-
-	it('replaces the sort and keeps the rest', () => {
-		const next = withCollectionSort(url, { key: 'duration', order: 'asc' }, spec);
-		expect(next.search).toBe('?tagAny=3&sort=duration&order=asc');
-		expect(next.hash).toBe('#top');
-	});
-
-	it('leaves no parameter for the start sort', () => {
-		expect(withCollectionSort(url, spec.start, spec).search).toBe('?tagAny=3');
 	});
 });
 
