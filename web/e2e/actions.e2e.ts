@@ -192,13 +192,18 @@ test.describe('on a phone’s touch screen', () => {
 		const cdp = await page.context().newCDPSession(page);
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
 		const sheet = page.getByRole('menu', { name: 'Actions for “Signal Part 2”' });
-		// It opens as the finger lifts, and stays.
-		await page.waitForTimeout(600);
-		await expect(sheet).toBeHidden();
-		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		// It opens while the finger is still down, and stays as it lifts, focused.
 		await expect(sheet).toBeVisible();
+		await page.waitForTimeout(300);
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await page.waitForTimeout(200);
 		await expect(sheet).toBeVisible();
+		await expect(page.locator('[popover]:popover-open')).toHaveCount(1);
+		expect(
+			await page.evaluate(() =>
+				document.querySelector('[popover]')!.contains(document.activeElement)
+			)
+		).toBe(true);
 		await expect(sheet.getByRole('menuitem', { name: 'Queue last' })).toBeVisible();
 		// The hold played nothing, as a tap would have.
 		await page.waitForTimeout(300);

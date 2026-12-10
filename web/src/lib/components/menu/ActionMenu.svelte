@@ -111,6 +111,7 @@
 		{/snippet}
 		<Popover
 			anchor={menu.at}
+			held={menu.held}
 			label={name}
 			onclose={() => close(menu)}
 			header={viewport.phone ? sheetHead : undefined}
