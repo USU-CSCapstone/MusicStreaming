@@ -47,6 +47,23 @@ it('is a region named by its title, with its tiles in one scrolling row', async 
 	expect(region.getByRole('listitem').elements()).toHaveLength(3);
 	expect(getComputedStyle(list).display).toBe('flex');
 	expect(getComputedStyle(list).overflowX).toBe('auto');
+	// It scrolls with no bar of its own.
+	expect(getComputedStyle(list).scrollbarWidth).toBe('none');
+});
+
+it('draws every tile the same width, however long its title or subtitle', async () => {
+	const long = 'when autumn leaves fall, and the apology club, giving a butterfly a skeleton';
+	render(Shelf, {
+		title: 'Recent',
+		// First, so it is on screen and drawn: a tile out of view is skipped, and sized as none.
+		cards: [{ ...cards[0], id: '9', title: long, subtitle: long }, ...cards]
+	});
+	const tiles = page.getByRole('region', { name: 'Recent' }).getByRole('listitem').elements();
+	expect(tiles).toHaveLength(4);
+	// A tile in view is drawn a frame after it mounts, when its text first counts.
+	await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+	const widths = tiles.map((tile) => tile.getBoundingClientRect().width);
+	expect(widths).toEqual([160, 160, 160, 160]);
 });
 
 it('links to all of them only when it is told where they are', async () => {
