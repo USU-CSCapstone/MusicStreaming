@@ -1,4 +1,12 @@
-import { createPlaylist, expect, go, onDevice, test, fromHeaderMenu } from './test';
+import {
+	createPlaylist,
+	expect,
+	go,
+	onDevice,
+	test,
+	fromHeaderMenu,
+	newPlaylistNamed
+} from './test';
 
 // Playlists are made, edited and deleted the same way with Work offline on as off: each is a
 // change the device makes at once and the server hears of when the device is online again, with
@@ -45,12 +53,12 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 	requests.length = 0;
 
 	// A new playlist opens at its own address at once.
-	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
-	const dialog = page.getByRole('dialog', { name: 'New playlist' });
-	await dialog.getByRole('textbox', { name: 'Title' }).fill('Offline Mix');
-	await dialog.getByRole('button', { name: 'Create' }).click();
+	await newPlaylistNamed(
+		page,
+		page.locator('main').getByRole('button', { name: 'New playlist' }),
+		'Offline Mix'
+	);
 	await expect(page).toHaveURL(/\/playlists\/[1-9]\d*$/);
-	await expect(page.getByRole('heading', { name: 'Offline Mix' })).toBeVisible();
 	await expect(page.getByText('This playlist is empty.')).toBeVisible();
 	const mixPath = new URL(page.url()).pathname;
 

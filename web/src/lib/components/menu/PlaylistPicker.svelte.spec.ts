@@ -106,14 +106,12 @@ describe('PlaylistPicker.svelte', () => {
 		expect(ondone).toHaveBeenCalledOnce();
 	});
 
-	it('makes a new playlist holding the songs', async () => {
+	it('makes a new playlist holding the songs, with the default title and no questions', async () => {
 		const ondone = pick([three[0]]);
-		await page.getByRole('menuitem', { name: 'New playlist…' }).click();
-		const details = page.getByRole('dialog', { name: 'New playlist' });
-		await details.getByRole('textbox', { name: 'Title' }).fill('Favourites');
-		await details.getByRole('button', { name: 'Create' }).click();
+		await page.getByRole('menuitem', { name: 'New playlist' }).click();
 		await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce());
-		expect(fake.created).toEqual([{ title: 'Favourites', label: '“Signal Part 1”' }]);
-		expect(toaster.current?.message).toBe('Added “Signal Part 1” to “Favourites”');
+		expect(page.getByRole('dialog').elements()).toHaveLength(0);
+		expect(fake.created).toEqual([{ title: 'New playlist', label: '“Signal Part 1”' }]);
+		expect(toaster.current?.message).toBe('Added “Signal Part 1” to “New playlist”');
 	});
 });
