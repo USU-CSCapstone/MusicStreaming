@@ -4,6 +4,7 @@
 // is scrolling.
 
 import type { Adding } from './adding.svelte';
+import { shell } from './shell.svelte';
 
 /** What is being dragged from a browse view, and its library, while a drag is under way. */
 export const carried: { what: Adding | null; libraryId: string } = { what: null, libraryId: '' };
@@ -11,18 +12,36 @@ export const carried: { what: Adding | null; libraryId: string } = { what: null,
 /** Whether the main pointer is a mouse, so rows and cards can be dragged. */
 export const canDrag = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
 
-/** Starts dragging `what`, from a `dragstart`; `dragend` on the same element calls [`drop`]. */
+/** Whether a drag put the queue in the lyrics' place, to be given back when it ends. */
+let lyricsAside = false;
+
+/**
+ * Starts dragging `what`, from a `dragstart`; `dragend` on the same element calls [`drop`]. The
+ * lyrics' panel gives way to the queue's while the drag lasts, so Up Next is there to drop in;
+ * the swap waits a task, as a `dragstart` that changes the page can lose its drag.
+ */
 export function lift(e: DragEvent, what: Adding, libraryId: string) {
 	// Firefox does not start a drag that carries nothing.
 	e.dataTransfer?.setData('text/plain', what.label);
 	if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
 	carried.what = what;
 	carried.libraryId = libraryId;
+	setTimeout(() => {
+		if (carried.what !== what || shell.panel !== 'lyrics') return;
+		lyricsAside = true;
+		shell.open('queue');
+	});
 }
 
-/** Lets go of what was carried, once the drag has ended or been dropped. */
+/**
+ * Lets go of what was carried, once the drag has ended or been dropped, and gives the lyrics
+ * their panel back if the drag took it and the queue still has it.
+ */
 export function drop() {
 	carried.what = null;
+	if (!lyricsAside) return;
+	lyricsAside = false;
+	if (shell.panel === 'queue') shell.open('lyrics');
 }
 
 /** How close to an edge of the scrolling box, in pixels, a drag starts to scroll it. */

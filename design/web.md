@@ -138,7 +138,10 @@ their own sections and do not change.
   snaps to the rail live (`shell.snapSidebar`) and `<main>` holds its width. As the rail it is
   56px of icons and covers, as tall as its content, and every link keeps its name as hidden text and
   a tooltip.
-- **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
+- **Right panel.** One slot, the queue or the lyrics. While a song, a selection or a card is
+  dragged with the lyrics open, the queue takes their place, so Up Next is there to drop in, and
+  the lyrics come back when the drag ends, unless the queue was closed meanwhile (`lift` and
+  `drop` in `dragging.ts`). Devices is a popover from its button, and a
   bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
   reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
   now-playing section and no text headings: one short line, with the Queue last icon in the
