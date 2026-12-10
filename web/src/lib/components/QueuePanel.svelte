@@ -6,12 +6,10 @@
 	import type { QueueTab } from '$lib/queue/tabs';
 	import QueueTabs, { TABPANEL, tabId } from './QueueTabs.svelte';
 
-	// The account's queue beside the page: what is coming, what has played, and the kept queues.
-	// Kept queues are a third tab, so they are reached the same way at every width, by touch, mouse
-	// and keyboard, and sit beside the queue they were once the active one of. The player bar has
-	// Shuffle and Repeat.
+	// The account's queue beside the page: what is coming (the Queue tab) and what has played. The
+	// player bar has Shuffle and Repeat.
 
-	const TABS: readonly QueueTab[] = ['upNext', 'history', 'kept'];
+	const TABS: readonly QueueTab[] = ['upNext', 'history'];
 	let tab = $state<QueueTab>('upNext');
 	// Choosing where something goes happens in Up Next, so show it.
 	$effect(() => {
@@ -26,7 +24,7 @@
 				<QueueTabs tabs={TABS} selected={tab} onselect={(t) => (tab = t)} />
 			</div>
 			<div class="tabpanel" id={TABPANEL} role="tabpanel" aria-labelledby={tabId(tab)}>
-				<QueueBody {tab} onrestored={() => (tab = 'upNext')} />
+				<QueueBody {tab} />
 			</div>
 		</div>
 	</Panel>

@@ -170,8 +170,9 @@ their own sections and do not change.
   a tooltip. Its outer element is a plain wrapper that holds the brand and either the "Library"
   navigation or, under the settings, `SettingsNav` ("Settings").
 - **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
-  bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
-  reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
+  bottom sheet on a phone. The queue panel's tabs are Queue (Up Next) and History, drawn as the
+  search's scopes are, a pill on `--fill` with the chosen tab raised on `--overlay-solid`, each
+  tab an equal share of the width (Home shows the kept queues); it has no
   now-playing section and no text headings: one line, with the Queue last icon at its left end,
   sits between the Manual Queue and the context's items, where Queue last inserts. On desktop a
   selected row is removed with Delete or Backspace. On a phone the queue and the lyrics are not
@@ -226,8 +227,8 @@ their own sections and do not change.
   times, Shuffle, Previous, Play, Next and Repeat with Play in the middle, and a row with Devices
   and the column under Play holding the playing song's ⋯. The artwork takes what the controls
   leave, so the first screen holds them at every phone size; on a screen wider than tall it
-  stands to the left of them. Below, reached by scrolling, the tab list "Queue" (Up Next, History,
-  Kept, Lyrics) and the open tab's content fill a second screen with a scroller of their own, so
+  stands to the left of them. Below, reached by scrolling, the tab list "Queue" (Queue, History,
+  Lyrics) and the open tab's content fill a second screen with a scroller of their own, so
   the queue's virtualised list keeps a bounded parent; the open tab's content is the landmark
   "Queue" or "Lyrics". Scrolling snaps between the two screens and goes no further at either end;
   the page under it keeps its place, and it and the mini-player are inert while covered. It is
@@ -337,7 +338,7 @@ their own sections and do not change.
   the library's name and song count, shows the six most recently changed playlists as quick tiles,
   and has shelves: Recently added (the newest twelve albums), Jump back in (kept queues, each
   restored on a press through `player.restore`, by `KeptShelf` in a `Shelf`'s `children`, sharing
-  `KeptView` with the Queue panel's Kept tab) and Browse by genre (the first tag type's twelve
+  `KeptView`) and Browse by genre (the first tag type's twelve
   biggest tags). A library with no albums says "No albums yet" once instead of empty shelves. It
   reads only what the API has, from the device when offline, and reads again in place when a scan
   changes the library (`DEPENDS.home`).
@@ -796,17 +797,17 @@ the queue only by editing it (`requirements/queue.md`, `design/queue.md` §3).
 Opened from the player bar, as a column beside the page (over it on a narrow window). It shows and edits the
 account's queue, so it works the same whichever device plays: every edit goes through the queue
 client, applied here at once and sent on, and the device holding playback follows the queue. It
-has three tabs, Up Next, History and Kept, an accessible tab list (arrows, Home and End move between the
+has two tabs, Queue (Up Next) and History, an accessible tab list (arrows, Home and End move between the
 tabs, and the selected tab's panel is labelled by it); each tab draws its own list, so nothing but
 the tab's name carries from one to the other.
 
-- **The header** is the tab list, drawn as one segmented control on the content material, with each
+- **The header** is the tab list, drawn as one pill on `--fill` like the search's scopes, with each
   tab's count in compact form ("500K"), so the tabs fit the narrowest panel however long the queue,
   and a count a locale does not shorten ("500.003") ends in an ellipsis before its label is cut;
-  the exact count is in the tab's name ("Up Next 500,003"). **Shuffle and Repeat** (Off, All, One,
+  the exact count is in the tab's name ("Queue 500,003"). **Shuffle and Repeat** (Off, All, One,
   the player's `Modes`) are the player bar's, and on a phone the phone's player's; they go through
   the player (`setShuffle`, `setRepeat`), so a shuffle sends a random 32-bit seed. On a phone the
-  queue's tabs are the phone's player's, with Lyrics as a fourth.
+  queue's tabs are the phone's player's, with Lyrics as a third.
 - **Up Next** is the Manual Queue's items, then one line carrying the Queue last icon, then the
   context's items; with nothing queued by hand the line leads the list. Nothing above the Manual
   Queue and no text headings are drawn. The line (`role="separator"`, "Queue last adds songs here")
@@ -869,9 +870,9 @@ the tab's name carries from one to the other.
   takes it out of History. Its menu, at every size, offers Queue next and Remove from history, the
   same edits. A row that is still being learned or cannot be read cannot be rewound to or
   re-queued, and can be removed. An empty History says nothing has played.
-- **Kept** is the third tab, so kept queues (`requirements/queue.md` §6) are reached the same way
-  at every width, by touch, mouse and keyboard, beside the queue they were once the active one of
-  (`KeptQueues.svelte`). The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
+- **Kept queues** (`requirements/queue.md` §6) are no longer a tab; until the panel's queue
+  switcher replaces it, Home's Jump back in reaches them, and the list below (`KeptQueues.svelte`)
+  is not shown. The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
   50 entries at a time with a Show more button. Each entry names the
   song it was playing (the by-IDs lookup), its context (an album, artist or playlist by name,
   looked up in the library of the song; otherwise by kind), its Up Next and History counts and

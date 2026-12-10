@@ -381,7 +381,7 @@ describe('NowPlaying.svelte', () => {
 		expect(tabs.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
 			region.getBoundingClientRect().bottom
 		);
-		await expect.element(tabs).toHaveTextContent(/^Up Next\s*0\s*History\s*0\s*Kept\s*Lyrics$/);
+		await expect.element(tabs).toHaveTextContent(/^Queue\s*0\s*History\s*0\s*Lyrics$/);
 		await expect.element(page.getByRole('complementary', { name: 'Queue' })).toBeInTheDocument();
 
 		await page.getByRole('tab', { name: 'Lyrics' }).click();

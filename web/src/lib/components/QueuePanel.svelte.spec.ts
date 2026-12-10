@@ -76,13 +76,13 @@ describe('QueuePanel', () => {
 			.toHaveTextContent('That song is no longer in History.');
 	});
 
-	it('switches between Up Next, History and Kept by click and by arrow keys', async () => {
+	it('switches between Queue and History by click and by arrow keys', async () => {
 		fake.queue.counts = { manual: 0, upNext: 3, history: 2 };
 		render(QueuePanel);
-		const up = page.getByRole('tab', { name: /Up Next/ });
+		const up = page.getByRole('tab', { name: /^Queue/ });
 		const history = page.getByRole('tab', { name: /History/ });
-		const keptTab = page.getByRole('tab', { name: 'Kept' });
 		await expect.element(page.getByRole('tablist', { name: 'Queue' })).toBeVisible();
+		expect(page.getByRole('tab').elements()).toHaveLength(2);
 		await expect.element(up).toHaveAttribute('aria-selected', 'true');
 		await expect.element(history).toHaveTextContent('2');
 		await expect.element(page.getByRole('list', { name: 'Up Next' })).toBeVisible();
@@ -99,21 +99,26 @@ describe('QueuePanel', () => {
 			.element(page.getByRole('tabpanel'))
 			.toHaveAttribute('aria-labelledby', 'queue-tab-history');
 		await userEvent.keyboard('{ArrowRight}');
-		await expect.element(keptTab).toHaveAttribute('aria-selected', 'true');
-		await expect
-			.element(page.getByRole('tabpanel'))
-			.toHaveAttribute('aria-labelledby', 'queue-tab-kept');
-		await userEvent.keyboard('{ArrowRight}');
 		await expect.element(up).toHaveAttribute('aria-selected', 'true');
 		await userEvent.keyboard('{End}');
-		await expect.element(keptTab).toHaveAttribute('aria-selected', 'true');
+		await expect.element(history).toHaveAttribute('aria-selected', 'true');
 		await userEvent.keyboard('{Home}');
 		await expect.element(up).toHaveAttribute('aria-selected', 'true');
 		await history.click();
 		await expect.element(history).toHaveAttribute('aria-selected', 'true');
 	});
 
-	it('shows Up Next while choosing where to add, and forgets it when closed', async () => {
+	it('shares the width between its tabs, the chosen one raised', async () => {
+		render(QueuePanel);
+		const [up, history] = page.getByRole('tab').elements();
+		const a = up.getBoundingClientRect();
+		const b = history.getBoundingClientRect();
+		expect(Math.abs(a.width - b.width)).toBeLessThan(1);
+		expect(getComputedStyle(up).boxShadow).not.toBe('none');
+		expect(getComputedStyle(history).boxShadow).toBe('none');
+	});
+
+	it('shows the Queue tab while choosing where to add, and forgets it when closed', async () => {
 		render(QueuePanel);
 		await page.getByRole('tab', { name: /History/ }).click();
 		await expect
@@ -121,7 +126,7 @@ describe('QueuePanel', () => {
 			.toHaveAttribute('aria-selected', 'true');
 		placing.what = { label: '“Signal”', count: 1, refs: [], tracks: async () => [] };
 		await expect
-			.element(page.getByRole('tab', { name: /Up Next/ }))
+			.element(page.getByRole('tab', { name: /^Queue/ }))
 			.toHaveAttribute('aria-selected', 'true');
 		await expect.element(page.getByRole('group', { name: 'Choose where to add' })).toBeVisible();
 		shell.close();
@@ -156,9 +161,9 @@ describe('QueuePanel', () => {
 			render(QueuePanel);
 			const tablist = page.getByRole('tablist', { name: 'Queue' });
 			await expect.element(tablist).toBeVisible();
-			const upNext = page.getByRole('tab', { name: `Up Next ${(500_003).toLocaleString()}` });
+			const upNext = page.getByRole('tab', { name: `Queue ${(500_003).toLocaleString()}` });
 			const history = page.getByRole('tab', { name: `History ${(12_345).toLocaleString()}` });
-			await expect.element(upNext).toHaveTextContent(/^Up Next\s/);
+			await expect.element(upNext).toHaveTextContent(/^Queue\s/);
 			await expect.element(history).toHaveTextContent(/^History\s/);
 			const list = tablist.element();
 			expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
