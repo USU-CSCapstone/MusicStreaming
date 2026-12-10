@@ -70,7 +70,11 @@ const row = (id: string) =>
 		li.textContent?.includes(`Song ${id}`)
 	)!;
 const words = (id: string) => row(id)?.textContent ?? '';
-const title = (id: string) => row(id).querySelector<HTMLButtonElement>('.title')!;
+/** Whether song `id`'s row offers to play it. */
+const playable = (id: string) => row(id).querySelector('button.play') !== null;
+/** A double click on song `id`'s row, which plays it if it can. */
+const dblclick = (id: string) =>
+	row(id).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
 const NOT_HERE = 'Not on this device';
 const GONE = 'No longer in the library';
 
@@ -110,21 +114,21 @@ it('says offline that a song is not on this device, and that one the server lost
 	expect(words('d1')).not.toContain(NOT_HERE);
 	expect(row('b1').className).toContain('absent');
 	expect(row('d1').className).toContain('missing');
-	expect(title('b1').disabled).toBe(true);
-	expect(title('d1').disabled).toBe(true);
+	expect(playable('b1')).toBe(false);
+	expect(playable('d1')).toBe(false);
 
-	row('b1').click();
-	row('d1').click();
+	dblclick('b1');
+	dblclick('d1');
 	expect(player.play).not.toHaveBeenCalled();
 });
 
 it('keeps playable a song the server lost whose file the device holds, and says it is no longer in the library', async () => {
 	await mixed(['a2', 'b2', 'c2', 'd2']);
 	expect(words('c2')).toContain(GONE);
-	expect(title('c2').disabled).toBe(false);
+	expect(playable('c2')).toBe(true);
 	expect(words('a2')).not.toContain(NOT_HERE);
 
-	row('c2').click();
+	dblclick('c2');
 	expect(player.play).toHaveBeenCalledExactlyOnceWith(
 		expect.anything(),
 		2,
@@ -151,8 +155,8 @@ it('plays an absent row again once the device is no longer blocked, with no relo
 
 	connectivity.setWorkOffline(false);
 	await expect.poll(() => words('b3')).not.toContain(NOT_HERE);
-	expect(title('b3').disabled).toBe(false);
-	row('b3').click();
+	expect(playable('b3')).toBe(true);
+	dblclick('b3');
 	expect(player.play).toHaveBeenCalledExactlyOnceWith(
 		expect.anything(),
 		1,
@@ -169,14 +173,14 @@ it('does not say a song is not on this device while the server is unreachable an
 	connectivity.miss();
 	await mixed(['a4', 'b4', 'c4', 'd4']);
 	expect(words('b4')).not.toContain(NOT_HERE);
-	expect(title('b4').disabled).toBe(false);
+	expect(playable('b4')).toBe(true);
 
 	connectivity.miss();
 	await expect.poll(() => words('b4')).toContain(NOT_HERE);
-	expect(title('b4').disabled).toBe(true);
+	expect(playable('b4')).toBe(false);
 	expect(words('a4')).not.toContain(NOT_HERE);
 
 	connectivity.reach();
 	await expect.poll(() => words('b4')).not.toContain(NOT_HERE);
-	expect(title('b4').disabled).toBe(false);
+	expect(playable('b4')).toBe(true);
 });

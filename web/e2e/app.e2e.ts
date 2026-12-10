@@ -115,7 +115,7 @@ test('opening an album and clicking a song plays it', async ({ page, server }) =
 	await expect(page.getByText('Disc 1')).toBeVisible();
 	await expect(page.getByText('Disc 2')).toBeVisible();
 
-	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).dblclick();
 	const player = page.getByRole('region', { name: 'Player' });
 	await expect(player.getByText('Signal Part 2')).toBeVisible();
 	await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
@@ -157,7 +157,7 @@ test('a search played from is offered again when the box is empty, and can be re
 	await page.goto('/albums');
 	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
 	await box.pressSequentially('remix');
-	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
 	await expect
 		.poll(searches)
 		.toEqual([['remix', { type: 'track', id: server.ids.tracks['Signal Remix'] }]]);
@@ -251,7 +251,7 @@ test('lyrics follow the playing track', async ({ page }) => {
 		.getByRole('link', { name: /Signal/ })
 		.first()
 		.click();
-	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 
 	const player = page.getByRole('region', { name: 'Player' });
 	await player.getByRole('button', { name: 'Lyrics' }).click();

@@ -160,7 +160,7 @@ test('the lyrics and waveform of a downloaded track show once the server stops',
 		timeout: 15_000
 	});
 
-	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 	const player = page.getByRole('region', { name: 'Player' });
 	await player.getByRole('button', { name: 'Lyrics' }).click();
 	const panel = page.getByRole('complementary', { name: 'Lyrics' });
@@ -240,7 +240,7 @@ test('a line of a downloaded song’s lyrics finds it once the server stops, in 
 	await second.close();
 
 	// Played, the match plays the copy on the device.
-	await lyricMatches(page).getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await lyricMatches(page).getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Part 1']}`));
 });
 
@@ -930,7 +930,7 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 		);
 		expect(kept.filter((url) => url.includes(`/images/${cover}`))).toEqual([]);
 
-		await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+		await page.getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 		await expect
 			.poll(async () => (await playing(page)).from, { timeout: 15_000 })
 			.toMatch(/\/local\//);
@@ -1402,7 +1402,7 @@ test('away from the server with a network, a queue of mixed songs plays the down
 	await expect(player.locator('.title')).toHaveText('Signal Remix');
 	expect(server.requests(audio)).toBe(asked);
 
-	await rowOf(page, 'Signal Part 2').locator('.duration').click();
+	await rowOf(page, 'Signal Part 2').locator('.duration').dblclick();
 	await listening(page, new RegExp(`/tracks/${tracks['Signal Part 2']}/audio`));
 	expect(server.requests(audio)).toBeGreaterThan(asked);
 });
@@ -1463,6 +1463,6 @@ test('a song the server lost still plays from the device, and its row says it is
 	await expect(lost).toContainText('No longer in the library', { timeout: 30_000 });
 	await expect(lost.getByRole('button', { name: 'Signal Part 2', exact: true })).toBeEnabled();
 
-	await lost.locator('.duration').click();
+	await lost.locator('.duration').dblclick();
 	await listening(page, new RegExp(`/local/${library}/${tracks['Signal Part 2']}`));
 });

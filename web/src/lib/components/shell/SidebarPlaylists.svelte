@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { contextMenu } from '$lib/actions/context-menu';
 	import { cardTarget } from '$lib/actions/target';
-	import { newPlaylist } from '$lib/adding.svelte';
+	import { type Adding, newPlaylist } from '$lib/adding.svelte';
 	import { ApiError } from '$lib/api/root';
 	import { listPlaylists } from '$lib/api/client';
 	import type { Playlist } from '$lib/api/types';
@@ -13,19 +13,21 @@
 	import { playlistCard } from '$lib/cards';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { deleted } from '$lib/deletions.svelte';
+	import { carried, drop } from '$lib/dragging';
 	import { plural } from '$lib/format';
 	import { DEPENDS } from '$lib/live.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { Paged } from '$lib/paged.svelte';
 	import { shell } from '$lib/shell.svelte';
+	import AddingToPlaylist from '../AddingToPlaylist.svelte';
 	import Artwork from '../Artwork.svelte';
 	import Icon from '../Icon.svelte';
 	import PlaylistDetailsDialog, { type PlaylistDetails } from '../PlaylistDetailsDialog.svelte';
 
 	// The user's playlists, Liked Songs first, as many as have been scrolled to; a new one joins
 	// them as soon as the device has it. Each opens its menu on a right-click, a long press or the
-	// menu key. The list can be hidden, and where it cannot be read it says so in place, so nothing
-	// around it moves.
+	// menu key, and takes songs, an album, an artist or a playlist dropped on it. The list can be
+	// hidden, and where it cannot be read it says so in place, so nothing around it moves.
 	let { library, rail = false }: { library: string; rail?: boolean } = $props();
 
 	let list = $state<Paged<Playlist> | null>(null);
@@ -34,7 +36,39 @@
 	const headingId = $props.id();
 
 	// Deleted ones go at once, while their Undo is still on offer.
-	const cards = $derived((list?.items ?? []).filter((p) => !deleted.has(p.id)).map(playlistCard));
+	const shown = $derived((list?.items ?? []).filter((p) => !deleted.has(p.id)));
+
+	/** The playlist something is dragged over that it can be dropped on. */
+	let over = $state<string | null>(null);
+	/** What was dropped on a playlist, while it is being added. */
+	let dropped = $state<{ what: Adding; playlist: Playlist } | null>(null);
+
+	/** What is being dragged, if a playlist here can take it: what names songs, from this library. */
+	function droppable(): Adding | null {
+		const { what, libraryId } = carried;
+		return what?.refs.length && libraryId === library ? what : null;
+	}
+
+	function dragOver(e: DragEvent, playlist: Playlist) {
+		if (!droppable()) return;
+		e.preventDefault();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+		over = playlist.id;
+	}
+
+	function dragLeave(e: DragEvent) {
+		if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) over = null;
+	}
+
+	function dropOn(e: DragEvent, playlist: Playlist) {
+		const what = droppable();
+		over = null;
+		if (!what) return;
+		e.preventDefault();
+		drop();
+		dropped = { what, playlist };
+	}
+
 	$effect(() => marks.note(list?.items ?? []));
 
 	/** Counts the tries to read again a list that could not be read. */
@@ -114,9 +148,16 @@
 		{#if list}
 			<div class="scroll">
 				<ul>
-					{#each cards as card (card.id)}
+					{#each shown as playlist (playlist.id)}
+						{@const card = playlistCard(playlist)}
 						{@const current = page.route.id === '/playlists/[id]' && page.params.id === card.id}
-						<li {@attach contextMenu(() => cardTarget(card))}>
+						<li
+							class:over={over === playlist.id}
+							ondragover={(e) => dragOver(e, playlist)}
+							ondragleave={dragLeave}
+							ondrop={(e) => dropOn(e, playlist)}
+							{@attach contextMenu(() => cardTarget(card))}
+						>
 							<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 							<a
 								href={card.href}
@@ -163,6 +204,14 @@
 		busyAction="Creating…"
 		onsave={create}
 		onclose={() => (creating = false)}
+	/>
+{/if}
+
+{#if dropped}
+	<AddingToPlaylist
+		what={dropped.what}
+		playlist={dropped.playlist}
+		ondone={() => (dropped = null)}
 	/>
 {/if}
 
@@ -264,6 +313,12 @@
 
 	a.current {
 		background: var(--accent-soft);
+	}
+
+	/* Where what is dragged would be dropped. */
+	.over a {
+		background: var(--accent-soft);
+		box-shadow: inset 0 0 0 2px var(--accent);
 	}
 
 	.cover {
