@@ -1246,12 +1246,13 @@ for (const { kind, files, path: at } of surfaces) {
 		await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 		const main = page.locator('main');
 
-		// A song's actions are on its row; the others', in the header, beside Play.
+		// A song's actions are on its row; the others', in the header, beside Play. The library is
+		// downloaded from its menu, having no button of its own.
 		const actions =
 			kind === 'track'
 				? main.getByRole('button', { name: 'Actions for Signal Part 2' })
 				: main.getByRole('button', { name: /^Actions for / }).first();
-		if (kind === 'track') {
+		if (kind === 'track' || kind === 'library') {
 			await actions.click();
 			await page.getByRole('menuitem', { name: /^Download/ }).click();
 		} else {
