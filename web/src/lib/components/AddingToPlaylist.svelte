@@ -108,7 +108,7 @@
 		padding: var(--space-5);
 		border: 0;
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		box-shadow: var(--shadow);
 		text-align: left;
@@ -135,9 +135,9 @@
 	footer button {
 		height: 36px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		font-weight: 500;
 		cursor: pointer;
@@ -146,6 +146,6 @@
 	footer button.primary {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 </style>

@@ -33,7 +33,7 @@
 	h2 {
 		margin: 0 0 var(--space-2);
 		font-size: 14px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	ul {
@@ -57,7 +57,7 @@
 	}
 
 	a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		text-decoration: none;
 	}
 </style>

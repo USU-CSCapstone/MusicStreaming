@@ -95,7 +95,7 @@
 	/* A finger's tap leaves no hover behind. */
 	@media (hover: hover) {
 		.skip:hover:not(:disabled) {
-			background: var(--surface-hover);
+			background: var(--fill-hover);
 		}
 
 		.play:hover:not(:disabled) {

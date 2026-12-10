@@ -847,9 +847,9 @@
 		display: none;
 		margin-bottom: var(--space-2);
 		padding-block: var(--space-2);
-		border-bottom: 1px solid var(--border);
+		border-bottom: 1px solid var(--line);
 		font-size: 13px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.heading {
@@ -971,7 +971,7 @@
 	}
 
 	.track:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	/* Room under the last row for the selection bar, which never covers a row it can scroll off. */
@@ -1015,14 +1015,14 @@
 		padding: var(--space-1) var(--space-3);
 		border-radius: var(--radius-m);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		pointer-events: none;
 	}
 
 	.track.selected .row {
 		border-radius: var(--radius-m);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.bar-anchor {
@@ -1041,9 +1041,9 @@
 		align-items: center;
 		gap: var(--space-2);
 		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 24px;
-		background: var(--surface);
+		background: var(--content-solid);
 		box-shadow: var(--shadow);
 		white-space: nowrap;
 	}
@@ -1076,11 +1076,11 @@
 	.bar .bar-close {
 		justify-content: center;
 		width: 36px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.bar button:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.track.current .title,
@@ -1101,7 +1101,7 @@
 	.num {
 		display: grid;
 		place-items: center;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	/* A row that can play shows Play in place of its number while pointed at. */
@@ -1175,7 +1175,7 @@
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.disc:first-child {

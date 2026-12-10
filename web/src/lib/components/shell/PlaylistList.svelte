@@ -201,17 +201,17 @@
 	}
 
 	a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		text-decoration: none;
 	}
 
 	a.current {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	/* Where what is dragged would be dropped. */
 	.over a {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		box-shadow: inset 0 0 0 2px var(--accent);
 	}
 
@@ -238,7 +238,7 @@
 	}
 
 	.sub {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 	}
 

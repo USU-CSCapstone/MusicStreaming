@@ -109,7 +109,7 @@
 		font-size: 20px;
 		font-weight: 600;
 		line-height: 1.35;
-		color: var(--text-faint);
+		color: var(--faint);
 		cursor: pointer;
 		transition: color 150ms ease-out;
 	}
@@ -120,7 +120,7 @@
 
 	@media (hover: hover) {
 		.synced button:hover:not(:disabled) {
-			background: var(--surface-hover);
+			background: var(--fill-hover);
 		}
 	}
 
@@ -129,7 +129,7 @@
 	}
 
 	.synced button.past {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.synced button.current {
