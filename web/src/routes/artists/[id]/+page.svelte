@@ -6,7 +6,6 @@
 	import { albumCard, artistCard } from '$lib/cards';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
@@ -132,13 +131,6 @@
 	<span>{counts}</span>
 	{#if Object.keys(artist.tags).length}<TagLinks tags={artist.tags} />{/if}
 	{#snippet actions()}
-		<DownloadButton
-			as="button"
-			kind="artist"
-			library={data.lib}
-			id={artist.id}
-			label={adding.label}
-		/>
 		{#if tracks.total}
 			<MoreButton
 				target={{
