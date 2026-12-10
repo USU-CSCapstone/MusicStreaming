@@ -904,10 +904,10 @@ the tab's name carries from one to the other.
   queue not seen before goes last, and each keeps its place after that, so Next and then Previous
   come back to the same queue. A step that fails says why in a toast. Restoring from the list
   closes the dropdown. The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
-  50 entries at a time with a Show more button. Each entry names the
-  song it was playing (the by-IDs lookup), its context (an album, artist or playlist by name,
-  looked up in the library of the song; otherwise by kind), its Up Next and History counts and
-  when it was last active. Pressing the entry restores it (`player.restore`): the queue worker
+  50 entries at a time with a Show more button. Each entry is named, as the switcher
+  names the active queue, by its context (an album, artist or playlist by name, looked up in the
+  library of the song; otherwise by kind), and shows under it the song it was playing (the by-IDs
+  lookup), its Up Next count and when it was last active. Pressing the entry restores it (`player.restore`): the queue worker
   installs the state it holds at once (`#starting` keeps the queue playing from being followed
   meanwhile), then the player takes playback over here as a start does, plays the current item
   from `position` (`#resumeAt`, used when the item loads) and reports it as a start once the
