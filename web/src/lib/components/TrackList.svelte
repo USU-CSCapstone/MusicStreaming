@@ -129,6 +129,13 @@
 	const uid = $props.id();
 	const hintId = `selected-${uid}`;
 
+	/**
+	 * Rows are drawn in chunks of this many, each holding the same slice of indexes as the list
+	 * grows, and each skipped whole while off screen (see the style).
+	 */
+	const CHUNK = 50;
+	const chunks = $derived(Math.ceil(tracks.length / CHUNK));
+
 	// Dragging rows, with pointer events so touch works as a mouse does. A row dragged is the
 	// selection if it is selected, and becomes the selection if not.
 	type Drag = {
@@ -325,10 +332,8 @@
 	/** Focuses the title `by` rows from row `i`, if there is one, extending the selection on Shift. */
 	function stepFocus(e: KeyboardEvent, i: number, by: -1 | 1) {
 		e.preventDefault();
-		const next = neighbour(
-			(e.currentTarget as Element).closest('.track'),
-			by
-		)?.querySelector<HTMLElement>('.title');
+		// Rows sit in chunks, so the next one is found by its place, not as a sibling.
+		const next = listEl?.querySelectorAll('.track')[i + by]?.querySelector<HTMLElement>('.title');
 		if (!next) return;
 		if (e.shiftKey) {
 			if (selection.size === 0) selection.only(i);
@@ -338,14 +343,6 @@
 		// A row far off screen is not drawn yet (`content-visibility`), which scrolling to it draws.
 		next.focus({ preventScroll: true });
 		next.scrollIntoView({ block: 'nearest' });
-	}
-
-	/** The song row `by` rows from `row`, past disc headings. */
-	function neighbour(row: Element | null, by: -1 | 1) {
-		const step = (el: Element) => (by < 0 ? el.previousElementSibling : el.nextElementSibling);
-		let el = row && step(row);
-		while (el && !el.matches('.track')) el = step(el);
-		return el;
 	}
 
 	function remove() {
@@ -370,17 +367,28 @@
 		cancelAnimationFrame(frame);
 	}
 
-	/** The gap nearest the pointer: before the first row whose middle is below it. */
+	/**
+	 * The gap nearest the pointer: before the first row whose middle is below it. Only the rows of
+	 * the chunk the pointer is over are measured, as rows in chunks off screen are not laid out.
+	 */
 	function aim() {
 		if (!drag || !listEl) return;
-		const rows = [...listEl.querySelectorAll<HTMLElement>('.track')];
+		const y = drag.y;
+		const wrappers = [...listEl.querySelectorAll<HTMLElement>('.chunk')];
+		// Below every chunk, the pointer is past the last one's rows.
+		const over = wrappers.findIndex((chunk) => y < chunk.getBoundingClientRect().bottom);
+		const at = over === -1 ? wrappers.length - 1 : over;
+		const rows = [...wrappers[at].querySelectorAll<HTMLElement>('.track')];
 		const k = rows.findIndex((r) => {
 			const box = r.getBoundingClientRect();
-			return drag!.y < box.top + box.height / 2;
+			return y < box.top + box.height / 2;
 		});
-		const last = rows.at(-1)!;
-		drag.gap = k === -1 ? rows.length : k;
-		drag.line = k === -1 ? last.offsetTop + last.offsetHeight : rows[k].offsetTop;
+		const top = listEl.getBoundingClientRect().top;
+		drag.gap = at * CHUNK + (k === -1 ? rows.length : k);
+		drag.line =
+			k === -1
+				? rows.at(-1)!.getBoundingClientRect().bottom - top
+				: rows[k].getBoundingClientRect().top - top;
 	}
 
 	/** Near the top or bottom of what scrolls, scrolls toward it, faster the closer it gets. */
@@ -564,6 +572,116 @@
 
 <svelte:window {onkeydown} />
 
+<!-- Song `i` of the list, after its disc's heading where it starts one. -->
+{#snippet row(track: TrackSummary, i: number)}
+	{#if multiDisc && (i === 0 || tracks[i - 1].discNumber !== track.discNumber)}
+		<li class="disc">Disc {track.discNumber ?? '—'}</li>
+	{/if}
+	{@const current = player.current?.id === track.id}
+	{@const missing = track.availability === 'missing'}
+	{@const status = held.get(track.id)}
+	{@const absent = !missing && notOnDevice(status)}
+	<!-- A click selects the row and a double click plays it, a pointer's conveniences;
+	     the title button is the keyboard's way to both. A right-click, the menu key or
+	     (where a hold does not select) a long press opens the row's menu, and a swipe
+	     queues its song. -->
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+	<li
+		class="track"
+		class:current
+		class:missing={missing && !canPlay(track)}
+		class:absent
+		class:selected={selection.has(i)}
+		class:dragged={drag?.started && drag.indexes.includes(i)}
+		onclick={(e) => rowClick(e, i)}
+		ondblclick={(e) => !onControl(e.target) && play(i)}
+		onpointerdown={(e) => pointerDown(e, i)}
+		onpointermove={pointerMove}
+		onpointerup={pointerUp}
+		onpointercancel={pointerCancel}
+		draggable={canDrag && !movable}
+		ondragstart={(e) => dragRow(e, i)}
+		ondragend={drop}
+		oncontextmenu={(e) => (press || longPressed) && e.preventDefault()}
+		{@attach libraryId ? shownInView(held, track.id) : false}
+		{@attach (editable ? contextMenuWithoutHold : contextMenu)(() => rowTarget(i))}
+	>
+		<SwipeRow {...swipes(track)}>
+			<div class="row">
+				<span class="num tabular">
+					{#if current && player.playing}
+						<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
+					{:else}
+						<span class="n">{isAlbum ? (track.trackNumber ?? '–') : i + 1}</span>
+						{#if canPlay(track)}
+							<!-- The pointer's; the keyboard plays with Enter on the title. -->
+							<button
+								type="button"
+								class="play"
+								tabindex="-1"
+								aria-label="Play {track.title}"
+								onclick={(e) => e.detail <= 1 && play(i)}
+							>
+								<Icon name="play" size={14} />
+							</button>
+						{/if}
+					{/if}
+				</span>
+				{#if !isAlbum}
+					<span class="thumb">
+						<Artwork image={track.album.image} seed={track.album.id} size={40} />
+					</span>
+				{/if}
+				<span class="title-col" {@attach fullText}>
+					<!-- A pointer's click on the title reaches the row, which selects; Enter
+					     (detail 0) plays, and Space selects. A song that cannot play can still
+					     be selected, to remove it or add it elsewhere. -->
+					<button
+						type="button"
+						class="title"
+						aria-describedby={selection.has(i) ? hintId : undefined}
+						onclick={(e) => {
+							if (e.detail !== 0) return;
+							e.stopPropagation();
+							play(i);
+						}}
+						onkeydown={(e) => titleKey(e, i)}
+						onkeyup={(e) => titleKey(e, i)}
+					>
+						{track.title}
+					</button>
+					{#if missing}<UnavailableBadge />{/if}
+					{#if absent}<UnavailableBadge absent />{/if}
+					<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
+					<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
+				</span>
+				<span class="artist-col muted" {@attach fullText}
+					><ArtistLinks artists={track.artists} /></span
+				>
+				{#if !isAlbum}
+					<span class="album-col muted" {@attach fullText}>
+						<span class="clip"
+							><a href={resolve('/albums/[id]', { id: track.album.id })}
+								>{albumTitle(track.album.title)}</a
+							></span
+						>
+					</span>
+				{/if}
+				{#if added}
+					<span class="added muted tabular">{added[i] ? formatDate(added[i]) : ''}</span>
+				{/if}
+				<span class="like" class:on={marks.liked(libraryId, track)}>
+					<LikeButton library={libraryId} {track} />
+				</span>
+				<span class="duration muted tabular">{formatDuration(track.durationUs)}</span>
+				<!-- Named for its song even where it acts on the selection the row is in. -->
+				<MoreButton target={rowTarget(i)} label="Actions for {track.title}" />
+				{#if detail}<div class="detail">{@render detail(i)}</div>{/if}
+			</div>
+		</SwipeRow>
+	</li>
+{/snippet}
+
 {#snippet emptyNote()}
 	<p class="empty muted">
 		{empty}
@@ -615,113 +733,13 @@
 			ondragstart={(e) => movable && e.preventDefault()}
 		>
 			<!-- Keyed by position: a playlist may hold the same track twice. -->
-			{#each tracks as track, i (i)}
-				{#if multiDisc && (i === 0 || tracks[i - 1].discNumber !== track.discNumber)}
-					<li class="disc">Disc {track.discNumber ?? '—'}</li>
-				{/if}
-				{@const current = player.current?.id === track.id}
-				{@const missing = track.availability === 'missing'}
-				{@const status = held.get(track.id)}
-				{@const absent = !missing && notOnDevice(status)}
-				<!-- A click selects the row and a double click plays it, a pointer's conveniences;
-				     the title button is the keyboard's way to both. A right-click, the menu key or
-				     (where a hold does not select) a long press opens the row's menu, and a swipe
-				     queues its song. -->
-				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-				<li
-					class="track"
-					class:current
-					class:missing={missing && !canPlay(track)}
-					class:absent
-					class:selected={selection.has(i)}
-					class:dragged={drag?.started && drag.indexes.includes(i)}
-					onclick={(e) => rowClick(e, i)}
-					ondblclick={(e) => !onControl(e.target) && play(i)}
-					onpointerdown={(e) => pointerDown(e, i)}
-					onpointermove={pointerMove}
-					onpointerup={pointerUp}
-					onpointercancel={pointerCancel}
-					draggable={canDrag && !movable}
-					ondragstart={(e) => dragRow(e, i)}
-					ondragend={drop}
-					oncontextmenu={(e) => (press || longPressed) && e.preventDefault()}
-					{@attach libraryId ? shownInView(held, track.id) : false}
-					{@attach (editable ? contextMenuWithoutHold : contextMenu)(() => rowTarget(i))}
-				>
-					<SwipeRow {...swipes(track)}>
-						<div class="row">
-							<span class="num tabular">
-								{#if current && player.playing}
-									<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
-								{:else}
-									<span class="n">{isAlbum ? (track.trackNumber ?? '–') : i + 1}</span>
-									{#if canPlay(track)}
-										<!-- The pointer's; the keyboard plays with Enter on the title. -->
-										<button
-											type="button"
-											class="play"
-											tabindex="-1"
-											aria-label="Play {track.title}"
-											onclick={(e) => e.detail <= 1 && play(i)}
-										>
-											<Icon name="play" size={14} />
-										</button>
-									{/if}
-								{/if}
-							</span>
-							{#if !isAlbum}
-								<span class="thumb">
-									<Artwork image={track.album.image} seed={track.album.id} size={40} />
-								</span>
-							{/if}
-							<span class="title-col" {@attach fullText}>
-								<!-- A pointer's click on the title reaches the row, which selects; Enter
-								     (detail 0) plays, and Space selects. A song that cannot play can still
-								     be selected, to remove it or add it elsewhere. -->
-								<button
-									type="button"
-									class="title"
-									aria-describedby={selection.has(i) ? hintId : undefined}
-									onclick={(e) => {
-										if (e.detail !== 0) return;
-										e.stopPropagation();
-										play(i);
-									}}
-									onkeydown={(e) => titleKey(e, i)}
-									onkeyup={(e) => titleKey(e, i)}
-								>
-									{track.title}
-								</button>
-								{#if missing}<UnavailableBadge />{/if}
-								{#if absent}<UnavailableBadge absent />{/if}
-								<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
-								<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
-							</span>
-							<span class="artist-col muted" {@attach fullText}
-								><ArtistLinks artists={track.artists} /></span
-							>
-							{#if !isAlbum}
-								<span class="album-col muted" {@attach fullText}>
-									<span class="clip"
-										><a href={resolve('/albums/[id]', { id: track.album.id })}
-											>{albumTitle(track.album.title)}</a
-										></span
-									>
-								</span>
-							{/if}
-							{#if added}
-								<span class="added muted tabular">{added[i] ? formatDate(added[i]) : ''}</span>
-							{/if}
-							<span class="like" class:on={marks.liked(libraryId, track)}>
-								<LikeButton library={libraryId} {track} />
-							</span>
-							<span class="duration muted tabular">{formatDuration(track.durationUs)}</span>
-							<!-- Named for its song even where it acts on the selection the row is in. -->
-							<MoreButton target={rowTarget(i)} label="Actions for {track.title}" />
-							{#if detail}<div class="detail">{@render detail(i)}</div>{/if}
-						</div>
-					</SwipeRow>
-				</li>
+			{#each { length: chunks }, c (c)}
+				{@const rows = tracks.slice(c * CHUNK, (c + 1) * CHUNK)}
+				<div class="chunk" role="none" style:--rows={rows.length}>
+					{#each rows as track, j (j)}
+						{@render row(track, c * CHUNK + j)}
+					{/each}
+				</div>
 			{/each}
 			{#if drag?.started && drag.gap !== null}
 				<li class="drop" style:top="{drag.line}px" aria-hidden="true"></li>
@@ -808,22 +826,27 @@
 			'num artist heart duration more';
 	}
 
-	/* A row off screen is neither laid out nor painted, and holds the height it last had (at
-	   first its least), so resizing a long list lays out only the rows in view. */
-	/* A state many rows take at once (selected, dragged) is drawn on the row's `.row`, never on
-	   the `li`: restyling thousands of `content-visibility` elements together costs style and
-	   layout that grows with the square of their count in Chromium. */
+	.tracks {
+		--row-height: 56px;
+	}
+
+	.album .tracks {
+		--row-height: 52px;
+	}
+
+	/* A chunk off screen is neither laid out nor painted, and holds the height it last had (at
+	   first its rows' least), so resizing a long list lays out only the rows in view. Never put
+	   `content-visibility` on each row: in Chromium, restyling thousands of such elements at once
+	   (a modal, `inert`, a theme, a class on the list) costs time that grows with the square of
+	   their count. */
+	.chunk {
+		content-visibility: auto;
+		contain-intrinsic-size: auto calc(var(--rows) * var(--row-height));
+	}
+
 	.track {
 		border-radius: var(--radius-m);
 		cursor: pointer;
-		content-visibility: auto;
-		/* The height a row skipped is held at is the one it has once drawn. */
-		--row-height: 56px;
-		contain-intrinsic-size: auto var(--row-height);
-	}
-
-	.album .track {
-		--row-height: 52px;
 	}
 
 	.track .row {
@@ -1175,7 +1198,8 @@
 		color: var(--muted);
 	}
 
-	.disc:first-child {
+	/* Only the list's first heading; one that starts a later chunk keeps its space. */
+	.chunk:first-child > .disc:first-child {
 		padding-top: 0;
 	}
 
