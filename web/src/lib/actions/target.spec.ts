@@ -21,7 +21,7 @@ describe('labelOf', () => {
 
 	it('counts a selection’s songs and names a view', () => {
 		expect(labelOf({ kind: 'tracks', tracks: [track, track] })).toBe('2 songs');
-		const adding = { label: '', count: 0, refs: [], tracks: async () => [] };
-		expect(labelOf({ kind: 'view', label: 'all songs', adding })).toBe('all songs');
+		const adding = { label: 'all songs', count: 0, refs: [], tracks: async () => [] };
+		expect(labelOf({ kind: 'view', adding })).toBe('all songs');
 	});
 });

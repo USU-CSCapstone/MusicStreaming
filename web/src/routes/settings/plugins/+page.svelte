@@ -25,6 +25,7 @@
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
+	import Switch from '$lib/components/settings/Switch.svelte';
 
 	let { data } = $props();
 
@@ -277,12 +278,10 @@
 
 						{#each p.libraries as lib (lib.libraryId)}
 							<label class="switch" class:off={lib.missingRequired.length > 0}>
-								<input
-									type="checkbox"
-									role="switch"
+								<Switch
 									checked={lib.enabled}
 									disabled={lib.missingRequired.length > 0}
-									onchange={(e) => toggle(p, lib.libraryId, e.currentTarget.checked)}
+									onchange={(on) => toggle(p, lib.libraryId, on)}
 								/>
 								Enabled in {libraryName(lib.libraryId)}
 							</label>
@@ -305,12 +304,7 @@
 							<div class="limits">
 								{#each p.hostLimits as l (l.host)}
 									<label class="switch">
-										<input
-											type="checkbox"
-											role="switch"
-											checked={l.exempt}
-											onchange={(e) => exempt(p, l.host, e.currentTarget.checked)}
-										/>
+										<Switch checked={l.exempt} onchange={(on) => exempt(p, l.host, on)} />
 										Exempt from {l.host}'s limit
 									</label>
 									<p class="muted small note">
@@ -507,12 +501,6 @@
 	.switch.off {
 		cursor: default;
 		color: var(--muted);
-	}
-
-	.switch input {
-		width: 18px;
-		height: 18px;
-		accent-color: var(--accent);
 	}
 
 	.limits {

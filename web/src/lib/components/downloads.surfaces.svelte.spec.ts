@@ -128,7 +128,6 @@ it('offers Download and Remove download for one song, reached by the arrow keys 
 it('offers the entity it is given, and nothing for a selection or a view that is no entity', async () => {
 	menu({
 		kind: 'view',
-		label: 'all songs',
 		adding: view('all songs', 4, { type: 'library' } as never),
 		pin: { kind: 'library', id: '11' }
 	});

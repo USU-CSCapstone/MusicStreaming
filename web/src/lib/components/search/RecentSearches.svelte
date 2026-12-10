@@ -22,18 +22,23 @@
 
 	let recent = $state<RecentSearch[]>([]);
 
-	/** Reads the list. One that cannot be read leaves what is shown, which is none at first. */
+	/**
+	 * Reads `libraryId`'s list, dropping the answer if another library is shown by then. A list
+	 * that cannot be read leaves what is shown, which is none at first.
+	 */
 	async function load() {
-		if (!libraryId) return;
+		const asked = libraryId;
+		if (!asked) return;
 		for (;;) {
 			const made = searchChanges();
 			let items: RecentSearch[];
 			try {
-				await searchesReadable(libraryId);
-				items = (await listRecentSearches(fetch, libraryId)).items;
+				await searchesReadable(asked);
+				items = (await listRecentSearches(fetch, asked)).items;
 			} catch {
 				return;
 			}
+			if (asked !== libraryId) return;
 			// A change made here while it was read may not be in it, and would be undone on screen.
 			if (made !== searchChanges()) continue;
 			recent = items;
@@ -41,8 +46,11 @@
 		}
 	}
 
+	// A library switch clears the old list at once, so neither its words nor its Clear all
+	// stand in for the new library's while that loads.
 	$effect(() => {
 		const library = libraryId;
+		recent = [];
 		if (!library) return;
 		const since = catalog.changes;
 		void load();

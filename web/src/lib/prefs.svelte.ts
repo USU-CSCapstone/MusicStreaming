@@ -2,7 +2,7 @@
 // that follow the person once the API has them (`requirements/users.md` §6.1).
 
 import type { CollectionKind } from './collections/kinds';
-import { stored } from './stored.svelte';
+import { asBoolean, oneOf, stored } from './stored.svelte';
 
 export type CollectionView = 'grid' | 'list';
 /** What has a view of its own: each kind of collection, and the search results. */
@@ -12,11 +12,6 @@ export type Theme = (typeof THEMES)[number];
 export const ACCENTS = ['violet', 'cyan', 'rose', 'amber'] as const;
 export type Accent = (typeof ACCENTS)[number];
 
-/** A parser for `stored` that accepts only the listed strings. */
-function oneOf<T extends string>(options: readonly T[]) {
-	return (raw: unknown): T | undefined => options.find((option) => option === raw);
-}
-
 /** The views stored by kind: those that are one of the two, and nothing for anything unreadable. */
 function asViews(raw: unknown): Partial<Record<ViewKey, CollectionView>> | undefined {
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
@@ -24,8 +19,6 @@ function asViews(raw: unknown): Partial<Record<ViewKey, CollectionView>> | undef
 		Object.entries(raw).filter(([, view]) => view === 'grid' || view === 'list')
 	);
 }
-
-const asBoolean = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
 
 class Prefs {
 	#views = stored<Partial<Record<ViewKey, CollectionView>>>('jewelcase.views', {}, asViews);
