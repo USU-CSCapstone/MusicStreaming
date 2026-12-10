@@ -1,10 +1,9 @@
 <script lang="ts">
-	// The question a `LogOutFlow` asks when logging out would delete plays and changes that have
-	// not reached the server. Drawn beside whatever offers Log out, outside any menu that closes.
-	import type { LogOutFlow } from '$lib/log-out.svelte';
+	// The question `loggingOut` asks when logging out would delete plays and changes that have not
+	// reached the server. Mounted once, in the shell, outside any menu that closes or page that is
+	// left while it counts.
+	import { loggingOut as flow } from '$lib/log-out.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
-
-	let { flow }: { flow: LogOutFlow } = $props();
 </script>
 
 {#if flow.left}

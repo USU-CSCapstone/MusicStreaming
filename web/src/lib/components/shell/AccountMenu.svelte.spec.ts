@@ -28,11 +28,13 @@ vi.mock('$lib/session', () => ({ logOut: vi.fn() }));
 
 const { logOut } = await import('$lib/session');
 const { default: AccountMenu } = await import('./AccountMenu.svelte');
+const { loggingOut } = await import('$lib/log-out.svelte');
 
 const avatar = () => view.getByRole('button', { name: 'Account: Sam' });
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	loggingOut.cancel();
 	connectivity.workOffline = false;
 	vi.mocked(logOut).mockResolvedValue(null);
 });
@@ -93,43 +95,28 @@ it('Log out closes the menu and logs the account out when nothing is unsent', as
 	expect(view.getByRole('dialog').elements()).toHaveLength(0);
 });
 
-it('Log out with unsent changes asks after the menu has closed, and acts on the answer', async () => {
+it('Log out with unsent changes leaves the question to the shell, which outlives the menu', async () => {
 	vi.mocked(logOut).mockResolvedValueOnce({ unsent: 2, setAside: 1 });
 	render(AccountMenu);
 	await avatar().click();
 	await view.getByRole('menuitem', { name: 'Log out' }).click();
-	await expect
-		.element(
-			view.getByText(
-				"2 plays and changes haven't reached the server, 1 of them set aside. Log out anyway?"
-			)
-		)
-		.toBeVisible();
+	await vi.waitFor(() => expect(loggingOut.left).toEqual({ unsent: 2, setAside: 1 }));
 	await expect.element(view.getByRole('menu')).not.toBeInTheDocument();
-
-	// Cancel logs nothing out, and hands focus back to the avatar.
-	await view.getByRole('button', { name: 'Cancel' }).click();
-	await expect.element(view.getByRole('dialog')).not.toBeInTheDocument();
-	expect(logOut).toHaveBeenCalledTimes(1);
-	await expect.element(avatar()).toHaveFocus();
-
-	vi.mocked(logOut).mockResolvedValueOnce({ unsent: 2, setAside: 1 });
-	await avatar().click();
-	await view.getByRole('menuitem', { name: 'Log out' }).click();
-	await view.getByRole('button', { name: 'Log out anyway' }).click();
-	await vi.waitFor(() => expect(logOut).toHaveBeenLastCalledWith('1', true));
+	// The menu draws no dialog of its own.
+	expect(view.getByRole('dialog').elements()).toHaveLength(0);
 });
 
-it('Log out says it is under way while the first press is still counting', async () => {
+it('Log out says it is under way while a log out started anywhere is still counting', async () => {
 	let finish: (value: null) => void = () => {};
 	vi.mocked(logOut).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+	const elsewhere = loggingOut.start('1');
 	render(AccountMenu);
-	await avatar().click();
-	await view.getByRole('menuitem', { name: 'Log out' }).click();
 	await avatar().click();
 	const item = view.getByRole('menuitem', { name: 'Log out' });
 	await expect.element(item).toHaveAttribute('aria-disabled', 'true');
 	await expect.element(item).toHaveAccessibleDescription('Logging out…');
 	finish(null);
+	await elsewhere;
 	await expect.element(item).not.toHaveAttribute('aria-disabled');
+	expect(logOut).toHaveBeenCalledTimes(1);
 });
