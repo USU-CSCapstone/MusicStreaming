@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { inSection, sections } from '$lib/sections';
+	import { inSection, type Section, sections as allSections } from '$lib/sections';
 	import { tagTypePlural } from '$lib/tags';
 	import NavLink from './NavLink.svelte';
 
 	// The library's destinations: its sections, then a section for each type of tag its music
 	// carries, with its list and the page of each of its tags (`requirements/tags.md` §7).
-	let { rail = false }: { rail?: boolean } = $props();
+	let { rail = false, sections = allSections }: { rail?: boolean; sections?: Section[] } = $props();
 
 	const tagTypes = $derived(page.data.tagTypes ?? []);
 	const onTagType = (key: string) =>
