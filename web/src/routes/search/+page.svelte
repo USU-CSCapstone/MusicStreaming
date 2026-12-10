@@ -2,7 +2,6 @@
 	import { marks } from '$lib/marks.svelte';
 	import type { NavigationTarget } from '@sveltejs/kit';
 	import { beforeNavigate, invalidate } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { navigating } from '$app/state';
 	import { view } from '$lib/adding.svelte';
 	import { searchSection } from '$lib/api/client';
@@ -22,7 +21,7 @@
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
-	import { tagTypePlural } from '$lib/tags';
+	import { tagTypeHref, tagTypePlural } from '$lib/tags';
 	import type { Selected } from '$lib/recent';
 	import { searchRecipe, type PlayFrom } from '$lib/queue';
 	import { HELD, SEARCH_DEPENDENCY, scopeParams } from '$lib/search-scope';
@@ -247,11 +246,12 @@
 
 {#if !searched}
 	<p class="state muted">Search songs, albums, artists, and playlists.</p>
-	<!-- Each type's tags to browse, which on a phone, without the sidebar, are only here. -->
+	<!-- Each type's tags to browse, a way into them from search. -->
 	{#if tagTypes.length}
 		<nav class="browse" aria-label="Browse tags">
 			{#each tagTypes as type (type.key)}
-				<a href="{resolve('/tags')}?{new URLSearchParams({ type: type.key })}">
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in tags.ts -->
+				<a href={tagTypeHref(type.key)}>
 					<Icon name="tag" size={18} />
 					{tagTypePlural(type.key, tagTypes)}
 				</a>

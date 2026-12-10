@@ -96,14 +96,17 @@ describe.each(THEMES)('the %s theme', (theme) => {
 		expect(dark, 'the theme overrides the system').toBe(theme === 'dark');
 	};
 
-	it('text and muted text reach 4.5:1 on base and chrome over the ambient layer at its most saturated', async () => {
+	it('text and muted text reach 4.5:1 on base, the materials and their solid forms over the ambient layer at its most saturated', async () => {
 		await use();
 		for (const hue of HUES) {
 			const base = [resolved('--material-base'), ambientTint(hue)];
 			const surfaces = {
 				base: stacked(...base),
 				chrome: stacked(...base, resolved('--material-chrome')),
-				content: stacked(...base, resolved('--material-content'))
+				content: stacked(...base, resolved('--material-content')),
+				chromeSolid: stacked(...base, resolved('--chrome-solid')),
+				contentSolid: stacked(...base, resolved('--content-solid')),
+				overlaySolid: stacked(...base, resolved('--overlay-solid'))
 			};
 			for (const [name, surface] of Object.entries(surfaces)) {
 				for (const fill of [null, '--fill', '--fill-hover']) {
