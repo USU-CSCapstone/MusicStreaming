@@ -12,16 +12,17 @@
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import LyricMatches from '$lib/components/LyricMatches.svelte';
-	import SearchBox, { settler } from '$lib/components/SearchBox.svelte';
+	import SearchBox from '$lib/components/SearchBox.svelte';
+	import { settler } from '$lib/search/settler';
 	import SearchScope from '$lib/components/SearchScope.svelte';
 	import SearchTabs from '$lib/components/SearchTabs.svelte';
 	import TopResult from '$lib/components/TopResult.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
+	import Section from '$lib/components/collection/Section.svelte';
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
-	import { prefs } from '$lib/prefs.svelte';
 	import { tagTypePlural } from '$lib/tags';
 	import type { Selected } from '$lib/recent';
 	import { searchRecipe, type PlayFrom } from '$lib/queue';
@@ -30,7 +31,6 @@
 	import { currentSort, showSorted } from '$lib/sort-url';
 	import { FIELDS, serverSort } from '$lib/sorting';
 	import { sortTracks } from '$lib/track-sort';
-	import ViewToggle from '$lib/components/ViewToggle.svelte';
 
 	let { data } = $props();
 
@@ -294,64 +294,59 @@
 		/>
 	{/if}
 	{#each sections as section (`${section.type}:${section.tagType ?? ''}`)}
+		<!-- On All, a section leads to its tab, which holds every match (`requirements/search.md` §4). -->
 		{@const tab = data.tab ? undefined : tabOf(section)}
-		<section>
-			<header>
-				<!-- On All, a section leads to its tab, which holds every match (`requirements/search.md` §4). -->
-				{#if tab}
-					<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in search-tabs.ts -->
-					<h2><a href={tabHref(data.q, tab, scope)}>{title(section)}</a></h2>
-				{:else}
-					<h2>{title(section)}</h2>
+		{@const href = tab ? tabHref(data.q, tab, scope) : undefined}
+		<Section
+			title={title(section)}
+			{href}
+			kind={section.type === 'tracks' || section.type === 'lyrics' ? undefined : 'search'}
+		>
+			{#snippet actions()}
+				{#if href && section.total > section.items.length}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in search-tabs.ts -->
+					<a class="all" {href}>Show all {section.total}</a>
 				{/if}
-				<div class="actions">
-					{#if tab && section.total > section.items.length}
-						<a class="all" href={tabHref(data.q, tab, scope)}>Show all {section.total}</a>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					{/if}
-					{#if section.type === 'tracks' && everySong}<MoreButton
-							target={{ kind: 'view', label: everySong.label, adding: everySong }}
-							variant="outlined"
-						/>{/if}
-					{#if section.type !== 'tracks' && section.type !== 'lyrics'}<ViewToggle
-							kind="search"
-						/>{/if}
-				</div>
-			</header>
-			{#if section.type === 'lyrics' && lyricNotice}<p class="muted">{lyricNotice}</p>{/if}
-			{#if section.type === 'tracks'}
-				<TrackToolbar libraryId={data.lib} fields={FIELDS} {sort} onsort={showSorted} />
-				<TrackList
-					tracks={marks.unhidden(data.lib, songs)}
-					sentinel={paged?.sentinel}
-					{sort}
-					onsort={showSorted}
-					{context}
-					{from}
-					onplay={(track) => settler.settle({ type: 'track', id: track.id })}
-				/>
-			{:else if section.type === 'lyrics'}
-				<LyricMatches
-					matches={lyrics}
-					context={lyricContext}
-					sentinel={paged?.sentinel}
-					onplay={(track) => settler.settle({ type: 'track', id: track.id })}
-				/>
-			{:else}
-				<CollectionView
-					view={prefs.viewOf('search')}
-					cards={section.items.flatMap((r) => resultCard(r) ?? [])}
-					sentinel={paged?.sentinel}
-				/>
-			{/if}
-		</section>
+				{#if section.type === 'tracks' && everySong}<MoreButton
+						target={{ kind: 'view', label: everySong.label, adding: everySong }}
+						variant="outlined"
+					/>{/if}
+			{/snippet}
+			{#snippet children(view)}
+				{#if section.type === 'lyrics' && lyricNotice}<p class="muted">{lyricNotice}</p>{/if}
+				{#if section.type === 'tracks'}
+					<TrackToolbar libraryId={data.lib} fields={FIELDS} {sort} onsort={showSorted} />
+					<TrackList
+						tracks={marks.unhidden(data.lib, songs)}
+						sentinel={paged?.sentinel}
+						{sort}
+						onsort={showSorted}
+						{context}
+						{from}
+						onplay={(track) => settler.settle({ type: 'track', id: track.id })}
+					/>
+				{:else if section.type === 'lyrics'}
+					<LyricMatches
+						matches={lyrics}
+						context={lyricContext}
+						sentinel={paged?.sentinel}
+						onplay={(track) => settler.settle({ type: 'track', id: track.id })}
+					/>
+				{:else}
+					<CollectionView
+						{view}
+						cards={section.items.flatMap((r) => resultCard(r) ?? [])}
+						sentinel={paged?.sentinel}
+					/>
+				{/if}
+			{/snippet}
+		</Section>
 	{/each}
 	<!-- With no lyric matches, All has no Lyrics section to say what was not searched in. -->
 	{#if lyricNotice && !data.tab && !sections.some((s) => s.type === 'lyrics')}
-		<section>
-			<header><h2>Lyrics</h2></header>
+		<Section title="Lyrics">
 			<p class="muted">{lyricNotice}</p>
-		</section>
+		</Section>
 	{/if}
 {/if}
 
@@ -359,10 +354,6 @@
 	.box {
 		display: none;
 		margin-bottom: var(--space-5);
-	}
-
-	section {
-		margin-bottom: var(--space-6);
 	}
 
 	.browse {
@@ -390,35 +381,15 @@
 		background: var(--surface-hover);
 	}
 
-	section header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-3);
-		margin-bottom: var(--space-4);
-	}
-
-	h2 a {
-		color: inherit;
-		text-decoration: none;
-	}
-
-	h2 a:hover,
-	.all:hover {
-		text-decoration: underline;
-	}
-
-	.actions {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
 	.all {
 		color: var(--text-muted);
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;
+	}
+
+	.all:hover {
+		text-decoration: underline;
 	}
 
 	h2 {
