@@ -1,7 +1,7 @@
 import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controls } from './controls.svelte';
-import { palette } from './search/palette.svelte';
+import { searchField } from './search/box';
 import { shortcuts } from './shortcuts.svelte';
 
 let toggle: ReturnType<typeof vi.spyOn>;
@@ -26,7 +26,6 @@ afterEach(() => {
 	removeEventListener('keydown', shortcuts.handle);
 	vi.restoreAllMocks();
 	added.splice(0).forEach((el) => el.remove());
-	palette.hide();
 	shortcuts.help = false;
 });
 
@@ -59,47 +58,67 @@ describe('Space', () => {
 });
 
 describe('search', () => {
+	/** The search box, as the top bar draws it, holding `text`. */
+	let box: HTMLInputElement;
+	let letGo: () => void;
+	beforeEach(() => {
+		box = document.body.appendChild(document.createElement('input'));
+		box.type = 'search';
+		box.value = 'earlier';
+		letGo = searchField(box);
+	});
+	afterEach(() => {
+		letGo();
+		box.remove();
+	});
+
+	/** Whether the search box has focus, with what it held selected so typing replaces it. */
+	const inBox = () =>
+		document.activeElement === box && box.selectionStart === 0 && box.selectionEnd === 7;
+
 	it.each([
 		['/', '/'],
 		['Ctrl+K', '{Control>}k{/Control}'],
 		['Cmd+K', '{Meta>}k{/Meta}']
-	])('%s opens the palette', async (_, keys) => {
+	])('%s focuses the search box', async (_, keys) => {
 		focused('div');
 		await userEvent.keyboard(keys);
-		expect(palette.open).toBe(true);
+		await vi.waitFor(() => expect(inBox()).toBe(true));
+		// The key that focused it is not typed into it.
+		expect(box.value).toBe('earlier');
 	});
 
-	it('Ctrl+Shift+K is not the palette’s', async () => {
+	it('Ctrl+Shift+K is not search’s', async () => {
 		focused('div');
 		await userEvent.keyboard('{Control>}{Shift>}k{/Shift}{/Control}');
-		expect(palette.open).toBe(false);
+		expect(document.activeElement).not.toBe(box);
 	});
 
-	it('stops the browser typing, or quick-finding, the "/" that opens the palette', async () => {
-		const box = focused('div');
+	it('stops the browser typing, or quick-finding, the "/" that goes to search', async () => {
+		const el = focused('div');
 		const e = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
-		box.dispatchEvent(e);
-		expect(palette.open).toBe(true);
+		el.dispatchEvent(e);
 		expect(e.defaultPrevented).toBe(true);
+		await vi.waitFor(() => expect(inBox()).toBe(true));
 	});
 
-	it.each([['k'], ['{Alt>}/{/Alt}']])('%s alone does not open the palette', async (keys) => {
+	it.each([['k'], ['{Alt>}/{/Alt}']])('%s alone does not go to search', async (keys) => {
 		focused('div');
 		await userEvent.keyboard(keys);
-		expect(palette.open).toBe(false);
+		expect(document.activeElement).not.toBe(box);
 	});
 
-	it('types "/" into a field rather than opening the palette', async () => {
+	it('types "/" into a field rather than going to search', async () => {
 		const field = focused<HTMLInputElement>('input');
 		await userEvent.keyboard('/');
 		expect(field.value).toBe('/');
-		expect(palette.open).toBe(false);
+		expect(document.activeElement).toBe(field);
 	});
 
-	it('Ctrl+K opens the palette from a field', async () => {
+	it('Ctrl+K goes to search from a field', async () => {
 		focused('input');
 		await userEvent.keyboard('{Control>}k{/Control}');
-		expect(palette.open).toBe(true);
+		await vi.waitFor(() => expect(inBox()).toBe(true));
 	});
 });
 

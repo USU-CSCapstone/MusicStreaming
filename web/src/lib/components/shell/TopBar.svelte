@@ -1,24 +1,13 @@
 <script lang="ts">
-	import { palette } from '$lib/search/palette.svelte';
-	import Icon from '../Icon.svelte';
+	import SearchBox from '../SearchBox.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 
-	// Search and the account; going back and forward is the browser's.
+	// The search box, which searches on the search page as the user types, and the account; going
+	// back and forward is the browser's.
 </script>
 
 <header>
-	<!-- Drawn as a field, but a button: it opens the search palette, which holds the field. -->
-	<button
-		type="button"
-		class="search"
-		aria-label="Search the library"
-		aria-haspopup="dialog"
-		aria-keyshortcuts="/ Control+K Meta+K"
-		onclick={() => palette.show()}
-	>
-		<Icon name="search" size={16} />
-		<span>Search</span>
-	</button>
+	<div class="search"><SearchBox /></div>
 	<div class="account"><AccountMenu /></div>
 </header>
 
@@ -34,27 +23,8 @@
 	}
 
 	.search {
-		display: flex;
-		align-items: center;
 		flex: 1;
-		gap: var(--space-2);
-		justify-content: flex-start;
 		max-width: 520px;
-		width: auto;
-		height: 36px;
-		padding: 0 var(--space-3);
-		border: 0;
-		border-radius: var(--radius-m);
-		background: var(--fill);
-		color: var(--muted);
-		cursor: pointer;
-		font: inherit;
-		text-align: start;
-	}
-
-	.search:hover {
-		background: var(--fill-hover);
-		color: var(--text);
 	}
 
 	.account {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SearchSettler, STAND_MS, type Overlay, type Selected } from './recent';
+import { SearchSettler, STAND_MS, type Selected } from './recent';
 
 function settler() {
 	let now = 0;
@@ -88,82 +88,5 @@ describe('SearchSettler', () => {
 		s.shown('1', ' ');
 		s.leave();
 		expect(recorded).toEqual([['1', 'bon', undefined, false]]);
-	});
-});
-
-describe('SearchSettler with an overlay', () => {
-	const bar = (o: Overlay) => o.shown('1', 'bar');
-
-	// Each starts with the page showing "foo", which has stood, and an overlay opened over it.
-	it.each<[string, (o: Overlay, run: ReturnType<typeof settler>) => void, string[][]]>([
-		['ended before its search stood', (o) => (bar(o), o.end()), []],
-		['ended after its search stood', (o, { wait }) => (bar(o), wait(STAND_MS), o.end()), [['bar']]],
-		[
-			'a result opened from it, the page left before it ends',
-			(o, { s }) => (bar(o), o.settle(album), s.settle(album), s.leave(), o.end()),
-			[['bar', 'album']]
-		],
-		[
-			'a result opened from it, ended before the page is left',
-			(o, { s }) => (bar(o), o.settle(album), o.end(), s.leave()),
-			[['bar', 'album']]
-		],
-		[
-			'ended, the page’s search followed from then',
-			(o, { s, wait }) => (wait(STAND_MS), o.end(), wait(STAND_MS - 1), s.leave()),
-			[]
-		],
-		[
-			'ended, the page’s search kept once it stands again',
-			(o, { s, wait }) => (wait(STAND_MS), o.end(), wait(STAND_MS), s.leave()),
-			[['foo']]
-		],
-		[
-			'the page’s search changed under it, which is the one followed after',
-			(o, { s, wait }) => (s.shown('1', 'baz'), o.end(), wait(STAND_MS), s.leave()),
-			[['baz']]
-		],
-		[
-			'the page cleared under it',
-			(o, { s, wait }) => (s.shown('1', ''), o.end(), wait(STAND_MS), s.leave()),
-			[]
-		],
-		[
-			'handed on after its search stood, kept once when the page it went on in is left',
-			(o, { s, wait }) => (
-				bar(o),
-				wait(STAND_MS),
-				o.handOn(),
-				s.shown('1', 'bar'),
-				wait(STAND_MS),
-				s.leave(),
-				o.end()
-			),
-			[['bar']]
-		],
-		[
-			'ended, then used again',
-			(o, { s }) => (o.end(), bar(o), o.settle(album), o.end(), s.leave()),
-			[]
-		]
-	])('%s', (_, steps, expected) => {
-		const run = settler();
-		run.s.shown('1', 'foo');
-		run.wait(STAND_MS);
-		const o = run.s.over();
-		steps(o, run);
-		const named = run.recorded.map(([, q, selected]) => (selected ? [q, 'album'] : [q]));
-		// Covering the page's search left it, as it stood.
-		expect(named).toEqual([['foo'], ...expected]);
-	});
-
-	it('keeps the overlay’s search that stood when the page under it closes', () => {
-		const { s, recorded, wait } = settler();
-		const o = s.over();
-		o.shown('1', 'bar');
-		wait(STAND_MS);
-		s.leave(true);
-		o.end();
-		expect(recorded).toEqual([['1', 'bar', undefined, true]]);
 	});
 });
