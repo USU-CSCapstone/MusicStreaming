@@ -33,7 +33,8 @@ export type ActionId =
 	| 'removeFromHistory'
 	| 'requeue'
 	| 'editDetails'
-	| 'deletePlaylist';
+	| 'deletePlaylist'
+	| 'removeFromPlaylist';
 
 export type Action = {
 	/** Which action it is; one target can offer several of the same id, such as Go to artist. */
@@ -82,7 +83,8 @@ function trackActions(target: Extract<Target, { kind: 'track' }>, ctx: ActionCon
 		...(albumHref === ctx.path ? [] : [goToAlbum(albumHref)]),
 		...goToArtists(track.artists, ctx),
 		copyLink(albumHref, 'Copy album link'),
-		addToPlaylist(addingOf(target, ctx.fetch, ctx.libraryId))
+		addToPlaylist(addingOf(target, ctx.fetch, ctx.libraryId)),
+		...removeFrom(target.remove)
 	];
 }
 
@@ -93,7 +95,8 @@ function collectionActions(
 	const adding = addingOf(target, ctx.fetch, ctx.libraryId);
 	const pin = pinOf(target);
 	const download_ = pin ? [download(pin)] : [];
-	if (target.kind === 'tracks') return [...queueActions(target, ctx), addToPlaylist(adding)];
+	if (target.kind === 'tracks')
+		return [...queueActions(target, ctx), addToPlaylist(adding), ...removeFrom(target.remove)];
 	if (target.kind === 'view') return [...queueActions(target, ctx), ...download_];
 	const { card, own = [] } = target;
 	// An empty playlist has nothing to play, queue, download or add; only the page's own actions.
@@ -295,3 +298,17 @@ export const deletePlaylist = (run: () => void): Action => ({
 	group: 'manage',
 	run
 });
+
+/** Takes a song, or a selection, out of the playlist it is listed in, where `run` says how. */
+const removeFrom = (run?: () => void): Action[] =>
+	run
+		? [
+				{
+					id: 'removeFromPlaylist',
+					label: 'Remove from playlist',
+					icon: 'trash',
+					group: 'manage',
+					run
+				}
+			]
+		: [];

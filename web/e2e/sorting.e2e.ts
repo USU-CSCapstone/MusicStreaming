@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { createPlaylist, expect, test } from './test';
+import { createPlaylist, expect, test, removeSelected } from './test';
 
 // Sorting track lists (`requirements/conventions.md` §4.1). The tracks were added in the order
 // Signal Part 1, Part 2, Remix, then Kindling, which is on another album.
@@ -77,10 +77,7 @@ test.describe('a playlist', () => {
 		await page.keyboard.press('Escape');
 		await titles(page).first().click();
 		const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
-		await page
-			.getByRole('toolbar', { name: 'Selected songs' })
-			.getByRole('button', { name: 'Remove' })
-			.click();
+		await removeSelected(page);
 		expect((await saved).request().postDataJSON().ops).toEqual([{ op: 'remove', positions: [2] }]);
 		await expect(titles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
 

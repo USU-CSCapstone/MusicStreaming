@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import type { Server } from './server';
-import { createPlaylist, expect, onDevice, test } from './test';
+import { createPlaylist, expect, onDevice, test, selectedRows } from './test';
 
 // Liking and hiding songs, and Liked Songs, against a real server (`requirements/playlists.md`
 // §11, `requirements/conventions.md` §8).
@@ -70,16 +70,16 @@ test('pressing a heart keeps the songs selected', async ({ page, server }) => {
 		'Signal Remix'
 	]);
 	await page.goto(`/playlists/${mix}`);
-	const bar = page.getByRole('toolbar', { name: 'Selected songs' });
+	const selected = selectedRows(page);
 	await row(page, 'Signal Part 1').click();
 	await row(page, 'Signal Part 2').click({ modifiers: ['Shift'] });
-	await expect(bar).toContainText('2 songs selected');
+	await expect(selected).toHaveCount(2);
 
 	await heart(page, 'Signal Part 2').click();
 	await expect(heart(page, 'Signal Part 2')).toHaveAttribute('aria-pressed', 'true');
 	await heart(page, 'Signal Remix').click();
 	await expect(heart(page, 'Signal Remix')).toHaveAttribute('aria-pressed', 'true');
-	await expect(bar).toContainText('2 songs selected');
+	await expect(selected).toHaveCount(2);
 	await expect(row(page, 'Signal Part 1')).toHaveAccessibleDescription('Selected');
 	// So neither like lands after the next test has cleared them.
 	await likedOnServer(server, 'Signal Part 2');

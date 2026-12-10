@@ -280,32 +280,18 @@ describe('TrackList.svelte playing', () => {
 		}
 	);
 
-	it('gives the selection bar’s menu the songs in the list’s order, not the order selected', async () => {
+	it('gives a selected row’s menu the songs in the list’s order, not the order selected', async () => {
 		render(ActionMenu);
 		render(TrackList, { tracks });
 		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 		await page
 			.getByRole('button', { name: 'Signal Part 1', exact: true })
 			.click({ modifiers: ['Control'] });
-		await page.getByRole('button', { name: 'Add to queue or playlist' }).click();
-		await expect.element(page.getByRole('menu')).toBeVisible();
+		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
+		await expect.element(page.getByRole('menu', { name: 'Actions for 2 songs' })).toBeVisible();
 		const target = actionMenu.current?.target as { tracks: { title: string }[] };
 		expect(target.tracks.map((t) => t.title)).toEqual(['Signal Part 1', 'Signal Part 2']);
 		await userEvent.keyboard('{Escape}');
-	});
-
-	it('opens the selection bar’s menu, and closes it when pressed again', async () => {
-		render(ActionMenu);
-		render(TrackList, { tracks });
-		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
-		const add = page.getByRole('button', { name: 'Add to queue or playlist' });
-		await expect.element(add).toHaveAttribute('aria-expanded', 'false');
-		await add.click();
-		await expect.element(add).toHaveAttribute('aria-expanded', 'true');
-		await expect.element(page.getByRole('menu')).toBeVisible();
-		await add.click();
-		await expect.element(add).toHaveAttribute('aria-expanded', 'false');
-		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 });
 
@@ -315,7 +301,6 @@ describe('TrackList.svelte selecting', () => {
 	const selected = () =>
 		[...document.querySelectorAll('.track.selected .title')].map((t) => t.textContent?.trim());
 	const row = (name: string) => page.getByRole('button', { name, exact: true });
-	const bar = () => page.getByRole('toolbar', { name: 'Selected songs' });
 
 	beforeEach(async () => {
 		await page.viewport(1280, 800);
@@ -336,7 +321,7 @@ describe('TrackList.svelte selecting', () => {
 			expect(selected()).toEqual(['Signal Part 1', 'Signal Remix']);
 			await row('Signal Part 2').click();
 			expect(selected()).toEqual(['Signal Part 2']);
-			await expect.element(bar()).toHaveTextContent('1 song selected');
+			await expect.poll(selected).toHaveLength(1);
 			expect(play).not.toHaveBeenCalled();
 			list.unmount();
 		}
@@ -357,7 +342,7 @@ describe('TrackList.svelte selecting', () => {
 		await row('Signal Part 1').click();
 		await list.rerender({ tracks: [...tracks, track('3', 'Signal Remix')] });
 		await row('Signal Remix').click({ modifiers: ['Shift'] });
-		await expect.element(bar()).toHaveTextContent('3 songs selected');
+		await expect.poll(selected).toHaveLength(3);
 	});
 
 	it('lets go of the selection when the rows under it change', async () => {
@@ -365,14 +350,14 @@ describe('TrackList.svelte selecting', () => {
 		// A re-sort: the same rows, in a new order.
 		await row('Signal Part 1').click();
 		await list.rerender({ tracks: [three[1], three[0], three[2]] });
-		await expect.element(bar()).not.toBeInTheDocument();
+		await expect.poll(selected).toEqual([]);
 		await list.rerender({ tracks: three });
 		await row('Signal Part 2').click();
 		await list.rerender({ tracks: [three[2], three[1]] });
-		await expect.element(bar()).not.toBeInTheDocument();
+		await expect.poll(selected).toEqual([]);
 		await row('Signal Part 2').click();
 		await list.rerender({ tracks: [three[1]] });
-		await expect.element(bar()).not.toBeInTheDocument();
+		await expect.poll(selected).toEqual([]);
 	});
 
 	it('leaves the selection alone for a click on a button in the row', async () => {
@@ -386,19 +371,18 @@ describe('TrackList.svelte selecting', () => {
 		expect(selected()).toEqual(['Signal Part 1']);
 	});
 
-	it('selects all with Ctrl+A and lets go with Escape, with no Remove where rows are not removed', async () => {
+	it('selects all with Ctrl+A and lets go with Escape', async () => {
 		render(TrackList, { tracks: three });
 		await row('Signal Part 1').click();
 		await userEvent.keyboard('{Control>}a{/Control}');
-		await expect.element(bar()).toHaveTextContent('3 songs selected');
-		await expect.element(bar().getByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+		await expect.poll(selected).toHaveLength(3);
 		// A panel's Escape, which closes it unless something nearer took the key.
 		const panelSees: boolean[] = [];
 		const panel = (e: KeyboardEvent) => panelSees.push(e.defaultPrevented);
 		addEventListener('keydown', panel);
 		await userEvent.keyboard('{Escape}');
 		removeEventListener('keydown', panel);
-		await expect.element(bar()).not.toBeInTheDocument();
+		await expect.poll(selected).toEqual([]);
 		expect(selected()).toEqual([]);
 		expect(panelSees).toEqual([true]);
 	});
@@ -516,7 +500,7 @@ describe('TrackList.svelte selecting', () => {
 		await row('Signal Remix').click({ modifiers: ['Control'] });
 		await userEvent.keyboard('{Delete}');
 		expect(onremove).toHaveBeenCalledExactlyOnceWith([0, 2]);
-		await expect.element(bar()).not.toBeInTheDocument();
+		await expect.poll(selected).toEqual([]);
 	});
 
 	it('removes nothing at Delete or Backspace with focus on a control outside the list', async () => {
@@ -527,15 +511,59 @@ describe('TrackList.svelte selecting', () => {
 		elsewhere.focus();
 		await userEvent.keyboard('{Delete}{Backspace}');
 		expect(onremove).not.toHaveBeenCalled();
-		await expect.element(bar()).toHaveTextContent('1 song selected');
+		await expect.poll(selected).toHaveLength(1);
 		elsewhere.remove();
+	});
+
+	it('removes a row, or the selection it is in, from its menu, and lets go of the selection', async () => {
+		const onremove = vi.fn();
+		render(ActionMenu);
+		render(TrackList, { tracks: three, editable: true, onremove });
+		const remove = page.getByRole('menuitem', { name: 'Remove from playlist' });
+		await row('Signal Remix').click({ button: 'right' });
+		await remove.click();
+		expect(onremove).toHaveBeenLastCalledWith([2]);
+		await row('Signal Part 1').click();
+		await row('Signal Part 2').click({ modifiers: ['Shift'] });
+		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
+		await remove.click();
+		expect(onremove).toHaveBeenLastCalledWith([0, 1]);
+		await expect.poll(selected).toEqual([]);
+	});
+
+	it('offers no Remove from playlist where rows are not removed', async () => {
+		render(ActionMenu);
+		render(TrackList, { tracks: three });
+		await row('Signal Part 1').click();
+		await row('Signal Part 2').click({ modifiers: ['Shift'] });
+		await row('Signal Part 2').click({ button: 'right' });
+		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+		await expect
+			.element(page.getByRole('menuitem', { name: 'Remove from playlist' }))
+			.not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+	});
+
+	it('lets go of the selection at a click outside the list, but not in its menu', async () => {
+		render(ActionMenu);
+		render(TrackList, { tracks: three });
+		const elsewhere = document.body.appendChild(document.createElement('p'));
+		elsewhere.textContent = 'Elsewhere';
+		onTestFinished(() => elsewhere.remove());
+		await row('Signal Part 1').click();
+		await row('Signal Part 2').click({ modifiers: ['Shift'] });
+		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
+		await page.getByRole('menu').click({ position: { x: 4, y: 4 } });
+		await expect.poll(selected).toEqual(['Signal Part 1', 'Signal Part 2']);
+		await page.getByText('Elsewhere').click();
+		await expect.poll(selected).toEqual([]);
 	});
 
 	it('leaves the selection alone at Delete where rows are not removed', async () => {
 		render(TrackList, { tracks: three });
 		await row('Signal Part 1').click();
 		await userEvent.keyboard('{Delete}');
-		await expect.element(bar()).toHaveTextContent('1 song selected');
+		await expect.poll(selected).toHaveLength(1);
 	});
 
 	it('selects all with Ctrl+A in the list focus is in, of two', async () => {
@@ -544,7 +572,7 @@ describe('TrackList.svelte selecting', () => {
 		const second = row('Signal Part 1').nth(1).element() as HTMLElement;
 		second.focus();
 		await userEvent.keyboard('{Control>}a{/Control}');
-		await expect.element(bar()).toHaveTextContent('2 songs selected');
+		await expect.poll(selected).toHaveLength(2);
 	});
 
 	it('plays from a tap on touch, until something is selected', async () => {
