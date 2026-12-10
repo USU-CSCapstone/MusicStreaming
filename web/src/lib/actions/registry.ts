@@ -97,7 +97,8 @@ function collectionActions(
 	if (target.kind === 'view') return [...queueActions(target, ctx), ...download_];
 	const { card, own = [] } = target;
 	// An empty playlist has nothing to play, queue, download or add; only the page's own actions.
-	if (own.length && !adding.count) return own;
+	// A filtered one showing no songs still has them, as the rows may yet show.
+	if (own.length && card.count === 0) return own;
 	return [
 		playAction(target.play ?? (() => void playCard(card, ctx))),
 		...queueActions(target, ctx),
