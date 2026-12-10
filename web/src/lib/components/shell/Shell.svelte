@@ -4,6 +4,7 @@
 	import { nowPlaying } from '$lib/now-playing.svelte';
 	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
+	import LogOutDialog from '../LogOutDialog.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
 	import ActionMenu from '../menu/ActionMenu.svelte';
 	import MiniPlayer from '../player/MiniPlayer.svelte';
@@ -174,6 +175,7 @@
 	<div class="tabs"><TabBar /></div>
 	<!-- Outside what the phone's player makes inert, which would reach it in the top layer. -->
 	<ActionMenu />
+	<LogOutDialog />
 </div>
 
 <style>

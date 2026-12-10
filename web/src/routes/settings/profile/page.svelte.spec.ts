@@ -63,6 +63,7 @@ vi.mock('$app/state', () => ({
 }));
 
 const { default: Profile } = await import('./+page.svelte');
+const { loggingOut } = await import('$lib/log-out.svelte');
 const { connectivity } = await import('$lib/connectivity.svelte');
 const { sender } = await import('$lib/sync/sender');
 const { ApiError } = await import('$lib/api/root');
@@ -78,11 +79,17 @@ beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['setTimeout'] });
 });
 afterEach(() => {
+	loggingOut.cancel();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	sender.stop();
 	connectivity.setWorkOffline(false);
 });
+
+/** Waits, a frame at a time, for `done`: the clock's timers are faked, so a poll could not. */
+async function until(done: () => boolean) {
+	while (!done()) await new Promise((next) => requestAnimationFrame(next));
+}
 
 it('asks before deleting what has not reached the server, and deletes only on yes', async () => {
 	connectivity.setWorkOffline(true);
@@ -92,24 +99,20 @@ it('asks before deleting what has not reached the server, and deletes only on ye
 	sender.enqueue('play', { playId: 'p1' } as never);
 	render(Profile);
 	await page.getByRole('button', { name: 'Log out' }).click();
-	await expect
-		.element(
-			page.getByText(
-				"2 plays and changes haven't reached the server, 1 of them set aside. Log out anyway?"
-			)
-		)
-		.toBeVisible();
+	await until(() => loggingOut.left !== null);
+	expect(loggingOut.left).toEqual({ unsent: 2, setAside: 1 });
 	expect(fake.calls).toEqual([]);
 
 	// No is no: nothing is deleted, and the button is back.
-	await page.getByRole('button', { name: 'Cancel' }).click();
+	loggingOut.cancel();
 	expect(fake.calls).toEqual([]);
-	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 	await expect.element(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
 
 	await page.getByRole('button', { name: 'Log out', exact: true }).click();
-	await page.getByRole('button', { name: 'Log out anyway' }).click();
-	await vi.waitFor(() => expect(fake.calls).toEqual(['stop', 'marker true', 'wipe', 'told']));
+	await until(() => loggingOut.left !== null);
+	void loggingOut.confirm();
+	await until(() => fake.calls.includes('told'));
+	expect(fake.calls).toEqual(['stop', 'marker true', 'wipe', 'told']);
 });
 
 /** Fills the change-password form: the current password, the new one, and the new one again. */

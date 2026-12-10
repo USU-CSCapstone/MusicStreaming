@@ -1,8 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { createRawSnippet, flushSync } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
+import { loggingOut } from '$lib/log-out.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 import '../../../app.css';
 
@@ -161,4 +162,15 @@ it('has a top bar and a sidebar on a desktop and neither on a phone', async () =
 	expect(page.getByRole('banner').elements()).toHaveLength(0);
 	// Not hidden but absent, so its playlists are not read for a list no one can see.
 	expect(phone.container.querySelectorAll('.sidebar.chrome')).toHaveLength(0);
+});
+
+it('asks "Log out anyway?" from the shell, whatever page offered Log out', async () => {
+	render(Shell, { children });
+	loggingOut.left = { unsent: 2, setAside: 0 };
+	onTestFinished(() => loggingOut.cancel());
+	await expect
+		.element(page.getByText("2 plays and changes haven't reached the server. Log out anyway?"))
+		.toBeVisible();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	expect(loggingOut.left).toBeNull();
 });
