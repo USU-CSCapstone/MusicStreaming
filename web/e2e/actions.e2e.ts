@@ -19,20 +19,17 @@ async function holds(server: Server, title: string, count: number) {
 	await expect.poll(songs, `${title} holds ${count}`).toBe(count);
 }
 
-test('New playlist… from a song’s menu makes a playlist holding the song', async ({
+test('New playlist from a song’s menu makes a playlist holding the song, with no questions', async ({
 	page,
 	server
 }) => {
 	await page.goto('/songs');
 	await more(page, 'Signal Part 2').click();
-	await menu(page, 'Signal Part 2').getByRole('menuitem', { name: 'New playlist…' }).click();
-	const dialog = page.getByRole('dialog', { name: 'New playlist' });
-	await dialog.getByRole('textbox', { name: 'Title' }).pressSequentially('Night Drive');
-	await dialog.getByRole('button', { name: 'Create' }).click();
-	await expect(dialog).toBeHidden();
+	await menu(page, 'Signal Part 2').getByRole('menuitem', { name: 'New playlist' }).click();
 	await expect(menu(page, 'Signal Part 2')).toBeHidden();
-	await expect(page.getByRole('status')).toHaveText(/Added “Signal Part 2” to “Night Drive”/);
-	await holds(server, 'Night Drive', 1);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.getByRole('status')).toHaveText(/Added “Signal Part 2” to “New playlist”/);
+	await holds(server, 'New playlist', 1);
 });
 
 test('Go to album and Copy album link work from a song’s menu', async ({

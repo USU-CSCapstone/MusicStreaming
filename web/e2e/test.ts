@@ -292,6 +292,19 @@ export async function touchStroke(page: Page, target: Locator, dx: number, dy = 
 	await cdp.detach();
 }
 
+/**
+ * Presses `button`, a New playlist, and names the playlist in place on the page it opens, its
+ * title already being edited, as a user does.
+ */
+export async function newPlaylistNamed(page: Page, button: Locator, title: string) {
+	await button.click();
+	const field = page.getByRole('textbox', { name: 'Playlist title' });
+	await expect(field).toBeFocused();
+	await field.fill(title);
+	await field.press('Enter');
+	await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+}
+
 /** Chooses `item` from the ⋯ menu in the page's header, where a page's own actions are. */
 export async function fromHeaderMenu(page: Page, item: string) {
 	await page

@@ -1,4 +1,4 @@
-import { page as view, userEvent } from 'vitest/browser';
+import { page as view } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Playlist, TrackSummary } from '$lib/api/types';
@@ -61,7 +61,9 @@ const adds = vi.hoisted(() => ({
 	/** What the check for duplicates waits on before it answers. */
 	held: Promise.resolve(),
 	/** What making a new playlist answers: whether its page can be opened yet. */
-	opens: true
+	opens: true,
+	/** The titles new playlists were made with. */
+	made: [] as string[]
 }));
 vi.mock('$lib/adding.svelte', async (actual) => ({
 	...(await actual<typeof import('$lib/adding.svelte')>()),
@@ -69,7 +71,10 @@ vi.mock('$lib/adding.svelte', async (actual) => ({
 		await adds.held;
 		return adds.repeated;
 	},
-	newPlaylist: async () => ({ id: 'new', open: adds.opens }),
+	newPlaylist: async (_library: string, { title }: { title: string }) => {
+		adds.made.push(title);
+		return { id: 'new', open: adds.opens };
+	},
 	addTo: async (_f: unknown, to: Playlist, what: { label: string }) =>
 		void adds.to.push(`${what.label} to ${to.title}`)
 }));
@@ -100,6 +105,7 @@ beforeEach(() => {
 	adds.to.length = 0;
 	adds.held = Promise.resolve();
 	adds.opens = true;
+	adds.made.length = 0;
 });
 
 afterEach(() => {
@@ -189,60 +195,36 @@ it('the rail keeps each playlist named', async () => {
 	expect(view.getByText('2 songs').elements()).toHaveLength(0);
 });
 
-it('New playlist opens the dialog to name it', async () => {
-	render(SidebarPlaylists, { library: '1' });
-
-	await view.getByRole('button', { name: 'New playlist' }).click();
-
-	await expect.element(view.getByRole('dialog', { name: 'New playlist' })).toBeVisible();
-});
-
-it.each([
-	['Escape', () => userEvent.keyboard('{Escape}')],
-	['Cancel', () => view.getByRole('button', { name: 'Cancel' }).click()]
-])(
-	'the new playlist dialog gives focus back to New playlist when dismissed by %s',
-	async (_, dismiss) => {
-		render(SidebarPlaylists, { library: '1' });
-		const button = view.getByRole('button', { name: 'New playlist' });
-		(button.element() as HTMLElement).focus();
-		await userEvent.keyboard('{Enter}');
-		const dialog = view.getByRole('dialog', { name: 'New playlist' });
-		await expect.element(dialog).toBeVisible();
-
-		await dismiss();
-		await expect.element(dialog).not.toBeInTheDocument();
-		await expect.element(button).toHaveFocus();
-	}
-);
-
-async function createPlaylistNamed(name: string) {
-	render(SidebarPlaylists, { library: '1' });
-	await view.getByRole('button', { name: 'New playlist' }).click();
-	await view.getByRole('textbox', { name: 'Title' }).fill(name);
-	await view.getByRole('button', { name: 'Create' }).click();
-}
-
-it('the new playlist dialog stays up, busy, until its page has opened', async () => {
+it('New playlist makes one with the default title, with no questions, and opens it to be named', async () => {
 	let opened!: () => void;
 	vi.mocked(goto).mockReturnValueOnce(new Promise<void>((resolve) => (opened = resolve)));
+	render(SidebarPlaylists, { library: '1' });
+	const button = view.getByRole('button', { name: 'New playlist' });
+	await button.click();
 
-	await createPlaylistNamed('Mix');
-
-	await expect.element(view.getByRole('button', { name: 'Creating…' })).toBeDisabled();
-	expect(goto).toHaveBeenCalledWith('/playlists/new');
+	expect(view.getByRole('dialog').elements()).toHaveLength(0);
+	await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/playlists/new'));
+	expect(adds.made).toEqual(['New playlist']);
+	// Busy until its page has opened, so a second press makes no second playlist.
+	await expect.element(button).toBeDisabled();
 	opened();
-	await expect.poll(() => view.getByRole('dialog').elements()).toHaveLength(0);
+	await expect.element(button).toBeEnabled();
+	// Its page starts with the title being edited, once.
+	const { takeNaming } = await import('$lib/new-playlist.svelte');
+	expect(takeNaming('new')).toBe(true);
+	expect(takeNaming('new')).toBe(false);
 });
 
-it('the new playlist dialog closes at once when its page cannot be opened yet', async () => {
+it('New playlist opens nothing when its page cannot be opened yet', async () => {
 	adds.opens = false;
 	vi.mocked(goto).mockClear();
+	render(SidebarPlaylists, { library: '1' });
+	await view.getByRole('button', { name: 'New playlist' }).click();
 
-	await createPlaylistNamed('Mix');
-
-	await expect.poll(() => view.getByRole('dialog').elements()).toHaveLength(0);
+	await vi.waitFor(() => expect(adds.made).toEqual(['New playlist']));
 	expect(goto).not.toHaveBeenCalled();
+	const { takeNaming } = await import('$lib/new-playlist.svelte');
+	expect(takeNaming('new')).toBe(false);
 });
 
 it('a deleted playlist is not listed, and returns when it is no longer deleted', async () => {
