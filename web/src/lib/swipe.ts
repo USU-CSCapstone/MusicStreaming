@@ -28,10 +28,7 @@ export type SwipeHandlers = {
  * prevented) to that, and a mouse or pen to themselves. The lift of a swipe is cancelled, so no
  * click follows it.
  */
-export function swipe(
-	{ onmove, onswipe, oncancel }: SwipeHandlers,
-	{ threshold = THRESHOLD }: { threshold?: number } = {}
-): Attachment<HTMLElement> {
+export function swipe({ onmove, onswipe, oncancel }: SwipeHandlers): Attachment<HTMLElement> {
 	return (el) => {
 		/**
 		 * The finger down on the element, until it lifts or is given up; `timer` gives it to a hold
@@ -113,7 +110,7 @@ export function swipe(
 			const { dx } = finger;
 			if (!end()) return;
 			lifting = true;
-			if (Math.abs(dx) >= threshold) onswipe(dx < 0 ? 'left' : 'right');
+			if (Math.abs(dx) >= THRESHOLD) onswipe(dx < 0 ? 'left' : 'right');
 			else oncancel();
 		}
 

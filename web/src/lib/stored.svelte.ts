@@ -43,3 +43,13 @@ export function stored<T>(
 ): { value: T } {
 	return new Stored(key, fallback, parse);
 }
+
+/** A parser for `stored` that accepts a boolean. */
+export function asBoolean(raw: unknown): boolean | undefined {
+	return typeof raw === 'boolean' ? raw : undefined;
+}
+
+/** A parser for `stored` that accepts only the listed strings. */
+export function oneOf<T extends string>(options: readonly T[]) {
+	return (raw: unknown): T | undefined => options.find((option) => option === raw);
+}

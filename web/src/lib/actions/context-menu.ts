@@ -3,7 +3,7 @@
 
 import type { Attachment } from 'svelte/attachments';
 import { longPress } from '$lib/long-press';
-import { actionMenu, type MenuAnchor } from './menu.svelte';
+import { actionMenu } from './menu.svelte';
 import type { Target } from './target';
 
 /** Whether `e` asks for a context menu from the keyboard: the menu key, or Shift+F10. */
@@ -26,7 +26,7 @@ export function contextMenu(
 		const chosen = target();
 		if (!chosen) return;
 		onhold?.();
-		afterRelease(() => open(chosen, at));
+		afterRelease(() => actionMenu.open(chosen, at));
 	});
 	return (el) => {
 		const leaveAsked = asked(el);
@@ -68,8 +68,8 @@ export function contextMenuWithoutHold(target: () => Target | null): Attachment<
 			// On Linux and macOS this comes as the button goes down; its release would then be taken
 			// for a press outside the menu, which closes it. The release has done that by the time
 			// it reaches a listener, so the menu opens there.
-			if (e.buttons === 0) open(chosen, at);
-			else afterRelease(() => open(chosen, at));
+			if (e.buttons === 0) actionMenu.open(chosen, at);
+			else afterRelease(() => actionMenu.open(chosen, at));
 		}
 
 		el.addEventListener('pointerdown', down);
@@ -81,10 +81,6 @@ export function contextMenuWithoutHold(target: () => Target | null): Attachment<
 			el.removeEventListener('contextmenu', contextmenu);
 		};
 	};
-}
-
-function open(target: Target | null, at: MenuAnchor) {
-	if (target) actionMenu.open(target, at);
 }
 
 /** Runs `then` once the pointer held down is released; nothing if the browser takes it instead. */

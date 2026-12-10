@@ -1,6 +1,7 @@
 import { cdp, page, userEvent } from 'vitest/browser';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { tick } from 'svelte';
 import type { SentEdit, TrackSummary } from '$lib/api/types';
 import type { DownloadStatus } from '$lib/catalog/protocol';
 import { connectivity } from '$lib/connectivity.svelte';
@@ -406,6 +407,24 @@ describe('QueueList', () => {
 		const jump = vi.spyOn(fake.player, 'jump');
 		(document.activeElement as HTMLElement).click();
 		expect(jump).not.toHaveBeenCalled();
+	});
+
+	it('outlines a selected row in forced colours, where its wash is dropped', async () => {
+		await cdp().send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'forced-colors', value: 'active' }]
+		});
+		onTestFinished(
+			async () => void (await cdp().send('Emulation.setEmulatedMedia', { features: [] }))
+		);
+		setUpNext([known(0), known(1)]);
+		mount();
+		const title = list().getByRole('button', { name: 'Song 1', exact: true });
+		await expect.element(title).toBeVisible();
+		title.element().focus();
+		await userEvent.keyboard(' ');
+		await expect.element(row('k.1')).toHaveClass('selected');
+		const outline = (item: string) => getComputedStyle(row(item).element()).outlineStyle;
+		expect([outline('k.1'), outline('k.0')]).toEqual(['solid', 'none']);
 	});
 
 	it('moves and removes every selected row together', async () => {
@@ -837,6 +856,26 @@ describe('QueueList dragging out', () => {
 		dragThrough('k.2', [inList(2), beside(panel)])();
 		await expect.poll(() => edits).toHaveLength(1);
 		expect(edits[0]).toEqual({ type: 'remove', items: expect.arrayContaining(['k.0', 'k.2']) });
+		expect((edits[0] as { items: string[] }).items).toHaveLength(2);
+	});
+
+	it('removes the rows the drag started with, though the song changes before it is let go', async () => {
+		const panel = mountInPanel();
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		for (const n of [1, 2]) {
+			list()
+				.getByRole('button', { name: `Song ${n}`, exact: true })
+				.element()
+				.focus();
+			await userEvent.keyboard(' ');
+		}
+		const release = dragThrough('k.2', [inList(2), beside(panel)]);
+		await expect.poll(() => ghost()?.textContent?.trim()).toBe('Remove from queue');
+		queue.current = 'k.1';
+		await tick();
+		release();
+		await expect.poll(() => edits).toHaveLength(1);
+		expect(edits[0]).toEqual({ type: 'remove', items: expect.arrayContaining(['k.1', 'k.2']) });
 		expect((edits[0] as { items: string[] }).items).toHaveLength(2);
 	});
 
@@ -1756,7 +1795,13 @@ describe('QueueList swipes', () => {
 		first.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
 		const other = swipeRow('k.1', 60, false);
 		await expect.poll(() => other.style.translate).toBe('60px');
+		// Named as its menu names it.
+		expect(document.querySelector('.behind')?.textContent?.trim()).toBe('Move to top');
 		other.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
+		const leftward = swipeRow('k.1', -60, false);
+		await expect.poll(() => leftward.style.translate).toBe('-60px');
+		expect(document.querySelector('.behind')?.textContent?.trim()).toBe('Remove from queue');
+		leftward.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
 		swipeRow('k.2', 120);
 		swipeRow('k.1', -40);
 		await new Promise((r) => setTimeout(r, 50));

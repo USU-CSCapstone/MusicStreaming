@@ -43,15 +43,15 @@ describe('RowPress', () => {
 		expect(hooks.onselect).not.toHaveBeenCalled();
 	});
 
-	it('removes what a drag let go outside the panel carries, and drops it again once back', () => {
-		press.down(at(10, 10), 'a', ['a'], { movable: true, selects: 'none' });
+	it('removes the rows a drag carried from its start once let go outside the panel, and drops them again once back', () => {
+		press.down(at(10, 10), 'a', ['a', 'b'], { movable: true, selects: 'none' });
 		press.move(at(320, 100));
 		expect([press.ghost?.out, press.gap]).toEqual([true, null]);
 		press.move(at(100, 100));
 		expect(press.gap).toBe(2);
 		press.move(at(320, 100));
 		up();
-		expect(hooks.onremove).toHaveBeenCalledWith('a');
+		expect(hooks.onremove).toHaveBeenCalledWith(['a', 'b'], 'a');
 		expect(hooks.onmove).not.toHaveBeenCalled();
 	});
 

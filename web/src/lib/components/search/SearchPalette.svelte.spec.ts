@@ -141,7 +141,10 @@ async function searchFor(query: string) {
 	await expect.element(option(/Blue Album/).first()).toBeVisible();
 }
 
-it('Escape closes it, focus going back', async () => {
+it.each([
+	['Escape', () => userEvent.keyboard('{Escape}')],
+	['its Close search button', () => view.getByRole('button', { name: 'Close search' }).click()]
+])('%s closes it, focus going back', async (_, close) => {
 	render(SearchPalette);
 	const before = document.body.appendChild(document.createElement('button'));
 	before.focus();
@@ -149,7 +152,7 @@ it('Escape closes it, focus going back', async () => {
 	await expect.element(dialog()).toBeVisible();
 	await expect.element(box()).toHaveFocus();
 	await expect.element(box()).toHaveValue('');
-	await userEvent.keyboard('{Escape}');
+	await close();
 	await expect.element(dialog()).not.toBeInTheDocument();
 	expect(palette.open).toBe(false);
 	expect(document.activeElement).toBe(before);

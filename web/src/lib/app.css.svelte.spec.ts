@@ -195,3 +195,24 @@ describe('solid materials', () => {
 		for (const material of materials) expect(opaque(material), material).toBe(true);
 	});
 });
+
+describe('forced colors', () => {
+	it.each([
+		['aria-current', 'page'],
+		['aria-pressed', 'true'],
+		['aria-selected', 'true']
+	])('outline a control with %s="%s", and not one without', async (attribute, value) => {
+		await emulate({ 'forced-colors': 'active' });
+		const on = document.body.appendChild(document.createElement('button'));
+		const off = document.body.appendChild(document.createElement('button'));
+		on.setAttribute(attribute, value);
+		off.setAttribute(attribute, 'false');
+
+		expect([getComputedStyle(on).outlineStyle, getComputedStyle(off).outlineStyle]).toEqual([
+			'solid',
+			'none'
+		]);
+		on.remove();
+		off.remove();
+	});
+});

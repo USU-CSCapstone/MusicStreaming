@@ -108,7 +108,7 @@ function collectionActions(
  * An Up Next row can be moved to the top, unless it is there, and taken out of the queue; a
  * History row put next, or removed.
  */
-function queuedActions(target: Extract<Target, { kind: 'queued' }>): Action[] {
+export function queuedActions(target: Extract<Target, { kind: 'queued' }>): Action[] {
 	const { remove, toTop, requeue } = target;
 	if (!requeue) {
 		const top: Action[] = toTop

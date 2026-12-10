@@ -40,6 +40,7 @@ const fake = vi.hoisted(() => ({
 		volume: 1,
 		toggle: () => {},
 		setVolume: vi.fn(),
+		toggleMute: vi.fn(),
 		/** As the real controls say: this fake's player has no library. */
 		get libraryId() {
 			return (this.remote ? fake.playback.libraryId : null) ?? '';
@@ -86,6 +87,7 @@ beforeEach(() => {
 	fake.realtime.connected = true;
 	connectivity.reach();
 	fake.controls.setVolume.mockClear();
+	fake.controls.toggleMute.mockClear();
 	fake.playback.transfer.mockClear();
 	fake.playback.devices = [
 		device('1', 'Desk', 'desktop'),
@@ -482,16 +484,12 @@ describe('PlayerBar.svelte', () => {
 		await expect.element(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
 	});
 
-	it('unmutes to the volume it had before', async () => {
-		Object.assign(fake.controls, { stopped: false, volume: 0.4 });
+	it('mutes and unmutes through the controls', async () => {
+		await page.viewport(1280, 800);
+		fake.controls.stopped = false;
 		render(PlayerBar);
-		const mute = page.getByRole('button', { name: 'Mute' });
-		await mute.click();
-		expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0);
-		// The fake is not reactive: the same button now unmutes.
-		fake.controls.volume = 0;
-		await mute.click();
-		expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0.4);
+		await page.getByRole('button', { name: 'Mute' }).click();
+		expect(fake.controls.toggleMute).toHaveBeenCalledOnce();
 	});
 
 	describe('Devices', () => {

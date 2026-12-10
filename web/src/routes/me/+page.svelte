@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Icon from '$lib/components/Icon.svelte';
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import NewPlaylistDialog from '$lib/components/shell/NewPlaylistDialog.svelte';
 	import PlaylistList from '$lib/components/shell/PlaylistList.svelte';
 
@@ -16,12 +17,13 @@
 
 <svelte:head><title>{me?.displayName ?? 'Account'} · Jewelcase</title></svelte:head>
 
-<header>
-	<h1>{me?.displayName}</h1>
-	<a href={resolve('/settings')} aria-label="Settings" title="Settings">
-		<Icon name="settings" size={22} />
-	</a>
-</header>
+<PageHeader title={me?.displayName ?? 'Account'}>
+	{#snippet actions()}
+		<a class="settings" href={resolve('/settings')} aria-label="Settings" title="Settings">
+			<Icon name="settings" size={22} />
+		</a>
+	{/snippet}
+</PageHeader>
 
 {#if library}
 	<div class="playlists">
@@ -38,29 +40,15 @@
 {/if}
 
 <style>
-	header,
 	.playlists {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-3);
+		margin-bottom: var(--space-2);
 	}
 
-	header {
-		margin-bottom: var(--space-5);
-	}
-
-	h1 {
-		min-width: 0;
-		margin: 0;
-		overflow: hidden;
-		font-size: 24px;
-		letter-spacing: -0.01em;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	header a {
+	.settings {
 		display: grid;
 		place-items: center;
 		flex: none;
@@ -70,13 +58,9 @@
 		color: var(--text);
 	}
 
-	header a:hover {
+	.settings:hover {
 		background: var(--fill-hover);
 		text-decoration: none;
-	}
-
-	.playlists {
-		margin-bottom: var(--space-2);
 	}
 
 	h2 {
@@ -91,10 +75,12 @@
 	button {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-2) var(--space-3);
-		border: 0;
-		border-radius: var(--radius-m);
+		gap: var(--space-1);
+		height: 34px;
+		padding: 0 var(--space-3) 0 var(--space-2);
+		/* Transparent, so forced colours draw the button's edge. */
+		border: 1px solid transparent;
+		border-radius: 17px;
 		background: var(--accent);
 		color: var(--on-accent);
 		font-weight: 500;

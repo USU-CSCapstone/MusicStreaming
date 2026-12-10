@@ -59,7 +59,7 @@ and commit the result.
 | `src/lib/sort-params.ts`   | The one reader and writer of the `?sort=&order=` URL form (`readSortParams`, `writeSortParams`, `showSortParams`, which replaces the history entry); `sort-url.ts` (track lists, `TrackSort`) and `collections/sort.ts` (collections, `CollectionSort`) each speak it in their own terms, and Home's link to the newest albums is written with it |
 | `src/lib/collections/`     | What a collection page is made of: `kinds.ts` (`COLLECTIONS`, one description per kind), `sort.ts` (its sort in the URL, the start sort leaving none) and `load.ts` (`loadCollection`, the first rows in the URL's sort and filter, and `pagedCollection`, the list that grows from them) |
 | `src/lib/components/collection/` | `CollectionPage`: a collection's header and its cards or list, from the data `loadCollection` returns; a page may add buttons to its header (Playlists' New playlist); the toolbar under it holds Sort, the tag filters with their chips (`FilterBar`, a `FilterPicker` for each tag type), and the view toggle; `TrackToolbar` is the same toolbar over a song list, with that list's own fields, filters where the list has them (Songs, albums, playlists) and the page's buttons at its end. The pieces: `Toolbar`, `SortMenu`, `FilterPicker`, `CardTile`, `CardRow` and `CardPlay` (a card as a tile or a row, with its Play), `Section` (a titled part of a page with a view toggle) and `Shelf` (a row of cards that scrolls sideways) |
-| `src/lib/components/`      | Shared pieces, by what they draw: pages (`PageHeader`, `DetailHeader`, `CollectionView`, `HiddenSongs`, `KeptQueues`), songs (`TrackList`, `SwipeRow`, `ArtistLinks`, `TagLinks`, `LikeButton`, `PlayButton`, `UnavailableBadge`, `DownloadButton`, `DownloadState`), cards and art (`Artwork`, `Icon`, `ViewToggle`), search (`SearchBox`, `SearchScope`, `SearchTabs`, `TopResult`, `LyricMatches`), the queue and lyrics (`Panel`, `QueuePanel`, `QueueBody`, `QueueList`, `QueueTabs`, `LyricsPanel`, `LyricsBody`, `DeviceList`, `Waveform`), tags and playlists (`TagPicker`, `AddingToPlaylist`, `PlaylistDetailsDialog`), dialogs and notices (`ConfirmDialog`, `PermissionDialog`, `SettingsDialog`, `ShortcutsDialog`, `LogOutDialog`, `Toast`, `CopyLink`, `AuthForm`), and `SwitchTrack`, the one drawing of a switch (*Interface* below) |
+| `src/lib/components/`      | Shared pieces, by what they draw: pages (`PageHeader`, `DetailHeader`, `CollectionView`, `HiddenSongs`, `KeptQueues`), songs (`TrackList`, `SwipeRow`, `ArtistLinks`, `TagLinks`, `LikeButton`, `PlayButton`, `UnavailableBadge`, `DownloadButton`, `DownloadState`), cards and art (`Artwork`, `Icon`, `ViewToggle`), search (`SearchBox`, `SearchScope`, `SearchTabs`, `TopResult`, `LyricMatches`), the queue and lyrics (`Panel`, `QueuePanel`, `QueueBody`, `QueueList`, `QueueTabs`, `LyricsPanel`, `LyricsBody`, `DeviceList`, `Waveform`), tags and playlists (`TagPicker`, `AddingToPlaylist`, `PlaylistDetailsDialog`), dialogs and notices (`ConfirmDialog`, `PermissionDialog`, `SettingsDialog`, `ShortcutsDialog`, `LogOutDialog`, `Toast`, `CopyLink`, `AuthForm`), `Avatar`, an account's disc, and `SwitchTrack`, the one drawing of a switch (*Interface* below) |
 | `src/lib/components/shell/` | The frame: `Shell`, `Sidebar`, `LibraryNav`, `NavLink`, `SidebarPlaylists`, `PlaylistList`, `NewPlaylistDialog` (the sidebar's and `/playlists`' and `/me`'s New playlist: it stays busy until the new playlist's page has opened), `TopBar`, `TabBar`, `AccountMenu`, `Resizer` and `Ambient` |
 | `src/lib/components/player/` | `PlayerBar`, `MiniPlayer`, `NowPlaying` (the phone's player), `PlayerArt`, `PlayerStatus`, `OfflineBadge`, `Transport`, `Modes`, `Devices` and `PlayingMore` |
 | `src/lib/components/menu/` | `Popover`, `Menu`, `MenuItem`, `MoreButton`, `ActionMenu`, `PlaylistPicker` and `placement.ts` |
@@ -95,7 +95,10 @@ their own sections and do not change.
   `prefs.svelte.ts` through `stored()`, and `applyAppearance` writes them onto the document root.
   `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors` and
   `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap
-  every material for a solid one. Text is 4.5:1 on every material in both themes. Components
+  every material for a solid one. A state is an ARIA state (`aria-current`, `aria-pressed`,
+  `aria-selected`), and forced colours, which drop the fills that mark one, outline it (`app.css`);
+  a selected song or queue row, which has none, outlines itself, and a filled button keeps a
+  transparent border so forced colours draw its edge. Text is 4.5:1 on every material in both themes. Components
   use tokens only: `--text`, `--muted`, `--faint`, `--line`, `--on-accent`, `--accent`,
   `--accent-wash`, `--danger`, `--warn`, the fills `--fill` and `--fill-hover` (a tint of the text,
   so they show on any material), `--wave-rest`, `--shadow`, `--shadow-colour`, and the materials
@@ -312,7 +315,7 @@ their own sections and do not change.
   the accent, the colour from artwork and reduced transparency; a forced theme also sets the
   `theme-color` meta (`applyAppearance`), and a script in `app.html` sets `data-theme` before the
   page paints so the system's theme does not flash. The avatar menu (`AccountMenu`) reaches
-  settings, the shortcuts and signing out. The sidebar no longer shows the library's name, song count or scanning: Home
+  the account's name and role, Settings, Work offline, the shortcuts and Log out. The sidebar no longer shows the library's name, song count or scanning: Home
   greets with the first two and Libraries shows the third.
 - **Home** (`/`, the sidebar's first link and where signing in, setup and an invite land) greets with
   the library's name and song count, shows the six most recently changed playlists as quick tiles,
@@ -368,7 +371,7 @@ their own sections and do not change.
   Escape is handled on the popover's own `keydown` with `preventDefault` and `stopPropagation`, as
   the key reaches `window` before the popover closes and would otherwise also close an open panel
   and clear a selection. A modal `<dialog>` opened anywhere else would close the popover, so one
-  the content opens is rendered in the `dialogs` snippet, inside the popover's element. `Menu` is
+  the content opens is rendered inside the content, as `PlaylistPicker`'s are. `Menu` is
   `role="menu"` and moves focus with the arrows, Home, End and a typed letter (letters typed
   together make a prefix; one letter repeated steps through those that start with it); it starts
   on the item that is on, or the first. `MenuItem` is an action, a radio or a checkbox
@@ -386,10 +389,11 @@ their own sections and do not change.
   help. Escape also closes the phone's player, as Back does; Delete removes the selected rows
   of an editable playlist.
 - **Phones** (up to 767px). The tab bar is Home, Search, Library and the avatar, which opens `/me`
-  (the user's playlists, New playlist, and a gear to `/settings`); `/library` lists destinations
+  (the user's playlists, New playlist, and a gear to `/settings`; each settings page leads back there
+  with a Settings link at its top, as an installed app on an iPhone has no system Back); `/library` lists destinations
   only, `librarySections` (every section but Home) and the tag types, and its tab is current on
   them. The current tab is drawn in the accent and bolder, the avatar with a ring when `/me` or a
-  settings page is open, and in forced colours the current label is underlined. There is no top bar. The mini-player sits above the tab bar and opens the phone's player
+  settings page is open, and in forced colours the current tab is outlined. There is no top bar. The mini-player sits above the tab bar and opens the phone's player
   over the page; the queue and the lyrics are its tabs, and the other panels and menus are
   full-width sheets. Nothing is only for touch or only for a mouse.
 - **Left out.** Windowing of long lists (they page in as before), preferences that follow the
@@ -773,7 +777,7 @@ the queue only by editing it (`requirements/queue.md`, `design/queue.md` §3).
 
 ## The queue panel
 
-Opened from the player bar, over the main area like Lyrics. It shows and edits the
+Opened from the player bar, as a column beside the page (over it on a narrow window). It shows and edits the
 account's queue, so it works the same whichever device plays: every edit goes through the queue
 client, applied here at once and sent on, and the device holding playback follows the queue. It
 has three tabs, Up Next, History and Kept, an accessible tab list (arrows, Home and End move between the

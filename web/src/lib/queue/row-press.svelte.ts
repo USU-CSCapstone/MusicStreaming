@@ -33,8 +33,8 @@ export type RowPressHooks = {
 	onselect(item: string, how: Selects, pointerType: string): void;
 	/** A drag let go at `gap`: move `items`, which hold `item`, the row pressed. */
 	onmove(items: string[], gap: number, item: string): void;
-	/** A drag let go outside the panel: remove what `item`'s row carries. */
-	onremove(item: string): void;
+	/** A drag let go outside the panel: remove `items`, which hold `item`, the row pressed. */
+	onremove(items: string[], item: string): void;
 };
 
 /** Where a drag would drop: before row `gap`, or outside the panel. */
@@ -138,7 +138,7 @@ export class RowPress {
 		if (press?.pointer !== e.pointerId) return;
 		this.cancel();
 		if (press.phase === 'pressed') this.#hooks.onselect(press.item, press.selects, e.pointerType);
-		else if (press.aim === 'out') this.#hooks.onremove(press.item);
+		else if (press.aim === 'out') this.#hooks.onremove(press.items, press.item);
 		else this.#hooks.onmove(press.items, press.aim.gap, press.item);
 	}
 

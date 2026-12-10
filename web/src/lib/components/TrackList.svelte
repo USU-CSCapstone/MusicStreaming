@@ -19,7 +19,7 @@
 	import { actionMenu } from '$lib/actions/menu.svelte';
 	import { contextMenu, contextMenuWithoutHold } from '$lib/actions/context-menu';
 	import { HOLD_MS, SLOP } from '$lib/long-press';
-	import { type ActionId, queueActions } from '$lib/actions/registry';
+	import { queueActions } from '$lib/actions/registry';
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
@@ -43,7 +43,7 @@
 	import LikeButton from './LikeButton.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
-	import SwipeRow, { type SwipeAction } from './SwipeRow.svelte';
+	import SwipeRow, { type SwipeAction, swipeOf } from './SwipeRow.svelte';
 
 	let {
 		tracks,
@@ -260,7 +260,7 @@
 
 	/** Ready to drag row `i`, or the selection if it is in it, once the pointer moves. */
 	function arm(i: number, row: Element, id: number, at: { x: number; y: number }) {
-		const indexes = selection.has(i) ? selection.keys.sort((a, b) => a - b) : [i];
+		const indexes = selection.has(i) ? selectedIndexes : [i];
 		drag = { indexes, ...at, started: false, gap: null, line: 0 };
 		dragFrom = at;
 		dragPointer = { row, id };
@@ -346,7 +346,7 @@
 	}
 
 	function remove() {
-		onremove?.(selection.keys.sort((a, b) => a - b));
+		onremove?.(selectedIndexes);
 		clear();
 	}
 
@@ -448,6 +448,8 @@
 			moved = '';
 			selection.all(order);
 		} else if (e.key === 'Escape' && selection.size > 0) {
+			// Taken, so a panel or the phone's player over the list stays open.
+			e.preventDefault();
 			clear();
 		} else if (
 			(e.key === 'Delete' || e.key === 'Backspace') &&
@@ -512,8 +514,9 @@
 		onplay?.(tracks[i]);
 	}
 
-	/** The selected songs, in the list's order. */
-	const selectedTracks = $derived(selection.keys.sort((a, b) => a - b).map((k) => tracks[k]));
+	/** The selected rows, and their songs, in the list's order. */
+	const selectedIndexes = $derived(selection.keys.sort((a, b) => a - b));
+	const selectedTracks = $derived(selectedIndexes.map((k) => tracks[k]));
 
 	/** Row `i`'s song, or the selection if the row is in it, as a drag or a ⋯ takes it. */
 	const rowTracks = (i: number) => (selection.has(i) ? selectedTracks : [tracks[i]]);
@@ -531,11 +534,7 @@
 	/** What swiping a row by touch does, as its menu does: left queues its song next, right last. */
 	function swipes(track: TrackSummary): { left?: SwipeAction; right?: SwipeAction } {
 		const queue = queueActions(trackTarget(track), { fetch, libraryId, path: page.url.pathname });
-		const swipeOf = (id: ActionId): SwipeAction | undefined => {
-			const action = queue.find((a) => a.id === id);
-			return action?.run ? { label: action.label, icon: action.icon, run: action.run } : undefined;
-		};
-		return { left: swipeOf('queueNext'), right: swipeOf('queueLast') };
+		return { left: swipeOf(queue, 'queueNext'), right: swipeOf(queue, 'queueLast') };
 	}
 
 	let barButton = $state<HTMLButtonElement>();
@@ -1043,6 +1042,14 @@
 	.track.selected .row {
 		border-radius: var(--radius-m);
 		background: var(--accent-wash);
+	}
+
+	/* Forced colours drop the wash: a selected row is outlined, as `app.css` does a state. */
+	@media (forced-colors: active) {
+		.track.selected .row {
+			outline: 2px solid Highlight;
+			outline-offset: -2px;
+		}
 	}
 
 	.bar-anchor {

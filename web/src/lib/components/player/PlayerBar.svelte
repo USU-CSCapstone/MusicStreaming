@@ -13,8 +13,6 @@
 	import { carried } from '$lib/dragging';
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
-	import { playback } from '$lib/playback.svelte';
-	import { realtime } from '$lib/realtime.svelte';
 	import { ART_THUMB, PLAYER_HEIGHT, shell } from '$lib/shell.svelte';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Icon from '../Icon.svelte';
@@ -37,19 +35,6 @@
 
 	const track = $derived(controls.track);
 	const library = $derived(controls.libraryId);
-	/** Each device's volume before it was muted here, so unmuting one never takes another's. */
-	const unmuted: Record<string, number> = {};
-
-	function toggleMute() {
-		const device = (controls.remote ? playback.state?.activeDeviceId : realtime.deviceId) ?? '';
-		if (controls.volume > 0) {
-			unmuted[device] = controls.volume;
-			controls.setVolume(0);
-		} else {
-			controls.setVolume(unmuted[device] || 1);
-		}
-	}
-
 	// The widths the bar's cells ask for, measured where they are drawn. None of them depends on
 	// the artwork's size (the options and the transport take their own width, the times a fixed
 	// one), so the limit worked out from them never changes them in turn.
@@ -174,7 +159,7 @@
 				class="icon-btn"
 				disabled={controls.stopped}
 				aria-label={controls.volume > 0 ? 'Mute' : 'Unmute'}
-				onclick={toggleMute}
+				onclick={() => controls.toggleMute()}
 			>
 				<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
 			</button>

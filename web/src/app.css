@@ -144,6 +144,15 @@
 		--material-content: Canvas;
 		--material-edge: CanvasText;
 	}
+
+	/* Forced colours drop the fills that mark a state, so a current, pressed or selected control
+	   is outlined instead. A component shows its state through these ARIA states to get it. */
+	[aria-current]:not([aria-current='false']),
+	[aria-pressed='true'],
+	[aria-selected='true'] {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
 }
 
 *,

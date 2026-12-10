@@ -157,7 +157,7 @@
 			<div class="edge">
 				<Resizer
 					label="Resize panel"
-					value={shell.panelWidth}
+					value={panelWidth}
 					min={PANEL.min}
 					max={PANEL.max}
 					side="start"

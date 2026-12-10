@@ -43,6 +43,13 @@
 		dialog.showModal();
 	});
 
+	// Closed here, before the caller removes it, so that the browser hands focus back to whatever
+	// had it when the dialog opened: once the element is gone it no longer can.
+	function close() {
+		dialog.close();
+		onclose();
+	}
+
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
@@ -62,7 +69,7 @@
 	aria-labelledby={titleId}
 	oncancel={(e) => {
 		e.preventDefault();
-		if (!busy) onclose();
+		if (!busy) close();
 	}}
 >
 	<form onsubmit={save}>
@@ -80,7 +87,7 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 		<footer>
-			<button type="button" onclick={onclose} disabled={busy}>Cancel</button>
+			<button type="button" onclick={close} disabled={busy}>Cancel</button>
 			<button type="submit" class="primary" disabled={busy || !title.trim()}
 				>{busy ? busyAction : action}</button
 			>

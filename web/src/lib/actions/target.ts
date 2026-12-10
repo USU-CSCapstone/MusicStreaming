@@ -25,7 +25,7 @@ export type Target =
 	| { kind: 'track'; track: TrackSummary; play?: () => void }
 	| { kind: 'tracks'; tracks: TrackSummary[] }
 	| { kind: 'card'; card: Card; adding?: Adding; pin?: Pin | null; play?: () => void }
-	| { kind: 'view'; label: string; adding: Adding; pin?: Pin }
+	| { kind: 'view'; adding: Adding; pin?: Pin }
 	| {
 			kind: 'queued';
 			track: TrackSummary;
@@ -55,7 +55,7 @@ export function labelOf(target: Target): string {
 		case 'card':
 			return `“${target.card.title}”`;
 		case 'view':
-			return target.label;
+			return target.adding.label;
 	}
 }
 

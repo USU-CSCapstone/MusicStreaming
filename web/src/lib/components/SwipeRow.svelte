@@ -1,8 +1,18 @@
 <script module lang="ts">
+	import type { Action, ActionId } from '$lib/actions/registry';
 	import type { IconName } from './Icon.svelte';
 
 	/** What swiping a row one way does, named and drawn behind the row as it moves. */
 	export type SwipeAction = { label: string; icon: IconName; run: () => void };
+
+	/**
+	 * The swipe for action `id` of a row's `actions`, named and drawn as its menu shows it, so
+	 * every swipe is also in the menu; none if the row does not offer it.
+	 */
+	export function swipeOf(actions: Action[], id: ActionId): SwipeAction | undefined {
+		const action = actions.find((a) => a.id === id);
+		return action?.run ? { label: action.label, icon: action.icon, run: action.run } : undefined;
+	}
 </script>
 
 <script lang="ts">
@@ -52,7 +62,7 @@
 	}
 </script>
 
-<div class="swipe" {@attach swipe({ onmove, onswipe, oncancel: settle }, { threshold: THRESHOLD })}>
+<div class="swipe" {@attach swipe({ onmove, onswipe, oncancel: settle })}>
 	{#if shown}
 		<div
 			class="behind {side}"
