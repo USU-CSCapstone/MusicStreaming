@@ -136,10 +136,15 @@
 	const CHUNK = 50;
 	const chunks = $derived(Math.ceil(tracks.length / CHUNK));
 
-	// Dragging rows, with pointer events so touch works as a mouse does. A row dragged is the
-	// selection if it is selected, and becomes the selection if not.
+	// Moving rows by dragging. A mouse drags them as the browser drags anything (`dragRow`), so
+	// the same drag can also leave the list for the queue or a playlist in the sidebar, and only a
+	// drop back in the list moves them. A touch, and a mouse where the main pointer is not one,
+	// drags them with pointer events. A row dragged is the selection if it is selected, and
+	// becomes the selection if not.
 	type Drag = {
 		indexes: number[];
+		/** The browser's own drag, whose image follows the pointer, rather than the pointer's. */
+		native: boolean;
 		/** Where the pointer is. */
 		x: number;
 		y: number;
@@ -253,7 +258,7 @@
 				if (movable) arm(i, row, e.pointerId, at);
 			}, HOLD_MS);
 			press = { timer, ...at };
-		} else if (movable && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+		} else if (movable && !canDrag && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
 			arm(i, row, e.pointerId, at);
 		}
 	}
@@ -261,7 +266,7 @@
 	/** Ready to drag row `i`, or the selection if it is in it, once the pointer moves. */
 	function arm(i: number, row: Element, id: number, at: { x: number; y: number }) {
 		const indexes = selection.has(i) ? selectedIndexes : [i];
-		drag = { indexes, ...at, started: false, gap: null, line: 0 };
+		drag = { indexes, native: false, ...at, started: false, gap: null, line: 0 };
 		dragFrom = at;
 		dragPointer = { row, id };
 	}
@@ -365,6 +370,7 @@
 		drag = null;
 		dragPointer = null;
 		cancelAnimationFrame(frame);
+		frame = 0;
 	}
 
 	/**
@@ -393,7 +399,10 @@
 
 	/** Near the top or bottom of what scrolls, scrolls toward it, faster the closer it gets. */
 	function autoScroll() {
-		if (!drag?.started) return;
+		if (!drag?.started) {
+			frame = 0;
+			return;
+		}
 		const edge = 56;
 		const box = scroller?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
 		const into =
@@ -539,13 +548,80 @@
 
 	let barButton = $state<HTMLButtonElement>();
 
+	/** The wait before a mouse's drag marks the rows it lifted, which the browser has drawn by then. */
+	let lifting: ReturnType<typeof setTimeout> | undefined;
+
 	/**
 	 * A mouse drags the row, or the selection if the row is in it, to the queue or a playlist in
-	 * the sidebar. Not where rows are moved by dragging, which is the pointer's own.
+	 * the sidebar, and where rows can be moved, to another place in the list. The rows are marked
+	 * once the browser has taken its picture of the row, which would otherwise show them faded.
 	 */
 	function dragRow(e: DragEvent, i: number) {
-		if (movable) return;
 		lift(e, songs(rowTracks(i)), libraryId);
+		if (!movable) return;
+		if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove';
+		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const at = { x: e.clientX, y: e.clientY };
+		lifting = setTimeout(() => {
+			if (!selection.has(i)) {
+				moved = '';
+				selection.only(i);
+			}
+			drag = { indexes, native: true, ...at, started: true, gap: null, line: 0 };
+		});
+	}
+
+	/**
+	 * Whether a mouse's drag of this list's rows is over the page that scrolls it, where they
+	 * would land somewhere in the list; elsewhere, the queue or a playlist takes them.
+	 */
+	function overPage(e: DragEvent): boolean {
+		if (!drag?.native) return false;
+		const box = scroller?.getBoundingClientRect() ?? {
+			left: 0,
+			top: 0,
+			right: innerWidth,
+			bottom: innerHeight
+		};
+		return (
+			e.clientX >= box.left &&
+			e.clientX <= box.right &&
+			e.clientY >= box.top &&
+			e.clientY <= box.bottom
+		);
+	}
+
+	/** Over the page, shows where the rows would land, and scrolls near its edges. */
+	function dragOverPage(e: DragEvent) {
+		if (!drag?.native) return;
+		scroller ??= scrollParent(listEl);
+		if (!overPage(e)) {
+			drag.gap = null;
+			cancelAnimationFrame(frame);
+			frame = 0;
+			return;
+		}
+		e.preventDefault();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+		drag.x = e.clientX;
+		drag.y = e.clientY;
+		aim();
+		if (!frame) frame = requestAnimationFrame(autoScroll);
+	}
+
+	/** Dropped on the page, the rows move to where it showed. */
+	function dropOnPage(e: DragEvent) {
+		if (!overPage(e)) return;
+		e.preventDefault();
+		dragEnd();
+	}
+
+	/** However the drag ended: dropped anywhere, or given up. */
+	function dragRowEnd() {
+		clearTimeout(lifting);
+		drop();
+		if (drag?.native) dragStop();
+		scroller = null;
 	}
 
 	/** Whether a click at `target` is on one of the row's links or buttons, which act on their own. */
@@ -569,7 +645,7 @@
 	}
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} ondragover={dragOverPage} ondrop={dropOnPage} />
 
 <!-- Song `i` of the list, after its disc's heading where it starts one. -->
 {#snippet row(track: TrackSummary, i: number)}
@@ -598,9 +674,9 @@
 		onpointermove={pointerMove}
 		onpointerup={pointerUp}
 		onpointercancel={pointerCancel}
-		draggable={canDrag && !movable}
+		draggable={canDrag}
 		ondragstart={(e) => dragRow(e, i)}
-		ondragend={drop}
+		ondragend={dragRowEnd}
 		oncontextmenu={(e) => (press || longPressed) && e.preventDefault()}
 		{@attach libraryId ? shownInView(held, track.id) : false}
 		{@attach (editable ? contextMenuWithoutHold : contextMenu)(() => rowTarget(i))}
@@ -729,7 +805,7 @@
 			bind:this={listEl}
 			data-song-list
 			{@attach holdTouch}
-			ondragstart={(e) => movable && e.preventDefault()}
+			ondragstart={(e) => movable && !canDrag && e.preventDefault()}
 		>
 			<!-- Keyed by position: a playlist may hold the same track twice. -->
 			{#each { length: chunks }, c (c)}
@@ -746,7 +822,7 @@
 		</ol>
 		{#if tracks.length === 0}{@render emptyNote()}{/if}
 	</div>
-	{#if drag?.started}
+	{#if drag?.started && !drag.native}
 		<div class="ghost" style:left="{drag.x + 14}px" style:top="{drag.y + 14}px" aria-hidden="true">
 			{plural(drag.indexes.length, 'song')}
 		</div>
@@ -996,6 +1072,11 @@
 	/* Room under the last row for the selection bar, which never covers a row it can scroll off. */
 	.tracks.selecting {
 		padding-bottom: 64px;
+	}
+
+	/* A drag that starts on a row's link or artwork drags the row, not the link or the image. */
+	.track[draggable='true'] :global(:is(a, img)) {
+		-webkit-user-drag: none;
 	}
 
 	.track {

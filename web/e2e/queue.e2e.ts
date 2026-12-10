@@ -518,6 +518,38 @@ test('drops a song into Up Next where it lands', async ({ page, server }) => {
 	await expect.poll(manual).toEqual(['Signal Part 2', 'Signal Part 1', 'Signal Remix']);
 });
 
+test('drops a song from a playlist into Up Next, and the playlist keeps its order', async ({
+	page,
+	server
+}) => {
+	const sent = observe(page);
+	const mix = await createPlaylist(server, 'Kept Mix', ['Kindling', 'Signal Part 2']);
+	const { player, panel, manual } = await playAlbum(page, server);
+	await page
+		.getByRole('navigation', { name: 'Library' })
+		.getByRole('link', { name: 'Kept Mix' })
+		.click();
+	await expect(page).toHaveURL(new RegExp(`/playlists/${mix}$`));
+	await player.getByRole('button', { name: 'Queue' }).click();
+	await expect.poll(manual).toEqual(['Signal Part 2', 'Signal Remix']);
+	const patches: string[] = [];
+	page.on('request', (r) => r.method() === 'PATCH' && patches.push(r.url()));
+
+	// Dragged from the playlist's row, which a mouse can also drag to another place in the list.
+	const row = main(page).locator('li.track', { hasText: 'Kindling' });
+	const list = panel.getByRole('list', { name: 'Up Next' });
+	const last = (await panel.locator('[data-item]').last().boundingBox())!;
+	await row.dragTo(list, {
+		targetPosition: { x: 80, y: last.y - (await list.boundingBox())!.y + 2 }
+	});
+	await expect
+		.poll(() => sent.edits.at(-1))
+		.toMatchObject({ type: 'add', source: { tracks: ids(server, 'Kindling') } });
+	await expect.poll(manual).toEqual(['Signal Part 2', 'Kindling', 'Signal Remix']);
+	await expect(shownTitles(page)).toHaveText(['Kindling', 'Signal Part 2']);
+	expect(patches).toEqual([]);
+});
+
 test('drops a selection into Up Next where it lands, in the list’s order', async ({
 	page,
 	server
