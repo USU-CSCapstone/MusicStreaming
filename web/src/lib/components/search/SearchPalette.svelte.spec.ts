@@ -156,7 +156,7 @@ it('Escape closes it, focus going back', async () => {
 	before.remove();
 });
 
-it('prints no keys, in the palette or on the top bar’s button', async () => {
+it('prints no keys, in the palette or on the top bar’s button, and announces them instead', async () => {
 	render(SearchPalette);
 	render(TopBar);
 	await view.getByRole('button', { name: 'Search the library' }).click();
@@ -169,6 +169,10 @@ it('prints no keys, in the palette or on the top bar’s button', async () => {
 	await expect.element(view.getByRole('link', { name: 'All 4 results' })).toBeVisible();
 	expect(dialog().element().textContent).not.toMatch(keys);
 	expect(view.getByRole('banner').element().textContent).not.toMatch(keys);
+	await expect
+		.element(view.getByRole('button', { name: 'Search the library' }))
+		.toHaveAttribute('aria-keyshortcuts', '/ Control+K Meta+K');
+	await expect.element(box()).toHaveAttribute('aria-keyshortcuts', 'Shift+Enter Alt+Enter');
 });
 
 it('Enter opens the active result, and keeps the search with it', async () => {

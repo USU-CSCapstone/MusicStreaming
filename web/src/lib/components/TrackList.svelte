@@ -325,7 +325,10 @@
 	/** Focuses the title `by` rows from row `i`, if there is one, extending the selection on Shift. */
 	function stepFocus(e: KeyboardEvent, i: number, by: -1 | 1) {
 		e.preventDefault();
-		const next = listEl?.querySelectorAll<HTMLElement>('.title')[i + by];
+		const next = neighbour(
+			(e.currentTarget as Element).closest('.track'),
+			by
+		)?.querySelector<HTMLElement>('.title');
 		if (!next) return;
 		if (e.shiftKey) {
 			if (selection.size === 0) selection.only(i);
@@ -335,6 +338,14 @@
 		// A row far off screen is not drawn yet (`content-visibility`), which scrolling to it draws.
 		next.focus({ preventScroll: true });
 		next.scrollIntoView({ block: 'nearest' });
+	}
+
+	/** The song row `by` rows from `row`, past disc headings. */
+	function neighbour(row: Element | null, by: -1 | 1) {
+		const step = (el: Element) => (by < 0 ? el.previousElementSibling : el.nextElementSibling);
+		let el = row && step(row);
+		while (el && !el.matches('.track')) el = step(el);
+		return el;
 	}
 
 	function remove() {
@@ -400,6 +411,14 @@
 	}
 
 	/**
+	 * Whether focus at `target` is in this list, or on nothing, as after a click on a row's empty
+	 * part, where this is the page's first list: never a control elsewhere.
+	 */
+	function focusedIn(target: Element) {
+		return target === document.body ? ours(target) : target.closest('[data-song-list]') === listEl;
+	}
+
+	/**
 	 * Ctrl/Cmd+A selects every row, Escape lets go and Delete or Backspace removes them where rows are removed,
 	 * unless focus is somewhere they mean more;
 	 * Alt+↑/↓ moves the selection.
@@ -426,7 +445,7 @@
 			(e.key === 'Delete' || e.key === 'Backspace') &&
 			onremove &&
 			selection.size > 0 &&
-			ours(e.target as Element)
+			focusedIn(e.target as Element)
 		) {
 			e.preventDefault();
 			remove();
