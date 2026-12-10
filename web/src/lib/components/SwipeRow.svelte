@@ -1,8 +1,11 @@
 <script module lang="ts">
 	import type { IconName } from './Icon.svelte';
 
-	/** What swiping a row one way does, named and drawn behind the row as it moves. */
-	export type SwipeAction = { label: string; icon: IconName; run: () => void };
+	/**
+	 * What swiping a row one way does, named and drawn behind the row as it moves; one that takes
+	 * something away is drawn in the danger colour.
+	 */
+	export type SwipeAction = { label: string; icon: IconName; run: () => void; danger?: boolean };
 </script>
 
 <script lang="ts">
@@ -56,6 +59,7 @@
 	{#if shown}
 		<div
 			class="behind {side}"
+			class:danger={shown.danger}
 			class:held
 			class:armed={Math.abs(dx) >= THRESHOLD}
 			style:width="{Math.abs(dx)}px"
@@ -126,6 +130,17 @@
 	.behind.armed {
 		background: var(--accent);
 		color: var(--accent-text);
+	}
+
+	/* Taking something away is red from the first pixel, and solid once letting go would do it. */
+	.behind.danger {
+		background: color-mix(in oklch, var(--danger) 18%, transparent);
+		color: var(--danger);
+	}
+
+	.behind.danger.armed {
+		background: var(--danger);
+		color: var(--on-accent);
 	}
 
 	.held {
