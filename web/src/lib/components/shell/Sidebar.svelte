@@ -41,10 +41,6 @@
 </script>
 
 <nav class="sidebar" class:rail aria-label="Library">
-	<div class="brand">
-		<span class="logo" aria-hidden="true"></span>
-		<span class:visually-hidden={rail}>Jewelcase</span>
-	</div>
 	<LibraryNav {rail} />
 	{#if library}
 		<hr />
@@ -94,31 +90,6 @@
 
 	.rail {
 		padding: 6px;
-	}
-
-	.brand {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		height: 40px;
-		padding: 0 var(--space-3);
-		margin-bottom: 6px;
-		font-size: 16px;
-		font-weight: 700;
-		letter-spacing: -0.01em;
-	}
-
-	.rail .brand {
-		justify-content: center;
-		padding: 0;
-	}
-
-	.logo {
-		flex: none;
-		width: 26px;
-		height: 26px;
-		border-radius: 8px;
-		background: var(--accent);
 	}
 
 	hr {
