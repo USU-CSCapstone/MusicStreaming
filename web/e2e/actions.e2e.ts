@@ -105,6 +105,35 @@ test('a click selects a song, and a double click or Enter plays it', async ({ pa
 	await expect(player.getByText('Signal Remix')).toBeVisible();
 });
 
+test('the lyrics give way to the queue while a song is dragged, and come back once it is dropped', async ({
+	page
+}) => {
+	await page.goto('/songs?sort=title&order=desc');
+	const player = page.getByRole('region', { name: 'Player' });
+	// Something plays, so Up Next takes a drop.
+	await page.locator('main').getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
+	await expect(player.getByText('Signal Remix')).toBeVisible();
+	await player.getByRole('button', { name: 'Lyrics' }).click();
+	const lyrics = page.getByRole('complementary', { name: 'Lyrics' });
+	const queue = page.getByRole('complementary', { name: 'Queue' });
+	await expect(lyrics).toBeVisible();
+
+	const row = page.locator('main li.track').filter({ hasText: 'Kindling' }).locator('.duration');
+	const from = (await row.boundingBox())!;
+	await page.mouse.move(from.x + 4, from.y + 4);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 40, from.y + 4, { steps: 4 });
+	await expect(queue).toBeVisible();
+	await expect(lyrics).toBeHidden();
+
+	const list = (await queue.getByRole('list', { name: 'Up Next' }).boundingBox())!;
+	await page.mouse.move(list.x + list.width / 2, list.y + 20, { steps: 8 });
+	await page.mouse.up();
+	await expect(page.getByRole('status')).toHaveText(/Kindling/);
+	await expect(lyrics).toBeVisible();
+	await expect(queue).toBeHidden();
+});
+
 test('a selection drops onto a playlist in the sidebar, in order, with one toast', async ({
 	page,
 	server
