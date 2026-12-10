@@ -101,7 +101,8 @@ const artist = {
 	image: null,
 	tags: {},
 	trackCount: 2,
-	albumCount: 1
+	albumCount: 1,
+	appearanceCount: 1
 };
 const playlist = {
 	id: 'p1',
@@ -198,6 +199,30 @@ for (const [name, kind, id, show] of pages) {
 		await expect.element(button).toHaveAccessibleDescription(/no room on this device/);
 	});
 }
+
+it('the artist page’s Albums and Appears On follow one Cards/List toggle', async () => {
+	const { prefs } = await import('$lib/prefs.svelte');
+	prefs.setView('album', 'grid');
+	render(Artist, {
+		data: {
+			lib: '11',
+			since: 0,
+			artist,
+			appearances: list([{ ...album, id: '32', title: 'Guest Spot' }]),
+			albums: list([album]),
+			songs: sorted,
+			tracks: list(tracks)
+		}
+	} as never);
+	const appears = page.getByRole('region', { name: 'Appears On' });
+	await expect.element(appears.getByRole('list')).toHaveClass(/grid/);
+	await page
+		.getByRole('region', { name: 'Albums' })
+		.getByRole('button', { name: 'List view' })
+		.click();
+	await expect.element(appears.getByRole('list')).toHaveClass(/list/);
+	prefs.setView('album', 'grid');
+});
 
 it('the Songs page, filtered, is a view of the library and offers no download of it', async () => {
 	render(Songs, {
