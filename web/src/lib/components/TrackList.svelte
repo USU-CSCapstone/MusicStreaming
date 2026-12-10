@@ -870,6 +870,9 @@
 
 	/* A row off screen is neither laid out nor painted, and holds the height it last had (at
 	   first its least), so resizing a long list lays out only the rows in view. */
+	/* A state many rows take at once (selected, dragged) is drawn on the row's `.row`, never on
+	   the `li`: restyling thousands of `content-visibility` elements together costs style and
+	   layout that grows with the square of their count in Chromium. */
 	.track {
 		border-radius: var(--radius-m);
 		cursor: pointer;
@@ -1125,7 +1128,7 @@
 		cursor: grabbing;
 	}
 
-	.track.dragged {
+	.track.dragged .row {
 		opacity: 0.4;
 	}
 
@@ -1151,8 +1154,8 @@
 		pointer-events: none;
 	}
 
-	.track.selected,
-	.track.selected:hover {
+	.track.selected .row {
+		border-radius: var(--radius-m);
 		background: var(--accent-soft);
 	}
 
