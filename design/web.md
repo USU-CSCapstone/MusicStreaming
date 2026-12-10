@@ -227,8 +227,11 @@ their own sections and do not change.
   path in every browser. A right-click opens the menu at the pointer once its button is let go,
   since on Linux and macOS the event comes on the press and the release would light-dismiss it; a
   long press (`longPress`, 450ms, given up on 10px of movement, a scroll or a second finger) opens
-  it as the finger lifts, as a right-click does (a popover opened under the finger would be
-  light-dismissed by the lift; a `pointercancel` drops it). The hold cancels that finger's
+  it as the hold completes, with the finger still down, as a phone's own menus do. The menu is
+  marked `held`: the browser takes the lift for a press outside and light-dismisses it before any
+  listener hears the `pointerup`, so `Popover` shows it again from a capturing `pointerup` listener
+  in the same task (never drawn closed; the `toggle` that follows says open) and puts focus back
+  after the next frame, which is when the browser lets go of the focus it hid. The hold cancels that finger's
   `touchend`, so no mouse events or click follow to land on the menu. Where a hold selects (an
   editable list) only the right-click and the key open it. `Menu` keeps the browser's own menu off
   itself, except in a dialog's fields. A modal

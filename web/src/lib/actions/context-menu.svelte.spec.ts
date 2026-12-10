@@ -114,19 +114,29 @@ describe('a long press', () => {
 		vi.advanceTimersByTime(450);
 	}
 
-	it('opens the menu at the finger once it lifts, not while it is down', () => {
+	it('opens the menu at the finger as the hold completes, held, so its lift leaves it open', () => {
 		attached(contextMenu);
 		hold();
-		expect(actionMenu.current).toBeNull();
+		expect(actionMenu.current).toEqual({ target, at: { x: 12, y: 14 }, held: true });
 		el.dispatchEvent(finger('pointerup'));
-		expect(actionMenu.current).toEqual({ target, at: { x: 12, y: 14 } });
+		expect(actionMenu.current).toEqual({ target, at: { x: 12, y: 14 }, held: true });
 	});
 
-	it('opens nothing for a hold the browser takes over', () => {
+	it('opens nothing for a hold the browser takes over before it completes', () => {
 		attached(contextMenu);
-		hold();
+		el.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 3,
+				pointerType: 'touch',
+				isPrimary: true,
+				clientX: 12,
+				clientY: 14,
+				bubbles: true
+			})
+		);
+		vi.advanceTimersByTime(300);
 		el.dispatchEvent(finger('pointercancel'));
-		el.dispatchEvent(finger('pointerup'));
+		vi.advanceTimersByTime(300);
 		expect(actionMenu.current).toBeNull();
 	});
 
