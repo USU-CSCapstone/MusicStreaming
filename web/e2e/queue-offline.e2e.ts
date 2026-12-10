@@ -58,7 +58,7 @@ test('queues started and adjusted with the server stopped are kept on it, with t
 	await player.getByRole('button', { name: 'Next' }).click();
 	await expect(player.getByText('Signal Remix')).toBeVisible();
 	await expect.poll(titles).toEqual(['Signal Part 2']);
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 
 	// The second: Hearth, its song queued again, which adjusts it.
 	await go(page, `/albums/${hearth}`);
@@ -71,7 +71,7 @@ test('queues started and adjusted with the server stopped are kept on it, with t
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
 	).toBeAttached();
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 
 	// The third, left as it started.
 	await go(page, `/albums/${albums.Signal}`);
@@ -202,7 +202,7 @@ test('kept queues restore and are deleted with the server stopped, and the serve
 	).toBeAttached();
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
 	// A change made to it now reaches it once the server is back.
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 	await queueLast('Signal Part 2');
 	await player.getByRole('button', { name: 'Queue' }).click();
 	await expect(
