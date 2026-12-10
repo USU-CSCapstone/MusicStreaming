@@ -145,7 +145,7 @@ test('a queue edit made offline is on the server after reopening online', async 
 	await player.getByRole('button', { name: 'Queue' }).click();
 	await expect(panel.getByRole('tab').first()).toHaveText(/Queue [1-9]/);
 	await expect.poll(async () => (await lists()).length).toBe(1);
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 
 	await server.halt();
 	await page.getByRole('main').getByRole('button', { name: 'Actions for Signal Remix' }).click();

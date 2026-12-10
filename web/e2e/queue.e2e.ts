@@ -98,7 +98,7 @@ async function queueLoaded(page: Page) {
 	await player(page).getByRole('button', { name: 'Queue' }).click();
 	const panel = panelOf(page);
 	await expect(panel.getByRole('tab').first()).toHaveText(/Queue [1-9]/);
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 }
 
 /** Plays the album from its page, and gives the player, the queue panel and Up Next's titles. */
