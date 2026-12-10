@@ -131,4 +131,19 @@ describe('controls', () => {
 		expect(pickUp).not.toHaveBeenCalled();
 		expect(sent()).toEqual([]);
 	});
+
+	it('unmute each device to the volume it had when muted here', () => {
+		state('1');
+		player.setVolume(0.4);
+		controls.toggleMute();
+		expect(player.volume).toBe(0);
+		// Another device muted and unmuted meanwhile takes nothing of this one's.
+		state('2');
+		const remote = vi.spyOn(playback, 'setVolume').mockImplementation(() => {});
+		controls.toggleMute();
+		state('1');
+		controls.toggleMute();
+		expect(player.volume).toBe(0.4);
+		expect(remote).toHaveBeenCalledExactlyOnceWith(0);
+	});
 });

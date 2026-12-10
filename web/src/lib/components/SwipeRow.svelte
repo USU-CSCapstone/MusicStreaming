@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { Action, ActionId } from '$lib/actions/registry';
 	import type { IconName } from './Icon.svelte';
 
 	/**
@@ -6,6 +7,25 @@
 	 * something away is drawn in the danger colour.
 	 */
 	export type SwipeAction = { label: string; icon: IconName; run: () => void; danger?: boolean };
+
+	/** The actions that take something away, whose swipe is drawn in the danger colour. */
+	const DESTRUCTIVE: ReadonlySet<ActionId> = new Set([
+		'removeFromQueue',
+		'removeFromHistory',
+		'removeFromPlaylist',
+		'deletePlaylist'
+	]);
+
+	/**
+	 * The swipe for action `id` of a row's `actions`, named and drawn as its menu shows it, so
+	 * every swipe is also in the menu; none if the row does not offer it.
+	 */
+	export function swipeOf(actions: Action[], id: ActionId): SwipeAction | undefined {
+		const action = actions.find((a) => a.id === id);
+		if (!action?.run) return undefined;
+		const { label, icon, run } = action;
+		return { label, icon, run, ...(DESTRUCTIVE.has(id) && { danger: true }) };
+	}
 </script>
 
 <script lang="ts">
@@ -55,7 +75,7 @@
 	}
 </script>
 
-<div class="swipe" {@attach swipe({ onmove, onswipe, oncancel: settle }, { threshold: THRESHOLD })}>
+<div class="swipe" {@attach swipe({ onmove, onswipe, oncancel: settle })}>
 	{#if shown}
 		<div
 			class="behind {side}"

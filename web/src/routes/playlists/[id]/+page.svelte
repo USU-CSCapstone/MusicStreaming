@@ -12,7 +12,7 @@
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList, { type RowMove } from '$lib/components/TrackList.svelte';
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
-	import { playlistArt, playlistCard } from '$lib/cards';
+	import { playlistArt, playlistCard, SHAPES } from '$lib/cards';
 	import { deleteWithUndo } from '$lib/deletions.svelte';
 	import {
 		currentFilter,
@@ -211,7 +211,7 @@
 	title={playlist.title}
 	{...playlistArt(playlist)}
 	seed={playlist.id}
-	shape="stack"
+	shape={SHAPES.playlist}
 	onplay={play}
 >
 	{#if playlist.description}<span>{playlist.description}</span>{/if}

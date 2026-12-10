@@ -6,7 +6,7 @@ export const HOLD_MS = 450;
 export const SLOP = 10;
 
 /**
- * Recognises a long press on touch: a finger held still on the element for `ms`. `onpress` is
+ * Recognises a long press on touch: a finger held still on the element for `HOLD_MS`. `onpress` is
  * called once, with where the finger went down. The finger's `touchend` is then cancelled, so no
  * mouse events or click follow the lift and the hold does not tap, and the `contextmenu` the
  * browser may send is swallowed so its own menu does not open; a `contextmenu` the browser sends
@@ -18,8 +18,7 @@ export const SLOP = 10;
  * (`app.css`). A mouse or pen is left alone.
  */
 export function longPress(
-	onpress: (at: { x: number; y: number }) => void,
-	{ ms = HOLD_MS }: { ms?: number } = {}
+	onpress: (at: { x: number; y: number }) => void
 ): Attachment<HTMLElement> {
 	return (el) => {
 		/** The finger down on the element, until it lifts; `timer` is null once it has fired. */
@@ -72,7 +71,7 @@ export function longPress(
 				x: e.clientX,
 				y: e.clientY,
 				on: e.target as Element,
-				timer: setTimeout(fire, ms)
+				timer: setTimeout(fire, HOLD_MS)
 			};
 			watch(true);
 		}

@@ -11,7 +11,7 @@
 <script lang="ts">
 	import { queue } from '$lib/queue/client.svelte';
 	import { placing } from '$lib/queueing.svelte';
-	import type { QueueTab } from './QueueTabs.svelte';
+	import type { QueueTab } from '$lib/queue/tabs';
 	import Icon from './Icon.svelte';
 	import KeptQueues from './KeptQueues.svelte';
 	import QueueList from './QueueList.svelte';

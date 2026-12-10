@@ -3,22 +3,7 @@
 	// is drawn only while the button or the slider is hovered or focused from the keyboard, when it
 	// stands up above the button.
 	import { controls } from '$lib/controls.svelte';
-	import { playback } from '$lib/playback.svelte';
-	import { realtime } from '$lib/realtime.svelte';
 	import Icon from '../Icon.svelte';
-
-	/** Each device's volume before it was muted here, so unmuting one never takes another's. */
-	const unmuted: Record<string, number> = {};
-
-	function toggleMute() {
-		const device = (controls.remote ? playback.state?.activeDeviceId : realtime.deviceId) ?? '';
-		if (controls.volume > 0) {
-			unmuted[device] = controls.volume;
-			controls.setVolume(0);
-		} else {
-			controls.setVolume(unmuted[device] || 1);
-		}
-	}
 
 	// With no hover to stand the slider up, a finger's tap on the speaker opens it (a tap does not
 	// focus a button everywhere), and the next tap mutes. A tap outside, Escape or focus leaving
@@ -32,7 +17,7 @@
 		const tap = touched;
 		touched = false;
 		if (tap && !sliderOpen) sliderOpen = true;
-		else toggleMute();
+		else controls.toggleMute();
 	}
 
 	$effect(() => {
