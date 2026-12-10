@@ -1,5 +1,5 @@
-// The actions each kind of target offers, as plain descriptions for a menu, a sheet, a shortcut
-// or a palette to present: what each is called, which group it sits in, and what it does.
+// The actions each kind of target offers, as plain descriptions for a menu, a sheet or a shortcut
+// to present: what each is called, which group it sits in, and what it does.
 
 import { resolve } from '$app/paths';
 import { type Adding, cardFirst } from '$lib/adding.svelte';
