@@ -92,7 +92,7 @@
 		gap: var(--space-2);
 		overflow: hidden;
 		border-radius: var(--radius-m);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--text);
 		font-size: 14px;
 		font-weight: 500;
@@ -125,7 +125,7 @@
 	/* Far enough that letting go does it. */
 	.behind.armed {
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	.held {

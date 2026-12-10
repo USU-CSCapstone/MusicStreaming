@@ -73,12 +73,12 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 	}
 
 	button:hover:not(:disabled) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 
@@ -102,7 +102,7 @@
 		margin-inline-start: var(--space-2);
 		padding: 0 var(--space-3);
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
+		background: var(--fill);
 		font: inherit;
 		text-align: start;
 	}

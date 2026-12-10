@@ -41,7 +41,7 @@
 		height: 36px;
 		padding: 0 var(--space-3);
 		border-radius: var(--radius-m);
-		color: var(--text-muted);
+		color: var(--muted);
 		font-weight: 500;
 	}
 
@@ -51,13 +51,13 @@
 	}
 
 	a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 		text-decoration: none;
 	}
 
 	a.active {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 	}
 

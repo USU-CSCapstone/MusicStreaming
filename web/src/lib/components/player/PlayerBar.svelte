@@ -304,12 +304,12 @@
 
 	.icon-btn:hover:not(:disabled) {
 		color: var(--text);
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.icon-btn.on {
 		color: var(--accent);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.icon-btn:disabled {

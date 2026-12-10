@@ -920,7 +920,7 @@
 	}
 
 	.row.selected {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.row.dragged {
@@ -928,7 +928,7 @@
 	}
 
 	.row:hover:not(.selected, .line) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	/* A press on a row without touch controls selects or drags it, never its text. */
@@ -963,7 +963,7 @@
 		flex-shrink: 0;
 		width: 24px;
 		height: 40px;
-		color: var(--text-faint);
+		color: var(--faint);
 		cursor: grab;
 		touch-action: none;
 		user-select: none;
@@ -980,7 +980,7 @@
 		width: 24px;
 		height: 24px;
 		padding: 0;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 50%;
 		background: transparent;
 		color: transparent;
@@ -990,7 +990,7 @@
 	.pick[aria-pressed='true'] {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--bg);
+		color: var(--material-base);
 	}
 
 	.pick:focus-visible {
@@ -1031,11 +1031,11 @@
 	}
 
 	.title.unavailable {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.title.absent {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-style: italic;
 	}
 
@@ -1060,12 +1060,12 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 	}
 
 	.action:hover:not(:disabled) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 
@@ -1103,9 +1103,9 @@
 	.placing button,
 	.here-line {
 		padding: var(--space-1) var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 		font-size: 13px;
@@ -1122,7 +1122,7 @@
 		padding: var(--space-1) var(--space-3);
 		border-radius: var(--radius-m);
 		background: var(--accent);
-		color: var(--bg);
+		color: var(--material-base);
 		font-size: 13px;
 		pointer-events: none;
 	}

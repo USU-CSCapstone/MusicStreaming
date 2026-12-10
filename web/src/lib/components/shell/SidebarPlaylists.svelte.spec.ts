@@ -59,7 +59,9 @@ const adds = vi.hoisted(() => ({
 	repeated: [] as string[],
 	to: [] as string[],
 	/** What the check for duplicates waits on before it answers. */
-	held: Promise.resolve()
+	held: Promise.resolve(),
+	/** What making a new playlist answers: whether its page can be opened yet. */
+	opens: true
 }));
 vi.mock('$lib/adding.svelte', async (actual) => ({
 	...(await actual<typeof import('$lib/adding.svelte')>()),
@@ -67,6 +69,7 @@ vi.mock('$lib/adding.svelte', async (actual) => ({
 		await adds.held;
 		return adds.repeated;
 	},
+	newPlaylist: async () => ({ id: 'new', open: adds.opens }),
 	addTo: async (_f: unknown, to: Playlist, what: { label: string }) =>
 		void adds.to.push(`${what.label} to ${to.title}`)
 }));
@@ -75,6 +78,7 @@ const { ApiError } = await import('$lib/api/root');
 const { songs } = await import('$lib/adding.svelte');
 const { carried, drop } = await import('$lib/dragging');
 const { deleted } = await import('$lib/deletions.svelte');
+const { goto } = await import('$app/navigation');
 const { page: current } = await import('$app/state');
 const { RELOAD_MS } = await import('$lib/live.svelte');
 const { shell } = await import('$lib/shell.svelte');
@@ -95,6 +99,7 @@ beforeEach(() => {
 	adds.repeated = [];
 	adds.to.length = 0;
 	adds.held = Promise.resolve();
+	adds.opens = true;
 });
 
 afterEach(() => {
@@ -190,6 +195,35 @@ it('New playlist opens the dialog to name it', async () => {
 	await view.getByRole('button', { name: 'New playlist' }).click();
 
 	await expect.element(view.getByRole('dialog', { name: 'New playlist' })).toBeVisible();
+});
+
+async function createPlaylistNamed(name: string) {
+	render(SidebarPlaylists, { library: '1' });
+	await view.getByRole('button', { name: 'New playlist' }).click();
+	await view.getByRole('textbox', { name: 'Title' }).fill(name);
+	await view.getByRole('button', { name: 'Create' }).click();
+}
+
+it('the new playlist dialog stays up, busy, until its page has opened', async () => {
+	let opened!: () => void;
+	vi.mocked(goto).mockReturnValueOnce(new Promise<void>((resolve) => (opened = resolve)));
+
+	await createPlaylistNamed('Mix');
+
+	await expect.element(view.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+	expect(goto).toHaveBeenCalledWith('/playlists/new');
+	opened();
+	await expect.poll(() => view.getByRole('dialog').elements()).toHaveLength(0);
+});
+
+it('the new playlist dialog closes at once when its page cannot be opened yet', async () => {
+	adds.opens = false;
+	vi.mocked(goto).mockClear();
+
+	await createPlaylistNamed('Mix');
+
+	await expect.poll(() => view.getByRole('dialog').elements()).toHaveLength(0);
+	expect(goto).not.toHaveBeenCalled();
 });
 
 it('a deleted playlist is not listed, and returns when it is no longer deleted', async () => {

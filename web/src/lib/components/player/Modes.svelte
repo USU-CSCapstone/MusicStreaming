@@ -70,13 +70,13 @@
 	@media (hover: hover) {
 		button:hover:not(:disabled) {
 			color: var(--text);
-			background: var(--surface-hover);
+			background: var(--fill-hover);
 		}
 	}
 
 	button.on {
 		color: var(--accent);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	button:disabled {

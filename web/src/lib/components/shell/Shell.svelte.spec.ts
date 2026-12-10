@@ -198,3 +198,26 @@ it('asks "Log out anyway?" from the shell, whatever page offered Log out', async
 	await page.getByRole('button', { name: 'Cancel' }).click();
 	expect(loggingOut.left).toBeNull();
 });
+
+it('says "1 play or change hasn\'t" for one unsent change', async () => {
+	render(Shell, { children });
+	loggingOut.left = { unsent: 1, setAside: 0 };
+	onTestFinished(() => loggingOut.cancel());
+	await expect
+		.element(page.getByText("1 play or change hasn't reached the server. Log out anyway?"))
+		.toBeVisible();
+});
+
+it.each([
+	[{ unsent: 1, setAside: 1 }, "1 play or change hasn't reached the server, and it was set aside."],
+	[{ unsent: 3, setAside: 3 }, "3 plays and changes haven't reached the server, all set aside."],
+	[
+		{ unsent: 3, setAside: 1 },
+		"3 plays and changes haven't reached the server, 1 of them set aside."
+	]
+])('says what was set aside of %o', async (left, sentence) => {
+	render(Shell, { children });
+	loggingOut.left = left;
+	onTestFinished(() => loggingOut.cancel());
+	await expect.element(page.getByText(`${sentence} Log out anyway?`)).toBeVisible();
+});

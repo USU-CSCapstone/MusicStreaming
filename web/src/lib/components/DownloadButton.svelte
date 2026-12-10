@@ -106,16 +106,16 @@
 		gap: var(--space-2);
 		height: 38px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 19px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font-weight: 500;
 		cursor: pointer;
 	}
 
 	.action:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.action[aria-disabled='true'] {

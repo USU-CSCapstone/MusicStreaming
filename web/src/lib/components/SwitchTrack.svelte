@@ -20,7 +20,7 @@
 		border: 1px solid transparent;
 		border-radius: 12px;
 		/* As visible off as the waveform's rest, on a light tile too. */
-		background: color-mix(in oklch, var(--text) 22%, transparent);
+		background: var(--wave-rest);
 	}
 
 	.track::after {

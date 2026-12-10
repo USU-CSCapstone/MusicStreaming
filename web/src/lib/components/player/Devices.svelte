@@ -75,12 +75,12 @@
 
 	.bar:hover {
 		color: var(--text);
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.on {
 		color: var(--accent);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.elsewhere {

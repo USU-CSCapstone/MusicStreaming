@@ -72,7 +72,7 @@
 		z-index: 3;
 		margin-bottom: var(--space-3);
 		padding-block: var(--space-2);
-		background: var(--bg);
+		background: var(--material-base);
 	}
 
 	/* The bar's own gap below it is this wrapper's, so the background does not reach into it. */

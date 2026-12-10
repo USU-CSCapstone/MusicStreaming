@@ -147,8 +147,8 @@
 		height: 36px;
 		padding: 0 var(--space-2) 0 var(--space-3);
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
-		color: var(--text-muted);
+		background: var(--fill);
+		color: var(--muted);
 	}
 
 	.search:focus-within {
@@ -184,11 +184,11 @@
 		width: 22px;
 		height: 22px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.icon:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 
@@ -206,9 +206,9 @@
 		max-height: min(60vh, 420px);
 		overflow-y: auto;
 		padding: var(--space-1);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		box-shadow: var(--shadow);
 	}
 

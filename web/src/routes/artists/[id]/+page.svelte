@@ -190,7 +190,7 @@
 	.bio {
 		max-width: 70ch;
 		margin: 0 0 var(--space-6);
-		color: var(--text-muted);
+		color: var(--muted);
 		white-space: pre-line;
 	}
 </style>

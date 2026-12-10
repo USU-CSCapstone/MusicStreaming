@@ -193,12 +193,12 @@
 		height: 40px;
 		flex-shrink: 0;
 		border-radius: var(--radius-m);
-		background: var(--surface-hover);
-		color: var(--text-muted);
+		background: var(--fill-hover);
+		color: var(--muted);
 	}
 
 	.icon.playing {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 	}
 
@@ -208,7 +208,7 @@
 	}
 
 	.off .name {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.meta {
@@ -238,7 +238,7 @@
 	}
 
 	.action:hover {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.action[aria-disabled='true'] {

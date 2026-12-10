@@ -94,7 +94,9 @@ test('every Log out asks before deleting what has not reached the server', async
 	await page.getByRole('switch', { name: 'Work offline' }).check();
 	await go(page, `/albums/${server.ids.albums.Signal}`);
 	await page.getByRole('button', { name: 'Like “Signal Part 1”' }).first().click();
-	const question = page.getByText(/haven't reached the server\. Log out anyway\?/);
+	const question = page.getByText("1 play or change hasn't reached the server. Log out anyway?", {
+		exact: true
+	});
 	const cancel = page.getByRole('button', { name: 'Cancel' });
 
 	// The avatar menu: the question outlives the menu that asked it.

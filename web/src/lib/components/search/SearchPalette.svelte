@@ -528,7 +528,7 @@
 		height: 60px;
 		padding: 0 16px 0 20px;
 		border-bottom: 1px solid var(--material-edge);
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	input {
@@ -544,7 +544,7 @@
 	}
 
 	input::placeholder {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.clear {
@@ -553,13 +553,13 @@
 		width: 32px;
 		height: 32px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.clear:hover,
 	.round:hover,
 	.all:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.clear:focus-visible,
@@ -572,7 +572,7 @@
 	.label {
 		margin: 0;
 		padding: 0 10px 6px;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-weight: 600;
 		letter-spacing: 0.04em;
@@ -625,7 +625,7 @@
 	.none {
 		margin: 0;
 		padding: 24px 20px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.results {
@@ -679,7 +679,7 @@
 
 	.option:hover,
 	.option.active {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	/* Artwork fills what it is given: each option gives it the size it asks for. */
@@ -732,7 +732,7 @@
 	}
 
 	.sub {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 13px;
 	}
 
@@ -742,7 +742,7 @@
 
 	.duration {
 		flex: none;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-variant-numeric: tabular-nums;
 	}
@@ -760,7 +760,7 @@
 		padding: 0 16px 0 12px;
 		border-radius: 18px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 	}
 
