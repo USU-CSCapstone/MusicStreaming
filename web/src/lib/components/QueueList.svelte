@@ -632,7 +632,7 @@
 	function rowSwipes({ key: item, v, row }: Drawn): { left?: SwipeAction; right?: SwipeAction } {
 		if (!up || !show(row).track) return {};
 		return {
-			left: { label: 'Remove', icon: 'close', run: () => remove(item, [item]) },
+			left: { label: 'Remove', icon: 'close', run: () => remove(item, [item]), danger: true },
 			right: atTop(v) ? undefined : { label: 'Move to top', icon: 'up', run: () => toTop(item) }
 		};
 	}
