@@ -104,7 +104,7 @@
 	}
 
 	button[aria-selected='true'] {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 	}
 

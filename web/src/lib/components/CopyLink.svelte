@@ -38,9 +38,9 @@
 		flex: 1;
 		min-width: 0;
 		padding: var(--space-2) var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		overflow-wrap: anywhere;
 		user-select: all;
 	}
@@ -52,7 +52,7 @@
 		border: 0;
 		border-radius: 17px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		cursor: pointer;
 	}

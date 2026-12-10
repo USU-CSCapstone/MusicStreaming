@@ -81,7 +81,7 @@
 	@media (hover: hover) {
 		button:hover:not(:disabled) {
 			--play: 1;
-			background: var(--surface-hover);
+			background: var(--fill-hover);
 		}
 	}
 

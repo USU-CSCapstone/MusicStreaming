@@ -172,9 +172,9 @@
 		gap: var(--space-2) var(--space-5);
 		margin-bottom: var(--space-6);
 		padding: var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-l);
-		background: var(--surface-2);
+		background: var(--fill);
 	}
 
 	.label {

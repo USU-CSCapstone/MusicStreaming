@@ -71,7 +71,7 @@
 	}
 
 	header a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		text-decoration: none;
 	}
 
@@ -85,7 +85,7 @@
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	button {
@@ -96,7 +96,7 @@
 		border: 0;
 		border-radius: var(--radius-m);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 500;
 		cursor: pointer;
 	}

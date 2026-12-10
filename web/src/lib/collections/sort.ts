@@ -2,8 +2,7 @@
 // reload or Back returns to the list as it was sorted. The sort a collection starts with leaves
 // no parameter.
 
-import { goto } from '$app/navigation';
-import { page } from '$app/state';
+import { readSortParams, showSortParams, writeSortParams } from '../sort-params';
 import type { CollectionSort, CollectionSpec } from './kinds';
 
 export type { CollectionSort };
@@ -13,9 +12,8 @@ export function readCollectionSort(
 	params: URLSearchParams,
 	spec: Pick<CollectionSpec<unknown>, 'sorts' | 'start'>
 ): CollectionSort {
-	const key = params.get('sort');
-	if (!spec.sorts.some((option) => option.key === key)) return spec.start;
-	return { key: key!, order: params.get('order') === 'desc' ? 'desc' : 'asc' };
+	const sort = readSortParams(params, (key) => spec.sorts.some((option) => option.key === key));
+	return sort ?? spec.start;
 }
 
 /**
@@ -38,15 +36,7 @@ export function withCollectionSort(
 	sort: CollectionSort,
 	spec: Pick<CollectionSpec<unknown>, 'start'>
 ): URL {
-	const next = new URL(url);
-	if (sort.key === spec.start.key && sort.order === spec.start.order) {
-		next.searchParams.delete('sort');
-		next.searchParams.delete('order');
-	} else {
-		next.searchParams.set('sort', sort.key);
-		next.searchParams.set('order', sort.order);
-	}
-	return next;
+	return writeSortParams(url, isStart(sort, spec) ? null : sort);
 }
 
 /**
@@ -57,10 +47,9 @@ export function showCollectionSorted(
 	sort: CollectionSort,
 	spec: Pick<CollectionSpec<unknown>, 'start'>
 ): Promise<void> {
-	// eslint-disable-next-line svelte/no-navigation-without-resolve -- this page's own URL, already resolved
-	return goto(withCollectionSort(page.url, sort, spec), {
-		replaceState: true,
-		keepFocus: true,
-		noScroll: true
-	});
+	return showSortParams(isStart(sort, spec) ? null : sort);
+}
+
+function isStart(sort: CollectionSort, spec: Pick<CollectionSpec<unknown>, 'start'>): boolean {
+	return sort.key === spec.start.key && sort.order === spec.start.order;
 }

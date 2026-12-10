@@ -239,9 +239,9 @@
 		gap: var(--space-1);
 		height: 32px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 16px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font-size: 13px;
 		font-weight: 500;
@@ -250,7 +250,7 @@
 
 	.trigger:hover,
 	.trigger[aria-expanded='true'] {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.chosen {
@@ -263,7 +263,7 @@
 
 	.match {
 		display: inline-flex;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 14px;
 		overflow: hidden;
 	}
@@ -272,7 +272,7 @@
 		height: 26px;
 		padding: 0 var(--space-3);
 		border: 0;
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		font-size: 12px;
 		cursor: pointer;
@@ -280,7 +280,7 @@
 
 	.match button[aria-checked='true'] {
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	.clear {
@@ -302,7 +302,7 @@
 		padding: 0 5px;
 		border-radius: 9px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-size: 11px;
 		line-height: 18px;
 		text-align: center;
@@ -346,9 +346,9 @@
 		gap: var(--space-2);
 		margin: var(--space-1);
 		padding: 0 var(--space-2);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-s);
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.search input {
@@ -382,7 +382,7 @@
 
 	.tag:hover,
 	.tag:focus-within {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.name {

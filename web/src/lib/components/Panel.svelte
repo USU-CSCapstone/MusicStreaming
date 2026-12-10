@@ -54,7 +54,7 @@
 		justify-content: space-between;
 		gap: var(--space-3);
 		padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
-		border-bottom: 1px solid var(--border);
+		border-bottom: 1px solid var(--line);
 	}
 
 	.meta {
@@ -81,13 +81,13 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 		flex-shrink: 0;
 	}
 
 	header button:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

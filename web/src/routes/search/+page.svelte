@@ -370,19 +370,19 @@
 		gap: var(--space-2);
 		min-height: 44px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 22px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		text-decoration: none;
 	}
 
 	.browse a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.all {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;

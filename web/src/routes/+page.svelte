@@ -112,7 +112,7 @@
 	}
 
 	.quick a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.quick :global(.art) {

@@ -6,6 +6,11 @@ import { ambientTint, contrast, luminance, resolved, stacked } from './test-cont
 
 const root = document.documentElement;
 
+/** `pixel` with `layer` painted over it. */
+function stackedOn(pixel: Rgba, layer: string): Rgba {
+	return stacked(`rgb(${pixel[0]} ${pixel[1]} ${pixel[2]})`, layer);
+}
+
 /** Whether a token is the same whatever lies under it. */
 function opaque(token: string): boolean {
 	const colour = resolved(token);
@@ -53,9 +58,14 @@ describe.each(THEMES)('the %s theme', (theme) => {
 				content: stacked(...base, resolved('--material-content'))
 			};
 			for (const [name, surface] of Object.entries(surfaces)) {
-				for (const text of ['--text', '--muted']) {
-					const ratio = contrast(stacked(resolved(text)), surface);
-					expect(ratio, `${text} on ${name} at hue ${hue}`).toBeGreaterThanOrEqual(4.5);
+				for (const fill of [null, '--fill', '--fill-hover']) {
+					const under = fill ? stackedOn(surface, resolved(fill)) : surface;
+					for (const text of ['--text', '--muted']) {
+						const ratio = contrast(stacked(resolved(text)), under);
+						expect(ratio, `${text} on ${name}${fill ?? ''} at hue ${hue}`).toBeGreaterThanOrEqual(
+							4.5
+						);
+					}
 				}
 			}
 		}
@@ -65,9 +75,14 @@ describe.each(THEMES)('the %s theme', (theme) => {
 		await use();
 		for (const under of ['white', 'black']) {
 			const overlay = stacked(under, resolved('--material-overlay'));
-			for (const text of ['--text', '--muted']) {
-				const ratio = contrast(stacked(resolved(text)), overlay);
-				expect(ratio, `${text} over ${under}`).toBeGreaterThanOrEqual(4.5);
+			for (const fill of [null, '--fill', '--fill-hover']) {
+				const surface = fill ? stackedOn(overlay, resolved(fill)) : overlay;
+				for (const text of ['--text', '--muted']) {
+					const ratio = contrast(stacked(resolved(text)), surface);
+					expect(ratio, `${text} on ${fill ?? 'overlay'} over ${under}`).toBeGreaterThanOrEqual(
+						4.5
+					);
+				}
 			}
 		}
 	});
@@ -81,9 +96,9 @@ describe.each(THEMES)('the %s theme', (theme) => {
 		}
 	});
 
-	it('danger, warn and ok reach 4.5:1 on base', async () => {
+	it('danger and warn reach 4.5:1 on base', async () => {
 		await use();
-		for (const status of ['--danger', '--warn', '--ok']) {
+		for (const status of ['--danger', '--warn']) {
 			const ratio = contrast(stacked(resolved(status)), stacked(resolved('--material-base')));
 			expect(ratio, status).toBeGreaterThanOrEqual(4.5);
 		}

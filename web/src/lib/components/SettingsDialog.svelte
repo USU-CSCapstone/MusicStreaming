@@ -177,13 +177,13 @@
 		padding: 0;
 		border: 0;
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		box-shadow: var(--shadow);
 	}
 
 	dialog::backdrop {
-		background: #0006;
+		background: var(--material-scrim);
 	}
 
 	form {
@@ -228,9 +228,9 @@
 		flex: 1;
 		height: 36px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
+		background: var(--fill);
 		color: var(--text);
 		font: inherit;
 		font-weight: 400;
@@ -250,9 +250,9 @@
 	button {
 		height: 36px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		font: inherit;
 		font-weight: 500;
@@ -262,7 +262,7 @@
 	button.primary {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	button:disabled {
