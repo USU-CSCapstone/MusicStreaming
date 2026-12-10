@@ -252,7 +252,7 @@ their own sections and do not change.
   and count, then a toolbar (Sort, tag-type filters with the active ones as removable chips,
   Cards or List). `TrackToolbar` puts the same Sort and filters above every song list (Songs and
   an album's, an artist's, a tag's, a playlist's and a search's songs), where it stays in view as
-  the list scrolls; the list's column headings still sort, but do not stick. Choosing a field steps
+  the list scrolls; the list's column headings (Title, Album, Date added in a playlist, Duration) still sort, but do not stick. Choosing a field steps
   it (ascending, descending, the list's own order) as a heading does. Sort and filter live in the URL
   (`?sort=&order=`, `?tagAll=&tagAny=`) and are answered by the server or the device through the
   same `list*` calls; Cards or List is a per-kind, per-browser preference. A shape says what a
@@ -261,7 +261,8 @@ their own sections and do not change.
   hover and shows Play on its artwork, and anywhere else on it opens its page; tiles have no ⋯,
   list rows do, and right-click and long press open the menu on either.
 - **Song lists.** A row shows the title over its artists, which link to them, and the album in its
-  own column, linked; there are no genre or year columns. A click on an empty part of a row
+  own column, linked, from about 600px of list width (a narrower list drops the album and the
+  headings); there are no genre or year columns, and no setting for them. A click on an empty part of a row
   selects it, Shift and Ctrl or Cmd extend and toggle the selection (`Selection`, in every list),
   and the row's Play button and links act instead. Double-click, Enter or Play plays; on touch a
   tap plays and a hold opens the menu. A selection drags onto a playlist in the sidebar or into

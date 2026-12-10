@@ -128,3 +128,20 @@ test('a row has Play and ⋯, which a tile does not', async ({ page }) => {
 	await expect(row.getByRole('button', { name: 'Actions for “Signal”' })).toBeVisible();
 	await page.getByRole('button', { name: 'Grid view' }).click();
 });
+
+test('a song row’s artist and album are links that open their pages and do not play it', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1280, height: 700 });
+	await page.goto('/songs');
+	const row = page.locator('.track').filter({ hasText: 'Signal Part 1' });
+	await row.getByRole('link', { name: 'Signal', exact: true }).click();
+	await expect(page).toHaveURL(/\/albums\/\w+$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Signal' })).toBeVisible();
+	await expect(page.locator('.track.current')).toHaveCount(0);
+
+	await page.goto('/songs');
+	await row.getByRole('link').filter({ hasNotText: 'Signal' }).first().click();
+	await expect(page).toHaveURL(/\/artists\/\w+$/);
+	await expect(page.locator('.track.current')).toHaveCount(0);
+});

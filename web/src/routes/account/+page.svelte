@@ -23,13 +23,11 @@
 	import { lastKnown, remember, setLogoutPending } from '$lib/last-known';
 	import { finishLogout } from '$lib/logout';
 	import { playback } from '$lib/playback.svelte';
-	import { prefs } from '$lib/prefs.svelte';
 	import { queue } from '$lib/queue/client.svelte';
 	import { realtime } from '$lib/realtime.svelte';
 	import { definition } from '$lib/sync/mutations';
 	import { QUEUE_SCOPE } from '$lib/sync/mutations/queue';
 	import { type SetAside, sender } from '$lib/sync/sender';
-	import { tagTypeName } from '$lib/tags';
 	import Downloads from './Downloads.svelte';
 
 	let { data } = $props();
@@ -40,7 +38,6 @@
 	let connecting = $state<PersonalPlugin | null>(null);
 	let connectionError = $state('');
 	const roles: Record<User['role'], string> = { owner: 'Owner', admin: 'Admin', user: 'User' };
-	const tagTypes = $derived(page.data.tagTypes ?? []);
 
 	/** What the device keeps of the art seen online, once counted. */
 	let images = $state<{ count: number; bytes: number } | null>(null);
@@ -390,34 +387,6 @@
 				</li>
 			{/each}
 		</ul>
-	</section>
-{/if}
-
-{#if me}
-	<section aria-labelledby="columns">
-		<h2 id="columns">Song columns</h2>
-		<p class="muted">
-			Which tags show as columns in lists of songs, where each column's heading filters by them.
-			Tags come from your music files' own fields, such as genre and mood.
-		</p>
-		{#if tagTypes.length}
-			<ul>
-				{#each tagTypes as type (type.key)}
-					<li>
-						<label class="column">
-							<input
-								type="checkbox"
-								checked={prefs.showsTagColumn(type.key)}
-								onchange={(e) => prefs.showTagColumn(type.key, e.currentTarget.checked)}
-							/>
-							{tagTypeName(type.key, tagTypes)}
-						</label>
-					</li>
-				{/each}
-			</ul>
-		{:else}
-			<p class="muted">Your music carries no genres or moods yet.</p>
-		{/if}
 	</section>
 {/if}
 
