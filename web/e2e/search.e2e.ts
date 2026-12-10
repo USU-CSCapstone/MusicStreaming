@@ -384,7 +384,7 @@ test('on a phone, Search from an album’s page offers to keep to it', async ({ 
 	const hearth = `album%3A${server.ids.albums.Hearth}`;
 	await page.goto(`/albums/${server.ids.albums.Hearth}`);
 	// No sidebar and so no box of its own: the tab bar's Search carries the album.
-	const tabBar = page.getByRole('navigation', { name: 'Library' });
+	const tabBar = page.getByRole('navigation', { name: 'Tabs' });
 	await tabBar.getByRole('link', { name: 'Search' }).click();
 	await expect(page).toHaveURL(new RegExp(`/search\\?from=${hearth}$`));
 	await searchBox(page).pressSequentially('signal');

@@ -41,10 +41,15 @@ vi.mock('$app/paths', () => ({
 	match: async () => null
 }));
 
-const rows = vi.hoisted(() => ({ playlists: [] as unknown[], failure: null as Error | null }));
+const rows = vi.hoisted(() => ({
+	playlists: [] as unknown[],
+	failure: null as Error | null,
+	reads: 0
+}));
 vi.mock('$lib/api/client', async (actual) => ({
 	...(await actual<typeof import('$lib/api/client')>()),
 	listPlaylists: async () => {
+		rows.reads++;
 		if (rows.failure) throw rows.failure;
 		return { items: rows.playlists, nextCursor: null, total: rows.playlists.length };
 	}
@@ -86,6 +91,7 @@ const playlist = (id: string, title: string, kind = 'saved') =>
 beforeEach(() => {
 	rows.playlists = [playlist('l', 'Liked Songs', 'liked'), playlist('a', 'Road Trip')];
 	rows.failure = null;
+	rows.reads = 0;
 	adds.repeated = [];
 	adds.to.length = 0;
 	adds.held = Promise.resolve();
@@ -131,6 +137,19 @@ it('hidden playlists stay hidden', async () => {
 
 	await view.getByRole('button', { name: 'Show playlists' }).click();
 	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+});
+
+it('a hidden list is still read, and Show does not read it again', async () => {
+	shell.setPlaylistsOpen(false);
+	render(SidebarPlaylists, { library: '1' });
+	await expect.poll(() => rows.reads).toBe(1);
+
+	await view.getByRole('button', { name: 'Show playlists' }).click();
+	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+	await view.getByRole('button', { name: 'Hide playlists' }).click();
+	await view.getByRole('button', { name: 'Show playlists' }).click();
+	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+	expect(rows.reads).toBe(1);
 });
 
 it('an unreadable list says so', async () => {
