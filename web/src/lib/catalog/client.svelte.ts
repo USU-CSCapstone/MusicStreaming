@@ -374,7 +374,7 @@ export class CatalogClient {
 
 	/**
 	 * What the owner last said of each library the device holds or left for want of room, as the
-	 * account page shows it; empty while no owner of this tab's account is serving.
+	 * Offline and downloads shows it; empty while no owner of this tab's account is serving.
 	 */
 	get libraries(): CatalogState['libraries'] {
 		return this.#current()?.libraries ?? {};

@@ -36,9 +36,12 @@ test('everything offline.md says works offline works with Work offline on and th
 	const upNext = panel.getByRole('list', { name: 'Up Next' });
 	const queued = () => upNext.locator('[data-item] .title').allInnerTexts();
 	const songs = page.locator('.track .title');
-	const sidebar = page.getByRole('navigation', { name: 'Library' });
-	// The destinations and the admin links; the playlists beside them come and go with the test.
-	const destinations = sidebar.locator('a:not(section a)');
+	// The library's destinations; the playlists beside them come and go with the test.
+	const destinations = page
+		.getByRole('navigation', { name: 'Library' })
+		.locator('a:not(section a)');
+	// The settings' sections, the administration ones included.
+	const settingsNav = page.getByRole('navigation', { name: 'Settings' }).getByRole('link');
 	const play = () => main.getByRole('button', { name: 'Play', exact: true }).click();
 	const hearth = (await server.api(`/libraries/${library}/albums?limit=100`)).items.find(
 		(album: { title: string }) => album.title === 'Hearth'
@@ -112,9 +115,11 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect.poll(active).not.toBe(signal);
 	await expect.poll(keptIds).toEqual([signal]);
 	await expect.poll(() => read.has(signal), { timeout: 15_000 }).toBe(true);
-	await go(page, '/account');
-	await expect(sidebar.getByRole('link', { name: 'Plugins' })).toBeVisible();
-	const links = await destinations.allInnerTexts();
+	await expect(destinations.first()).toBeVisible();
+	const destinationLinks = await destinations.allInnerTexts();
+	await go(page, '/settings/offline');
+	await expect(settingsNav.filter({ hasText: 'Plugins' })).toBeVisible();
+	const links = await settingsNav.allInnerTexts();
 	// What the toasts say, kept, as they come and go.
 	await page.evaluate(() => {
 		const seen: string[] = [];
@@ -267,12 +272,13 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(main.getByRole('button', { name: 'Signal Remix', exact: true })).toBeHidden();
 
 	// What needs the server says so in place, and the page keeps its layout.
-	expect(await destinations.allInnerTexts()).toEqual(links);
-	await go(page, '/account');
+	await go(page, `/albums/${hearth}`);
+	await expect.poll(() => destinations.allInnerTexts()).toEqual(destinationLinks);
+	await go(page, '/settings/offline');
+	await expect.poll(() => settingsNav.allInnerTexts()).toEqual(links);
 	await expect(page.getByRole('switch', { name: 'Work offline' })).toBeChecked();
 	// The sidebar then lists the settings' sections, the administration ones included, as online.
-	const settings = page.getByRole('navigation', { name: 'Settings' }).getByRole('link');
-	const sections = await settings.allInnerTexts();
+	const sections = await settingsNav.allInnerTexts();
 	expect(sections).toContain('Plugins');
 	expect(sections).toContain('Libraries');
 	for (const [name, path] of [
@@ -282,7 +288,7 @@ test('everything offline.md says works offline works with Work offline on and th
 		await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name }).click();
 		await expect(page).toHaveURL(path);
 		await expect(page.getByRole('heading', { name: 'Unavailable offline' })).toBeVisible();
-		expect(await settings.allInnerTexts()).toEqual(sections);
+		expect(await settingsNav.allInnerTexts()).toEqual(sections);
 	}
 
 	// Nothing reached the server while it was away.
@@ -290,7 +296,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	expect(await playlistsOnServer()).toEqual(['Old One (0)', 'Old Two (0)']);
 
 	// Back online: no button, and the server holds all of it.
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await page.getByRole('switch', { name: 'Work offline' }).uncheck();
 	await expect
 		.poll(playlistsOnServer, { timeout: 60_000 })

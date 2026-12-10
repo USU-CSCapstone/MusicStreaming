@@ -1348,7 +1348,7 @@ describe('CatalogClient', () => {
 		client.disconnect();
 	});
 
-	it('shows the owner’s account page what the device holds of each library, and what it left for want of room', async () => {
+	it('shows the owner’s Offline and downloads page what the device holds of each library, and what it left for want of room', async () => {
 		const b = browser();
 		const { client } = b.tab('a');
 		client.connect(b.realtime, '7');

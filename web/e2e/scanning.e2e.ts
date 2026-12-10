@@ -80,8 +80,8 @@ test('a press the server refuses is undone, and says why', async ({ page }) => {
 
 test('on a phone, an admin reaches Libraries from their account', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/account');
-	const admin = page.getByRole('region', { name: 'Administration' });
+	await page.goto('/settings');
+	const admin = page.getByRole('main');
 	await admin.getByRole('link', { name: 'Libraries' }).click();
 	await expect(page).toHaveURL(/\/admin\/libraries$/);
 	await expect(page.getByRole('button', { name: 'Scan now: Music' })).toBeVisible();

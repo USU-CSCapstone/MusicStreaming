@@ -34,7 +34,7 @@ it('holds Back, Forward, the search box and the account link', async () => {
 	await expect.element(view.getByRole('searchbox', { name: 'Search the library' })).toBeVisible();
 	await expect
 		.element(view.getByRole('link', { name: 'Account: Sam' }))
-		.toHaveAttribute('href', '/account');
+		.toHaveAttribute('href', '/settings');
 });
 
 it('has Forward disabled until there is somewhere forward to go', async () => {
