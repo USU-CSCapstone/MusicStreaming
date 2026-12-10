@@ -2,8 +2,19 @@
 	import type { Action, ActionId } from '$lib/actions/registry';
 	import type { IconName } from './Icon.svelte';
 
-	/** What swiping a row one way does, named and drawn behind the row as it moves. */
-	export type SwipeAction = { label: string; icon: IconName; run: () => void };
+	/**
+	 * What swiping a row one way does, named and drawn behind the row as it moves; one that takes
+	 * something away is drawn in the danger colour.
+	 */
+	export type SwipeAction = { label: string; icon: IconName; run: () => void; danger?: boolean };
+
+	/** The actions that take something away, whose swipe is drawn in the danger colour. */
+	const DESTRUCTIVE: ReadonlySet<ActionId> = new Set([
+		'removeFromQueue',
+		'removeFromHistory',
+		'removeFromPlaylist',
+		'deletePlaylist'
+	]);
 
 	/**
 	 * The swipe for action `id` of a row's `actions`, named and drawn as its menu shows it, so
@@ -11,7 +22,9 @@
 	 */
 	export function swipeOf(actions: Action[], id: ActionId): SwipeAction | undefined {
 		const action = actions.find((a) => a.id === id);
-		return action?.run ? { label: action.label, icon: action.icon, run: action.run } : undefined;
+		if (!action?.run) return undefined;
+		const { label, icon, run } = action;
+		return { label, icon, run, ...(DESTRUCTIVE.has(id) && { danger: true }) };
 	}
 </script>
 
@@ -66,6 +79,7 @@
 	{#if shown}
 		<div
 			class="behind {side}"
+			class:danger={shown.danger}
 			class:held
 			class:armed={Math.abs(dx) >= THRESHOLD}
 			style:width="{Math.abs(dx)}px"
@@ -135,6 +149,17 @@
 	/* Far enough that letting go does it. */
 	.behind.armed {
 		background: var(--accent);
+		color: var(--on-accent);
+	}
+
+	/* Taking something away is red from the first pixel, and solid once letting go would do it. */
+	.behind.danger {
+		background: color-mix(in oklch, var(--danger) 18%, transparent);
+		color: var(--danger);
+	}
+
+	.behind.danger.armed {
+		background: var(--danger);
 		color: var(--on-accent);
 	}
 

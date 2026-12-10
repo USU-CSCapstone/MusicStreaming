@@ -315,7 +315,7 @@ their own sections and do not change.
   sidebar playlist drags as a card does, into the queue or onto another playlist, never onto itself. On a
   phone a swipe right on a song queues it last and a swipe left queues it next; in the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
   at the screen's left edge is left to the browser's back gesture, swipes are horizontal only
-  (`touch-action: pan-y pinch-zoom`, so a pinch still zooms), and every swipe's action is also in the row's menu.
+  (`touch-action: pan-y pinch-zoom`, so a pinch still zooms), and every swipe's action is also in the row's menu. What a swipe uncovers is the accent, or the danger colour for one that takes something away (a removal), solid once letting go would do it.
 - **Settings are routes.** `/settings` is a hub listing the sections at every size, and
   `/settings/<section>` shows one; on desktop the sidebar swaps the library's navigation for the
   settings' ("Back to library"). `SETTINGS` lists them: for everyone, Profile, Appearance,
