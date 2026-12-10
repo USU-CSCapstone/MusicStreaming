@@ -9,88 +9,53 @@ const at = vi.hoisted(() => ({
 }));
 vi.mock('$app/state', () => ({ page: at }));
 
-const tag = (id: string, type: string, name: string): Tag => ({
-	id,
-	type,
-	name,
+const { default: TrackList } = await import('./TrackList.svelte');
+
+const rock: Tag = {
+	id: '30',
+	type: 'genre',
+	name: 'Rock',
 	trackCount: 1,
 	albumCount: 1,
 	artistCount: 1
-});
-const TAGS = [tag('30', 'genre', 'Rock'), tag('31', 'genre', 'Jazz'), tag('32', 'mood', 'Calm')];
-vi.mock('$lib/api/client', async (actual) => ({
-	...(await actual<typeof import('$lib/api/client')>()),
-	listTags: async (_f: unknown, _l: string, query: { type: string }) => {
-		const items = TAGS.filter((t) => t.type === query.type);
-		return { items, nextCursor: null, total: items.length };
-	},
-	getTag: async (_f: unknown, _l: string, id: string) => TAGS.find((t) => t.id === id)!
-}));
-
-const { prefs } = await import('$lib/prefs.svelte');
-const { default: TrackList } = await import('./TrackList.svelte');
-
-const track = (id: string, title: string, tags: Tag[]): TrackSummary => ({
-	id,
-	title,
+};
+const song: TrackSummary = {
+	id: '1',
+	title: 'Daybreak',
 	artists: [{ id: '21', name: 'Aurora Lane' }],
 	album: { id: '31', title: 'Signal', artists: [], image: null },
 	discNumber: 1,
-	trackNumber: Number(id),
+	trackNumber: 1,
 	durationUs: 2_000_000,
 	releaseDate: '2023',
-	tags: Object.groupBy(tags, (t) => t.type) as TrackSummary['tags'],
+	tags: { genre: [rock] },
 	explicit: false,
 	audio: { codec: 'flac', lossless: true },
 	availability: 'available',
-	sortKeys: { title: title.toLowerCase(), artist: 'aurora lane', album: 'signal' },
+	sortKeys: { title: 'daybreak', artist: 'aurora lane', album: 'signal' },
 	liked: false
-});
-const tracks = [
-	track('1', 'Daybreak', [TAGS[0], TAGS[2]]),
-	track('2', 'Drift', [TAGS[1], TAGS[0]])
-];
+};
 
-describe('TrackList.svelte tag columns', () => {
+describe('TrackList.svelte tags', () => {
 	beforeEach(async () => {
 		await page.viewport(1280, 800);
-		at.data.tagTypes = [
-			{ key: 'genre', tagCount: 2 },
-			{ key: 'mood', tagCount: 1 }
-		];
-		prefs.showTagColumn('genre', true);
-		prefs.showTagColumn('mood', true);
+		at.data.tagTypes = [{ key: 'genre', tagCount: 1 }];
 	});
 
-	it("shows each type's tags as links, under a heading that only names it", async () => {
-		render(TrackList, { tracks });
-		await expect.element(page.getByText('Genre', { exact: true })).toBeVisible();
-		await expect.element(page.getByText('Mood', { exact: true })).toBeVisible();
-		const rock = page.getByRole('link', { name: 'Rock' });
-		await expect
-			.element(rock.first())
-			.toHaveAttribute('href', expect.stringMatching(/\/tags\/30$/));
-		await expect.element(page.getByRole('link', { name: 'Calm' })).toBeVisible();
+	it('draws no column for a tag type, filtered or not', async () => {
+		render(TrackList, { tracks: [song], filter: { all: ['30'], any: [] } });
+		await expect.element(page.getByText('Daybreak')).toBeVisible();
+		await expect.element(page.getByText('Genre', { exact: true })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('link', { name: 'Rock' })).not.toBeInTheDocument();
 	});
 
-	it('leaves out a hidden type, unless the filter names it', async () => {
-		prefs.showTagColumn('mood', false);
-		render(TrackList, { tracks });
-		await expect.element(page.getByText('Genre', { exact: true })).toBeVisible();
-		await expect.element(page.getByText('Mood', { exact: true })).not.toBeInTheDocument();
-
-		render(TrackList, { tracks, filter: { all: [], any: ['32'] } });
-		await expect.element(page.getByText('Mood', { exact: true })).toBeVisible();
-	});
-
-	it('keeps its headings for a filter that leaves nothing, and leaves clearing it to the toolbar', async () => {
+	it('leaves clearing a filter that leaves nothing to the toolbar', async () => {
 		render(TrackList, {
 			tracks: [],
 			empty: 'No songs carry these tags.',
 			filter: { all: ['31', '32'], any: [] }
 		});
 		await expect.element(page.getByText('No songs carry these tags.')).toBeVisible();
-		await expect.element(page.getByText('Genre', { exact: true })).toBeVisible();
 		await expect
 			.element(page.getByRole('button', { name: 'Clear filters' }))
 			.not.toBeInTheDocument();

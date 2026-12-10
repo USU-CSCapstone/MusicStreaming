@@ -30,7 +30,6 @@ describe('prefs', () => {
 		prefs.ambient = false;
 		prefs.reduceTransparency = true;
 		prefs.setView('album', 'list');
-		prefs.showTagColumn('genre', false);
 
 		const reloaded = await load();
 
@@ -41,8 +40,6 @@ describe('prefs', () => {
 			reloaded.reduceTransparency
 		]).toEqual(['light', 'amber', false, true]);
 		expect(reloaded.viewOf('album')).toBe('list');
-		expect(reloaded.showsTagColumn('genre')).toBe(false);
-		expect(reloaded.showsTagColumn('mood')).toBe(true);
 	});
 
 	it("lists each kind as cards until chosen otherwise, and keeps a kind's choice to itself", async () => {
@@ -74,11 +71,5 @@ describe('prefs', () => {
 		localStorage.setItem('jewelcase.theme', '"sepia"');
 
 		expect((await load()).theme).toBe('system');
-	});
-
-	it('hidden tag columns that are not a list of keys read as none hidden', async () => {
-		localStorage.setItem('jewelcase.hiddenTagColumns', '{"genre":true}');
-
-		expect((await load()).showsTagColumn('genre')).toBe(true);
 	});
 });
