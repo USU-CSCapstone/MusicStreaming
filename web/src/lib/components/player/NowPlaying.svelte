@@ -146,7 +146,8 @@
 
 <style>
 	/* Two screens that scroll snaps between. A scroll that reaches either end goes no further, so
-	   it neither moves what is behind nor starts the browser's pull to refresh. */
+	   it neither moves what is behind nor starts the browser's pull to refresh. Its ground and the
+	   ambient colour over it are the shell's, behind it, so they stay put as it scrolls. */
 	.now-playing {
 		container: now-playing / size;
 		position: relative;
@@ -154,7 +155,6 @@
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		scroll-snap-type: y mandatory;
-		background: var(--chrome-solid);
 	}
 
 	.now-playing:focus {

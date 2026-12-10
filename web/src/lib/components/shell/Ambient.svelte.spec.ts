@@ -58,6 +58,13 @@ it('follows the track, hidden from assistive technology and the pointer', () => 
 	expect(Number(hue())).toBeCloseTo(255, -1);
 });
 
+it('drawn while something plays, starts in its colour', () => {
+	play(GREEN);
+	render(Ambient);
+	expect(layer()!.classList.contains('visible')).toBe(true);
+	expect(Number(hue())).toBeCloseTo(145, -1);
+});
+
 it('fades out when the track has no colour', () => {
 	render(Ambient);
 	play(GREEN);
