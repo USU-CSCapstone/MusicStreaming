@@ -1,14 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { connectivity } from '$lib/connectivity.svelte';
-	import { plural } from '$lib/format';
 	import { inSettings } from '$lib/settings/sections';
 	import SettingsNav from '../settings/SettingsNav.svelte';
 	import LibraryNav from './LibraryNav.svelte';
 	import SidebarPlaylists from './SidebarPlaylists.svelte';
 
-	// The library's destinations, the user's playlists, and at its foot the library's name; under
-	// the settings, their sections in place of all that. As the rail it holds icons and covers only.
+	// The library's destinations and the user's playlists; under the settings, their sections in
+	// place of all that. As the rail it holds icons and covers only.
 	let { rail = false }: { rail?: boolean } = $props();
 
 	const library = $derived(page.data.library);
@@ -27,19 +25,6 @@
 			{#if library}
 				<hr />
 				<SidebarPlaylists library={library.id} {rail} />
-			{/if}
-			{#if library && !rail}
-				<footer class="muted">
-					<span class="name">{library.name}</span>
-					<!-- The scan is the server's to say, so a device that cannot ask says so. -->
-					<span>
-						{plural(library.trackCount, 'song')}{connectivity.state !== 'online'
-							? ' · scan status unavailable offline'
-							: library.scanning
-								? ' · scanning'
-								: ''}
-					</span>
-				</footer>
 			{/if}
 		</nav>
 	{/if}
@@ -102,17 +87,5 @@
 		margin: var(--space-2) 0;
 		border: 0;
 		background: var(--line);
-	}
-
-	footer {
-		margin-top: auto;
-		display: flex;
-		flex-direction: column;
-		padding: var(--space-2) var(--space-3) 0;
-		font-size: 12px;
-	}
-
-	.name {
-		font-weight: 600;
 	}
 </style>

@@ -1,12 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { getAlbum, getArtist, getPlaylist } from '$lib/api/client';
-	import type { KeptQueue, TrackSummary } from '$lib/api/types';
+	import type { KeptQueue } from '$lib/api/types';
 	import { plural } from '$lib/format';
-	import { player } from '$lib/player.svelte';
 	import { queue } from '$lib/queue/client.svelte';
-	import { ago, contextLabel, namedBy } from '$lib/queue/kept';
-	import { lookup, trackKey } from '$lib/queue/summaries';
+	import { ago } from '$lib/queue/kept';
+	import { KeptView } from '$lib/queue/kept-view.svelte';
 	import Icon from './Icon.svelte';
 
 	// The account's kept queues, the ones a start or a restore replaced after they were adjusted
@@ -18,19 +16,12 @@
 
 	let { onrestored }: { onrestored?: () => void } = $props();
 
-	/** How many entries are drawn at first, and added by each "Show more". */
+	/** How many entries are drawn, and added by each "Show more". */
 	const STEP = 50;
 
 	/** How many entries are drawn. */
 	let shown = $state(STEP);
-	/** What each entry was playing, by `trackKey`; null for a song that cannot be read. */
-	let tracks = $state.raw(new Map<string, TrackSummary | null>());
-	/** The names of albums, artists and playlists, by `<kind>/<id>`. */
-	let names = $state<Record<string, string>>({});
-	/** The queue being restored, so a second press waits. */
-	let restoring = $state<string | null>(null);
-	/** Why the last restore did not happen. */
-	let problem = $state('');
+	const view = new KeptView();
 
 	const items = $derived(queue.kept ?? []);
 	const drawn = $derived(items.slice(0, shown));
@@ -38,58 +29,12 @@
 	// Only the entries drawn are followed: what `describe` reads and learns is not.
 	$effect(() => {
 		const entries = drawn;
-		untrack(() => void describe(entries));
+		untrack(() => void view.describe(entries));
 	});
 
-	/** Looks up the songs and the names of `entries`, for what is not already known. */
-	async function describe(entries: KeptQueue[]) {
-		const refs = entries.flatMap(({ current }) =>
-			current?.trackId && !tracks.has(trackKey(current.libraryId, current.trackId))
-				? [{ libraryId: current.libraryId, trackId: current.trackId }]
-				: []
-		);
-		if (refs.length > 0) {
-			const found = await lookup(refs);
-			tracks = new Map([...tracks, ...found]);
-		}
-		await Promise.all(
-			entries.map(async ({ context, current }) => {
-				const named = namedBy(context);
-				if (!named || !current || `${named.kind}/${named.id}` in names) return;
-				const ask = { album: getAlbum, artist: getArtist, playlist: getPlaylist }[named.kind];
-				try {
-					const found = await ask(fetch, current.libraryId, named.id);
-					const name = 'title' in found ? found.title : found.name;
-					if (name) names = { ...names, [`${named.kind}/${named.id}`]: name };
-				} catch {
-					// Without a name the context is described by its kind.
-				}
-			})
-		);
-	}
-
-	/** What an entry was playing, in words. */
-	function playing({ current }: KeptQueue): string {
-		if (!current) return 'Nothing was playing';
-		if (!current.trackId) return 'A song that cannot be read';
-		return tracks.get(trackKey(current.libraryId, current.trackId))?.title ?? 'A song';
-	}
-
-	/** The words for an entry's context. */
-	function from({ context }: KeptQueue): string {
-		const named = namedBy(context);
-		return contextLabel(context, named ? names[`${named.kind}/${named.id}`] : undefined);
-	}
-
-	/** Makes `entry` the active queue and plays it here where it was left. */
+	/** Restores `entry`, and tells the panel it was. */
 	async function restore(entry: KeptQueue) {
-		if (restoring) return;
-		restoring = entry.queueId;
-		problem = '';
-		const why = await player.restore(entry.queueId);
-		restoring = null;
-		if (why) problem = why;
-		else onrestored?.();
+		if (await view.restore(entry)) onrestored?.();
 	}
 
 	/**
@@ -97,16 +42,16 @@
 	 * refuses, as the active queue, is told by the log and shows again.
 	 */
 	function remove(entry: KeptQueue) {
-		problem = '';
+		view.problem = '';
 		queue.deleteKept(entry.queueId);
 	}
 </script>
 
 <div class="kept">
-	{#if problem}
+	{#if view.problem}
 		<div class="problem" role="alert">
-			<span>{problem}</span>
-			<button type="button" aria-label="Dismiss" onclick={() => (problem = '')}>
+			<span>{view.problem}</span>
+			<button type="button" aria-label="Dismiss" onclick={() => (view.problem = '')}>
 				<Icon name="close" size={14} />
 			</button>
 		</div>
@@ -124,12 +69,12 @@
 					<button
 						type="button"
 						class="restore"
-						disabled={restoring !== null}
-						aria-busy={restoring === entry.queueId}
+						disabled={view.restoring !== null}
+						aria-busy={view.restoring === entry.queueId}
 						onclick={() => restore(entry)}
 					>
-						<span class="title"><span class="sr">Restore </span>{playing(entry)}</span>
-						<span class="muted detail">{from(entry)}</span>
+						<span class="title"><span class="sr">Restore </span>{view.playing(entry)}</span>
+						<span class="muted detail">{view.from(entry)}</span>
 						<span class="muted detail tabular">
 							{plural(entry.upNext, 'song')} up next · {plural(entry.history, 'play')} played ·
 							<time datetime={entry.lastActive}>{ago(entry.lastActive)}</time>
@@ -138,7 +83,7 @@
 					<button
 						type="button"
 						class="delete"
-						aria-label="Delete {playing(entry)}, {from(entry)}"
+						aria-label="Delete {view.playing(entry)}, {view.from(entry)}"
 						title="Delete"
 						onclick={() => remove(entry)}
 					>

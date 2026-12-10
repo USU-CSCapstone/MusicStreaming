@@ -133,6 +133,19 @@ test('everything offline.md says works offline works with Work offline on and th
 	await page.getByRole('switch', { name: 'Work offline' }).check();
 	await server.halt();
 
+	// Home draws from the device: the albums, the kept queue to jump back to, and the tags.
+	await go(page, '/');
+	await expect(main.getByRole('heading', { level: 1, name: /^Good / })).toBeVisible();
+	const added = main.getByRole('region', { name: 'Recently added' });
+	await expect(added.getByRole('link', { name: /Signal/ })).toBeVisible();
+	await expect(added.getByRole('link', { name: /Hearth/ })).toBeVisible();
+	await expect(
+		main.getByRole('region', { name: 'Jump back in' }).getByRole('button', { name: /^Restore/ })
+	).toHaveCount(1);
+	await expect(
+		main.getByRole('region', { name: 'Browse by genre' }).getByRole('link', { name: /Ambient/ })
+	).toBeVisible();
+
 	// Browse, sort and filter, across the whole library.
 	await go(page, '/albums');
 	await expect(page.getByRole('link', { name: /Signal/ }).first()).toBeVisible();
