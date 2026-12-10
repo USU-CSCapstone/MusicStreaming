@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorAt, upNextPieces, upNextRow, upNextRows } from './layout';
+import { anchorAt, LINE, ROW, Rows, upNextPieces, upNextRow, upNextRows } from './layout';
 
 /** Items named after their places in Up Next, for a queue with `manual` Manual Queue items. */
 const itemAt = (manual: number) => (v: number) => {
@@ -88,5 +88,34 @@ describe('where a drop lands', () => {
 		expect(at(4, 2, 5, ['item3'])).toEqual({ type: 'before', item: 'item4' });
 		expect(at(5, 2, 5, ['item3', 'item4'])).toEqual({ type: 'contextEnd' });
 		expect(at(1, 2, 5, ['item1'])).toEqual({ type: 'manualEnd' });
+	});
+});
+
+describe('Rows', () => {
+	it('puts every row a row apart but the short one, and the rows after it that much higher', () => {
+		const rows = new Rows(2, LINE);
+		expect([0, 1, 2, 3, 4].map((v) => rows.top(v))).toEqual([
+			0,
+			ROW,
+			2 * ROW,
+			2 * ROW + LINE,
+			3 * ROW + LINE
+		]);
+	});
+
+	it('finds the row a point is in, and the gap nearest it, across the short row', () => {
+		const rows = new Rows(2, LINE);
+		for (const v of [0, 1, 2, 3, 4]) {
+			expect(Math.floor(rows.at(rows.top(v) + 1))).toBe(v);
+			expect(Math.round(rows.at(rows.top(v)))).toBe(v);
+		}
+		// Halfway down the short row is halfway between the gaps either side of it.
+		expect(rows.at(2 * ROW + LINE / 2)).toBe(2.5);
+	});
+
+	it('is every row alike without a short one', () => {
+		const rows = new Rows(null, LINE);
+		expect(rows.top(5)).toBe(5 * ROW);
+		expect(rows.at(5 * ROW + ROW / 2)).toBe(5.5);
 	});
 });
