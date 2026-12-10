@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Icon from '../Icon.svelte';
 	import { shell } from '$lib/shell.svelte';
-	import NewPlaylistDialog from './NewPlaylistDialog.svelte';
+	import { startPlaylist } from '$lib/new-playlist.svelte';
 	import PlaylistList from './PlaylistList.svelte';
 
 	// The sidebar's section of the user's playlists: a heading with New playlist and a toggle that
@@ -9,6 +9,12 @@
 	let { library, rail = false }: { library: string; rail?: boolean } = $props();
 
 	let creating = $state(false);
+
+	async function create() {
+		creating = true;
+		await startPlaylist(library);
+		creating = false;
+	}
 	let scroller = $state<HTMLElement | null>(null);
 	const headingId = $props.id();
 </script>
@@ -20,7 +26,8 @@
 			type="button"
 			aria-label="New playlist"
 			title="New playlist"
-			onclick={() => (creating = true)}
+			disabled={creating}
+			onclick={create}
 		>
 			<Icon name="plus" size={16} />
 		</button>
@@ -39,10 +46,6 @@
 		<PlaylistList {library} {rail} sentinelRoot={scroller} />
 	</div>
 </section>
-
-{#if creating}
-	<NewPlaylistDialog {library} onclose={() => (creating = false)} />
-{/if}
 
 <style>
 	/* Never shrinks under what follows it: the sidebar scrolls instead. */

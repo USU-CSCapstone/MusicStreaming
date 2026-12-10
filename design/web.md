@@ -60,7 +60,7 @@ and commit the result.
 | `src/lib/collections/`     | What a collection page is made of: `kinds.ts` (`COLLECTIONS`, one description per kind), `sort.ts` (its sort in the URL, the start sort leaving none) and `load.ts` (`loadCollection`, the first rows in the URL's sort and filter, and `pagedCollection`, the list that grows from them) |
 | `src/lib/components/collection/` | `CollectionPage`: a collection's header and its cards or list, from the data `loadCollection` returns; a page may add buttons to its header (Playlists' New playlist); the toolbar under it holds Sort, the tag filters with their chips (`FilterBar`, a `FilterPicker` for each tag type), and the view toggle; `TrackToolbar` is the same toolbar over a song list, with that list's own fields, filters where the list has them (Songs, albums, playlists) and the page's buttons at its end. The pieces: `Toolbar`, `SortMenu`, `FilterPicker`, `CardTile`, `CardRow` and `CardPlay` (a card as a tile or a row, with its Play), `Section` (a titled part of a page with a view toggle) and `Shelf` (a row of cards that scrolls sideways) |
 | `src/lib/components/`      | Shared pieces, by what they draw: pages (`PageHeader`, `DetailHeader`, `CollectionView`, `HiddenSongs`, `KeptQueues`), songs (`TrackList`, `SwipeRow`, `ArtistLinks`, `TagLinks`, `LikeButton`, `PlayButton`, `UnavailableBadge`, `DownloadButton`, `DownloadState`), cards and art (`Artwork`, `Icon`, `ViewToggle`), search (`SearchBox`, `SearchScope`, `SearchTabs`, `TopResult`, `LyricMatches`), the queue and lyrics (`Panel`, `QueuePanel`, `QueueBody`, `QueueList`, `QueueTabs`, `LyricsPanel`, `LyricsBody`, `DeviceList`, `Waveform`), tags and playlists (`TagPicker`, `AddingToPlaylist`, `PlaylistDetailsDialog`), dialogs and notices (`ConfirmDialog`, `PermissionDialog`, `SettingsDialog`, `ShortcutsDialog`, `LogOutDialog`, `Toast`, `CopyLink`, `AuthForm`), `Avatar`, an account's disc, and `SwitchTrack`, the one drawing of a switch (*Interface* below) |
-| `src/lib/components/shell/` | The frame: `Shell`, `Sidebar`, `LibraryNav`, `NavLink`, `SidebarPlaylists`, `PlaylistList`, `NewPlaylistDialog` (the sidebar's and `/playlists`' and `/me`'s New playlist: it stays busy until the new playlist's page has opened), `TopBar`, `TabBar`, `AccountMenu`, `Resizer` and `Ambient` |
+| `src/lib/components/shell/` | The frame: `Shell`, `Sidebar`, `LibraryNav`, `NavLink`, `SidebarPlaylists`, `PlaylistList`, `TopBar`, `TabBar`, `AccountMenu`, `Resizer` and `Ambient` |
 | `src/lib/components/player/` | `PlayerBar`, `MiniPlayer`, `NowPlaying` (the phone's player), `PlayerArt`, `PlayerStatus`, `OfflineBadge`, `Transport`, `Modes`, `Devices` and `PlayingMore` |
 | `src/lib/components/menu/` | `Popover`, `Menu`, `MenuItem`, `MoreButton`, `ActionMenu`, `PlaylistPicker` and `placement.ts` |
 | `src/lib/components/search/`, `home/`, `settings/` | `SearchPalette` and `RecentSearches`; `KeptShelf`; the settings pages' parts: `SettingsPage`, `SettingsNav`, `SettingsSection`, `SettingsTile`, `SettingsRow`, `SettingsButton`, `SwitchRow` and `Switch` |
@@ -157,7 +157,11 @@ their own sections and do not change.
   also takes arrow keys; `pointerDrag` reports a drag from one element.
 - **The sidebar** (`Sidebar`, in `components/shell/`) holds the library's destinations
   (`LibraryNav`: the sections, then one link per tag type), a divider, and the user's playlists
-  (`SidebarPlaylists`: "Your playlists" with New playlist and a show/hide toggle that is kept, the
+  (`SidebarPlaylists`: "Your playlists" with New playlist, which asks nothing: `startPlaylist`
+  (`new-playlist.svelte.ts`) makes one titled "New playlist" and opens its page with the title being
+  edited in place (`EditableTitle` in `DetailHeader`), as `/playlists` and `/me` do and as pressing
+  the title does later, while the menus' New playlist makes one holding what it was opened on; and a
+  show/hide toggle that is kept, the
   playlists with Liked Songs first and small covers, paged in as the list scrolls and live with the
   device's catalog). Where the playlists cannot be read (offline, the library not on the device) the
   list reads "Unavailable offline" and nothing around it moves. Its edge is a `Resizer`; while it is dragged the sidebar
