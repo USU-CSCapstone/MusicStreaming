@@ -1,5 +1,6 @@
 <script lang="ts">
 	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
+	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import SwitchRow from '$lib/components/settings/SwitchRow.svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import { ACCENTS, prefs, type Theme } from '$lib/prefs.svelte';
@@ -14,12 +15,8 @@
 
 <SettingsPage title="Appearance">
 	<SettingsTile>
-		<div class="set">
-			<div>
-				<div class="name" id="theme">Theme</div>
-				<div class="hint muted">Follows your device unless you choose</div>
-			</div>
-			<div class="seg" role="radiogroup" aria-labelledby="theme">
+		<SettingsRow name="Theme" hint="Follows your device unless you choose">
+			<div class="seg" role="radiogroup" aria-label="Theme">
 				{#each THEMES as theme (theme.value)}
 					<label>
 						<input type="radio" name="theme" value={theme.value} bind:group={prefs.theme} />
@@ -27,14 +24,10 @@
 					</label>
 				{/each}
 			</div>
-		</div>
+		</SettingsRow>
 
-		<div class="set">
-			<div>
-				<div class="name" id="accent">Accent colour</div>
-				<div class="hint muted">Buttons, the progress bar and what is playing</div>
-			</div>
-			<div class="swatches" role="radiogroup" aria-labelledby="accent">
+		<SettingsRow name="Accent colour" hint="Buttons, the progress bar and what is playing">
+			<div class="swatches" role="radiogroup" aria-label="Accent colour">
 				{#each ACCENTS as accent (accent)}
 					<label class="swatch" data-accent={accent}>
 						<input
@@ -48,7 +41,7 @@
 					</label>
 				{/each}
 			</div>
-		</div>
+		</SettingsRow>
 
 		<SwitchRow
 			name="Colour from the artwork"
@@ -64,21 +57,6 @@
 </SettingsPage>
 
 <style>
-	.set {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 20px;
-	}
-
-	.name {
-		font-weight: 600;
-	}
-
-	.hint {
-		font-size: 13px;
-	}
-
 	.seg {
 		display: flex;
 		flex: none;
