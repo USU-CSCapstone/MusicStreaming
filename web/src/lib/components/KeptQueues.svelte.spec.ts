@@ -79,8 +79,10 @@ describe('KeptQueues', () => {
 		await expect.element(first).toHaveTextContent('Song 1');
 		await expect.element(first).toHaveTextContent('Signal');
 		await expect.element(first).toHaveTextContent('4 songs up next');
-		await expect.element(first).toHaveTextContent('2 plays played');
+		await expect.element(first).not.toHaveTextContent('played');
 		await expect.element(first).toHaveTextContent('3 days ago');
+		// Named as the switcher names a queue: by what it came from.
+		expect(first.element().querySelector('.title')?.textContent).toMatch(/Signal$/);
 		const second = list.getByRole('listitem').nth(1);
 		await expect.element(second).toHaveTextContent('Nothing was playing');
 		await expect.element(second).toHaveTextContent('Your library');
@@ -101,14 +103,14 @@ describe('KeptQueues', () => {
 		hold(Array.from({ length: 60 }, (_, i) => kept(i + 1)));
 		render(KeptQueues);
 		await expect
-			.element(page.getByRole('button', { name: /^Restore Song 50\b/ }))
+			.element(page.getByRole('button', { name: /^Restore .*Song 50\b/ }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByRole('button', { name: /^Restore Song 51\b/ }))
+			.element(page.getByRole('button', { name: /^Restore .*Song 51\b/ }))
 			.not.toBeInTheDocument();
 		await page.getByRole('button', { name: 'Show more' }).click();
 		await expect
-			.element(page.getByRole('button', { name: /^Restore Song 60\b/ }))
+			.element(page.getByRole('button', { name: /^Restore .*Song 60\b/ }))
 			.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
 	});
@@ -124,11 +126,11 @@ describe('KeptQueues', () => {
 		fake.restore = restored;
 		const onrestored = vi.fn();
 		render(KeptQueues, { onrestored });
-		await page.getByRole('button', { name: /Restore Song 1/ }).click();
+		await page.getByRole('button', { name: /^Restore .*Song 1\b/ }).click();
 		expect(restored).toHaveBeenCalledWith('q1');
 		await expect.poll(() => onrestored).toHaveBeenCalledTimes(1);
 
-		await page.getByRole('button', { name: /Restore Song 2/ }).click();
+		await page.getByRole('button', { name: /^Restore .*Song 2\b/ }).click();
 		await expect.element(page.getByRole('alert')).toHaveTextContent('That queue is gone.');
 		expect(onrestored).toHaveBeenCalledTimes(1);
 	});
