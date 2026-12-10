@@ -1,5 +1,5 @@
 import { page as view, userEvent } from 'vitest/browser';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { BeforeNavigate } from '@sveltejs/kit';
 import type { SearchResponse } from '$lib/api/types';
@@ -10,6 +10,8 @@ import type { SearchResponse } from '$lib/api/types';
 const fake = vi.hoisted(() => ({
 	now: 0,
 	recorded: [] as unknown[][],
+	/** The queries the palette has searched, in order. */
+	asked: [] as string[],
 	leaving: [] as ((navigation: BeforeNavigate) => void)[],
 	/** Where a navigation under way goes, as `navigating.to` says. */
 	navigating: null as object | null
@@ -70,14 +72,16 @@ vi.mock('$lib/search/settler', async () => {
 });
 vi.mock('$lib/api/client', async (original) => ({
 	...(await original<object>()),
-	search: async (_f: unknown, _l: string, query: string) =>
-		({
+	search: async (_f: unknown, _l: string, query: string) => {
+		fake.asked.push(query);
+		return {
 			query,
 			top: { type: 'album', album: blue },
 			sections: [{ type: 'albums', items: [{ type: 'album', album: blue }], total: 1 }],
 			nearMisses: [],
 			libraryEmpty: false
-		}) as unknown as SearchResponse,
+		} as unknown as SearchResponse;
+	},
 	listRecentSearches: async () => ({ items: [] })
 }));
 
@@ -102,6 +106,7 @@ beforeEach(() => {
 	// Off whatever search the last test left, with nothing followed.
 	settler.shown('1', '');
 	fake.recorded.length = 0;
+	fake.asked.length = 0;
 });
 
 /** A navigation to the search page, another query of the same search or none. */
@@ -136,8 +141,18 @@ function props(q: string) {
 
 /** The search page, showing "foo", and the palette over it. */
 function renderSearch() {
-	render(Search, props('foo'));
+	const shown = render(Search, props('foo'));
 	render(SearchPalette);
+	return shown;
+}
+
+/** Types `more` into the palette's box, and waits until the query it makes has been answered. */
+async function typeMore(more: string) {
+	const box = view.getByRole('combobox', { name: 'Search the library' });
+	await userEvent.type(box, more);
+	const query = (box.element() as HTMLInputElement).value;
+	await expect.poll(() => fake.asked.at(-1)).toBe(query);
+	await new Promise(requestAnimationFrame);
 }
 
 /** Opens the palette and types `query`, waiting for its results. */
@@ -217,4 +232,58 @@ it('keeps the palette’s search that stood when a navigation closes it, Back to
 			['1', 'foo', undefined],
 			['1', 'bar', undefined]
 		]);
+});
+
+it('keeps the palette’s search that stood when its field is cleared for another', async () => {
+	renderSearch();
+	fake.now = 5_000;
+	await type('bar');
+	fake.now = 10_000;
+	await view
+		.getByRole('dialog', { name: 'Search' })
+		.getByRole('button', { name: 'Clear search' })
+		.click();
+	await typeMore('baz');
+	await close();
+	expect(fake.recorded).toEqual([
+		['1', 'foo', undefined],
+		['1', 'bar', undefined]
+	]);
+});
+
+it('follows one search through an opening as it is typed, and the page’s again once it closes', async () => {
+	renderSearch();
+	fake.now = 5_000;
+	await type('bar');
+	fake.now = 10_000;
+	await typeMore('baz');
+	fake.now = 15_000;
+	await close();
+	fake.now = 20_000;
+	fake.leaving.forEach((leave) => leave(toAlbum('5')));
+	expect(fake.recorded).toEqual([
+		['1', 'foo', undefined],
+		['1', 'barbaz', undefined],
+		['1', 'foo', undefined]
+	]);
+});
+
+it('keeps a search that stood once when All results carries it on to the search page', async () => {
+	const stay = (e: Event) => e.preventDefault();
+	document.addEventListener('click', stay);
+	onTestFinished(() => document.removeEventListener('click', stay));
+	const { rerender } = renderSearch();
+	fake.now = 5_000;
+	await type('bar');
+	fake.now = 10_000;
+	await view.getByRole('link', { name: /^All \d+ results/ }).click();
+	await expect.poll(() => palette.open).toBe(false);
+	// The search page, now showing what the palette did.
+	await rerender(props('bar'));
+	fake.now = 15_000;
+	fake.leaving.forEach((leave) => leave(toAlbum('5')));
+	expect(fake.recorded).toEqual([
+		['1', 'foo', undefined],
+		['1', 'bar', undefined]
+	]);
 });

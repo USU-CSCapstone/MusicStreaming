@@ -129,6 +129,19 @@ describe('SearchSettler with an overlay', () => {
 			[]
 		],
 		[
+			'handed on after its search stood, kept once when the page it went on in is left',
+			(o, { s, wait }) => (
+				bar(o),
+				wait(STAND_MS),
+				o.handOn(),
+				s.shown('1', 'bar'),
+				wait(STAND_MS),
+				s.leave(),
+				o.end()
+			),
+			[['bar']]
+		],
+		[
 			'ended, then used again',
 			(o, { s }) => (o.end(), bar(o), o.settle(album), o.end(), s.leave()),
 			[]
@@ -142,5 +155,15 @@ describe('SearchSettler with an overlay', () => {
 		const named = run.recorded.map(([, q, selected]) => (selected ? [q, 'album'] : [q]));
 		// Covering the page's search left it, as it stood.
 		expect(named).toEqual([['foo'], ...expected]);
+	});
+
+	it('keeps the overlay’s search that stood when the page under it closes', () => {
+		const { s, recorded, wait } = settler();
+		const o = s.over();
+		o.shown('1', 'bar');
+		wait(STAND_MS);
+		s.leave(true);
+		o.end();
+		expect(recorded).toEqual([['1', 'bar', undefined, true]]);
 	});
 });
