@@ -26,7 +26,7 @@
 	import PlayingMore from './PlayingMore.svelte';
 	import Transport from './Transport.svelte';
 
-	// The player bar in one row: what plays, with Like | the transport and the waveform, centred |
+	// The player bar in one row: what plays, with Like and ⋯ beside it | the transport and the waveform, centred |
 	// the queue's modes, the panels, Devices and the volume; something dragged over Queue opens the
 	// queue to be dropped in. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
@@ -92,17 +92,19 @@
 	<div class="now" bind:this={now}>
 		{#if track}
 			<PlayerArt album={track.album} />
-			<div class="meta">
-				<span class="title" {@attach fullText}>{track.title}</span>
-				<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
-				<PlayerStatus />
+			<div class="info">
+				<div class="meta">
+					<span class="title" {@attach fullText}>{track.title}</span>
+					<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
+					<PlayerStatus />
+				</div>
+				{#if library}
+					<span class="song-actions" bind:contentRect={songActionsRect}>
+						<LikeButton {library} {track} />
+						<PlayingMore />
+					</span>
+				{/if}
 			</div>
-			{#if library}
-				<span class="song-actions" bind:contentRect={songActionsRect}>
-					<LikeButton {library} {track} />
-					<PlayingMore />
-				</span>
-			{/if}
 		{:else}
 			<PlayerStatus />
 		{/if}
@@ -199,14 +201,21 @@
 		min-width: 0;
 	}
 
-	/* Takes what room the cell has but asks only for a few words', so a long title never pushes
-	   the centre aside, and a narrow bar still shows the start of it. */
+	/* The title and the song's Like and ⋯ just after it. The title takes the room its words want,
+	   up to what the cell has, but asks for no more than `--meta-min`, so a long title never
+	   pushes the centre aside, and a narrow bar still shows the start of it. */
+	.info {
+		flex: 0 1 auto;
+		display: grid;
+		grid-template-columns: minmax(var(--meta-min), max-content) auto;
+		align-items: center;
+		gap: inherit;
+	}
+
 	.meta {
-		contain: inline-size;
-		flex: 1 1 auto;
 		display: flex;
 		flex-direction: column;
-		min-width: var(--meta-min);
+		min-width: 0;
 	}
 
 	.title {
