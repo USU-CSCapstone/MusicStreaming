@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './test';
+import { createPlaylist, expect, test } from './test';
 
 // Signal Part 1 is Ambient and Calm, Part 2 Ambient, and the Remix Electronic and Calm. Kindling,
 // on another album, is Folk.
@@ -114,6 +114,27 @@ test("an album's songs filter from the toolbar, and play only what shows", async
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
 	await player.getByRole('button', { name: 'Next' }).click();
 	await expect(player.getByText('Signal Remix')).toBeVisible();
+});
+
+test("a playlist's songs filter from the toolbar, and the chip puts them back", async ({
+	page,
+	server
+}) => {
+	const id = await createPlaylist(server, 'Signal Mix', [
+		'Signal Part 1',
+		'Signal Part 2',
+		'Signal Remix'
+	]);
+	await page.goto(`/playlists/${id}`);
+	await expect(titles(page)).toHaveCount(3);
+	await tool(page, 'Mood').click();
+	await page.getByRole('checkbox', { name: /Calm/ }).check();
+	await page.keyboard.press('Escape');
+	await expect(page).toHaveURL(new RegExp(`tagAny=${server.ids.tags.Calm}`));
+	await expect(titles(page)).toHaveText(['Signal Part 1', 'Signal Remix']);
+
+	await tool(page, 'Remove Calm').click();
+	await expect(titles(page)).toHaveText(['Signal Part 1', 'Signal Part 2', 'Signal Remix']);
 });
 
 test('on a phone, a tag type opens as a sheet', async ({ page }) => {

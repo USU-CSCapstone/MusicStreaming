@@ -97,7 +97,6 @@
 	sort={data.sort}
 	onsort={showSorted}
 	filter={data.filter}
-	toolbar
 	{context}
 	{from}
 	empty={filtered
