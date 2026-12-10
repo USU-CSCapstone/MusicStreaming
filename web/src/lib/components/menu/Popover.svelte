@@ -11,6 +11,7 @@
 
 	let {
 		anchor,
+		held = false,
 		label,
 		onclose,
 		header,
@@ -19,6 +20,11 @@
 	}: {
 		/** What it sits beside: an element, or a point such as where a right-click landed. */
 		anchor: Element | { x: number; y: number };
+		/**
+		 * Opened under a finger still down, as a long press opens a menu: the finger's lift, which
+		 * the browser takes for a press outside, does not dismiss it.
+		 */
+		held?: boolean;
 		/** Names the surface for assistive technology. */
 		label: string;
 		/** Escape, a press outside, the anchor scrolling away or focus leaving it asked for it to close. */
@@ -128,6 +134,30 @@
 			removeEventListener('scroll', away, true);
 			removeEventListener('resize', reposition);
 		};
+	});
+
+	// The lift of the finger that opened it light-dismisses it before any listener hears the
+	// `pointerup`, since the press began outside a popover. Shown again in the same task, it is
+	// never drawn closed, and the `toggle` that follows says it is open, so nothing closes. The
+	// browser lets go of the focus it hid at its next frame, so focus is put back after that.
+	$effect(() => {
+		if (!held) return;
+		const lifted = () => {
+			forget();
+			const node = surface;
+			if (!node || asked || node.matches(':popover-open')) return;
+			node.showPopover();
+			requestAnimationFrame(() => {
+				if (!asked && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
+			});
+		};
+		const forget = () => {
+			removeEventListener('pointerup', lifted, true);
+			removeEventListener('pointercancel', forget, true);
+		};
+		addEventListener('pointerup', lifted, true);
+		addEventListener('pointercancel', forget, true);
+		return forget;
 	});
 
 	$effect(() => {

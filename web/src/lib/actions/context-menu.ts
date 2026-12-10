@@ -12,10 +12,11 @@ const menuKey = (e: KeyboardEvent) => e.key === 'ContextMenu' || (e.key === 'F10
 /**
  * Opens `target`'s menu on the element's right-click, menu key and long press. `target` is asked
  * as the menu opens (a long press's, as the hold completes); while it gives null there is
- * nothing to offer, and the browser's own menu shows. A hold's menu opens as the finger lifts,
- * which would otherwise light-dismiss a popover opened under it; the hold cancels the lift's
- * `touchend`, so no click follows to land on what it opened. `onhold` is called as the hold
- * completes with something to offer, for what the finger's lift would otherwise do to the element.
+ * nothing to offer, and the browser's own menu shows. A hold's menu opens under the finger as the
+ * hold completes, marked held, so the finger's lift does not dismiss it (`Popover`); the hold
+ * cancels the lift's `touchend`, so no click follows to land on what it opened. `onhold` is called
+ * as the hold completes with something to offer, for what the finger's lift would otherwise do to
+ * the element.
  */
 export function contextMenu(
 	target: () => Target | null,
@@ -26,7 +27,7 @@ export function contextMenu(
 		const chosen = target();
 		if (!chosen) return;
 		onhold?.();
-		afterRelease(() => open(chosen, at));
+		actionMenu.open(chosen, at, true);
 	});
 	return (el) => {
 		const leaveAsked = asked(el);
