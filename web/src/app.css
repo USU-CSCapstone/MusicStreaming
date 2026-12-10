@@ -201,6 +201,10 @@ h3 {
 	position: absolute;
 	width: 1px;
 	height: 1px;
+	/* No margin of its own, which would reach past the end of what holds it and make that scroll. */
+	margin: -1px;
+	padding: 0;
+	border: 0;
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
