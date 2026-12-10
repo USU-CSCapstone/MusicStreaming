@@ -3,13 +3,16 @@
 	import { page } from '$app/state';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { plural } from '$lib/format';
+	import { inSettings } from '$lib/settings/sections';
 	import type { IconName } from '../Icon.svelte';
+	import SettingsNav from '../settings/SettingsNav.svelte';
 	import LibraryNav from './LibraryNav.svelte';
 	import NavLink from './NavLink.svelte';
 	import SidebarPlaylists from './SidebarPlaylists.svelte';
 
 	// The library's destinations, the user's playlists, and at its foot the admin links and the
-	// library's name. As the rail it holds icons and covers only.
+	// library's name; under the settings, their sections in place of all that. As the rail it
+	// holds icons and covers only.
 	type AdminLink = { route: string; href: string; icon: IconName; label: string; ownerOnly?: true };
 	const ADMIN: AdminLink[] = [
 		{
@@ -40,55 +43,68 @@
 	const adminLinks = $derived(ADMIN.filter((link) => owner || !link.ownerOnly));
 </script>
 
-<nav class="sidebar" class:rail aria-label="Library">
+<div class="sidebar" class:rail>
 	<div class="brand">
 		<span class="logo" aria-hidden="true"></span>
 		<span class:visually-hidden={rail}>Jewelcase</span>
 	</div>
-	<LibraryNav {rail} />
-	{#if library}
-		<hr />
-		<SidebarPlaylists library={library.id} {rail} />
+	{#if inSettings(page.route.id)}
+		<SettingsNav {rail} />
+	{:else}
+		<nav aria-label="Library">
+			<LibraryNav {rail} />
+			{#if library}
+				<hr />
+				<SidebarPlaylists library={library.id} {rail} />
+			{/if}
+			{#if admin}
+				<ul class="foot">
+					{#each adminLinks as link (link.route)}
+						<li>
+							<NavLink
+								href={link.href}
+								icon={link.icon}
+								label={link.label}
+								active={page.route.id?.startsWith(link.route) ?? false}
+								{rail}
+							/>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if library && !rail}
+				<footer class="muted">
+					<span class="name">{library.name}</span>
+					<!-- The scan is the server's to say, so a device that cannot ask says so. -->
+					<span>
+						{plural(library.trackCount, 'song')}{connectivity.state !== 'online'
+							? ' · scan status unavailable offline'
+							: library.scanning
+								? ' · scanning'
+								: ''}
+					</span>
+				</footer>
+			{/if}
+		</nav>
 	{/if}
-	{#if admin}
-		<ul class="foot">
-			{#each adminLinks as link (link.route)}
-				<li>
-					<NavLink
-						href={link.href}
-						icon={link.icon}
-						label={link.label}
-						active={page.route.id?.startsWith(link.route) ?? false}
-						{rail}
-					/>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-	{#if library && !rail}
-		<footer class="muted">
-			<span class="name">{library.name}</span>
-			<!-- The scan is the server's to say, so a device that cannot ask says so. -->
-			<span>
-				{plural(library.trackCount, 'song')}{connectivity.state !== 'online'
-					? ' · scan status unavailable offline'
-					: library.scanning
-						? ' · scanning'
-						: ''}
-			</span>
-		</footer>
-	{/if}
-</nav>
+</div>
 
 <style>
 	.sidebar {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
 		box-sizing: border-box;
 		flex: 1 1 auto;
 		min-height: 0;
 		padding: var(--space-3) var(--space-2);
+	}
+
+	nav {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		flex: 1 1 auto;
+		min-height: 0;
 		/* A short sidebar scrolls as a whole, as the playlists keep a floor and scroll inside it. */
 		overflow: hidden auto;
 		scrollbar-width: none;
@@ -104,7 +120,7 @@
 		gap: var(--space-3);
 		height: 40px;
 		padding: 0 var(--space-3);
-		margin-bottom: 6px;
+		margin-bottom: 8px;
 		font-size: 16px;
 		font-weight: 700;
 		letter-spacing: -0.01em;
