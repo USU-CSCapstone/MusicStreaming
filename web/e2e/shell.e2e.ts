@@ -316,7 +316,7 @@ for (const [name, sidebar] of [
 			// Every control of the sidebar can be reached, by scrolling it if it is short: it is a
 			// scroller, not a box that only clips.
 			expect(await nav.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
-			await expect(nav.getByRole('link', { name: 'Libraries' })).toBeVisible();
+			await expect(links.at(-1)!).toBeVisible();
 			for (const el of [...links, ...(await nav.getByRole('button').all())]) {
 				const label = (await el.getAttribute('aria-label')) ?? (await el.innerText());
 				expect(await reachable(el), label).toBe(true);

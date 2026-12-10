@@ -15,7 +15,7 @@ test('the owner takes a user’s library away, suspends them, and restores them,
 		await expect(theirs.getByText('Signal', { exact: true }).first()).toBeVisible();
 		await expect.poll(() => onDevice(theirs, library), { timeout: 30_000 }).toBe(true);
 
-		await page.goto('/admin/accounts');
+		await page.goto('/settings/accounts');
 		await page.getByRole('searchbox', { name: 'Search accounts' }).fill(user.username);
 		await page.getByRole('button', { name: 'Search' }).click();
 		const row = page.getByRole('listitem').filter({ hasText: user.username });
@@ -109,7 +109,7 @@ test('the owner deletes a user: their open browser is sent to the login page, th
 		await theirs.goto('/albums');
 		await expect(theirs.getByText('Signal', { exact: true }).first()).toBeVisible();
 
-		await page.goto('/admin/accounts');
+		await page.goto('/settings/accounts');
 		await page.getByRole('searchbox', { name: 'Search accounts' }).fill(user.username);
 		await page.getByRole('button', { name: 'Search' }).click();
 		const row = page.getByRole('listitem').filter({ hasText: user.username });
