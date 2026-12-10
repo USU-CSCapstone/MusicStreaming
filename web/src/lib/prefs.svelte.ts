@@ -27,17 +27,8 @@ function asViews(raw: unknown): Partial<Record<ViewKey, CollectionView>> | undef
 
 const asBoolean = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
 
-/** The tag types stored as hidden: a list of keys, or nothing for anything unreadable. */
-const asKeys = (raw: unknown) =>
-	Array.isArray(raw) ? raw.filter((key) => typeof key === 'string') : undefined;
-
 class Prefs {
 	#views = stored<Partial<Record<ViewKey, CollectionView>>>('jewelcase.views', {}, asViews);
-	/**
-	 * The tag types not shown as columns in song lists. Kept as the hidden ones, so a type the
-	 * library gains, a plugin's among them, shows until it is hidden.
-	 */
-	#hiddenTagColumns = stored<string[]>('jewelcase.hiddenTagColumns', [], asKeys);
 	#theme = stored<Theme>('jewelcase.theme', 'system', oneOf(THEMES));
 	#accent = stored<Accent>('jewelcase.accent', 'violet', oneOf(ACCENTS));
 	#ambient = stored('jewelcase.ambient', true, asBoolean);
@@ -85,17 +76,6 @@ class Prefs {
 
 	set reduceTransparency(v: boolean) {
 		this.#reduceTransparency.value = v;
-	}
-
-	/** Whether song lists show tag type `key` as a column. */
-	showsTagColumn(key: string): boolean {
-		return !this.#hiddenTagColumns.value.includes(key);
-	}
-
-	/** Shows tag type `key` as a column in song lists, or hides it. */
-	showTagColumn(key: string, shown: boolean) {
-		const others = this.#hiddenTagColumns.value.filter((hidden) => hidden !== key);
-		this.#hiddenTagColumns.value = shown ? others : [...others, key];
 	}
 }
 

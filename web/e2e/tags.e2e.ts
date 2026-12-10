@@ -18,13 +18,6 @@ test('songs filter by tags from the toolbar, held in the URL', async ({ page, se
 	await page.goto('/songs');
 	const songs = titles(page);
 	await expect(songs).toHaveCount(4);
-	// Each song's tags show in their columns, as links to their pages.
-	const partTwo = page.locator('.track').filter({ hasText: 'Signal Part 2' });
-	await expect(partTwo.getByRole('link', { name: 'Ambient' })).toHaveAttribute(
-		'href',
-		new RegExp(`/tags/${Ambient}$`)
-	);
-
 	await tool(page, 'Genre').click();
 	await page.getByRole('checkbox', { name: /Ambient/ }).check();
 	await expect(page).toHaveURL(new RegExp(`tagAny=${Ambient}`));
@@ -52,17 +45,16 @@ test('songs filter by tags from the toolbar, held in the URL', async ({ page, se
 	await expect(page).not.toHaveURL(/tag(All|Any)=/);
 });
 
-test('the account chooses which tags are columns', async ({ page, server }) => {
-	await page.goto('/account');
-	await page.getByRole('checkbox', { name: 'Mood' }).uncheck();
+test('no tag column shows on Songs, filtered or not', async ({ page, server }) => {
 	await page.goto('/songs');
-	await expect(columnHeading(page, 'Genre')).toBeVisible();
+	await expect(titles(page)).toHaveCount(4);
+	await expect(columnHeading(page, 'Genre')).toHaveCount(0);
 	await expect(columnHeading(page, 'Mood')).toHaveCount(0);
+	await expect(page.locator('.track').getByRole('link', { name: 'Ambient' })).toHaveCount(0);
 
-	// A filter by a hidden type still shows its column, so it never narrows the list unseen.
 	await page.goto(`/songs?tagAny=${server.ids.tags.Calm}`);
-	await expect(columnHeading(page, 'Mood')).toBeVisible();
 	await expect(titles(page)).toHaveText(['Signal Remix', 'Signal Part 1']);
+	await expect(columnHeading(page, 'Mood')).toHaveCount(0);
 });
 
 test("an album's tags lead to their pages, which play what carries them", async ({
@@ -76,15 +68,7 @@ test("an album's tags lead to their pages, which play what carries them", async 
 		.click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Signal' })).toBeVisible();
 
-	// The album's own tags, in its header; its songs' are in their columns, each under its
-	// heading and clear of the next.
-	const row = page.locator('.track').filter({ hasText: 'Signal Part 1' });
-	const genre = (await row.getByRole('link', { name: 'Ambient' }).boundingBox())!;
-	const mood = (await row.getByRole('link', { name: 'Calm' }).boundingBox())!;
-	const moodHeading = (await columnHeading(page, 'Mood').boundingBox())!;
-	expect(genre.x + genre.width).toBeLessThanOrEqual(moodHeading.x);
-	expect(mood.x).toBeGreaterThanOrEqual(moodHeading.x);
-
+	// The album's own tags, in its header.
 	await page.getByRole('group', { name: 'Mood' }).getByRole('link', { name: 'Calm' }).click();
 	await expect(page).toHaveURL(new RegExp(`/tags/${server.ids.tags.Calm}$`));
 	await expect(page.getByRole('heading', { level: 1, name: 'Calm' })).toBeVisible();
