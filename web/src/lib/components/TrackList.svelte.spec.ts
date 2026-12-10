@@ -400,6 +400,16 @@ describe('TrackList.svelte selecting', () => {
 			expect(selected()).toEqual([]);
 		});
 
+		it('↑ and ↓ step over a disc’s heading', async () => {
+			const discs = [track('1', 'Signal Part 1'), { ...track('2', 'Signal Remix'), discNumber: 2 }];
+			render(TrackList, { tracks: discs, variant: 'album', onsort: () => {} });
+			focus('Signal Part 1');
+			await userEvent.keyboard('{ArrowDown}');
+			await expect.element(row('Signal Remix')).toHaveFocus();
+			await userEvent.keyboard('{ArrowUp}');
+			await expect.element(row('Signal Part 1')).toHaveFocus();
+		});
+
 		it('Shift+↓↓ then Shift+↑ selects the run from the anchor to the row focus is on', async () => {
 			render(TrackList, { tracks: four });
 			await row('Signal Part 2').click();
@@ -462,6 +472,18 @@ describe('TrackList.svelte selecting', () => {
 		await userEvent.keyboard('{Delete}');
 		expect(onremove).toHaveBeenCalledExactlyOnceWith([0, 2]);
 		await expect.element(bar()).not.toBeInTheDocument();
+	});
+
+	it('removes nothing at Delete or Backspace with focus on a control outside the list', async () => {
+		const onremove = vi.fn();
+		render(TrackList, { tracks: three, editable: true, onremove });
+		const elsewhere = document.body.appendChild(document.createElement('button'));
+		await row('Signal Part 2').click();
+		elsewhere.focus();
+		await userEvent.keyboard('{Delete}{Backspace}');
+		expect(onremove).not.toHaveBeenCalled();
+		await expect.element(bar()).toHaveTextContent('1 song selected');
+		elsewhere.remove();
 	});
 
 	it('leaves the selection alone at Delete where rows are not removed', async () => {

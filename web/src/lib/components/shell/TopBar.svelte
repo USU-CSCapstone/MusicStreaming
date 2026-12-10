@@ -13,6 +13,7 @@
 		class="search"
 		aria-label="Search the library"
 		aria-haspopup="dialog"
+		aria-keyshortcuts="/ Control+K Meta+K"
 		onclick={() => palette.show()}
 	>
 		<Icon name="search" size={16} />
