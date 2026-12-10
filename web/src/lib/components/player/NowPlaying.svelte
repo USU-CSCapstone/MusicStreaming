@@ -7,8 +7,10 @@
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { nowPlaying } from '$lib/now-playing.svelte';
+	import { pullDown } from '$lib/pull-down';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Artwork from '../Artwork.svelte';
+	import Ambient from '../shell/Ambient.svelte';
 	import LikeButton from '../LikeButton.svelte';
 	import LyricsBody from '../LyricsBody.svelte';
 	import QueueBody from '../QueueBody.svelte';
@@ -30,6 +32,8 @@
 	// scrolling, the queue's switcher and the tabs Queue, History and Lyrics fill a second screen, with a scroller
 	// of their own. It is open while its history entry is (`nowPlaying`): Back closes it, and any
 	// other navigation goes back first, so the entry never lingers behind the page it leads to.
+	// From its first screen a finger pulls it down, and let go far enough down, or flicked, it
+	// slides the rest of the way and closes, to the mini-player.
 
 	const TABS: readonly PlayerTab[] = ['upNext', 'history', 'lyrics'];
 
@@ -57,6 +61,34 @@
 		if (nowPlaying.request.tabs) region!.scrollTo({ top: tabsArea!.offsetTop });
 	});
 
+	/** How far a finger has pulled the player down, in pixels. */
+	let pulled = $state(0);
+	/** Whether a finger holds the player, so it follows without easing. */
+	let held = $state(false);
+	let sheet = $state<HTMLElement>();
+
+	const pull = pullDown({
+		// Only from the first screen, and not from the waveform, which a finger drags to seek.
+		from: (target) =>
+			region!.scrollTop <= 0 && !(target instanceof Element && target.closest('[role="slider"]')),
+		onmove: (dy) => {
+			held = true;
+			pulled = dy;
+		},
+		onpull: () => {
+			held = false;
+			if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void nowPlaying.close();
+			pulled = sheet!.offsetHeight;
+			setTimeout(() => void nowPlaying.close(), SLIDE_MS);
+		},
+		oncancel: () => {
+			held = false;
+			pulled = 0;
+		}
+	});
+	/** How long the player takes to slide away or back once let go, in milliseconds. */
+	const SLIDE_MS = 200;
+
 	/** Escape closes the player, unless it closes a menu or dialog over it, or ends typing. */
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -74,85 +106,114 @@
 
 <svelte:window {onkeydown} />
 
-<section class="now-playing" aria-label="Now playing" tabindex="-1" bind:this={region}>
-	<div class="screen">
-		<div class="art-box">
-			{#if track}
-				<a
-					class="art"
-					href={resolve('/albums/[id]', { id: track.album.id })}
-					aria-label="Open album"
-					{@attach contextMenu(playingTarget)}
-				>
-					<Artwork image={track.album.image} seed={track.album.id} size={360} />
-				</a>
-			{:else}
-				<span class="art"><Artwork image={null} seed="" size={360} /></span>
-			{/if}
-		</div>
-		<div class="about">
-			<div class="meta">
+<!-- What a pull moves: the player, over its solid ground and the ambient colour, which stay put
+     as it scrolls. -->
+<div
+	class="sheet"
+	class:held
+	bind:this={sheet}
+	style:translate={pulled ? `0 ${pulled}px` : undefined}
+	style:--slide="{SLIDE_MS}ms"
+	{@attach pull}
+>
+	<Ambient />
+	<section class="now-playing" aria-label="Now playing" tabindex="-1" bind:this={region}>
+		<div class="screen">
+			<div class="art-box">
 				{#if track}
-					<span class="title" {@attach fullText}>{track.title}</span>
-					<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
+					<a
+						class="art"
+						href={resolve('/albums/[id]', { id: track.album.id })}
+						aria-label="Open album"
+						{@attach contextMenu(playingTarget)}
+					>
+						<Artwork image={track.album.image} seed={track.album.id} size={360} />
+					</a>
+				{:else}
+					<span class="art"><Artwork image={null} seed="" size={360} /></span>
 				{/if}
-				<span class="status"><PlayerStatus /><OfflineBadge /></span>
 			</div>
-			{#if track && controls.libraryId}
-				<LikeButton library={controls.libraryId} {track} size={22} />
-			{/if}
-		</div>
-		<div class="progress">
-			<Waveform
-				height={40}
-				points={track ? controls.waveform : null}
-				position={controls.position}
-				duration={track ? controls.duration : 0}
-				seekable={!controls.stopped}
-				onseek={(s) => controls.seek(s)}
-			/>
-			<span class="times muted tabular">
-				<span>{formatDuration(controls.position * 1e6)}</span>
-				<span>{formatDuration(controls.duration * 1e6)}</span>
-			</span>
-		</div>
-		<div class="transport">
-			{@render shuffle(48)}
-			{@render previous(56)}
-			{@render playPause(72)}
-			{@render next(56)}
-			{@render repeat(48)}
-		</div>
-		<div class="more">
-			<span class="devices"><Devices variant="player" /></span>
-			{#if track}
-				<span class="song-actions">
-					<PlayingMore />
+			<div class="about">
+				<div class="meta">
+					{#if track}
+						<span class="title" {@attach fullText}>{track.title}</span>
+						<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
+					{/if}
+					<span class="status"><PlayerStatus /><OfflineBadge /></span>
+				</div>
+				{#if track && controls.libraryId}
+					<LikeButton library={controls.libraryId} {track} size={22} />
+				{/if}
+			</div>
+			<div class="progress">
+				<Waveform
+					height={40}
+					points={track ? controls.waveform : null}
+					position={controls.position}
+					duration={track ? controls.duration : 0}
+					seekable={!controls.stopped}
+					onseek={(s) => controls.seek(s)}
+				/>
+				<span class="times muted tabular">
+					<span>{formatDuration(controls.position * 1e6)}</span>
+					<span>{formatDuration(controls.duration * 1e6)}</span>
 				</span>
-			{/if}
+			</div>
+			<div class="transport">
+				{@render shuffle(48)}
+				{@render previous(56)}
+				{@render playPause(72)}
+				{@render next(56)}
+				{@render repeat(48)}
+			</div>
+			<div class="more">
+				<span class="devices"><Devices variant="player" /></span>
+				{#if track}
+					<span class="song-actions">
+						<PlayingMore />
+					</span>
+				{/if}
+			</div>
 		</div>
-	</div>
-	<div class="tabs-area" bind:this={tabsArea}>
-		<div class="switch"><QueueSwitcher /></div>
-		<div class="bar">
-			<QueueTabs tabs={TABS} selected={tab} onselect={(t) => nowPlaying.choose(t)} />
+		<div class="tabs-area" bind:this={tabsArea}>
+			<div class="switch"><QueueSwitcher /></div>
+			<div class="bar">
+				<QueueTabs tabs={TABS} selected={tab} onselect={(t) => nowPlaying.choose(t)} />
+			</div>
+			<div class="tabpanel" id={TABPANEL} role="tabpanel" aria-labelledby={tabId(tab)}>
+				{#if tab === 'lyrics'}
+					<aside class="pane lyrics" aria-label="Lyrics"><LyricsBody /></aside>
+				{:else}
+					<aside class="pane" aria-label="Queue">
+						<QueueBody {tab} />
+					</aside>
+				{/if}
+			</div>
 		</div>
-		<div class="tabpanel" id={TABPANEL} role="tabpanel" aria-labelledby={tabId(tab)}>
-			{#if tab === 'lyrics'}
-				<aside class="pane lyrics" aria-label="Lyrics"><LyricsBody /></aside>
-			{:else}
-				<aside class="pane" aria-label="Queue">
-					<QueueBody {tab} />
-				</aside>
-			{/if}
-		</div>
-	</div>
-</section>
+	</section>
+</div>
 
 <style>
+	.sheet {
+		position: relative;
+		isolation: isolate;
+		height: 100%;
+		background: var(--chrome-solid);
+		transition: translate var(--slide) ease-out;
+	}
+
+	.sheet.held {
+		transition: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.sheet {
+			transition: none;
+		}
+	}
+
 	/* Two screens that scroll snaps between. A scroll that reaches either end goes no further, so
-	   it neither moves what is behind nor starts the browser's pull to refresh. Its ground and the
-	   ambient colour over it are the shell's, behind it, so they stay put as it scrolls. */
+	   it neither moves what is behind nor starts the browser's pull to refresh. */
 	.now-playing {
 		container: now-playing / size;
 		position: relative;
