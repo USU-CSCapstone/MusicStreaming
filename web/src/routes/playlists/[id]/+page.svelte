@@ -292,7 +292,6 @@
 	onremove={removeRows}
 	onmove={moveRows}
 	{filter}
-	onfilter={showFiltered}
 />
 
 {#if confirming}
