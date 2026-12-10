@@ -321,12 +321,12 @@ describe('actionsFor', () => {
 
 describe('a page’s own actions', () => {
 	const own = [editDetails(() => {}), deletePlaylist(() => {})];
-	const playlist = (count: number): Target => ({
+	const playlist = (count: number, shown = count): Target => ({
 		kind: 'card',
-		card: card('playlist'),
+		card: card('playlist', { count }),
 		adding: {
 			label: '“Static”',
-			count,
+			count: shown,
 			refs: [{ type: 'playlist', id: 'c1' }],
 			tracks: async () => []
 		},
@@ -347,5 +347,10 @@ describe('a page’s own actions', () => {
 
 	it('are all an empty playlist’s menu has, as there is nothing in it to play, queue or keep', () => {
 		expect(ids(playlist(0))).toEqual(['editDetails', 'deletePlaylist']);
+	});
+
+	it('come after the rest for a playlist whose filter shows none of its songs', () => {
+		expect(ids(playlist(3, 0))).toContain('queueLast');
+		expect(ids(playlist(3, 0)).slice(-2)).toEqual(['editDetails', 'deletePlaylist']);
 	});
 });
