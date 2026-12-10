@@ -11,12 +11,11 @@
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
-	import ViewToggle from '$lib/components/ViewToggle.svelte';
+	import Section from '$lib/components/collection/Section.svelte';
 	import { artistName, plural } from '$lib/format';
 	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
-	import { prefs } from '$lib/prefs.svelte';
 	import { player } from '$lib/player.svelte';
 	import { artistRecipe, type PlayFrom } from '$lib/queue';
 	import { currentSort, showSorted } from '$lib/sort-url';
@@ -160,28 +159,22 @@
 {/if}
 
 {#if albums.items.length}
-	<section>
-		<header>
-			<h2>Albums</h2>
-			<ViewToggle kind="album" />
-		</header>
-		<CollectionView
-			view={prefs.viewOf('album')}
-			cards={albums.items.map(albumCard)}
-			sentinel={albums.sentinel}
-		/>
-	</section>
+	<Section title="Albums" count={artist.albumCount} kind="album">
+		{#snippet children(view)}
+			<CollectionView {view} cards={albums.items.map(albumCard)} sentinel={albums.sentinel} />
+		{/snippet}
+	</Section>
 {/if}
 
 {#if appearances.items.length}
-	<section>
-		<header><h2>Appears On</h2></header>
-		<CollectionView view={prefs.viewOf('album')} cards={appearances.items.map(albumCard)} />
-	</section>
+	<Section title="Appears On" count={artist.appearanceCount} kind="album">
+		{#snippet children(view)}
+			<CollectionView {view} cards={appearances.items.map(albumCard)} />
+		{/snippet}
+	</Section>
 {/if}
 
-<section>
-	<header><h2>Songs</h2></header>
+<Section title="Songs" count={tracks.total}>
 	<TrackToolbar libraryId={data.lib} fields={FIELDS} {sort} onsort={showSorted} />
 	<TrackList
 		tracks={marks.unhidden(data.lib, tracks.items)}
@@ -191,24 +184,9 @@
 		{context}
 		{from}
 	/>
-</section>
+</Section>
 
 <style>
-	section {
-		margin-bottom: var(--space-6);
-	}
-
-	section header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: var(--space-4);
-	}
-
-	h2 {
-		font-size: 20px;
-	}
-
 	.bio {
 		max-width: 70ch;
 		margin: 0 0 var(--space-6);
