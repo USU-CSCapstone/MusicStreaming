@@ -2,7 +2,6 @@ import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Tag, TagType, TrackSummary } from '$lib/api/types';
-import { type TagFilter, UNFILTERED } from '$lib/filters';
 
 const at = vi.hoisted(() => ({
 	data: { library: { id: '1' }, tagTypes: [] as TagType[] },
@@ -80,20 +79,20 @@ describe('TrackList.svelte tag columns', () => {
 		await expect.element(page.getByText('Genre', { exact: true })).toBeVisible();
 		await expect.element(page.getByText('Mood', { exact: true })).not.toBeInTheDocument();
 
-		render(TrackList, { tracks, filter: { all: [], any: ['32'] }, onfilter: () => {} });
+		render(TrackList, { tracks, filter: { all: [], any: ['32'] } });
 		await expect.element(page.getByText('Mood', { exact: true })).toBeVisible();
 	});
 
-	it('keeps its headings for a filter that leaves nothing, and offers to clear it', async () => {
-		const changes: TagFilter[] = [];
+	it('keeps its headings for a filter that leaves nothing, and leaves clearing it to the toolbar', async () => {
 		render(TrackList, {
 			tracks: [],
 			empty: 'No songs carry these tags.',
-			filter: { all: ['31', '32'], any: [] },
-			onfilter: (f: TagFilter) => changes.push(f)
+			filter: { all: ['31', '32'], any: [] }
 		});
 		await expect.element(page.getByText('No songs carry these tags.')).toBeVisible();
-		await page.getByRole('button', { name: 'Clear filters' }).click();
-		expect(changes).toEqual([UNFILTERED]);
+		await expect.element(page.getByText('Genre', { exact: true })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Clear filters' }))
+			.not.toBeInTheDocument();
 	});
 });
