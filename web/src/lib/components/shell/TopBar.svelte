@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { on } from 'svelte/events';
-	import AccountLink from '../AccountLink.svelte';
 	import Icon from '../Icon.svelte';
 	import SearchBox from '../SearchBox.svelte';
+	import AccountMenu from './AccountMenu.svelte';
 
 	// Where the Navigation API exists the window says whether there is anywhere to go; elsewhere
 	// that cannot be known, so both buttons stay enabled.
@@ -39,7 +39,7 @@
 		<Icon name="forward" size={18} />
 	</button>
 	<div class="search"><SearchBox /></div>
-	<div class="account"><AccountLink /></div>
+	<div class="account"><AccountMenu /></div>
 </header>
 
 <style>

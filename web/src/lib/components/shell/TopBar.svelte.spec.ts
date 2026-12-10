@@ -26,15 +26,15 @@ vi.mock('$app/paths', () => ({
 
 const { default: TopBar } = await import('./TopBar.svelte');
 
-it('holds Back, Forward, the search box and the account link', async () => {
+it('holds Back, Forward, the search box and the account menu', async () => {
 	render(TopBar);
 	await expect.element(view.getByRole('banner')).toBeVisible();
 	await expect.element(view.getByRole('button', { name: 'Back' })).toBeVisible();
 	await expect.element(view.getByRole('button', { name: 'Forward' })).toBeVisible();
 	await expect.element(view.getByRole('searchbox', { name: 'Search the library' })).toBeVisible();
 	await expect
-		.element(view.getByRole('link', { name: 'Account: Sam' }))
-		.toHaveAttribute('href', '/settings');
+		.element(view.getByRole('button', { name: 'Account: Sam' }))
+		.toHaveAttribute('aria-haspopup', 'menu');
 });
 
 it('has Forward disabled until there is somewhere forward to go', async () => {

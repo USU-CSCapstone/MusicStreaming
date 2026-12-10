@@ -608,7 +608,7 @@ test.describe('the device belongs to one account', () => {
 		await server.halt();
 		await workersAreCutOff(page, failed);
 		await go(page, '/settings/profile');
-		await page.getByRole('button', { name: 'Log out' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });
@@ -663,7 +663,7 @@ test.describe('the device belongs to one account', () => {
 		await server.halt();
 		await workersAreCutOff(page, failures(context));
 		await go(page, '/settings/profile');
-		await page.getByRole('button', { name: 'Log out' }).click();
+		await page.getByRole('main').getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await server.restart();
 	}

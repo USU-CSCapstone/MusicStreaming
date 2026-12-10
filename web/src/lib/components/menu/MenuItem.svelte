@@ -50,7 +50,7 @@
 >
 	{#if icon}<Icon name={icon} size={18} />{/if}
 	<span class="label">{@render children()}</span>
-	{#if kind === 'checkbox' && checked}<Icon name="check" size={16} />{/if}
+	{#if kind === 'checkbox'}<span class="switch" class:on={checked} aria-hidden="true"></span>{/if}
 	{#if disabled}<span class="reason" id={reasonId} aria-hidden="true">{disabled}</span>{/if}
 </svelte:element>
 
@@ -95,6 +95,40 @@
 		gap: var(--space-2);
 	}
 
+	/* A checkbox is drawn as a switch, on or off. */
+	.switch {
+		position: relative;
+		flex: none;
+		width: 34px;
+		height: 20px;
+		border-radius: 10px;
+		background: var(--surface-2);
+		border: 1px solid var(--border);
+		box-sizing: border-box;
+	}
+
+	.switch::after {
+		content: '';
+		position: absolute;
+		top: 1px;
+		left: 1px;
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background: var(--text);
+		transition: translate 0.12s ease-out;
+	}
+
+	.switch.on {
+		background: var(--accent);
+		border-color: var(--accent);
+	}
+
+	.switch.on::after {
+		translate: 14px 0;
+		background: var(--on-accent);
+	}
+
 	.reason {
 		flex-basis: 100%;
 		color: var(--muted);
@@ -122,6 +156,24 @@
 
 		.item[aria-checked='true'] {
 			color: Highlight;
+		}
+
+		.switch {
+			border-color: ButtonText;
+		}
+
+		/* Off, the knob would otherwise be Canvas on Canvas. */
+		.switch::after {
+			background: ButtonText;
+		}
+
+		.switch.on {
+			background: Highlight;
+			border-color: Highlight;
+		}
+
+		.switch.on::after {
+			background: HighlightText;
 		}
 	}
 </style>
