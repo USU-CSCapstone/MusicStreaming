@@ -143,7 +143,8 @@ their own sections and do not change.
   (`QueueBody`, `LyricsBody`) that the panel and the phone's player both draw, under the same tab
   list (`QueueTabs`).
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
-  track (artwork, title, artists, Like, and a ⋯ while the song plays from the page's library) on the left; Previous, Play, Next, the time, the waveform
+  track (artwork, title, artists, then Like, and a ⋯ while the song plays from the page's library, just after the
+  title rather than at the cell's far edge) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
   Repeat, then Lyrics, Queue and Devices, then Mute and the volume, with the connectivity status (`OfflineBadge`)
   before them, on the right. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
