@@ -13,7 +13,6 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import LyricMatches from '$lib/components/LyricMatches.svelte';
 	import SearchBox from '$lib/components/SearchBox.svelte';
-	import { palette } from '$lib/search/palette.svelte';
 	import { settler } from '$lib/search/settler';
 	import SearchScope from '$lib/components/SearchScope.svelte';
 	import SearchTabs from '$lib/components/SearchTabs.svelte';
@@ -189,11 +188,10 @@
 	const everySong = $derived(from ? view('all songs found', from.total, from.recipe) : null);
 
 	// A search is kept once it settles (`$lib/recent`): the user opens or plays one of its
-	// results, submits it in the box, or leaves it after it has stood a moment. The search palette
-	// follows its own search while it is open, and this one is shown again once it closes, unless
-	// the page is being left: the palette closes as a navigation starts.
+	// results, submits it in the box, or leaves it after it has stood a moment. Clearing the box
+	// leaves it too. The search palette shows its own searches over this one while it is open.
 	$effect(() => {
-		if (!palette.open && !navigating.to) settler.shown(data.library?.id ?? '', data.q ?? '');
+		settler.shown(data.library?.id ?? '', data.q ?? '');
 	});
 
 	/** The routes of the results a search can open, by the type of result each opens. */

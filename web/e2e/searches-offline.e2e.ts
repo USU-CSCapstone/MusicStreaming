@@ -71,7 +71,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 	// The palette answers from the device, and opening what it found keeps the search there. The
 	// device has let the removed ones go: what it offers after is read from it.
 	const box = palette(page).getByRole('combobox', { name: 'Search the library' });
-	await box.pressSequentially('hearth');
+	await box.fill('hearth');
 	await expect(
 		palette(page)
 			.getByRole('option', { name: /^Hearth/ })
