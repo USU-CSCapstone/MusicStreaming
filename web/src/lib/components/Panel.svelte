@@ -2,14 +2,23 @@
 	import type { Snippet } from 'svelte';
 	import Icon from './Icon.svelte';
 
-	// A panel beside the page, opened from the player: a title, a line under it, and what it shows.
-	// It fills the shell's panel column, which draws its frame. Escape closes it.
+	// A panel beside the page, opened from the player: a title, a line under it, any controls
+	// beside the title, and what it shows. It fills the shell's panel column, which draws its
+	// frame. Escape closes it.
 	let {
 		title,
 		subtitle,
 		onclose,
+		tools,
 		children
-	}: { title: string; subtitle?: string; onclose: () => void; children: Snippet } = $props();
+	}: {
+		title: string;
+		subtitle?: string;
+		onclose: () => void;
+		/** Controls beside the title, such as the queue's switcher. */
+		tools?: Snippet;
+		children: Snippet;
+	} = $props();
 
 	const id = $props.id();
 	let panel: HTMLElement;
@@ -40,6 +49,9 @@
 				<p class="muted">{subtitle}</p>
 			{/if}
 		</div>
+		{#if tools}
+			<div class="tools">{@render tools()}</div>
+		{/if}
 		<button type="button" aria-label="Close {title.toLowerCase()}" onclick={close}>
 			<Icon name="close" size={18} />
 		</button>
@@ -68,6 +80,16 @@
 
 	.meta {
 		min-width: 0;
+	}
+
+	/* Beside the title, on its line, taking what the title and Close leave. */
+	.tools {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		min-width: 0;
+		min-height: 32px;
+		margin-inline-end: auto;
 	}
 
 	h2 {

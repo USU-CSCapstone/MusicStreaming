@@ -13,6 +13,7 @@
 	import LyricsBody from '../LyricsBody.svelte';
 	import QueueBody from '../QueueBody.svelte';
 	import type { PlayerTab } from '$lib/queue/tabs';
+	import QueueSwitcher from '../QueueSwitcher.svelte';
 	import QueueTabs, { TABPANEL, tabId } from '../QueueTabs.svelte';
 	import Waveform from '../Waveform.svelte';
 	import { repeat, shuffle } from './Modes.svelte';
@@ -26,7 +27,7 @@
 	// screen is the artwork, with nothing above it, then the title and artists with Like and the
 	// status lines, the waveform with the times, Shuffle, Previous, Play, Next and Repeat, and
 	// Devices; the playing song's actions sit under Play. Below, reached by
-	// scrolling, the tabs Queue, History and Lyrics fill a second screen, with a scroller
+	// scrolling, the queue's switcher and the tabs Queue, History and Lyrics fill a second screen, with a scroller
 	// of their own. It is open while its history entry is (`nowPlaying`): Back closes it, and any
 	// other navigation goes back first, so the entry never lingers behind the page it leads to.
 
@@ -132,6 +133,7 @@
 		</div>
 	</div>
 	<div class="tabs-area" bind:this={tabsArea}>
+		<div class="switch"><QueueSwitcher /></div>
 		<div class="bar">
 			<QueueTabs tabs={TABS} selected={tab} onselect={(t) => nowPlaying.choose(t)} />
 		</div>
@@ -305,6 +307,13 @@
 		flex-direction: column;
 		gap: var(--space-3);
 		padding: var(--space-4) var(--queue-gutter) 0;
+	}
+
+	/* The queue's switcher over the tabs, centred. */
+	.switch {
+		display: flex;
+		justify-content: center;
+		min-width: 0;
 	}
 
 	.bar {
