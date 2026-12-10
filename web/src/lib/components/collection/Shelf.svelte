@@ -69,7 +69,10 @@
 		list-style: none;
 	}
 
+	/* Every tile the same width: without a floor of 0, a long title or subtitle, which does not
+	   wrap, would make its tile as wide as the words. */
 	ul :global(li) {
 		flex: 0 0 160px;
+		min-width: 0;
 	}
 </style>
