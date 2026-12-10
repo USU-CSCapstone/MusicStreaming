@@ -9,7 +9,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { PlayContext, TrackSummary } from '$lib/api/types';
-	import { type TagFilter, isFiltered, shownFilter } from '$lib/filters';
 	import { marks } from '$lib/marks.svelte';
 	import { fullText } from '$lib/full-text';
 	import { albumTitle, formatDate, formatDuration, plural } from '$lib/format';
@@ -60,7 +59,7 @@
 		editable = false,
 		onremove,
 		onmove,
-		filter,
+		filtered = false,
 		detail
 	}: {
 		tracks: TrackSummary[];
@@ -105,8 +104,11 @@
 		 * two rows of a sort is no place in the list's own order (`requirements/playlists.md` §4).
 		 */
 		onmove?: (moves: RowMove[]) => void;
-		/** The tag filter the rows are narrowed by, which a `TrackToolbar` above the list changes. */
-		filter?: TagFilter;
+		/**
+		 * Whether a tag filter narrows the rows, as its controls show it (one just chosen counts before
+		 * its load finishes). The filter itself belongs to the `TrackToolbar` above the list.
+		 */
+		filtered?: boolean;
 		/**
 		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
 		 * search found it by.
@@ -114,12 +116,9 @@
 		detail?: Snippet<[number]>;
 	} = $props();
 
-	// The filter as its controls show it: one just chosen shows before its load finishes.
-	const current = $derived(filter && shownFilter(filter));
 	// Filtered, rows are hidden between those shown, so a place among them is no place in the
 	// list's own order and none can move.
-	const tagFiltered = $derived(current !== undefined && isFiltered(current));
-	const movable = $derived(onmove !== undefined && sort === null && !tagFiltered);
+	const movable = $derived(onmove !== undefined && sort === null && !filtered);
 
 	const libraryId = $derived(page.data.library?.id ?? '');
 	/** What the device holds of each song, asked for the rows in view only. */
@@ -526,8 +525,8 @@
 	</p>
 {/snippet}
 
-<!-- A filter that leaves no songs keeps the headings, so its tags can be changed one at a time. -->
-{#if tracks.length === 0 && !tagFiltered}
+<!-- A filter that leaves no songs keeps the headings and says so, beneath the toolbar that clears it. -->
+{#if tracks.length === 0 && !filtered}
 	{@render emptyNote()}
 {:else}
 	<!-- The list's own width, not the window's, decides its columns: the sidebar and the
