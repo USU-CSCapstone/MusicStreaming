@@ -109,11 +109,16 @@ beforeEach(() => {
 	fake.asked.length = 0;
 });
 
-/** A navigation to the search page, another query of the same search or none. */
-const toSearch = {
-	to: { route: { id: '/search' } },
-	willUnload: false
-} as unknown as BeforeNavigate;
+/**
+ * A navigation to the search page showing `q`: the box's own typing or clearing (`goto`), or a
+ * link or Back to another query.
+ */
+const toSearch = (q = '', type: BeforeNavigate['type'] = 'goto') =>
+	({
+		to: { route: { id: '/search' }, url: new URL(`http://localhost/search?q=${q}`) },
+		type,
+		willUnload: false
+	}) as unknown as BeforeNavigate;
 
 /** The search page's props, showing `q`, which finds the album `blue`. */
 function props(q: string) {
@@ -214,7 +219,7 @@ it('keeps a result opened from the palette with the palette’s search alone, an
 it('keeps the page’s search that stood when its box is cleared', async () => {
 	const { rerender } = render(Search, props('foo'));
 	fake.now = 5_000;
-	fake.leaving.forEach((leave) => leave(toSearch));
+	fake.leaving.forEach((leave) => leave(toSearch()));
 	await rerender(props(''));
 	expect(fake.recorded).toEqual([['1', 'foo', undefined]]);
 });
@@ -224,7 +229,7 @@ it('keeps the palette’s search that stood when a navigation closes it, Back to
 	fake.now = 5_000;
 	await type('bar');
 	fake.now = 10_000;
-	fake.leaving.forEach((leave) => leave(toSearch));
+	fake.leaving.forEach((leave) => leave(toSearch()));
 	await expect.poll(() => palette.open).toBe(false);
 	await expect
 		.poll(() => fake.recorded)
@@ -232,6 +237,18 @@ it('keeps the palette’s search that stood when a navigation closes it, Back to
 			['1', 'foo', undefined],
 			['1', 'bar', undefined]
 		]);
+});
+
+it('keeps the page’s search that stood when Back or a link goes to another query, and not when the box types on', async () => {
+	const { rerender } = render(Search, props('bar'));
+	fake.now = 5_000;
+	// The box typing on is the same search.
+	fake.leaving.forEach((leave) => leave(toSearch('barb')));
+	expect(fake.recorded).toEqual([]);
+	// Back to the query under it leaves this one, kept as it stood.
+	fake.leaving.forEach((leave) => leave(toSearch('foo', 'popstate')));
+	await rerender(props('foo'));
+	expect(fake.recorded).toEqual([['1', 'bar', undefined]]);
 });
 
 it('keeps the palette’s search that stood when its field is cleared for another', async () => {

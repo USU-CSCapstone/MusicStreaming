@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { marks } from '$lib/marks.svelte';
-	import { onMount } from 'svelte';
 	import type { NavigationTarget } from '@sveltejs/kit';
 	import { beforeNavigate, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -215,19 +214,17 @@
 		return type === 'album' || type === 'artist' ? { selected: { type, id } } : {};
 	}
 
-	beforeNavigate(({ to, willUnload }) => {
-		// Another query is still the same search.
-		if (to?.route.id === '/search') return;
+	beforeNavigate(({ to, type, willUnload }) => {
+		// The box's own typing and clearing, and the same query again, are still the same search;
+		// a link or Back to another query leaves it.
+		if (
+			to?.route.id === '/search' &&
+			(type === 'goto' || (to.url.searchParams.get('q') ?? '') === data.q)
+		)
+			return;
 		const result = opened(to);
 		if (result) settler.settle(result.selected);
 		settler.leave(willUnload);
-	});
-
-	// Closing the page or the app, which a phone may do without warning.
-	onMount(() => {
-		const closing = () => settler.leave(true);
-		addEventListener('pagehide', closing);
-		return () => removeEventListener('pagehide', closing);
 	});
 </script>
 

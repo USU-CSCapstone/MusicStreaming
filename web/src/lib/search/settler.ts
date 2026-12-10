@@ -37,3 +37,7 @@ export const settler = new SearchSettler((libraryId, query, selected, closing) =
 	// One that cannot be kept is only a convenience lost.
 	changeSearches('recordSearch', { libraryId, id: mintId(), query, selected }, !closing);
 });
+
+// Closing the page or the app, which a phone may do without warning, leaves whatever search is
+// on screen, the search page's or the palette's over any page.
+if (typeof window !== 'undefined') addEventListener('pagehide', () => settler.leave(true));
