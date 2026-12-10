@@ -111,7 +111,9 @@
 		padding: var(--space-1) var(--space-2);
 	}
 
+	/* The phone's sheet pads its content itself. */
 	.list.phone {
 		width: 100%;
+		padding: 0;
 	}
 </style>
