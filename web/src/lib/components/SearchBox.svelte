@@ -1,39 +1,51 @@
 <script lang="ts">
-	// The search page's box. Results update as the user types, with no submit step
-	// (`requirements/search.md` §7), and an empty box offers the recent searches (§6).
+	// The search box: the top bar's on every page, and the search page's own on a phone, which has
+	// no top bar. Typing in it shows the search page, its results updating as the user types with
+	// no submit step (`requirements/search.md` §7); started from another page, the search offers
+	// to keep to the container that page shows (§5). An empty box offers the recent searches (§6).
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { readTab, tabParams } from '$lib/search-tabs';
-	import { FROM_PARAM, WITHIN_PARAM, scopeParams } from '$lib/search-scope';
+	import { FROM_PARAM, WITHIN_PARAM, containerOf, scopeParams } from '$lib/search-scope';
+	import { searchField } from '$lib/search/box';
 	import { settler } from '$lib/search/settler';
 	import Icon from './Icon.svelte';
 	import RecentSearches from './search/RecentSearches.svelte';
 
 	let input: HTMLInputElement;
 	let list = $state<HTMLElement>();
-	let text = $state(page.url.searchParams.get('q') ?? '');
+	/** Whether the search page is the page shown, whose query the box holds. */
+	const onSearch = $derived(page.route.id === '/search');
+	/** The query the page shows: the search page's, and none on any other page. */
+	const shownQuery = $derived(onSearch ? (page.url.searchParams.get('q') ?? '') : '');
+	// svelte-ignore state_referenced_locally
+	let text = $state(shownQuery);
 	const libraryId = $derived(page.data.library?.id ?? '');
+
+	// The keys that go to search focus this box while it is drawn.
+	$effect(() => searchField(input));
 
 	// Recent searches are offered while the box is focused and empty (`requirements/search.md` §6).
 	let focused = $state(false);
 	const offering = $derived(focused && !text);
 
-	// Follow the URL, so Back restores the box. Not while typing: a navigation finishing mid-word
-	// must not undo the keystrokes after it.
+	// Follow the URL, so Back restores the box, and leaving search empties it. Not while typing: a
+	// navigation finishing mid-word must not undo the keystrokes after it.
 	$effect(() => {
-		const q = page.url.searchParams.get('q') ?? '';
+		const q = shownQuery;
 		if (document.activeElement !== input) text = q;
 	});
 
 	/**
-	 * Shows the search for `query` in place of the one shown, on the same tab and with the same
-	 * container offered or kept to (`requirements/search.md` §5). Each keystroke replaces the
-	 * entry, so Back leaves search in one step.
+	 * Shows the search for `query`. On the search page it takes the place of the one shown, on the
+	 * same tab and with the same container offered or kept to (`requirements/search.md` §5), so
+	 * Back leaves search in one step; from another page it is a new entry, offered to keep to the
+	 * container that page shows, so Back returns to the page.
 	 */
 	function show(query: string) {
-		const params = page.url.searchParams;
-		const from = params.get(FROM_PARAM);
+		const params = onSearch ? page.url.searchParams : new URLSearchParams();
+		const from = onSearch ? params.get(FROM_PARAM) : containerOf(page.route.id, page.params);
 		const search = new URLSearchParams({
 			...(query && { q: query }),
 			...(query && tabParams(readTab(params))),
@@ -42,7 +54,7 @@
 		const rest = search.size ? `?${search}` : '';
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() plus a query string
 		void goto(`${resolve('/search')}${rest}`, {
-			replaceState: true,
+			replaceState: onSearch,
 			keepFocus: true,
 			noScroll: true
 		});
@@ -53,10 +65,10 @@
 		else clear();
 	}
 
-	/** Empties the box, which stays, offering the recent searches. */
+	/** Empties the box, which stays, offering the recent searches; on the search page, it stays there. */
 	function clear() {
 		text = '';
-		show('');
+		if (onSearch) show('');
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -108,6 +120,7 @@
 			type="search"
 			placeholder="Search"
 			aria-label="Search the library"
+			aria-keyshortcuts="/ Control+K Meta+K"
 			autocomplete="off"
 			spellcheck="false"
 		/>

@@ -7,7 +7,6 @@ import { solid } from '$lib/test-thumbhash';
 import { nowPlaying } from '$lib/now-playing.svelte';
 import { player } from '$lib/player.svelte';
 import { loggingOut } from '$lib/log-out.svelte';
-import { palette } from '$lib/search/palette.svelte';
 import { shortcuts } from '$lib/shortcuts.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 import type { TrackSummary } from '$lib/api/types';
@@ -50,12 +49,14 @@ it.each([
 	['/', '/'],
 	['Ctrl+K', '{Control>}k{/Control}'],
 	['Cmd+K', '{Meta>}k{/Meta}']
-])('%s on the page opens the search palette', async (_, keys) => {
+])('%s on the page focuses the top bar’s search box', async (_, keys) => {
+	await page.viewport(1280, 800);
 	render(Shell, { children });
-	onTestFinished(() => palette.hide());
 	(document.activeElement as HTMLElement | null)?.blur();
 	await userEvent.keyboard(keys);
-	await expect.element(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+	await expect.element(page.getByRole('searchbox', { name: 'Search the library' })).toHaveFocus();
+	// Search is the top bar's box, with no palette over the page.
+	expect(document.querySelector('dialog[open]')).toBeNull();
 });
 
 it('? on the page opens the keyboard shortcuts', async () => {
