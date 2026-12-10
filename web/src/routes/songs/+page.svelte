@@ -2,7 +2,6 @@
 	import { marks } from '$lib/marks.svelte';
 	import { view } from '$lib/adding.svelte';
 	import { listTracks } from '$lib/api/client';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import type { PlayContext } from '$lib/api/types';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
@@ -57,16 +56,8 @@
 	subtitle={plural(tracks.total, 'song')}
 >
 	{#snippet actions()}
-		<!-- A filtered list is a view of the library, not the library, so it is not downloaded. -->
-		{#if !filtered}
-			<DownloadButton
-				as="button"
-				kind="library"
-				library={data.lib}
-				id={data.lib}
-				label="the library"
-			/>
-		{/if}
+		<!-- Downloading the library is in this menu; a filtered list is a view of the library, not the
+		     library, so its menu has no download. -->
 		{#if tracks.total}
 			<MoreButton
 				target={{
