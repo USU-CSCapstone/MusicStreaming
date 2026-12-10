@@ -8,8 +8,8 @@
 	import Icon from './Icon.svelte';
 
 	// The account's kept queues, the ones a start or a restore replaced after they were adjusted
-	// (`requirements/queue.md` §6): each shows what it was playing, how much it holds and when it
-	// was last active. The list is the device's (`QueueClient.kept`), online and offline: the queue
+	// (`requirements/queue.md` §6): each is named as the queue's switcher names a queue, by what it
+	// came from, over what it was playing, how much is up next and when it was last active. The list is the device's (`QueueClient.kept`), online and offline: the queue
 	// worker keeps it from the server's and from the queues replaced here. Restoring one makes it the
 	// active queue at once and plays it here where it was left; deleting is one press, a change the
 	// log sends in its turn with the queue's others.
@@ -73,10 +73,10 @@
 						aria-busy={view.restoring === entry.queueId}
 						onclick={() => restore(entry)}
 					>
-						<span class="title"><span class="sr">Restore </span>{view.playing(entry)}</span>
-						<span class="muted detail">{view.from(entry)}</span>
+						<span class="title"><span class="sr">Restore </span>{view.from(entry)}</span>
+						<span class="muted detail">{view.playing(entry)}</span>
 						<span class="muted detail tabular">
-							{plural(entry.upNext, 'song')} up next · {plural(entry.history, 'play')} played ·
+							{plural(entry.upNext, 'song')} up next ·
 							<time datetime={entry.lastActive}>{ago(entry.lastActive)}</time>
 						</span>
 					</button>
@@ -123,7 +123,10 @@
 		min-height: 64px;
 	}
 
+	/* The hidden "Restore" is placed against its button, not whatever box above the list is
+	   positioned, which it would stretch with room to scroll into. */
 	.restore {
+		position: relative;
 		display: flex;
 		flex: 1;
 		flex-direction: column;

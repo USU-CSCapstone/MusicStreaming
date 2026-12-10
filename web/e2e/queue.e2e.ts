@@ -967,7 +967,6 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	await expect(entry).toContainText('Signal Part 1');
 	await expect(entry).toContainText('Signal');
 	await expect(entry).toContainText('3 songs up next');
-	await expect(entry).toContainText('0 plays played');
 
 	sent.reports.length = 0;
 	// The song is kept from loading until the first report is read: one sent once it plays says
