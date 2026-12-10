@@ -1,5 +1,5 @@
 // What a list of kept queues says about each (`requirements/queue.md` §6): the song it was
-// playing, the name of what it came from, and restoring one. The Queue panel's Kept tab and Home's
+// playing, the name of what it came from, and restoring one. The queue's switcher and Home's
 // "Jump back in" show the same entries this way.
 
 import { SvelteMap } from 'svelte/reactivity';

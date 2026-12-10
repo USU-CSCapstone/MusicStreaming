@@ -173,9 +173,10 @@ their own sections and do not change.
   dragged with the lyrics open, the queue takes their place, so Up Next is there to drop in, and
   the lyrics come back when the drag ends, unless the queue was closed meanwhile (`lift` and
   `drop` in `dragging.ts`). Devices is a popover from its button, and a
-  bottom sheet on a phone. The queue panel's tabs are Queue (Up Next) and History, drawn as the
+  bottom sheet on a phone. The queue panel's heading has the queue's switcher beside it (*Kept
+  queues*, below), and its tabs are Queue (Up Next) and History, drawn as the
   search's scopes are, a pill on `--fill` with the chosen tab raised on `--overlay-solid`, each
-  tab an equal share of the width (Home shows the kept queues); it has no
+  tab an equal share of the width; it has no
   now-playing section and no text headings: one line, with the Queue last icon at its left end,
   sits between the Manual Queue and the context's items, where Queue last inserts. On desktop a
   selected row is removed with Delete or Backspace. On a phone the queue and the lyrics are not
@@ -232,7 +233,7 @@ their own sections and do not change.
   times, Shuffle, Previous, Play, Next and Repeat with Play in the middle, and a row with Devices
   and the column under Play holding the playing song's ⋯. The artwork takes what the controls
   leave, so the first screen holds them at every phone size; on a screen wider than tall it
-  stands to the left of them. Below, reached by scrolling, the tab list "Queue" (Queue, History,
+  stands to the left of them. Below, reached by scrolling, the queue's switcher and the tab list "Queue" (Queue, History,
   Lyrics) and the open tab's content fill a second screen with a scroller of their own, so
   the queue's virtualised list keeps a bounded parent; the open tab's content is the landmark
   "Queue" or "Lyrics". Scrolling snaps between the two screens and goes no further at either end;
@@ -876,9 +877,16 @@ the tab's name carries from one to the other.
   takes it out of History. Its menu, at every size, offers Queue next and Remove from history, the
   same edits. A row that is still being learned or cannot be read cannot be rewound to or
   re-queued, and can be removed. An empty History says nothing has played.
-- **Kept queues** (`requirements/queue.md` §6) are no longer a tab; until the panel's queue
-  switcher replaces it, Home's Jump back in reaches them, and the list below (`KeptQueues.svelte`)
-  is not shown. The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
+- **Kept queues** (`requirements/queue.md` §6) are reached from the queue's switcher
+  (`QueueSwitcher.svelte`), beside the panel's heading (the `Panel`'s `tools`) and above the phone
+  player's tabs: a dropdown named for what the active queue came from opens the list below
+  (`KeptQueues.svelte`) in a `Popover`, and Previous and Next on either side of it restore the
+  queue before or after the active one at one press, so two queues are a press apart. They step
+  through the switcher's own order (`queue/ring.ts`), kept while the app is open, not the list's
+  most-recently-active order, which a restore rearranges: a newly active queue goes first, a kept
+  queue not seen before goes last, and each keeps its place after that, so Next and then Previous
+  come back to the same queue. A step that fails says why in a toast. Restoring from the list
+  closes the dropdown. The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
   50 entries at a time with a Show more button. Each entry names the
   song it was playing (the by-IDs lookup), its context (an album, artist or playlist by name,
   looked up in the library of the song; otherwise by kind), its Up Next and History counts and
