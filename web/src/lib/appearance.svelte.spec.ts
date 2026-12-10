@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyAppearance } from './appearance';
 
 const root = document.createElement('div');
@@ -35,5 +35,28 @@ describe('applyAppearance', () => {
 
 		applyAppearance(root, system);
 		expect(root.hasAttribute('data-transparency')).toBe(false);
+	});
+});
+
+describe('the theme-color meta', () => {
+	const forced = () => document.head.querySelectorAll('meta[name="theme-color"][data-forced]');
+
+	afterEach(() => applyAppearance(root, system));
+
+	it('is set for a forced theme and follows a change of it', () => {
+		applyAppearance(root, { ...system, theme: 'dark' });
+		expect(forced()).toHaveLength(1);
+		const dark = (forced()[0] as HTMLMetaElement).content;
+
+		applyAppearance(root, { ...system, theme: 'light' });
+		expect(forced()).toHaveLength(1);
+		expect((forced()[0] as HTMLMetaElement).content).not.toBe(dark);
+	});
+
+	it('is taken away when the theme follows the system', () => {
+		applyAppearance(root, { ...system, theme: 'dark' });
+		applyAppearance(root, system);
+
+		expect(forced()).toHaveLength(0);
 	});
 });

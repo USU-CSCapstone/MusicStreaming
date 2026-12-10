@@ -13,6 +13,17 @@
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-title" content="Jewelcase" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/icons/apple-touch-icon.png" />
+		<!-- Before anything paints, a forced theme is set so the system's does not flash. This reads
+		     what `stored` (`lib/stored.svelte.ts`) writes under `jewelcase.theme`;
+		     `pre-paint-theme.svelte.spec.ts` keeps the two in step. -->
+		<script>
+			{
+				try {
+					const theme = JSON.parse(localStorage.getItem('jewelcase.theme'));
+					if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme;
+				} catch {}
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

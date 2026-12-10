@@ -31,7 +31,6 @@
 	--text: light-dark(oklch(0.2 0.015 285), oklch(0.97 0.005 285));
 	--muted: light-dark(oklch(0.4 0.02 285), oklch(0.82 0.02 285));
 	--line: light-dark(oklch(0.3 0.04 275 / 0.12), oklch(1 0 0 / 0.11));
-	--accent: light-dark(oklch(0.5 0.2 285), oklch(0.74 0.14 285));
 	--on-accent: light-dark(oklch(1 0 0), oklch(0.16 0.02 285));
 	--danger: light-dark(oklch(0.52 0.19 25), oklch(0.72 0.17 22));
 	--warn: light-dark(oklch(0.52 0.15 45), oklch(0.78 0.15 55));
@@ -101,6 +100,11 @@
 	initial-value: 0.2;
 }
 
+:root,
+[data-accent='violet'] {
+	--accent: light-dark(oklch(0.5 0.2 285), oklch(0.74 0.14 285));
+}
+
 :root[data-theme='dark'] {
 	color-scheme: dark;
 }
@@ -109,15 +113,15 @@
 	color-scheme: light;
 }
 
-:root[data-accent='cyan'] {
+[data-accent='cyan'] {
 	--accent: light-dark(oklch(0.48 0.1 215), oklch(0.8 0.11 210));
 }
 
-:root[data-accent='rose'] {
+[data-accent='rose'] {
 	--accent: light-dark(oklch(0.52 0.2 5), oklch(0.78 0.13 5));
 }
 
-:root[data-accent='amber'] {
+[data-accent='amber'] {
 	--accent: light-dark(oklch(0.5 0.1 65), oklch(0.82 0.13 80));
 }
 

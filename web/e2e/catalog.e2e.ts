@@ -477,7 +477,9 @@ test('Work offline stops network requests and the library still browses', async 
 	await expect(page.getByRole('region', { name: 'Player' }).getByRole('status')).toHaveText(
 		'Working offline'
 	);
-	// The server's side of the sidebar says it cannot be asked.
+	// The server's side of the sidebar says it cannot be asked. The switch is on a settings page,
+	// where the sidebar lists the settings, so the library's page is opened to see it.
+	await go(page, `/albums/${albums.Signal}`);
 	await expect(page.getByText('scan status unavailable offline')).toBeVisible();
 	requests.length = 0;
 
@@ -517,7 +519,7 @@ test('admin pages say they need the server when offline', async ({ page }) => {
 	expect(await sections.allTextContents()).toEqual(online);
 
 	// Shown, not hidden: the links stay, and each page says why it has nothing.
-	const sidebar = page.getByRole('navigation', { name: 'Library' });
+	const sidebar = page.getByRole('navigation', { name: 'Settings' });
 	for (const [name, path] of [
 		['Plugins', '/admin/plugins'],
 		['Libraries', '/admin/libraries']
