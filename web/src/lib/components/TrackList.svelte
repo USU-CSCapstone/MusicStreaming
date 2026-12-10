@@ -306,12 +306,35 @@
 		return () => el.removeEventListener('touchmove', hold);
 	}
 
-	/** Space on a title selects, as Enter plays. */
+	/**
+	 * Keys on a title: Space selects, as Enter plays; ↑/↓ move to the previous or next row's title,
+	 * and with Shift extend the selection from the anchor to it, as a Shift-click would. Alt+↑/↓
+	 * moves the selection (`onkeydown`).
+	 */
 	function titleKey(e: KeyboardEvent, i: number) {
+		if (e.type === 'keydown' && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey) {
+			if (!e.ctrlKey && !e.metaKey) stepFocus(e, i, e.key === 'ArrowUp' ? -1 : 1);
+			return;
+		}
 		if (e.key !== ' ') return;
 		// The browser would click the button on Space too.
 		e.preventDefault();
 		if (e.type === 'keydown') select(e, i);
+	}
+
+	/** Focuses the title `by` rows from row `i`, if there is one, extending the selection on Shift. */
+	function stepFocus(e: KeyboardEvent, i: number, by: -1 | 1) {
+		e.preventDefault();
+		const next = listEl?.querySelectorAll<HTMLElement>('.title')[i + by];
+		if (!next) return;
+		if (e.shiftKey) {
+			if (selection.size === 0) selection.only(i);
+			moved = '';
+			selection.click(i + by, order, { shift: true, toggle: false });
+		}
+		// A row far off screen is not drawn yet (`content-visibility`), which scrolling to it draws.
+		next.focus({ preventScroll: true });
+		next.scrollIntoView({ block: 'nearest' });
 	}
 
 	function remove() {
@@ -377,7 +400,8 @@
 	}
 
 	/**
-	 * Ctrl/Cmd+A selects every row and Escape lets go, unless focus is somewhere they mean more;
+	 * Ctrl/Cmd+A selects every row, Escape lets go and Delete or Backspace removes them where rows are removed,
+	 * unless focus is somewhere they mean more;
 	 * Alt+↑/↓ moves the selection.
 	 */
 	function onkeydown(e: KeyboardEvent) {
@@ -398,6 +422,14 @@
 			selection.all(order);
 		} else if (e.key === 'Escape' && selection.size > 0) {
 			clear();
+		} else if (
+			(e.key === 'Delete' || e.key === 'Backspace') &&
+			onremove &&
+			selection.size > 0 &&
+			ours(e.target as Element)
+		) {
+			e.preventDefault();
+			remove();
 		} else if (
 			(e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
 			e.altKey &&
