@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { observe } from './observe';
 import type { Server } from './server';
-import { createPlaylist, expect, settle, test, touchStroke } from './test';
+import { createPlaylist, expect, settle, test, touchStroke, selectedRows } from './test';
 
 // A song's ⋯ in a list opens the shell's action menu, against a real server.
 
@@ -90,10 +90,10 @@ test('a click selects a song, and a double click or Enter plays it', async ({ pa
 	await page.goto('/songs');
 	const title = (name: string) => page.locator('main').getByRole('button', { name, exact: true });
 	const player = page.getByRole('region', { name: 'Player' });
-	const bar = page.getByRole('toolbar', { name: 'Selected songs' });
+	const selected = selectedRows(page);
 
 	await title('Signal Part 1').click();
-	await expect(bar).toContainText('1 song selected');
+	await expect(selected).toHaveCount(1);
 	await expect(player.getByText('Signal Part 1')).toBeHidden();
 
 	await title('Signal Part 2').dblclick();
@@ -147,9 +147,7 @@ test('a selection drops onto a playlist in the sidebar, in order, with one toast
 	await row('Signal Part 1')
 		.locator('.duration')
 		.click({ modifiers: ['Shift'] });
-	await expect(page.getByRole('toolbar', { name: 'Selected songs' })).toContainText(
-		'3 songs selected'
-	);
+	await expect(selectedRows(page)).toHaveCount(3);
 
 	const target = page.getByRole('region', { name: 'Your playlists' }).getByRole('link', { name });
 	await row('Signal Part 2').locator('.duration').dragTo(target);
