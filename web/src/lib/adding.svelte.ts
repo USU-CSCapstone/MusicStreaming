@@ -230,7 +230,7 @@ const SERVER_WAIT_MS = 3000;
 async function deviceTracks(libraryId: string, read: () => Promise<TrackSummary[]>) {
 	if (!catalog.onDevice(libraryId)) return undefined;
 	return read().then(
-		(found) => found.map((track) => track.id),
+		(found) => marks.unhidden(libraryId, found).map((track) => track.id),
 		() => undefined
 	);
 }
