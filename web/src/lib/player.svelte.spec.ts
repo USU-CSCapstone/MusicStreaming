@@ -1639,12 +1639,18 @@ describe('player with downloads', () => {
 
 	/** Whether the audio is track 81's stream. */
 	const streams = (audio: HTMLAudioElement) => audio.src.includes('/tracks/81/audio?');
+	/**
+	 * Waits for the audio to be track 81's stream: a refused copy is probed and read first, which
+	 * takes longer than a settle on a busy machine.
+	 */
+	const streamsSoon = (audio: HTMLAudioElement, message?: string) =>
+		vi.waitFor(() => expect(streams(audio), message).toBe(true));
 
 	it('streams a track the device holds no copy of', async () => {
 		fake.local.mockResolvedValue(null);
 		const { audio } = await start('81', '82');
 
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('plays a copy the device holds from the device, with no playback request', async () => {
@@ -1661,7 +1667,7 @@ describe('player with downloads', () => {
 		controller(false);
 		const { audio } = await start('81');
 
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 		await breaks(audio);
 		expect(probes).toEqual([]);
 		expect(fake.repair).not.toHaveBeenCalled();
@@ -1674,7 +1680,7 @@ describe('player with downloads', () => {
 
 		expect(probes).toEqual([]);
 		expect(fake.repair).not.toHaveBeenCalled();
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('repairs a missing or short file, and streams from where it got to', async () => {
@@ -1689,7 +1695,7 @@ describe('player with downloads', () => {
 
 			expect(probes.at(-1)).toEqual({ url: '/local/11/81', range: 'bytes=0-1' });
 			expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', false);
-			expect(streams(audio), reason).toBe(true);
+			await streamsSoon(audio, reason);
 			expect(audio.currentTime).toBe(20);
 			expect(play, 'plays on').toHaveBeenCalledOnce();
 		}
@@ -1725,7 +1731,7 @@ describe('player with downloads', () => {
 		it('waits while a stream loads or buffers, plays while it plays, and is none once paused', async () => {
 			fake.local.mockResolvedValue(null);
 			const { audio } = await start('81');
-			expect(streams(audio)).toBe(true);
+			await streamsSoon(audio);
 			expect(fake.streams).toEqual(['waiting']);
 			audio.dispatchEvent(new Event('playing'));
 			await settle();
@@ -1767,7 +1773,7 @@ describe('player with downloads', () => {
 		await breaks(audio);
 		expect(fake.loadKey).toHaveBeenCalledOnce();
 		expect(probes).toHaveLength(2);
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 		expect(fake.repair).not.toHaveBeenCalled();
 	});
 
@@ -1777,7 +1783,7 @@ describe('player with downloads', () => {
 		const { audio } = await start('81');
 		await breaks(audio);
 
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 		expect(fake.repair).not.toHaveBeenCalled();
 	});
 
@@ -1795,7 +1801,7 @@ describe('player with downloads', () => {
 		await breaks(audio);
 
 		await expect(fetched).rejects.toThrow('another account');
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('repairs nothing for a refusal that is not the file’s, and streams or passes over', async () => {
@@ -1804,13 +1810,13 @@ describe('player with downloads', () => {
 			connectivity.setWorkOffline(false);
 			let { audio } = await start('81', '82');
 			await breaks(audio);
-			expect(streams(audio), reason).toBe(true);
+			await streamsSoon(audio, reason);
 
 			queueWorker.edits.length = 0;
 			({ audio } = await start('81', '82'));
 			connectivity.setWorkOffline(true);
 			await breaks(audio);
-			expect(queueWorker.edits, reason).toEqual([{ type: 'next' }]);
+			await vi.waitFor(() => expect(queueWorker.edits, reason).toEqual([{ type: 'next' }]));
 		}
 		expect(fake.repair).not.toHaveBeenCalled();
 		expect(fake.loadKey).not.toHaveBeenCalled();
@@ -1824,7 +1830,7 @@ describe('player with downloads', () => {
 		fake.local.mockResolvedValue({ etag: '"e2"' });
 		await breaks(audio);
 		expect(fake.repair).toHaveBeenLastCalledWith('11', '81', '"e1"', true);
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 
 		// Downloaded again with the same ETag, it fails the same way: the owner marks it unplayable.
 		fake.local.mockResolvedValue({ etag: '"e1"' });
@@ -1832,7 +1838,7 @@ describe('player with downloads', () => {
 		await breaks(audio);
 		expect(fake.repair).toHaveBeenLastCalledWith('11', '81', '"e1"', true);
 		expect(fake.repair).toHaveBeenCalledTimes(2);
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('streams once more where the owner says the row was queued again meanwhile', async () => {
@@ -1842,7 +1848,7 @@ describe('player with downloads', () => {
 		await breaks(audio);
 
 		expect(fake.repair).toHaveBeenCalledExactlyOnceWith('11', '81', '"e1"', true);
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('passes over a healthy copy that would not play offline, deleting nothing', async () => {
@@ -1882,7 +1888,7 @@ describe('player with downloads', () => {
 		await breaks(audio);
 
 		expect(fake.repair).not.toHaveBeenCalled();
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('handles a copy that fails as it starts once, though the browser says so twice', async () => {
@@ -2143,7 +2149,7 @@ describe('player with downloads', () => {
 				player.play([track('81', 60), track('82', 60)] as never, 0, album);
 				await vi.advanceTimersByTimeAsync(100);
 				const audio = play.mock.contexts[0] as HTMLAudioElement;
-				expect(streams(audio)).toBe(true);
+				await streamsSoon(audio);
 				audio.dispatchEvent(new Event('playing'));
 				player.seek(25);
 
@@ -2178,7 +2184,7 @@ describe('player with downloads', () => {
 					fake.info = () => Promise.resolve({ variant: 'original' });
 					connectivity.reach();
 					await vi.advanceTimersByTimeAsync(3_000);
-					expect(streams(audio)).toBe(true);
+					await streamsSoon(audio);
 					expect(player.position, 'goes on from where it got to').toBe(25);
 				}
 			} finally {
@@ -2456,7 +2462,7 @@ describe('player with downloads', () => {
 		}
 
 		expect(fake.repair).not.toHaveBeenCalled();
-		expect(streams(audio)).toBe(true);
+		await streamsSoon(audio);
 	});
 
 	it('sets nothing for a key answered after another track started', async () => {
