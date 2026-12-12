@@ -41,10 +41,15 @@ vi.mock('$app/paths', () => ({
 	match: async () => null
 }));
 
-const rows = vi.hoisted(() => ({ playlists: [] as unknown[], failure: null as Error | null }));
+const rows = vi.hoisted(() => ({
+	playlists: [] as unknown[],
+	failure: null as Error | null,
+	reads: 0
+}));
 vi.mock('$lib/api/client', async (actual) => ({
 	...(await actual<typeof import('$lib/api/client')>()),
 	listPlaylists: async () => {
+		rows.reads++;
 		if (rows.failure) throw rows.failure;
 		return { items: rows.playlists, nextCursor: null, total: rows.playlists.length };
 	}
@@ -86,6 +91,7 @@ const playlist = (id: string, title: string, kind = 'saved') =>
 beforeEach(() => {
 	rows.playlists = [playlist('l', 'Liked Songs', 'liked'), playlist('a', 'Road Trip')];
 	rows.failure = null;
+	rows.reads = 0;
 	adds.repeated = [];
 	adds.to.length = 0;
 	adds.held = Promise.resolve();
@@ -131,6 +137,19 @@ it('hidden playlists stay hidden', async () => {
 
 	await view.getByRole('button', { name: 'Show playlists' }).click();
 	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+});
+
+it('a hidden list is still read, and Show does not read it again', async () => {
+	shell.setPlaylistsOpen(false);
+	render(SidebarPlaylists, { library: '1' });
+	await expect.poll(() => rows.reads).toBe(1);
+
+	await view.getByRole('button', { name: 'Show playlists' }).click();
+	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+	await view.getByRole('button', { name: 'Hide playlists' }).click();
+	await view.getByRole('button', { name: 'Show playlists' }).click();
+	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+	expect(rows.reads).toBe(1);
 });
 
 it('an unreadable list says so', async () => {
@@ -265,6 +284,28 @@ describe('a drop on a playlist', () => {
 		);
 	});
 
+	it('takes nothing when what is carried is the playlist itself', async () => {
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+		const itself = { label: '“Road Trip”', count: 2, refs: [{ type: 'playlist', id: 'a' }] };
+		Object.assign(carried, { what: { ...itself, tracks: async () => [] }, libraryId: '1' });
+		expect(dragEvent('dragover', 'Road Trip')).toBe(false);
+		expect(dragEvent('drop', 'Road Trip')).toBe(false);
+		expect(adds.to).toEqual([]);
+	});
+
+	it('takes a different playlist, as it takes any other drop', async () => {
+		rows.playlists = [...rows.playlists, playlist('g', 'Gym')];
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Gym' })).toBeVisible();
+		const other = { label: '“Gym”', count: 2, refs: [{ type: 'playlist', id: 'g' }] };
+		Object.assign(carried, { what: { ...other, tracks: async () => three }, libraryId: '1' });
+
+		expect(dragEvent('dragover', 'Road Trip')).toBe(true);
+		expect(dragEvent('drop', 'Road Trip')).toBe(true);
+		await vi.waitFor(() => expect(adds.to).toEqual(['“Gym” to Road Trip']));
+	});
+
 	it.each([
 		['nothing is carried', null, '1'],
 		[
@@ -280,5 +321,24 @@ describe('a drop on a playlist', () => {
 		expect(dragEvent('dragover', 'Road Trip')).toBe(false);
 		expect(dragEvent('drop', 'Road Trip')).toBe(false);
 		expect(adds.to).toEqual([]);
+	});
+});
+
+describe('a drag from a playlist', () => {
+	it('carries the playlist, as a card does, to the queue or another playlist, and lets go at its end', async () => {
+		render(SidebarPlaylists, { library: '1' });
+		const link = view.getByRole('link', { name: 'Road Trip' });
+		await expect.element(link).toHaveAttribute('draggable', 'true');
+		const fire = (type: string) =>
+			link
+				.element()
+				.dispatchEvent(new DragEvent(type, { bubbles: true, dataTransfer: new DataTransfer() }));
+
+		fire('dragstart');
+		expect(carried.libraryId).toBe('1');
+		expect(carried.what?.refs).toEqual([{ type: 'playlist', id: 'a' }]);
+		expect(carried.what?.label).toBe('“Road Trip”');
+		fire('dragend');
+		expect(carried.what).toBeNull();
 	});
 });

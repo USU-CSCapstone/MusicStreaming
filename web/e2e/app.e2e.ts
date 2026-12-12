@@ -251,7 +251,11 @@ test('logging out ends the session', async ({ page }) => {
 test('the account is reachable on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/albums');
-	await page.getByRole('link', { name: 'Account: owner' }).click();
+	await page
+		.getByRole('navigation', { name: 'Tabs' })
+		.getByRole('link', { name: 'Account: owner' })
+		.click();
+	await page.getByRole('main').getByRole('link', { name: 'Settings' }).click();
 	await page.getByRole('main').getByRole('link', { name: 'Profile' }).click();
 	await expect(page.getByRole('main').getByRole('button', { name: 'Log out' })).toBeVisible();
 });
