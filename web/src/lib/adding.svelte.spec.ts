@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addTo, alreadyIn, cardAdding, newPlaylist, songs } from './adding.svelte';
 import { catalog } from './catalog/client.svelte';
+import { marks } from './marks.svelte';
 import { connectivity } from './connectivity.svelte';
 import { sender } from './sync/sender';
 import { memoryEnv } from './sync/store';
@@ -123,6 +124,7 @@ describe('with the library on the device', () => {
 		sender.stop();
 		connectivity.setWorkOffline(false);
 		toaster.dismiss();
+		marks.clear();
 	});
 
 	it('warns of a song already in the playlist offline, from the device and not the server', async () => {
@@ -132,6 +134,20 @@ describe('with the library on the device', () => {
 		expect(
 			await alreadyIn(reader, playlist, songs([{ id: '4', title: 'S' } as TrackSummary]))
 		).toEqual([]);
+	});
+
+	it('leaves a hidden song out of what the device adds', async () => {
+		const read = [9, 8].map((id) => ({ id: String(id), title: 'S' }) as TrackSummary);
+		// The mark shows at once; the mutation's settling is not what is read.
+		void marks.hide('11', read[1], true);
+		await newPlaylist('11', { title: 'New', description: null }, songs(read));
+		expect(device.apply).toHaveBeenLastCalledWith(
+			'1',
+			expect.objectContaining({
+				calls: [expect.objectContaining({ args: expect.objectContaining({ items: ['9'] }) })]
+			}),
+			false
+		);
 	});
 
 	it('makes a playlist with the songs on the device, which can be opened at once offline', async () => {
