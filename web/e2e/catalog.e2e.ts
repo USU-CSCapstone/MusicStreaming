@@ -438,9 +438,9 @@ test('a refused realtime connection with HTTP answering still reads the server f
 	await expect(page.getByRole('heading', { name: 'Not on this device yet' })).toHaveCount(0);
 });
 
-/** Turns Work offline on or off from the account page, where it lives. */
+/** Turns Work offline on or off from the settings, where it lives. */
 async function workOffline(page: Page, on: boolean) {
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	const toggle = page.getByRole('switch', { name: 'Work offline' });
 	await expect(toggle).toBeVisible();
 	await (on ? toggle.check() : toggle.uncheck());
@@ -506,17 +506,26 @@ test('Work offline stops network requests and the library still browses', async 
 });
 
 test('admin pages say they need the server when offline', async ({ page }) => {
-	await page.goto('/account');
+	// What Connections offered online is kept, so offline it reads the same, not "Unavailable offline".
+	await page.goto('/settings/connections');
+	const plugins = page.getByRole('region', { name: 'Plugins' });
+	await expect(plugins).toBeVisible();
+	const pluginsOnline = (await plugins.textContent()) ?? '';
+
+	await page.goto('/settings/offline');
 	const sections = page.getByRole('heading', { level: 2 });
-	await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Libraries on this device' })).toBeVisible();
 	const online = await sections.allTextContents();
 	await page.getByRole('switch', { name: 'Work offline' }).check();
-	// A fresh start offline: the account and library list are the ones kept, and the page opens
-	// laid out as it was online, the plugins it can connect included.
+	// A fresh start offline reads the account and library list that were kept, and the page opens
+	// laid out as it was online.
 	await page.reload();
 	await expect(page.getByRole('switch', { name: 'Work offline' })).toBeChecked();
-	await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
-	expect(await sections.allTextContents()).toEqual(online);
+	await expect.poll(() => sections.allTextContents()).toEqual(online);
+
+	await go(page, '/settings/connections');
+	await expect(plugins).toHaveText(pluginsOnline);
+	await expect(page.getByText(/Unavailable offline/)).toHaveCount(0);
 
 	// Shown, not hidden: the links stay, and each page says why it has nothing.
 	const sidebar = page.getByRole('navigation', { name: 'Settings' });
@@ -599,7 +608,7 @@ test.describe('the device belongs to one account', () => {
 		// The browser still says it is online, so nothing tells the app to try the server again.
 		await server.halt();
 		await workersAreCutOff(page, failed);
-		await go(page, '/account');
+		await go(page, '/settings/profile');
 		await page.getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
@@ -654,7 +663,7 @@ test.describe('the device belongs to one account', () => {
 		const { context, server } = device;
 		await server.halt();
 		await workersAreCutOff(page, failures(context));
-		await go(page, '/account');
+		await go(page, '/settings/profile');
 		await page.getByRole('button', { name: 'Log out' }).click();
 		await expect(page).toHaveURL(/\/login$/);
 		await server.restart();

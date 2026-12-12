@@ -18,8 +18,8 @@ export type SettingsSection = {
 export const SETTINGS: SettingsSection[] = [
 	{
 		id: 'profile',
-		route: '/account',
-		href: resolve('/account'),
+		route: '/settings/profile',
+		href: resolve('/settings/profile'),
 		label: 'Profile',
 		icon: 'user',
 		group: 'you'
@@ -34,32 +34,32 @@ export const SETTINGS: SettingsSection[] = [
 	},
 	{
 		id: 'devices',
-		route: '/account',
-		href: resolve('/account'),
+		route: '/settings/devices',
+		href: resolve('/settings/devices'),
 		label: 'Devices',
 		icon: 'devices',
 		group: 'you'
 	},
 	{
 		id: 'offline',
-		route: '/account',
-		href: resolve('/account'),
+		route: '/settings/offline',
+		href: resolve('/settings/offline'),
 		label: 'Offline and downloads',
 		icon: 'download',
 		group: 'you'
 	},
 	{
 		id: 'hidden',
-		route: '/account/hidden',
-		href: resolve('/account/hidden'),
+		route: '/settings/hidden',
+		href: resolve('/settings/hidden'),
 		label: 'Hidden songs',
 		icon: 'hide',
 		group: 'you'
 	},
 	{
 		id: 'connections',
-		route: '/account',
-		href: resolve('/account'),
+		route: '/settings/connections',
+		href: resolve('/settings/connections'),
 		label: 'Connections',
 		icon: 'link',
 		group: 'you'
@@ -123,10 +123,7 @@ export function groupsFor(role: User['role']): { label: string; sections: Settin
 	].filter((group) => group.sections.length > 0);
 }
 
-/**
- * The section whose page has this route id, the first listed where sections share a page.
- * Nothing for the hub.
- */
+/** The section whose page has this route id; nothing for the hub. */
 export const activeSection = (routeId: string | null) => SETTINGS.find((s) => s.route === routeId);
 
 /** Whether the page with this route id is the settings hub or one of the sections'. */
