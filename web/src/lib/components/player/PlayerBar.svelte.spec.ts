@@ -2,6 +2,7 @@ import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
+import { tap as touch } from '$lib/test-mouse';
 import '../../../app.css';
 
 const brainStew = vi.hoisted(() => ({
@@ -300,7 +301,7 @@ describe('PlayerBar.svelte', () => {
 			bar
 				.element()
 				.querySelector('input[aria-label="Volume"]')!
-				.checkVisibility({ visibilityProperty: true });
+				.checkVisibility({ opacityProperty: true });
 		expect(shown()).toBe(false);
 
 		await mute.hover();
@@ -324,6 +325,82 @@ describe('PlayerBar.svelte', () => {
 		await expect.element(slider).toBeVisible();
 		await userEvent.tab();
 		await expect.element(slider).toHaveFocus();
+
+		// Shift+Tab from what follows the bar lands on the slider, which is faded out, not gone.
+		const after = document.createElement('button');
+		document.body.append(after);
+		onTestFinished(() => after.remove());
+		after.focus();
+		await userEvent.tab({ shift: true });
+		await expect.element(slider).toHaveFocus();
+		await expect.poll(shown).toBe(true);
+	});
+
+	describe('with no hover, the volume slider', () => {
+		const tap = async (el: Element) => {
+			const { x, y, width, height } = el.getBoundingClientRect();
+			await touch(x + width / 2, y + height / 2);
+		};
+		const shown = () =>
+			document
+				.querySelector('input[aria-label="Volume"]')!
+				.checkVisibility({ opacityProperty: true });
+
+		beforeEach(() => {
+			Object.assign(fake.controls, { remote: false, stopped: false, volume: 0.4 });
+			document.body.style.paddingTop = '300px';
+			onTestFinished(() => {
+				document.body.style.paddingTop = '';
+			});
+		});
+
+		it('opens on a finger\u2019s tap on the speaker without muting, and the next tap mutes', async () => {
+			render(PlayerBar);
+			const mute = page.getByRole('button', { name: 'Mute' }).element();
+			expect(shown()).toBe(false);
+			await tap(mute);
+			await expect.poll(shown).toBe(true);
+			expect(fake.controls.setVolume).not.toHaveBeenCalled();
+			await tap(mute);
+			await expect.poll(() => fake.controls.setVolume.mock.lastCall?.[0]).toBe(0);
+			expect(shown()).toBe(true);
+		});
+
+		it('mutes at once for a mouse click', async () => {
+			render(PlayerBar);
+			await page.getByRole('button', { name: 'Mute' }).click();
+			expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0);
+		});
+
+		it('closes on a tap elsewhere, on Escape and when focus leaves', async () => {
+			render(PlayerBar);
+			const mute = page.getByRole('button', { name: 'Mute' }).element();
+			const outside = document.createElement('button');
+			outside.textContent = 'Elsewhere';
+			Object.assign(outside.style, { position: 'fixed', left: '0', top: '0' });
+			document.body.append(outside);
+			onTestFinished(() => outside.remove());
+			// This test's browser hovers and a tap leaves its pointer on the speaker, which would show
+			// the slider anyway; what a tap opened is the knob's own state.
+			const open = () => document.querySelector('.knob')!.classList.contains('open');
+
+			await tap(mute);
+			await expect.poll(open).toBe(true);
+			await tap(outside);
+			await expect.poll(open).toBe(false);
+
+			await tap(mute);
+			await expect.poll(open).toBe(true);
+			await userEvent.keyboard('{Escape}');
+			await expect.poll(open).toBe(false);
+
+			await tap(mute);
+			await expect.poll(open).toBe(true);
+			(mute as HTMLElement).focus();
+			outside.focus();
+			await expect.poll(open).toBe(false);
+			expect(fake.controls.setVolume).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('with the artwork kept large', () => {
@@ -583,6 +660,9 @@ describe('PlayerBar.svelte', () => {
 			await expect.element(page.getByRole('group', { name: 'Devices' })).toBeVisible();
 			await expect.element(devices().getByRole('listitem').nth(0)).toHaveTextContent(/Phone/);
 			await expect.element(button).toHaveAttribute('aria-expanded', 'true');
+			// Every device fits without a scrollbar.
+			const pop = page.getByRole('group', { name: 'Devices' }).element();
+			expect(pop.scrollHeight).toBeLessThanOrEqual(pop.clientHeight);
 
 			// Tab stays inside it: this device's Play here, then Living Room's Play there.
 			const there = page.getByRole('button', { name: 'Play there, on Living Room' });

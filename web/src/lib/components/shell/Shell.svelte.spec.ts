@@ -204,3 +204,18 @@ it("draws the ambient colour behind the phone's player, only while it is open", 
 		/rgba\(0, 0, 0, 0\)|transparent/
 	);
 });
+
+it('stands the volume slider above an overlaid panel', async () => {
+	await page.viewport(850, 800);
+	render(Shell, { children });
+	shell.open('queue');
+	await expect.element(page.getByRole('tablist', { name: 'Queue' })).toBeVisible();
+	await Promise.all(document.getAnimations().map((a) => a.finished));
+	const slider = page.getByRole('slider', { name: 'Volume' });
+	await page.getByRole('button', { name: /^(Mute|Unmute)$/ }).hover({ force: true });
+	await expect.poll(() => slider.element().checkVisibility({ opacityProperty: true })).toBe(true);
+	await new Promise((done) => setTimeout(done, 200));
+	const box = slider.element().getBoundingClientRect();
+	const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+	expect(top).toBe(slider.element());
+});

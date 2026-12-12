@@ -47,6 +47,41 @@
 		}
 	}
 
+	// With no hover to stand the slider up, a finger's tap on the speaker opens it (a tap does not
+	// focus a button everywhere), and the next tap mutes. A tap outside, Escape or focus leaving
+	// closes it again.
+	let knob = $state<HTMLElement>();
+	let sliderOpen = $state(false);
+	/** Whether the press now ending was a finger's. */
+	let touched = false;
+
+	function pressSpeaker() {
+		const tap = touched;
+		touched = false;
+		if (tap && !sliderOpen) sliderOpen = true;
+		else toggleMute();
+	}
+
+	$effect(() => {
+		if (!sliderOpen) return;
+		const outside = (e: PointerEvent) => {
+			if (!knob?.contains(e.target as Node)) sliderOpen = false;
+		};
+		const escape = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape') return;
+			e.preventDefault();
+			sliderOpen = false;
+			// A key press makes a focused button match `:focus-visible`, which would keep it showing.
+			if (knob?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+		};
+		addEventListener('pointerdown', outside, true);
+		addEventListener('keydown', escape, true);
+		return () => {
+			removeEventListener('pointerdown', outside, true);
+			removeEventListener('keydown', escape, true);
+		};
+	});
+
 	// The widths the bar's cells ask for, measured where they are drawn. None of them depends on
 	// the artwork's size (the options and the transport take their own width, the times a fixed
 	// one), so the limit worked out from them never changes them in turn.
@@ -166,13 +201,21 @@
 		</button>
 		<Devices variant="bar" />
 		<span class="volume">
-			<span class="knob">
+			<span
+				class="knob"
+				class:open={sliderOpen}
+				bind:this={knob}
+				onfocusout={(e) => {
+					if (!knob?.contains(e.relatedTarget as Node | null)) sliderOpen = false;
+				}}
+			>
 				<button
 					type="button"
 					class="icon-btn"
 					disabled={controls.stopped}
 					aria-label={controls.volume > 0 ? 'Mute' : 'Unmute'}
-					onclick={toggleMute}
+					onpointerdown={(e) => (touched = e.pointerType === 'touch')}
+					onclick={pressSpeaker}
 				>
 					<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
 				</button>
@@ -330,10 +373,10 @@
 		cursor: default;
 	}
 
-	/* The slider stands above the button, hidden until the button or the slider is hovered or
-	   focused from the keyboard, so Tab reaches it from the button and a press does not leave it
-	   standing once the pointer has gone. The pop's padding bridges the gap, so the pointer keeps
-	   it open on its way up. */
+	/* The slider stands above the button, drawn only while the button or the slider is hovered or
+	   focused from the keyboard, or, with no hover, opened by a tap. It is faded out rather than
+	   hidden, so Shift+Tab and a screen reader's cursor still reach it. The pop's padding bridges
+	   the gap, so the pointer keeps it open on its way up. */
 	.knob {
 		position: relative;
 		display: flex;
@@ -343,27 +386,25 @@
 		position: absolute;
 		bottom: 100%;
 		left: 50%;
-		z-index: 1;
+		z-index: var(--z-panel);
 		padding-bottom: var(--space-2);
 		translate: -50% 0;
-		visibility: hidden;
 		opacity: 0;
-		transition:
-			opacity 0.12s ease,
-			visibility 0.12s;
+		pointer-events: none;
+		transition: opacity 0.12s ease;
 	}
 
-	.knob:hover .pop,
+	.knob.open .pop,
 	.knob:has(:focus-visible) .pop {
-		visibility: visible;
 		opacity: 1;
+		pointer-events: auto;
 	}
 
-	/* With no hover, a tap that focuses the button shows it. */
-	@media (hover: none) {
-		.knob:focus-within .pop {
-			visibility: visible;
+	/* A touch screen's :hover stays where it was tapped, so only a pointer that hovers uses it. */
+	@media (hover: hover) {
+		.knob:hover .pop {
 			opacity: 1;
+			pointer-events: auto;
 		}
 	}
 
