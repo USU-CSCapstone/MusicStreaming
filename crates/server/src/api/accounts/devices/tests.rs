@@ -129,8 +129,13 @@ async fn the_other_devices_are_sent_the_new_list_when_the_signed_out_one_holds_n
     let (_temp, app) = accounts().await;
     let address = serve(app.clone()).await;
     let mut laptop = connect_with(address, "user-token").await;
+    // By ID: the laptop's connecting request marks it seen in the background, so its first list,
+    // most recently seen first, may be read before or after that puts it ahead of the phone.
     let ids = |message: Value| -> Vec<Value> {
-        message["devices"].as_array().unwrap().iter().map(|d| d["id"].clone()).collect()
+        let mut ids: Vec<Value> =
+            message["devices"].as_array().unwrap().iter().map(|d| d["id"].clone()).collect();
+        ids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        ids
     };
     // The list the laptop's own connection is sent, read before the sign-out, so the next list
     // can come only from the sign-out.
