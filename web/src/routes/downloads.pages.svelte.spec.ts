@@ -11,6 +11,7 @@ const at = vi.hoisted(() => ({
 	url: new URL('https://jewelcase.test/')
 }));
 vi.mock('$app/state', () => ({ page: at }));
+vi.mock('$app/navigation', () => ({ goto: async () => {} }));
 vi.mock('$app/paths', () => ({
 	base: '',
 	assets: '',
@@ -30,6 +31,7 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 		changes: 0,
 		changedSince: () => false,
 		query: async () => '{}',
+		mutate: async () => {},
 		waitForDevice: async () => true,
 		setStreaming: () => {}
 	}
@@ -299,4 +301,66 @@ it('the Songs page downloads the library from its ⋯ menu, and has no Download 
 	await menu.click();
 	await page.getByRole('menuitem', { name: 'Remove download' }).click();
 	expect(unpin).toHaveBeenCalledExactlyOnceWith('library', '11', '11');
+});
+
+/** The playlist page, rendered as `playlist` with `count` songs, and its ⋯ menu opened. */
+async function openPlaylistMenu(overrides: Partial<Playlist>, count = tracks.length) {
+	const shown = { ...playlist, ...overrides, trackCount: count };
+	render(Playlist, {
+		data: {
+			lib: '11',
+			since: 0,
+			loaded: {
+				playlist: shown,
+				items: tracks.slice(0, count).map((t) => ({ track: t, addedAt: '2026-01-01T00:00:00Z' }))
+			}
+		}
+	} as never);
+	await page
+		.getByRole('button', { name: /^Actions for / })
+		.first()
+		.click();
+}
+
+it('a playlist’s ⋯ menu ends with Edit details and Delete playlist, and Delete leaves it with Undo', async () => {
+	const { deleted } = await import('$lib/deletions.svelte');
+	deleted.clear();
+	await openPlaylistMenu({});
+	const items = page.getByRole('menuitem').elements();
+	expect(items.at(-2)?.textContent).toContain('Edit details');
+	expect(items.at(-1)?.textContent).toContain('Delete playlist');
+
+	await page.getByRole('menuitem', { name: 'Delete playlist' }).click();
+	expect(deleted.has('p1')).toBe(true);
+	expect(page.getByRole('dialog').elements()).toHaveLength(0);
+});
+
+it('Liked Songs offers no Edit details, and Delete asks before unliking the songs in it', async () => {
+	const { deleted } = await import('$lib/deletions.svelte');
+	deleted.clear();
+	await openPlaylistMenu({ kind: 'liked' });
+	expect(page.getByRole('menuitem', { name: 'Edit details' }).elements()).toHaveLength(0);
+
+	await page.getByRole('menuitem', { name: 'Delete playlist' }).click();
+	await expect.element(page.getByRole('dialog', { name: 'Delete Liked Songs?' })).toBeVisible();
+	expect(deleted.has('p1')).toBe(false);
+
+	await page.getByRole('button', { name: 'Delete', exact: true }).click();
+	expect(deleted.has('p1')).toBe(true);
+});
+
+it('an empty Liked Songs is deleted without asking, its menu holding only Delete playlist', async () => {
+	const { deleted } = await import('$lib/deletions.svelte');
+	deleted.clear();
+	await openPlaylistMenu({ kind: 'liked' }, 0);
+	expect(
+		page
+			.getByRole('menuitem')
+			.elements()
+			.map((el) => el.textContent?.trim())
+	).toEqual(['Delete playlist']);
+
+	await page.getByRole('menuitem', { name: 'Delete playlist' }).click();
+	expect(deleted.has('p1')).toBe(true);
+	expect(page.getByRole('dialog').elements()).toHaveLength(0);
 });
