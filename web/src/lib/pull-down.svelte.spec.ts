@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { PULL_THRESHOLD, pullDown } from './pull-down';
+import { PULL_THRESHOLD, keepsItsDrags, pullDown } from './pull-down';
 
 let el: HTMLElement;
 let detach: () => void;
@@ -13,8 +13,7 @@ beforeEach(() => {
 	document.body.append(el);
 	said = [];
 	detach = pullDown({
-		from: (target) =>
-			!(target instanceof Element && target.closest('[role="slider"], [popover], dialog')),
+		from: (target) => !keepsItsDrags(target),
 		onmove: (dy) => said.push(`move ${dy}`),
 		onpull: () => said.push('pull'),
 		oncancel: () => said.push('cancel')
