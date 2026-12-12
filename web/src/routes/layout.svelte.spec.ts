@@ -70,6 +70,7 @@ vi.mock('$lib/image-cache', async (original) => ({
 	tellServiceWorker: told
 }));
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		route,
 		url: new URL('http://localhost/'),
