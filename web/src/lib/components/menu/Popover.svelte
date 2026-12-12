@@ -15,7 +15,6 @@
 		label,
 		onclose,
 		header,
-		dialogs,
 		children
 	}: {
 		/** What it sits beside: an element, or a point such as where a right-click landed. */
@@ -31,11 +30,6 @@
 		onclose: () => void;
 		/** Shown above the content. */
 		header?: Snippet;
-		/**
-		 * Dialogs the content opens. They are rendered inside the popover's element, as a modal
-		 * dialog opened anywhere else would close the popover; it stays until the host removes it.
-		 */
-		dialogs?: Snippet;
 		children: Snippet;
 	} = $props();
 
@@ -242,7 +236,6 @@
 			{@render body()}
 		{/if}
 	{/if}
-	{@render dialogs?.()}
 </div>
 
 <style>

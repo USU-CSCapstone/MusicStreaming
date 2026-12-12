@@ -1,7 +1,6 @@
 /* Design tokens, in OKLCH. The theme follows the system (`color-scheme` with `light-dark()`)
    unless `applyAppearance` sets `data-theme`; `data-accent` picks the accent and
-   `data-transparency='reduced'` makes every material solid. The first block is the names new code
-   uses; the second keeps the old names resolving, in terms of the first. */
+   `data-transparency='reduced'` makes every material solid. */
 
 :root {
 	color-scheme: light dark;
@@ -29,12 +28,17 @@
 	--material-edge: var(--line);
 
 	--text: light-dark(oklch(0.2 0.015 285), oklch(0.97 0.005 285));
-	--muted: light-dark(oklch(0.4 0.02 285), oklch(0.82 0.02 285));
+	--muted: light-dark(oklch(0.36 0.02 285), oklch(0.86 0.02 285));
 	--line: light-dark(oklch(0.3 0.04 275 / 0.12), oklch(1 0 0 / 0.11));
 	--on-accent: light-dark(oklch(1 0 0), oklch(0.16 0.02 285));
 	--danger: light-dark(oklch(0.52 0.19 25), oklch(0.72 0.17 22));
 	--warn: light-dark(oklch(0.52 0.15 45), oklch(0.78 0.15 55));
-	--ok: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
+
+	--faint: color-mix(in oklch, var(--muted), var(--material-base) 35%);
+	--fill: color-mix(in oklch, var(--text) 5%, transparent);
+	--fill-hover: color-mix(in oklch, var(--text) 9%, transparent);
+	--accent-wash: color-mix(in oklch, var(--accent) 14%, transparent);
+	--wave-rest: color-mix(in oklch, var(--text) 22%, transparent);
 	--scrollbar: color-mix(in oklch, var(--text) 22%, transparent);
 	--scrollbar-hover: color-mix(in oklch, var(--text) 40%, transparent);
 
@@ -60,18 +64,6 @@
 
 	--font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
 	--font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
-
-	/* The old names. */
-	--bg: var(--material-base);
-	--surface: light-dark(oklch(1 0 0), oklch(0.19 0.02 285));
-	--surface-2: color-mix(in oklch, var(--surface), var(--text) 5%);
-	--surface-hover: color-mix(in oklch, var(--surface), var(--text) 9%);
-	--border: var(--line);
-	--text-muted: var(--muted);
-	--text-faint: color-mix(in oklch, var(--muted), var(--material-base) 35%);
-	--accent-text: var(--on-accent);
-	--accent-soft: color-mix(in oklch, var(--accent) 14%, transparent);
-	--wave-rest: color-mix(in oklch, var(--text) 22%, transparent);
 }
 
 /* The ambient layer: the playing track's colour behind the app. Its hue is set from the
@@ -165,6 +157,15 @@
 		--scrollbar: CanvasText;
 		--scrollbar-hover: CanvasText;
 	}
+
+	/* Forced colours drop the fills that mark a state, so a current, pressed or selected control
+	   is outlined instead. A component shows its state through these ARIA states to get it. */
+	[aria-current]:not([aria-current='false']),
+	[aria-pressed='true'],
+	[aria-selected='true'] {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
 }
 
 *,
@@ -180,7 +181,7 @@ body {
 }
 
 body {
-	background: var(--bg);
+	background: var(--material-base);
 	color: var(--text);
 	font-family: var(--font);
 	font-size: 14px;
@@ -264,7 +265,7 @@ h3 {
 }
 
 .muted {
-	color: var(--text-muted);
+	color: var(--muted);
 }
 
 .tabular {
@@ -297,13 +298,13 @@ h3 {
 @media (hover: hover) {
 	.icon-btn:hover:not(:disabled) {
 		color: var(--text);
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 }
 
 .icon-btn.on {
 	color: var(--accent);
-	background: var(--accent-soft);
+	background: var(--accent-wash);
 }
 
 .icon-btn:disabled {

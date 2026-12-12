@@ -7,9 +7,12 @@
 	 */
 	let {
 		checked = $bindable(false),
+		disabled = false,
 		onchange
 	}: {
 		checked?: boolean;
+		/** Shown dimmed, and cannot be changed. */
+		disabled?: boolean;
 		onchange?: (checked: boolean) => void;
 	} = $props();
 </script>
@@ -20,6 +23,7 @@
 		type="checkbox"
 		role="switch"
 		bind:checked
+		{disabled}
 		onchange={(e) => onchange?.(e.currentTarget.checked)}
 	/>
 </span>
@@ -40,6 +44,14 @@
 		margin: 0;
 		opacity: 0;
 		cursor: pointer;
+	}
+
+	.switch:has(input:disabled) {
+		opacity: 0.5;
+	}
+
+	input:disabled {
+		cursor: default;
 	}
 
 	.switch:has(input:focus-visible) {

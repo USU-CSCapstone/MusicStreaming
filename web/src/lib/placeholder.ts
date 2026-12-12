@@ -8,13 +8,18 @@ import { thumbHashToDataURL } from 'thumbhash';
 const KEPT = 500;
 const decoded = new Map<string, string | null>();
 
+/** The bytes of a base64 ThumbHash, as the server sends it; throws where it is not base64. */
+export function thumbHashBytes(hash: string): Uint8Array {
+	return Uint8Array.from(atob(hash), (c) => c.charCodeAt(0));
+}
+
 /** The picture for a base64 ThumbHash, or null where there is none or it cannot be read. */
 export function placeholderUrl(hash: string | null | undefined): string | null {
 	if (!hash) return null;
 	let url = decoded.get(hash);
 	if (url === undefined) {
 		try {
-			url = thumbHashToDataURL(Uint8Array.from(atob(hash), (c) => c.charCodeAt(0)));
+			url = thumbHashToDataURL(thumbHashBytes(hash));
 		} catch {
 			// A placeholder the server could not make well is a bad stand-in, not an error.
 			url = null;

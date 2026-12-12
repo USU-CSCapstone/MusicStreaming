@@ -93,15 +93,15 @@
 		width: min(440px, calc(100vw - 32px));
 		max-height: calc(100dvh - 32px);
 		padding: 0;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
-		box-shadow: 0 20px 60px #00000040;
+		box-shadow: 0 20px 60px var(--shadow-colour);
 	}
 
 	dialog::backdrop {
-		background: #00000066;
+		background: var(--material-scrim);
 	}
 
 	form {
@@ -129,9 +129,9 @@
 	input {
 		height: 40px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		font: inherit;
 	}
@@ -145,22 +145,23 @@
 	button {
 		min-height: 40px;
 		padding: 0 var(--space-4);
-		border: 0;
+		/* Transparent, so forced colours draw the button's edge. */
+		border: 1px solid transparent;
 		border-radius: 20px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		cursor: pointer;
 	}
 
 	.cancel {
-		background: var(--surface-2);
+		background: var(--fill);
 		color: inherit;
 	}
 
 	.danger {
 		background: var(--danger);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	button:disabled {

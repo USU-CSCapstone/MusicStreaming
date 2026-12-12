@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { inSection, type Section, sections as allSections } from '$lib/sections';
-	import { tagTypePlural } from '$lib/tags';
+	import { tagTypeHref, tagTypePlural } from '$lib/tags';
 	import NavLink from './NavLink.svelte';
 
 	// The library's destinations: its sections, then a section for each type of tag its music
@@ -30,7 +29,7 @@
 	{#each tagTypes as type (type.key)}
 		<li>
 			<NavLink
-				href="{resolve('/tags')}?{new URLSearchParams({ type: type.key })}"
+				href={tagTypeHref(type.key)}
 				icon="tag"
 				label={tagTypePlural(type.key, tagTypes)}
 				active={onTagType(type.key)}

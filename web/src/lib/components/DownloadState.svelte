@@ -44,7 +44,7 @@
 		align-items: center;
 		gap: var(--space-1);
 		flex-shrink: 0;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-weight: 500;
 	}
@@ -55,7 +55,7 @@
 	}
 
 	.warn {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.downloading :global(svg) {

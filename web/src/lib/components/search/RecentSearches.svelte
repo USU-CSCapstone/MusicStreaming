@@ -18,17 +18,27 @@
 
 	let recent = $state<RecentSearch[]>([]);
 
+	/** Reads `libraryId`'s list, dropping the answer if another library is shown by then. */
 	async function load() {
-		if (!libraryId) return;
+		const asked = libraryId;
+		if (!asked) return;
+		let items: RecentSearch[] = [];
 		try {
 			await searchesApplied();
-			recent = (await listRecentSearches(fetch, libraryId)).items;
+			items = (await listRecentSearches(fetch, asked)).items;
 		} catch {
-			recent = [];
+			// A list that cannot be read shows none.
 		}
+		if (asked === libraryId) recent = items;
 	}
 
-	$effect(() => void load());
+	// A library switch clears the old list at once, so neither its words nor its Clear all
+	// stand in for the new library's while that loads.
+	$effect(() => {
+		void libraryId;
+		recent = [];
+		void load();
+	});
 
 	function remove(r: RecentSearch) {
 		recent = recent.filter((other) => other.id !== r.id);
@@ -78,7 +88,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: var(--space-1) var(--space-2);
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 	}
 
@@ -90,7 +100,7 @@
 	}
 
 	.clear-all:hover {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	ul {
@@ -109,7 +119,7 @@
 
 	li:hover,
 	li:focus-within {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.query {
@@ -132,11 +142,11 @@
 		width: 22px;
 		height: 22px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.icon:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

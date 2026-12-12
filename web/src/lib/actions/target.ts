@@ -34,7 +34,7 @@ export type Target =
 			/** The page's own actions on it, last, such as a playlist's Edit details and Delete. */
 			own?: Action[];
 	  }
-	| { kind: 'view'; label: string; adding: Adding; pin?: Pin }
+	| { kind: 'view'; adding: Adding; pin?: Pin }
 	| {
 			kind: 'queued';
 			track: TrackSummary;
@@ -64,7 +64,7 @@ export function labelOf(target: Target): string {
 		case 'card':
 			return `“${target.card.title}”`;
 		case 'view':
-			return target.label;
+			return target.adding.label;
 	}
 }
 

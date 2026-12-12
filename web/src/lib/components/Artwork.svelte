@@ -146,7 +146,7 @@
 		aspect-ratio: 1;
 		border-radius: var(--radius-s);
 		overflow: hidden;
-		background: var(--surface-2);
+		background: var(--fill);
 		box-shadow: var(--art-shadow, none);
 		flex-shrink: 0;
 	}
@@ -171,7 +171,7 @@
 				light-dark(rgb(30 30 60 / 0.28), rgb(255 255 255 / 0.3)),
 			0 calc(-2 * var(--peek)) 0 calc(-2 * var(--tuck) - 1px)
 				light-dark(rgb(30 30 60 / 0.14), rgb(255 255 255 / 0.15)),
-			var(--art-shadow, 0 0 #0000);
+			var(--art-shadow, 0 0 transparent);
 	}
 
 	.placeholder {

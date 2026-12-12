@@ -43,6 +43,13 @@
 		dialog.showModal();
 	});
 
+	// Closed here, before the caller removes it, so that the browser hands focus back to whatever
+	// had it when the dialog opened: once the element is gone it no longer can.
+	function close() {
+		dialog.close();
+		onclose();
+	}
+
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
@@ -62,7 +69,7 @@
 	aria-labelledby={titleId}
 	oncancel={(e) => {
 		e.preventDefault();
-		if (!busy) onclose();
+		if (!busy) close();
 	}}
 >
 	<form onsubmit={save}>
@@ -80,7 +87,7 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 		<footer>
-			<button type="button" onclick={onclose} disabled={busy}>Cancel</button>
+			<button type="button" onclick={close} disabled={busy}>Cancel</button>
 			<button type="submit" class="primary" disabled={busy || !title.trim()}
 				>{busy ? busyAction : action}</button
 			>
@@ -94,13 +101,13 @@
 		padding: 0;
 		border: 0;
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		box-shadow: var(--shadow);
 	}
 
 	dialog::backdrop {
-		background: #0006;
+		background: var(--material-scrim);
 	}
 
 	form {
@@ -128,9 +135,9 @@
 	input,
 	textarea {
 		padding: var(--space-2) var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
+		background: var(--fill);
 		color: var(--text);
 		font: inherit;
 		font-weight: 400;
@@ -158,9 +165,9 @@
 	button {
 		height: 36px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		font: inherit;
 		font-weight: 500;
@@ -170,7 +177,7 @@
 	button.primary {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	button:disabled {

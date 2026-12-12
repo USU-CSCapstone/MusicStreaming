@@ -31,7 +31,7 @@
 		padding: 2px;
 		gap: 2px;
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
+		background: var(--fill);
 	}
 
 	button {
@@ -42,7 +42,7 @@
 		border: 0;
 		border-radius: calc(var(--radius-m) - 2px);
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 	}
 
@@ -51,7 +51,7 @@
 	}
 
 	button[aria-pressed='true'] {
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		box-shadow: var(--shadow);
 	}

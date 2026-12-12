@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
+import '../../app.css';
 import TrackList from './TrackList.svelte';
 
 vi.mock('$lib/api/client', async (actual) => ({
@@ -26,20 +27,89 @@ const track = (id: string, title: string): TrackSummary => ({
 	liked: false
 });
 
-afterEach(() => document.documentElement.style.removeProperty('--accent-soft'));
+const many = (n: number) => Array.from({ length: n }, (_, i) => track(`${i + 1}`, `Song ${i + 1}`));
+const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
 
-it('draws a selected row inside the row, not on the element that skips layout off screen', async () => {
-	// Restyling thousands of `content-visibility` rows at once is quadratic in Chromium.
-	document.documentElement.style.setProperty('--accent-soft', 'rgb(1, 2, 3)');
-	render(TrackList, {
-		tracks: [track('1', 'Signal Part 1'), track('2', 'Signal Part 2')],
-		editable: true
-	});
-	await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
-	const li = page.getByRole('listitem').filter({ hasText: 'Signal Part 2' });
-	await expect.element(li).toHaveClass(/selected/);
-	const item = li.element() as HTMLElement;
-	expect(getComputedStyle(item).contentVisibility).toBe('auto');
+afterEach(() => document.documentElement.style.removeProperty('--accent-wash'));
+
+it('skips rows off screen a chunk at a time, and draws a selected row inside the row', async () => {
+	document.documentElement.style.setProperty('--accent-wash', 'rgb(1, 2, 3)');
+	render(TrackList, { tracks: many(120), editable: true });
+	const chunks = [...document.querySelectorAll('.chunk')];
+	expect(chunks.map((chunk) => chunk.querySelectorAll('.track').length)).toEqual([50, 50, 20]);
+	await page.getByRole('button', { name: 'Song 2', exact: true }).click();
+	const item = page.getByRole('button', { name: 'Song 2', exact: true }).element().closest('li')!;
+	await expect.poll(() => item.classList.contains('selected')).toBe(true);
+	expect(getComputedStyle(item).contentVisibility).toBe('visible');
+	expect(getComputedStyle(item.closest('.chunk')!).contentVisibility).toBe('auto');
 	expect(getComputedStyle(item).backgroundColor).not.toBe('rgb(1, 2, 3)');
 	expect(getComputedStyle(item.querySelector('.row')!).backgroundColor).toBe('rgb(1, 2, 3)');
+});
+
+it('restyles thousands of rows at once faster than skipping each row on its own lets them', async () => {
+	// A modal, `inert`, a theme or a class on the list restyles every row at once. With
+	// `content-visibility` on each row that costs Chromium time that grows with the square of the
+	// rows: about 100 ms for 2,000 on a desktop, against 5 ms in chunks. Timed against that in the
+	// same run, so a busy machine slows both alike.
+	const tracks = many(2000);
+
+	/** The median time to toggle `inert` over the list, restyling and laying out every row. */
+	async function restyle() {
+		const { container, unmount } = render(TrackList, { tracks });
+		Object.assign(container.style, { width: '1100px', height: '800px', overflow: 'auto' });
+		// Scrolled through, as paging in would, so every row has drawn once and is skipped again.
+		for (let top = 0; top < container.scrollHeight; top += 4000) {
+			container.scrollTop = top;
+			await drawn();
+		}
+		const times = Array.from({ length: 6 }, () => {
+			const start = performance.now();
+			container.inert = !container.inert;
+			void container.offsetHeight;
+			return performance.now() - start;
+		});
+		unmount();
+		return times.sort((a, b) => a - b)[3];
+	}
+
+	const own = await restyle();
+	const perRow = document.head.appendChild(document.createElement('style'));
+	perRow.textContent = `
+		.chunk { content-visibility: visible !important; }
+		.track { content-visibility: auto !important; contain-intrinsic-size: auto 56px !important; }`;
+	const reference = await restyle();
+	perRow.remove();
+	expect(own).toBeLessThan(reference / 2);
+});
+
+it('draws the drop line, and drops, at the row the pointer is over in a later chunk', async () => {
+	await page.viewport(1280, 800);
+	const onmove = vi.fn();
+	render(TrackList, { tracks: many(150), editable: true, onmove });
+	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
+	rows[120].scrollIntoView({ block: 'center' });
+	await drawn();
+	const pointer = (type: string, y: number) =>
+		new PointerEvent(type, {
+			bubbles: true,
+			button: 0,
+			pointerId: 1,
+			pointerType: 'mouse',
+			clientX: rows[118].getBoundingClientRect().left + 300,
+			clientY: y
+		});
+	const from = rows[118].getBoundingClientRect();
+	rows[118].dispatchEvent(pointer('pointerdown', from.top + from.height / 2));
+	// Into the upper half of row 120: the gap before it.
+	const target = rows[120].getBoundingClientRect();
+	rows[118].dispatchEvent(pointer('pointermove', target.top + 5));
+	await drawn();
+
+	const list = document.querySelector('ol')!.getBoundingClientRect();
+	const line = document.querySelector<HTMLElement>('.drop')!.getBoundingClientRect();
+	expect(Math.abs(line.top + 1 - target.top)).toBeLessThan(2);
+	expect(line.top).toBeGreaterThan(list.top + 100 * 40);
+
+	rows[118].dispatchEvent(pointer('pointerup', target.top + 5));
+	expect(onmove).toHaveBeenCalledWith([{ indexes: [118], to: 119 }]);
 });

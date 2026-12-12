@@ -42,10 +42,11 @@
 		width: var(--size);
 		height: var(--size);
 		padding: 0;
-		border: 0;
+		/* Transparent, so forced colours draw the button's edge. */
+		border: 1px solid transparent;
 		border-radius: 50%;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		box-shadow: var(--shadow);
 		cursor: pointer;
 	}

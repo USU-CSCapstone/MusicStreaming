@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { marks } from '$lib/marks.svelte';
 	import { getTag, listAlbums, listArtists, listTracks } from '$lib/api/client';
-	import { albumCard, artistCard } from '$lib/cards';
+	import { albumCard, artistCard, SHAPES } from '$lib/cards';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
@@ -78,7 +78,7 @@
 	image={null}
 	seed={tag.id}
 	icon="tag"
-	shape="hex"
+	shape={SHAPES.tag}
 	onplay={tracks.items.length ? () => player.play(tracks.items, 0, context) : undefined}
 >
 	<span>{counts}</span>
