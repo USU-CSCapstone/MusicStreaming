@@ -150,6 +150,7 @@
 			<Icon name="queue" size={18} />
 		</button>
 		<Devices variant="bar" />
+		<span class="divider"></span>
 		<Volume />
 	</div>
 </section>
@@ -249,9 +250,11 @@
 		align-items: center;
 	}
 
-	/* A thin line after the modes, between the groups. */
-	.modes::after {
+	/* A thin line between the groups: after the modes, and before the volume. */
+	.modes::after,
+	.divider {
 		content: '';
+		flex: none;
 		width: 1px;
 		height: 20px;
 		margin: 0 var(--space-2);
@@ -274,7 +277,8 @@
 
 	/* The narrowest bars: the right cell gives up its dividers. */
 	@container player-bar (width < 800px) {
-		.modes::after {
+		.modes::after,
+		.divider {
 			display: none;
 		}
 	}
