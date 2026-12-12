@@ -69,7 +69,7 @@ test('a password changed on the Profile page signs the other browser out, and it
 		// The owner makes a reset link; its page names the account, and the new password signs in.
 		await page.goto('/settings/accounts');
 		await page.getByRole('searchbox', { name: 'Search accounts' }).fill(user.username);
-		await page.getByRole('button', { name: 'Search' }).click();
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		const row = page.getByRole('listitem').filter({ hasText: user.username });
 		await expect(row).toHaveCount(1);
 		await row.getByRole('button', { name: 'Reset password' }).click();

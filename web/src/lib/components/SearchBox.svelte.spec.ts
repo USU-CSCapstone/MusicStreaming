@@ -2,11 +2,14 @@ import { page as view, userEvent } from 'vitest/browser';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
+const at = vi.hoisted(() => ({ url: new URL('http://localhost/search') }));
 vi.mock('$app/state', () => ({
 	page: {
 		data: { library: { id: '1' } },
-		url: new URL('http://localhost/albums'),
-		route: { id: '/albums' },
+		get url() {
+			return at.url;
+		},
+		route: { id: '/search' },
 		params: {}
 	}
 }));
@@ -21,6 +24,7 @@ vi.mock('$lib/search/settler', () => ({
 	changeSearches: vi.fn(() => true)
 }));
 
+const { goto } = await import('$app/navigation');
 const { listRecentSearches } = await import('$lib/api/client');
 const { default: SearchBox } = await import('./SearchBox.svelte');
 
@@ -29,6 +33,7 @@ const items = (...queries: string[]) => ({
 });
 
 beforeEach(() => {
+	at.url = new URL('http://localhost/search');
 	vi.mocked(listRecentSearches).mockResolvedValue(items('alpha', 'beta') as never);
 });
 
@@ -105,4 +110,18 @@ it('offers nothing, and draws no frame, when there are no recent searches', asyn
 		.not.toBeInTheDocument();
 	await expect.poll(() => document.querySelector('.offer') as HTMLElement | null).not.toBeNull();
 	await expect.poll(() => getComputedStyle(document.querySelector('.offer')!).display).toBe('none');
+});
+
+it('emptied, stays on the search page, keeping the container offered, and offers the recent searches', async () => {
+	at.url = new URL('http://localhost/search?q=foo&from=album%3A31&within=album%3A31');
+	render(SearchBox, {});
+	const box = view.getByRole('searchbox', { name: 'Search the library' });
+	await box.fill('');
+	expect(goto).toHaveBeenLastCalledWith('/search?from=album%3A31', {
+		replaceState: true,
+		keepFocus: true,
+		noScroll: true
+	});
+	await expect.element(box).toHaveFocus();
+	await expect.element(row('alpha')).toBeVisible();
 });

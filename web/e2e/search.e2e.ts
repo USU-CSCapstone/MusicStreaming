@@ -19,9 +19,27 @@ const player = (page: Page) => page.getByRole('region', { name: 'Player' });
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Search results' });
 /** The titles of the songs listed in the page's main content. */
 const songTitles = (page: Page) => main(page).locator('.track .title');
-/** The search box, which at desktop width is the sidebar's. */
-const searchBox = (page: Page) =>
-	page.getByRole('searchbox', { name: 'Search the library' }).first();
+/** The search page's own box. */
+const searchBox = (page: Page) => page.getByRole('searchbox', { name: 'Search the library' });
+/** The search palette, over whatever page it was opened on. */
+const palette = (page: Page) => page.getByRole('dialog', { name: 'Search' });
+
+/** Opens the palette from the top bar, and gives its box. */
+async function openPalette(page: Page) {
+	await page.getByRole('button', { name: 'Search the library' }).click();
+	const box = palette(page).getByRole('combobox', { name: 'Search the library' });
+	await expect(box).toBeFocused();
+	return box;
+}
+
+/** Types `query` in the palette and opens all it found on the search page. */
+async function searchAll(page: Page, query: string) {
+	const box = await openPalette(page);
+	await box.pressSequentially(query);
+	await palette(page)
+		.getByRole('link', { name: /^All \d+ results$/ })
+		.click();
+}
 
 /** The query and chosen result of each recent search on the server, newest first. */
 const recentSearches = (server: Server) => async () =>
@@ -82,6 +100,76 @@ test('the top result plays a song or an album from where it stands, and keeps th
 	await expect
 		.poll(async () => (await searches())[0])
 		.toEqual(['hearth', { type: 'album', id: server.ids.albums.Hearth }]);
+});
+
+test('the palette plays a result, opens one and queues one next, and keeps the search', async ({
+	page,
+	server
+}) => {
+	const searches = recentSearches(server);
+	const { albums, tracks } = server.ids;
+	const sent = observe(page);
+	await page.goto('/albums');
+
+	// Shift+Enter plays the top result, a song, from the search's songs, as the page plays it.
+	let box = await openPalette(page);
+	await box.fill('signal remix');
+	const top = palette(page)
+		.getByRole('option', { name: /^Signal Remix/ })
+		.first();
+	await expect(top).toHaveAttribute('aria-selected', 'true');
+	await expect(box).toHaveAttribute('aria-activedescendant', (await top.getAttribute('id'))!);
+	await box.press('Shift+Enter');
+	await expect(palette(page)).toBeHidden();
+	await expect(player(page).getByText('Signal Remix')).toBeVisible();
+	await expect.poll(() => distinctStarts(sent).length).toBe(1);
+	expect(distinctStarts(sent)[0]).toMatchObject({
+		context: { type: 'search', query: 'signal remix', section: 'tracks' },
+		source: { recipe: { type: 'search', q: 'signal remix' } },
+		startTrackId: tracks['Signal Remix']
+	});
+	await expect
+		.poll(searches)
+		.toEqual([['signal remix', { type: 'track', id: tracks['Signal Remix'] }]]);
+
+	// Alt+Enter queues the top result next, and the palette stays for more.
+	box = await openPalette(page);
+	await box.fill('kindling');
+	await expect(
+		palette(page)
+			.getByRole('option', { name: /^Kindling/ })
+			.first()
+	).toBeVisible();
+	await box.press('Alt+Enter');
+	await expect(box).toBeFocused();
+	await box.press('Escape');
+	await expect(palette(page)).toBeHidden();
+	await player(page).getByRole('button', { name: 'Queue' }).click();
+	const upNext = page
+		.getByRole('complementary', { name: 'Queue' })
+		.getByRole('list', { name: 'Up Next' });
+	await expect(upNext.locator('[data-item] .title').first()).toHaveText('Kindling');
+	await expect
+		.poll(async () => (await searches())[0])
+		.toEqual(['kindling', { type: 'track', id: tracks.Kindling }]);
+
+	// Enter opens the top result, an album, at its page.
+	box = await openPalette(page);
+	await box.fill('hearth');
+	await expect(
+		palette(page)
+			.getByRole('option', { name: /^Hearth/ })
+			.first()
+	).toBeVisible();
+	await box.press('Enter');
+	await expect(page).toHaveURL(new RegExp(`/albums/${albums.Hearth}$`));
+	await expect(page.getByRole('heading', { level: 1, name: 'Hearth' })).toBeVisible();
+	// Focus starts at the new page, as after any navigation, not on the button that opened it.
+	await expect(page.getByRole('button', { name: 'Search the library' })).not.toBeFocused();
+	await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+	await expect
+		.poll(async () => (await searches())[0])
+		.toEqual(['hearth', { type: 'album', id: albums.Hearth }]);
 });
 
 test('a tab shows one type of result, and stays as the search is typed', async ({ page }) => {
@@ -199,7 +287,7 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 	const { tags, tracks } = server.ids;
 	const ambient = `tag%3A${tags.Ambient}`;
 	await page.goto(`/tags/${tags.Ambient}`);
-	await searchBox(page).pressSequentially('signal');
+	await searchAll(page, 'signal');
 	await expect(page).toHaveURL(new RegExp(`/search\\?q=signal&from=${ambient}$`));
 	const scope = page.getByRole('navigation', { name: 'Where to search' });
 	await expect(scope.getByRole('link')).toHaveText(['Everywhere', 'In Ambient']);
@@ -273,7 +361,7 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 test('a search started from a playlist keeps to its songs', async ({ page, server }) => {
 	const playlist = await createPlaylist(server, 'Road Trip', ['Kindling', 'Signal Remix']);
 	await page.goto(`/playlists/${playlist}`);
-	await searchBox(page).pressSequentially('signal');
+	await searchAll(page, 'signal');
 	const scope = page.getByRole('navigation', { name: 'Where to search' });
 	await scope.getByRole('link', { name: 'In Road Trip' }).click();
 	await expect(songTitles(page)).toHaveText(['Signal Remix']);
@@ -286,7 +374,7 @@ test('a search started from a playlist keeps to its songs', async ({ page, serve
 	await expect(scope).toHaveCount(0);
 	// A search started anywhere else offers nothing to keep to.
 	await page.goto('/albums');
-	await searchBox(page).pressSequentially('signal');
+	await searchAll(page, 'signal');
 	await expect(songTitles(page)).toHaveCount(3);
 	await expect(scope).toHaveCount(0);
 });
