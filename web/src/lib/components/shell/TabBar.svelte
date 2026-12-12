@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { containerOf, scopeParams } from '$lib/search-scope';
+	import { searchFrom } from '$lib/search-scope';
 	import { inSection, librarySections } from '$lib/sections';
 	import { inSettings } from '$lib/settings/sections';
 	import Avatar from '../Avatar.svelte';
@@ -14,11 +14,7 @@
 	const route = $derived(page.route.id);
 	const me = $derived(page.data.me);
 
-	const searchHref = $derived.by(() => {
-		const scope = scopeParams(containerOf(route, page.params), false);
-		const query = new URLSearchParams(scope).toString();
-		return query ? `${resolve('/search')}?${query}` : resolve('/search');
-	});
+	const searchHref = $derived(searchFrom(route, page.params));
 	const inLibrary = $derived(
 		route === '/library' ||
 			route?.startsWith('/tags') === true ||

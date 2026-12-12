@@ -4,6 +4,23 @@ import { controls } from './controls.svelte';
 import { searchField } from './search/box';
 import { shortcuts } from './shortcuts.svelte';
 
+const at = vi.hoisted(() => ({
+	route: null as string | null,
+	params: {} as Record<string, string>
+}));
+vi.mock('$app/state', () => ({
+	page: {
+		get route() {
+			return { id: at.route };
+		},
+		get params() {
+			return at.params;
+		}
+	}
+}));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+const { goto } = await import('$app/navigation');
+
 let toggle: ReturnType<typeof vi.spyOn>;
 const added: HTMLElement[] = [];
 
@@ -119,6 +136,24 @@ describe('search', () => {
 		focused('input');
 		await userEvent.keyboard('{Control>}k{/Control}');
 		await vi.waitFor(() => expect(inBox()).toBe(true));
+	});
+});
+
+describe('search with no box drawn, as on a phone', () => {
+	afterEach(() => {
+		at.route = null;
+		at.params = {};
+	});
+
+	it.each([
+		['an album page', '/albums/[id]', '/search?from=album%3A31'],
+		['another page', '/library', '/search']
+	])('goes to the search page from %s, offering its container', async (_, route, href) => {
+		at.route = route;
+		at.params = { id: '31' };
+		focused('div');
+		await userEvent.keyboard('/');
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith(href));
 	});
 });
 

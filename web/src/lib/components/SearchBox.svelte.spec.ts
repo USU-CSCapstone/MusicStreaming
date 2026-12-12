@@ -5,7 +5,8 @@ import { render } from 'vitest-browser-svelte';
 const at = vi.hoisted(() => ({
 	url: new URL('http://localhost/search'),
 	route: '/search',
-	params: {} as Record<string, string>
+	params: {} as Record<string, string>,
+	navigatingTo: null as string | null
 }));
 vi.mock('$app/state', () => ({
 	page: {
@@ -18,6 +19,11 @@ vi.mock('$app/state', () => ({
 		},
 		get params() {
 			return at.params;
+		}
+	},
+	navigating: {
+		get to() {
+			return at.navigatingTo ? { route: { id: at.navigatingTo } } : null;
 		}
 	}
 }));
@@ -44,6 +50,7 @@ beforeEach(() => {
 	at.url = new URL('http://localhost/search');
 	at.route = '/search';
 	at.params = {};
+	at.navigatingTo = null;
 	vi.mocked(goto).mockClear();
 	vi.mocked(listRecentSearches).mockResolvedValue(items('alpha', 'beta') as never);
 });
@@ -156,12 +163,35 @@ describe('on another page, as the top bar’s', () => {
 		});
 	});
 
-	it('emptied, or let go with Escape, stays on the page', async () => {
+	it('let go with Escape while empty stays on the page', async () => {
 		render(SearchBox, {});
 		const box = view.getByRole('searchbox', { name: 'Search the library' });
 		await box.click();
 		await userEvent.keyboard('{Escape}');
 		await expect.element(box).not.toHaveFocus();
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('emptied while the first navigation to search loads, asks for the empty search instead', async () => {
+		render(SearchBox, {});
+		const box = view.getByRole('searchbox', { name: 'Search the library' });
+		await box.fill('x');
+		at.navigatingTo = '/search';
+		vi.mocked(goto).mockClear();
+		await box.fill('');
+		expect(goto).toHaveBeenLastCalledWith('/search?from=album%3A31', {
+			replaceState: false,
+			keepFocus: true,
+			noScroll: true
+		});
+	});
+
+	it('emptied with no navigation pending stays on the page', async () => {
+		render(SearchBox, {});
+		const box = view.getByRole('searchbox', { name: 'Search the library' });
+		await box.fill('x');
+		vi.mocked(goto).mockClear();
+		await box.fill('');
 		expect(goto).not.toHaveBeenCalled();
 	});
 });
