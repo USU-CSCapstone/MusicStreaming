@@ -2,7 +2,8 @@
 // on a phone, which has no top bar. Each `SearchBox` puts its field here while it is drawn.
 
 import { goto } from '$app/navigation';
-import { resolve } from '$app/paths';
+import { page } from '$app/state';
+import { searchFrom } from '$lib/search-scope';
 import { tick } from 'svelte';
 
 const fields = new Set<HTMLInputElement>();
@@ -18,12 +19,13 @@ const shownField = () => [...fields].find((field) => field.checkVisibility());
 
 /**
  * Focuses the search box, with what it holds selected so typing replaces it; where none is drawn
- * (a phone away from search), goes to the search page and focuses its box.
+ * (a phone away from search), goes to the search page, offering the container of the page it
+ * leaves (`requirements/search.md` §5), and focuses its box.
  */
 export async function focusSearch(): Promise<void> {
 	let field = shownField();
 	if (!field) {
-		await goto(resolve('/search'));
+		await goto(searchFrom(page.route.id, page.params));
 		await tick();
 		field = shownField();
 	}

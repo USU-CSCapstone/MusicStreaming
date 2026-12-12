@@ -5,7 +5,7 @@
 	// to keep to the container that page shows (§5). An empty box offers the recent searches (§6).
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { readTab, tabParams } from '$lib/search-tabs';
 	import { FROM_PARAM, WITHIN_PARAM, containerOf, scopeParams } from '$lib/search-scope';
 	import { searchField } from '$lib/search/box';
@@ -65,14 +65,18 @@
 		else clear();
 	}
 
-	/** Empties the box, which stays, offering the recent searches; on the search page, it stays there. */
+	/**
+	 * Empties the box, which stays, offering the recent searches; on the search page, or with the
+	 * first keystroke's navigation to it still loading, it stays there, so the page never lands on
+	 * results for a query the box no longer holds.
+	 */
 	function clear() {
 		// Emptying the box leaves the search it held, now and not once the page has followed, which
 		// may keep it under a new ID: the recent searches offered meanwhile are read again for that
 		// change, and one read after the page followed would name the old ID, which removes nothing.
 		settler.leave();
 		text = '';
-		if (onSearch) show('');
+		if (onSearch || navigating.to?.route.id === '/search') show('');
 	}
 
 	function onkeydown(e: KeyboardEvent) {
