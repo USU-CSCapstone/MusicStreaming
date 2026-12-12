@@ -10,8 +10,6 @@
 	import { controls } from '$lib/controls.svelte';
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
-	import { playback } from '$lib/playback.svelte';
-	import { realtime } from '$lib/realtime.svelte';
 	import { ART_THUMB, PLAYER_HEIGHT, shell } from '$lib/shell.svelte';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Icon from '../Icon.svelte';
@@ -24,64 +22,16 @@
 	import PlayerStatus from './PlayerStatus.svelte';
 	import PlayingMore from './PlayingMore.svelte';
 	import Transport from './Transport.svelte';
+	import Volume from './Volume.svelte';
 
 	// The player bar in one row: what plays, with Like and ⋯ beside it | the transport and the waveform, centred |
 	// the queue's modes, the panels, Devices and the volume. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
 	// As the bar narrows, the artwork and then the title give way, then the times leave; every
-	// control stays. The volume is its button alone until it is hovered or focused, when its slider
-	// stands up above it.
+	// control stays.
 
 	const track = $derived(controls.track);
 	const library = $derived(controls.libraryId);
-	/** Each device's volume before it was muted here, so unmuting one never takes another's. */
-	const unmuted: Record<string, number> = {};
-
-	function toggleMute() {
-		const device = (controls.remote ? playback.state?.activeDeviceId : realtime.deviceId) ?? '';
-		if (controls.volume > 0) {
-			unmuted[device] = controls.volume;
-			controls.setVolume(0);
-		} else {
-			controls.setVolume(unmuted[device] || 1);
-		}
-	}
-
-	// With no hover to stand the slider up, a finger's tap on the speaker opens it (a tap does not
-	// focus a button everywhere), and the next tap mutes. A tap outside, Escape or focus leaving
-	// closes it again.
-	let knob = $state<HTMLElement>();
-	let sliderOpen = $state(false);
-	/** Whether the press now ending was a finger's. */
-	let touched = false;
-
-	function pressSpeaker() {
-		const tap = touched;
-		touched = false;
-		if (tap && !sliderOpen) sliderOpen = true;
-		else toggleMute();
-	}
-
-	$effect(() => {
-		if (!sliderOpen) return;
-		const outside = (e: PointerEvent) => {
-			if (!knob?.contains(e.target as Node)) sliderOpen = false;
-		};
-		const escape = (e: KeyboardEvent) => {
-			if (e.key !== 'Escape') return;
-			e.preventDefault();
-			sliderOpen = false;
-			// A key press makes a focused button match `:focus-visible`, which would keep it showing.
-			if (knob?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-		};
-		addEventListener('pointerdown', outside, true);
-		addEventListener('keydown', escape, true);
-		return () => {
-			removeEventListener('pointerdown', outside, true);
-			removeEventListener('keydown', escape, true);
-		};
-	});
-
 	// The widths the bar's cells ask for, measured where they are drawn. None of them depends on
 	// the artwork's size (the options and the transport take their own width, the times a fixed
 	// one), so the limit worked out from them never changes them in turn.
@@ -200,42 +150,7 @@
 			<Icon name="queue" size={18} />
 		</button>
 		<Devices variant="bar" />
-		<span class="volume">
-			<span
-				class="knob"
-				class:open={sliderOpen}
-				bind:this={knob}
-				onfocusout={(e) => {
-					if (!knob?.contains(e.relatedTarget as Node | null)) sliderOpen = false;
-				}}
-			>
-				<button
-					type="button"
-					class="icon-btn"
-					disabled={controls.stopped}
-					aria-label={controls.volume > 0 ? 'Mute' : 'Unmute'}
-					onpointerdown={(e) => (touched = e.pointerType === 'touch')}
-					onclick={pressSpeaker}
-				>
-					<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
-				</button>
-				<span class="pop">
-					<span class="card">
-						<input
-							type="range"
-							min="0"
-							max="1"
-							step="0.01"
-							aria-label="Volume"
-							aria-orientation="vertical"
-							disabled={controls.stopped}
-							value={controls.volume}
-							oninput={(e) => controls.setVolume(Number(e.currentTarget.value))}
-						/>
-					</span>
-				</span>
-			</span>
-		</span>
+		<Volume />
 	</div>
 </section>
 
@@ -328,108 +243,19 @@
 		gap: 2px;
 	}
 
-	.modes,
-	.volume {
+	.modes {
 		display: flex;
 		flex: none;
 		align-items: center;
 	}
 
-	/* A thin line after the modes and before the volume, between the three groups. */
-	.modes::after,
-	.volume::before {
+	/* A thin line after the modes, between the groups. */
+	.modes::after {
 		content: '';
 		width: 1px;
 		height: 20px;
 		margin: 0 var(--space-2);
 		background: var(--line);
-	}
-
-	.icon-btn {
-		display: grid;
-		flex: none;
-		place-items: center;
-		width: 34px;
-		height: 34px;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--muted);
-		cursor: pointer;
-	}
-
-	.icon-btn:hover:not(:disabled) {
-		color: var(--text);
-		background: var(--surface-hover);
-	}
-
-	.icon-btn.on {
-		color: var(--accent);
-		background: var(--accent-soft);
-	}
-
-	.icon-btn:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-
-	/* The slider stands above the button, drawn only while the button or the slider is hovered or
-	   focused from the keyboard, or, with no hover, opened by a tap. It is faded out rather than
-	   hidden, so Shift+Tab and a screen reader's cursor still reach it. The pop's padding bridges
-	   the gap, so the pointer keeps it open on its way up. */
-	.knob {
-		position: relative;
-		display: flex;
-	}
-
-	.pop {
-		position: absolute;
-		bottom: 100%;
-		left: 50%;
-		z-index: var(--z-panel);
-		padding-bottom: var(--space-2);
-		translate: -50% 0;
-		opacity: 0;
-		pointer-events: none;
-		transition: opacity 0.12s ease;
-	}
-
-	.knob.open .pop,
-	.knob:has(:focus-visible) .pop {
-		opacity: 1;
-		pointer-events: auto;
-	}
-
-	/* A touch screen's :hover stays where it was tapped, so only a pointer that hovers uses it. */
-	@media (hover: hover) {
-		.knob:hover .pop {
-			opacity: 1;
-			pointer-events: auto;
-		}
-	}
-
-	.card {
-		display: flex;
-		padding: var(--space-3) var(--space-2);
-		border-radius: var(--radius-m);
-		background: var(--overlay-solid);
-		box-shadow: var(--shadow);
-	}
-
-	/* Vertical, its low end at the bottom. */
-	input[type='range'] {
-		width: 20px;
-		height: 100px;
-		margin: 0;
-		writing-mode: vertical-lr;
-		direction: rtl;
-		accent-color: var(--accent);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.pop {
-			transition: none;
-		}
 	}
 
 	/* Narrower bars: the left cell closes up, which leaves the title and the Seek the room the ⋯
@@ -448,8 +274,7 @@
 
 	/* The narrowest bars: the right cell gives up its dividers. */
 	@container player-bar (width < 800px) {
-		.modes::after,
-		.volume::before {
+		.modes::after {
 			display: none;
 		}
 	}
