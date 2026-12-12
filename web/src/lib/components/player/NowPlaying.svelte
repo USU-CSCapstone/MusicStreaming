@@ -137,7 +137,7 @@
 				<aside class="pane lyrics" aria-label="Lyrics"><LyricsBody /></aside>
 			{:else}
 				<aside class="pane" aria-label="Queue">
-					<QueueBody --queue-gutter="var(--space-4)" {tab} onrestored={() => nowPlaying.choose('upNext')} />
+					<QueueBody {tab} onrestored={() => nowPlaying.choose('upNext')} />
 				</aside>
 			{/if}
 		</div>
@@ -313,10 +313,12 @@
 	}
 
 	.tabs-area {
+		/* The queue pulls its scrollbar and icon out to this padding. */
+		--queue-gutter: var(--space-4);
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-		padding: var(--space-4) var(--space-4) 0;
+		padding: var(--space-4) var(--queue-gutter) 0;
 	}
 
 	.bar {
