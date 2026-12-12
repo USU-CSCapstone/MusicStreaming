@@ -7,7 +7,7 @@
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { nowPlaying } from '$lib/now-playing.svelte';
-	import { pullDown } from '$lib/pull-down';
+	import { keepsItsDrags, pullDown } from '$lib/pull-down';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Artwork from '../Artwork.svelte';
 	import Ambient from '../shell/Ambient.svelte';
@@ -70,9 +70,7 @@
 	const pull = pullDown({
 		// Only from the first screen, and not from the waveform, which a finger drags to seek,
 		// nor from a sheet or dialog layered over the player, which keeps its own drags.
-		from: (target) =>
-			region!.scrollTop <= 0 &&
-			!(target instanceof Element && target.closest('[role="slider"], [popover], dialog')),
+		from: (target) => region!.scrollTop <= 0 && !keepsItsDrags(target),
 		onmove: (dy) => {
 			held = true;
 			pulled = dy;
