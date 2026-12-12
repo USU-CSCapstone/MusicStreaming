@@ -573,23 +573,14 @@
 
 	/**
 	 * Whether a mouse's drag of this list's rows is over the page that scrolls it, where they
-	 * would land somewhere in the list; elsewhere, the queue or a playlist takes them. A target
-	 * that took the event already (the queue panel lying over the page) has it.
+	 * would land somewhere in the list; elsewhere, the queue or a playlist takes them. That is
+	 * where the event happened: a panel lying over the page is not the page, whatever it takes.
+	 * When the document scrolls, the window's rectangle stands for the page.
 	 */
 	function overPage(e: DragEvent): boolean {
 		if (!drag?.native || e.defaultPrevented) return false;
-		const box = scroller?.getBoundingClientRect() ?? {
-			left: 0,
-			top: 0,
-			right: innerWidth,
-			bottom: innerHeight
-		};
-		return (
-			e.clientX >= box.left &&
-			e.clientX <= box.right &&
-			e.clientY >= box.top &&
-			e.clientY <= box.bottom
-		);
+		if (scroller) return scroller.contains(e.target as Node);
+		return e.clientX >= 0 && e.clientX <= innerWidth && e.clientY >= 0 && e.clientY <= innerHeight;
 	}
 
 	/** Over the page, shows where the rows would land, and scrolls near its edges. */

@@ -131,12 +131,17 @@ function dragAt(target: Element, type: string, x: number, y: number, data: DataT
 	);
 }
 
-it('leaves the rows where they are when a panel lying over the page takes the drop', async () => {
+it('leaves the rows where they are when a panel lying over the page takes the drop, or does not', async () => {
 	await page.viewport(850, 800);
 	const onmove = vi.fn();
-	render(TrackList, { tracks: many(6), editable: true, onmove });
+	// The page scrolls in its own container, which the panel below lies over.
+	const scroller = document.body.appendChild(document.createElement('div'));
+	Object.assign(scroller.style, { height: '800px', overflow: 'auto' });
+	onTestFinished(() => scroller.remove());
+	render(TrackList, { target: scroller, props: { tracks: many(6), editable: true, onmove } });
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
-	// A panel over the page's right side, which takes what is dropped on it, as the queue does.
+	// A panel over the page's right side: its list takes what is dropped on it, as the queue does,
+	// and its header does not.
 	const aside = document.createElement('aside');
 	Object.assign(aside.style, {
 		position: 'fixed',
@@ -145,23 +150,31 @@ it('leaves the rows where they are when a panel lying over the page takes the dr
 		bottom: '0',
 		width: '360px'
 	});
+	aside.innerHTML =
+		'<h2 style="height:60px">Queue</h2><div class="list" style="height:300px"></div>';
 	const take = (e: Event) => e.preventDefault();
-	aside.addEventListener('dragover', take);
-	aside.addEventListener('drop', take);
+	const list = aside.querySelector('.list')!;
+	list.addEventListener('dragover', take);
+	list.addEventListener('drop', take);
 	document.body.append(aside);
 	onTestFinished(() => aside.remove());
-	const data = new DataTransfer();
-	const from = rows[0].getBoundingClientRect();
-	dragAt(rows[0], 'dragstart', from.left + 20, from.top + from.height / 2, data);
-	await new Promise((resolve) => setTimeout(resolve, 20));
-	const over = rows[4].getBoundingClientRect();
+	const header = aside.querySelector('h2')!;
 	const x = innerWidth - 100;
-	dragAt(aside, 'dragover', x, over.top + 5, data);
-	await drawn();
-	expect(document.querySelector('.drop')).toBeNull();
-	dragAt(aside, 'drop', x, over.top + 5, data);
-	dragAt(rows[0], 'dragend', x, over.top + 5, data);
-	expect(onmove).not.toHaveBeenCalled();
+	for (const [at, y] of [
+		[list, 100],
+		[header, 20]
+	] as const) {
+		const data = new DataTransfer();
+		const from = rows[0].getBoundingClientRect();
+		dragAt(rows[0], 'dragstart', from.left + 20, from.top + from.height / 2, data);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		dragAt(at, 'dragover', x, y, data);
+		await drawn();
+		expect(document.querySelector('.drop')).toBeNull();
+		dragAt(at, 'drop', x, y, data);
+		dragAt(rows[0], 'dragend', x, y, data);
+		expect(onmove).not.toHaveBeenCalled();
+	}
 });
 
 it('lets go of the rows when a drag is given up, with no drop', async () => {
