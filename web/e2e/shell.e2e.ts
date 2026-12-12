@@ -613,8 +613,8 @@ test('the list header stays stuck and artwork loads as it scrolls into view, wit
 		.toBeTruthy();
 	await page.goto(`/playlists/${await longMix(server, 80)}`);
 	await openQueue(page);
-	// With the panel open the list is narrower than its wide layout, so its sort menu is what sticks.
-	const sorter = main(page).locator('.sorter');
+	// The toolbar's sticky wrapper is what sticks, the headings no longer do.
+	const sorter = main(page).getByRole('toolbar', { name: 'Sort and filter' }).locator('xpath=..');
 	const art = main(page).locator('.track').last().locator('img.loaded');
 	await expect(art).toHaveCount(0);
 

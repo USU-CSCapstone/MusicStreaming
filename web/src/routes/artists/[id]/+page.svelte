@@ -10,6 +10,7 @@
 	import TagLinks from '$lib/components/TagLinks.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
+	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import ViewToggle from '$lib/components/ViewToggle.svelte';
 	import { artistName, plural } from '$lib/format';
 	import { shownStatus } from '$lib/downloads/shown.svelte';
@@ -181,6 +182,7 @@
 
 <section>
 	<header><h2>Songs</h2></header>
+	<TrackToolbar libraryId={data.lib} fields={FIELDS} {sort} onsort={showSorted} />
 	<TrackList
 		tracks={marks.unhidden(data.lib, tracks.items)}
 		sentinel={tracks.sentinel}
