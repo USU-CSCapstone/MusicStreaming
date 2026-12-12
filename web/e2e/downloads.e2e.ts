@@ -416,7 +416,9 @@ test.describe('at a device pixel ratio of 2', () => {
 		await downloaded(page, 3);
 		await artHeld(device, [cover, portrait]);
 		await halt(device);
-		await page.evaluate(() => localStorage.setItem('jewelcase.view', '"list"'));
+		await page.evaluate(() =>
+			localStorage.setItem('jewelcase.views', '{"album":"list","artist":"list"}')
+		);
 
 		// A header of 200 CSS pixels asks 400 and gets the 1024 rendition; a row of 44 asks 88 and
 		// gets the 256 one.

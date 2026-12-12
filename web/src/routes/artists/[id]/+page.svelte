@@ -15,6 +15,7 @@
 	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { DEPENDS, Live } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
+	import { prefs } from '$lib/prefs.svelte';
 	import { player } from '$lib/player.svelte';
 	import { artistRecipe, type PlayFrom } from '$lib/queue';
 	import { currentSort, showSorted } from '$lib/sort-url';
@@ -161,16 +162,20 @@
 	<section>
 		<header>
 			<h2>Albums</h2>
-			<ViewToggle />
+			<ViewToggle kind="album" />
 		</header>
-		<CollectionView cards={albums.items.map(albumCard)} sentinel={albums.sentinel} />
+		<CollectionView
+			view={prefs.viewOf('album')}
+			cards={albums.items.map(albumCard)}
+			sentinel={albums.sentinel}
+		/>
 	</section>
 {/if}
 
 {#if appearances.items.length}
 	<section>
 		<header><h2>Appears On</h2></header>
-		<CollectionView cards={appearances.items.map(albumCard)} />
+		<CollectionView view={prefs.viewOf('album')} cards={appearances.items.map(albumCard)} />
 	</section>
 {/if}
 

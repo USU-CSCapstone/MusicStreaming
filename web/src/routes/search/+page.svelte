@@ -20,6 +20,7 @@
 	import TrackList from '$lib/components/TrackList.svelte';
 	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
+	import { prefs } from '$lib/prefs.svelte';
 	import { tagTypePlural } from '$lib/tags';
 	import type { Selected } from '$lib/recent';
 	import { searchRecipe, type PlayFrom } from '$lib/queue';
@@ -311,7 +312,9 @@
 							target={{ kind: 'view', label: everySong.label, adding: everySong }}
 							variant="outlined"
 						/>{/if}
-					{#if section.type !== 'tracks' && section.type !== 'lyrics'}<ViewToggle />{/if}
+					{#if section.type !== 'tracks' && section.type !== 'lyrics'}<ViewToggle
+							kind="search"
+						/>{/if}
 				</div>
 			</header>
 			{#if section.type === 'lyrics' && lyricNotice}<p class="muted">{lyricNotice}</p>{/if}
@@ -334,6 +337,7 @@
 				/>
 			{:else}
 				<CollectionView
+					view={prefs.viewOf('search')}
 					cards={section.items.flatMap((r) => resultCard(r) ?? [])}
 					sentinel={paged?.sentinel}
 				/>
