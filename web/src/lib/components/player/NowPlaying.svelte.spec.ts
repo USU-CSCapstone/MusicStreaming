@@ -111,6 +111,8 @@ beforeEach(async () => {
 	fake.pageState.nowPlaying = undefined;
 	nowPlaying.show();
 	vi.clearAllMocks();
+	// A pull that closes the player goes Back; the real one would take the test's page away.
+	vi.spyOn(history, 'back').mockImplementation(() => {});
 });
 
 afterEach(() => vi.restoreAllMocks());
