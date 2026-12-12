@@ -78,6 +78,7 @@
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter' && text.trim()) settler.settle();
 		else if (e.key === 'Escape') {
+			e.preventDefault();
 			if (text) clear();
 			else input.blur();
 		} else if (e.key === 'ArrowDown' && offering) {
