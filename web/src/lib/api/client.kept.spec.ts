@@ -6,6 +6,10 @@ vi.mock('$lib/connectivity.svelte', () => ({
 }));
 vi.mock('$app/paths', () => ({ base: '', resolve: (path: string) => path }));
 
+// Transformed once here, outside the hooks' time limit, which the first transform of the client
+// and all it imports can pass on a busy machine; each test's fresh import reuses it.
+await import('./client');
+
 let getMe: typeof import('./client').getMe;
 let getServerInfo: typeof import('./client').getServerInfo;
 
