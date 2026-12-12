@@ -32,3 +32,24 @@ it('takes the view of its own kind, not another’s', async () => {
 	render(Section, { kind: 'artist' });
 	await expect.element(page.getByText('view: grid')).toBeVisible();
 });
+
+it('links its title to where the whole section is', async () => {
+	render(Section, { href: '/search?q=night&tab=albums' });
+	await expect
+		.element(page.getByRole('link', { name: 'Albums' }))
+		.toHaveAttribute('href', '/search?q=night&tab=albums');
+});
+
+it('has a plain title without an href', async () => {
+	render(Section, {});
+	await expect.element(page.getByRole('link', { name: 'Albums' })).not.toBeInTheDocument();
+});
+
+it('shows its own actions, and none when it is given none', async () => {
+	const shown = render(Section, { withActions: true, kind: 'album' });
+	await expect.element(page.getByRole('button', { name: 'Show all 40' })).toBeVisible();
+	await expect.element(page.getByRole('button', { name: 'List view' })).toBeVisible();
+	shown.unmount();
+	render(Section, {});
+	await expect.element(page.getByRole('button', { name: 'Show all 40' })).not.toBeInTheDocument();
+});
