@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cdp } from 'vitest/browser';
 import '../app.css';
 import { ACCENTS } from './prefs.svelte';
-import { ambientTint, contrast, luminance, resolved, stacked, type Rgba } from './test-contrast';
+import { ambientTint, contrast, luminance, resolved, stacked } from './test-contrast';
 
 const root = document.documentElement;
 
