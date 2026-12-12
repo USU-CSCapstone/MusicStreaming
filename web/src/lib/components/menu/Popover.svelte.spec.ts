@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { createRawSnippet } from 'svelte';
 import { render } from 'vitest-browser-svelte';
@@ -217,6 +217,22 @@ describe('Popover.svelte closing', () => {
 		} else {
 			await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
 		}
+	});
+
+	it('takes focus back when the browser lets go of it after the frame that follows the lift', async () => {
+		const onclose = await openHeld();
+		// A busy device: the frame after the lift is drawn before the browser lets go of the focus
+		// its light dismiss hid, which it does after.
+		const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementationOnce((callback) => {
+			callback(performance.now());
+			return 0;
+		});
+		onTestFinished(() => frame.mockRestore());
+		await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await vi.waitFor(() => expect(surface().matches(':popover-open')).toBe(true));
+		await new Promise((r) => setTimeout(r, 200));
+		expect(surface().contains(document.activeElement)).toBe(true);
+		expect(onclose).not.toHaveBeenCalled();
 	});
 
 	/** Opens a popover under a finger that is still down; its lift is a `touchEnd`. */

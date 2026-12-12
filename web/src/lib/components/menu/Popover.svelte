@@ -139,7 +139,8 @@
 	// The lift of the finger that opened it light-dismisses it before any listener hears the
 	// `pointerup`, since the press began outside a popover. Shown again in the same task, it is
 	// never drawn closed, and the `toggle` that follows says it is open, so nothing closes. The
-	// browser lets go of the focus it hid at its next frame, so focus is put back after that.
+	// browser lets go of the focus it hid a frame or more later, on a busy device after the next
+	// frame has drawn, so focus is put back at that frame and again when it is let go of.
 	$effect(() => {
 		if (!held) return;
 		const lifted = (e: PointerEvent) => {
@@ -149,9 +150,19 @@
 			const node = surface;
 			if (!node || asked || node.matches(':popover-open')) return;
 			node.showPopover();
-			requestAnimationFrame(() => {
-				if (!asked && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
-			});
+			const refocus = () => {
+				if (!asked && node.matches(':popover-open') && !node.contains(document.activeElement))
+					node.focus({ preventScroll: true });
+			};
+			requestAnimationFrame(refocus);
+			// The browser letting go moves focus to nothing; focus the user moves has somewhere to go.
+			node.addEventListener(
+				'focusout',
+				(e) => {
+					if (e.relatedTarget === null) requestAnimationFrame(refocus);
+				},
+				{ once: true }
+			);
 		};
 		const forget = () => {
 			removeEventListener('pointerup', lifted, true);
