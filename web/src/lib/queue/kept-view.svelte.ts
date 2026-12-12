@@ -9,6 +9,9 @@ import { player } from '$lib/player.svelte';
 import { contextLabel, namedBy } from './kept';
 import { lookup, trackKey } from './summaries';
 
+/** What `describe` reads of an entry: the context, and the library it is looked up in. */
+export type Describable = Pick<KeptQueue, 'context' | 'current'>;
+
 export class KeptView {
 	/** The queue being restored, so a second press waits. */
 	restoring = $state<string | null>(null);
@@ -23,7 +26,7 @@ export class KeptView {
 	 * Looks up the songs and the names of `entries`, for what is not already known. Call it from
 	 * an `untrack`ed effect: it reads what it then learns.
 	 */
-	async describe(entries: KeptQueue[]) {
+	async describe(entries: Describable[]) {
 		const refs = entries.flatMap(({ current }) =>
 			current?.trackId && !this.#tracks.has(trackKey(current.libraryId, current.trackId))
 				? [{ libraryId: current.libraryId, trackId: current.trackId }]
@@ -62,7 +65,7 @@ export class KeptView {
 	}
 
 	/** The words for an entry's context. */
-	from({ context }: KeptQueue): string {
+	from({ context }: Pick<KeptQueue, 'context'>): string {
 		const named = namedBy(context);
 		return contextLabel(context, named ? this.#names[`${named.kind}/${named.id}`] : undefined);
 	}
