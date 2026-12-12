@@ -2,19 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { cdp } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { rgbaToThumbHash } from 'thumbhash';
 import { MAX_CHROMA } from '$lib/ambient';
 import { player } from '$lib/player.svelte';
 import { prefs } from '$lib/prefs.svelte';
+import { solid } from '$lib/test-thumbhash';
 import type { TrackSummary } from '$lib/api/types';
 import '../../../app.css';
 import Ambient from './Ambient.svelte';
-
-function solid(r: number, g: number, b: number): string {
-	const rgba = new Uint8Array(4 * 4 * 4);
-	for (let i = 0; i < rgba.length; i += 4) rgba.set([r, g, b, 255], i);
-	return btoa(String.fromCharCode(...rgbaToThumbHash(4, 4, rgba)));
-}
 
 const RED = solid(220, 30, 30);
 const GREEN = solid(0, 160, 40);
