@@ -226,3 +226,31 @@ h3 {
 		user-select: none;
 	}
 }
+/* A round icon button, as the player bar draws its controls. */
+.icon-btn {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+	color: var(--text);
+	background: var(--surface-hover);
+}
+
+.icon-btn.on {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.icon-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}

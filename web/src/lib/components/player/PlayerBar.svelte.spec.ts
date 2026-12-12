@@ -372,6 +372,23 @@ describe('PlayerBar.svelte', () => {
 			expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0);
 		});
 
+		it('closes on a tap elsewhere even where the speaker never took focus', async () => {
+			render(PlayerBar);
+			const mute = page.getByRole('button', { name: 'Mute' }).element();
+			const outside = document.createElement('button');
+			document.body.append(outside);
+			onTestFinished(() => outside.remove());
+			const open = () => document.querySelector('.knob')!.classList.contains('open');
+
+			// A tap on WebKit opens it without focusing the button, so no focusout will close it.
+			mute.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+			(mute as HTMLElement).click();
+			await expect.poll(open).toBe(true);
+			expect(document.activeElement).not.toBe(mute);
+			outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+			await expect.poll(open).toBe(false);
+		});
+
 		it('closes on a tap elsewhere, on Escape and when focus leaves', async () => {
 			render(PlayerBar);
 			const mute = page.getByRole('button', { name: 'Mute' }).element();
