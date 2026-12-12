@@ -77,6 +77,21 @@ describe('LyricsPanel.svelte', () => {
 		await expect.element(page.getByRole('button', { name: '♪' })).toBeVisible();
 	});
 
+	it('starts its first line at the top of the panel', async () => {
+		open({
+			kind: 'synced',
+			plain: null,
+			lines: [
+				{ startMs: 13_000, text: 'First line' },
+				{ startMs: 19_000, text: 'Second line' }
+			]
+		});
+		const first = page.getByRole('button', { name: 'First line' });
+		await expect.element(first).toBeVisible();
+		const list = first.element().closest('ol')!;
+		expect(first.element().getBoundingClientRect().top).toBe(list.getBoundingClientRect().top);
+	});
+
 	it('seeks nowhere while playback is stopped', async () => {
 		const sung = { kind: 'synced', plain: null, lines: [{ startMs: 13_000, text: 'Sleep' }] };
 		open(sung as Lyrics);
