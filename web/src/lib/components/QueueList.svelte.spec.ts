@@ -7,6 +7,7 @@ import { connectivity } from '$lib/connectivity.svelte';
 import { LINE, ROW, Rows } from '$lib/queue/layout';
 import type { QueueRow } from '$lib/queue/protocol';
 import { realtime } from '$lib/realtime.svelte';
+import { ambientTint, contrast, resolved, stacked } from '$lib/test-contrast';
 import '../../app.css';
 
 /** Whether the list is told the primary pointer is a finger. */
@@ -1468,7 +1469,8 @@ describe.each([
 	});
 
 	it('offers a play to select, queue next or remove', async () => {
-		fake.queue.edit = () => {};
+		const sent: SentEdit[] = [];
+		fake.queue.edit = (e) => sent.push(e);
 		setHistory([
 			played(7, 1),
 			{ item: 'k.2', libraryId: '11', status: 'unavailable', track: null, play: 6 }
@@ -1478,6 +1480,8 @@ describe.each([
 		await expect.element(row('7:k.1')).toHaveClass('selected');
 		await expect.element(page.getByRole('button', { name: 'Queue Song 1 next' })).toBeEnabled();
 		await expect.element(page.getByRole('button', { name: 'Remove Song 1' })).toBeEnabled();
+		await page.getByRole('button', { name: 'Remove Song 1' }).click();
+		expect(sent).toEqual([{ type: 'removePlays', plays: [{ play: 7, item: 'k.1' }] }]);
 		const gone = row('6:k.2');
 		await expect.element(gone.getByRole('button', { name: /Queue .* next/ })).toBeDisabled();
 		await expect
@@ -1853,6 +1857,42 @@ describe('QueueList swipes', () => {
 		);
 		await expect.poll(() => front.style.translate).toBe('');
 	});
+
+	it.each(['light', 'dark'])(
+		'reads the removing swipe\u2019s label at 4.5:1 in the %s theme, before and once armed, over the ambient layer too',
+		async (theme) => {
+			document.documentElement.dataset.theme = theme;
+			onTestFinished(() => delete document.documentElement.dataset.theme);
+			mount();
+			await expect
+				.element(list().getByRole('button', { name: 'Song 1', exact: true }))
+				.toBeVisible();
+			const hues = Array.from({ length: 24 }, (_, i) => i * 15);
+			const grounds = [
+				[resolved('--material-base')],
+				[resolved('--chrome-solid')],
+				...hues.map((h) => [
+					resolved('--material-base'),
+					ambientTint(h),
+					resolved('--material-chrome')
+				])
+			];
+			for (const [item, by, armed] of [
+				['k.1', -60, false],
+				['k.2', -120, true]
+			] as const) {
+				const front = swipeRow(item, by, false);
+				const strip = () => front.parentElement!.querySelector<HTMLElement>('.behind')!;
+				await expect.poll(() => strip()?.classList.contains('armed')).toBe(armed);
+				const { color, backgroundColor } = getComputedStyle(strip());
+				for (const ground of grounds) {
+					const ratio = contrast(stacked(color), stacked(...ground, backgroundColor));
+					expect(ratio, `${by}px over ${ground.length} layers`).toBeGreaterThanOrEqual(4.5);
+				}
+				front.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }));
+			}
+		}
+	);
 
 	it('gives History rows no swipes', async () => {
 		setHistory([played(7, 2), played(5, 1)]);
