@@ -563,6 +563,22 @@ describe('TrackList.svelte selecting', () => {
 		await expect.poll(selected).toEqual([]);
 	});
 
+	it('lets go of the selection at a click on inline text, a link or an icon outside the list', async () => {
+		render(TrackList, { tracks: three });
+		const outside = document.body.appendChild(document.createElement('div'));
+		outside.innerHTML =
+			'<a href="#artist">Aurora Lane</a><button type="button"><svg width="16" height="16"><path d="M0 0h16v16z"/></svg></button><p>Some <span>inline</span> text</p>';
+		onTestFinished(() => outside.remove());
+		for (const target of ['a', 'path', 'span']) {
+			await row('Signal Part 1').click();
+			await expect.poll(selected).toEqual(['Signal Part 1']);
+			outside
+				.querySelector(target)!
+				.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+			await expect.poll(selected).toEqual([]);
+		}
+	});
+
 	it('keeps the selection at a click on a scrollbar, and lets go at one inside the scroller', async () => {
 		render(TrackList, { tracks: three });
 		const scroller = document.body.appendChild(document.createElement('div'));
