@@ -1,9 +1,9 @@
 import type { Attachment } from 'svelte/attachments';
 
 /** How long a finger is held still before it is a long press, in milliseconds. */
-const HOLD_MS = 450;
+export const HOLD_MS = 450;
 /** How far a finger may move, in pixels, before it is scrolling or dragging instead. */
-const SLOP = 10;
+export const SLOP = 10;
 
 /**
  * Recognises a long press on touch: a finger held still on the element for `ms`. `onpress` is

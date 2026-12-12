@@ -23,6 +23,8 @@
 	import { songs } from '$lib/adding.svelte';
 	import { actionMenu } from '$lib/actions/menu.svelte';
 	import { contextMenu, contextMenuWithoutHold } from '$lib/actions/context-menu';
+	import { HOLD_MS, SLOP } from '$lib/long-press';
+	import { type ActionId, queueActions } from '$lib/actions/registry';
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
@@ -45,6 +47,7 @@
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import FilterPicker from './FilterPicker.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
+	import SwipeRow, { type SwipeAction } from './SwipeRow.svelte';
 
 	let {
 		tracks,
@@ -283,8 +286,9 @@
 
 	// A row is dragged from anywhere on it. With a mouse, a press that moves a few pixels is a
 	// drag, and one that does not is a click. On touch, where a moving finger scrolls, a long
-	// press selects the row and lifts the selection, and the finger then drags it.
-	const LONG_PRESS_MS = 500;
+	// press selects the row and lifts the selection, and the finger then drags it. Its time and
+	// slop are a hold's anywhere (`long-press.ts`), which a swipe gives way to, so one gesture is
+	// a swipe or a hold and never both or neither.
 	let press: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | null = null;
 	/** The click that ends a long press, or a drag, is not a click on the row. */
 	let longPressed = false;
@@ -305,7 +309,7 @@
 					anchor = i;
 				}
 				if (movable) arm(i, row, e.pointerId, at);
-			}, LONG_PRESS_MS);
+			}, HOLD_MS);
 			press = { timer, ...at };
 		} else if (movable && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
 			arm(i, row, e.pointerId, at);
@@ -322,7 +326,7 @@
 
 	function pointerMove(e: PointerEvent) {
 		// A finger that moves before the long press is scrolling.
-		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) pressEnd();
+		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) pressEnd();
 		if (!drag) return;
 		drag.x = e.clientX;
 		drag.y = e.clientY;
@@ -527,6 +531,16 @@
 		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined);
 	}
 
+	/** What swiping a row by touch does, as its menu does: left queues its song next, right last. */
+	function swipes(track: TrackSummary): { left?: SwipeAction; right?: SwipeAction } {
+		const queue = queueActions(trackTarget(track), { fetch, libraryId, path: page.url.pathname });
+		const swipeOf = (id: ActionId): SwipeAction | undefined => {
+			const action = queue.find((a) => a.id === id);
+			return action?.run ? { label: action.label, icon: action.icon, run: action.run } : undefined;
+		};
+		return { left: swipeOf('queueNext'), right: swipeOf('queueLast') };
+	}
+
 	let barButton = $state<HTMLButtonElement>();
 
 	/**
@@ -671,10 +685,10 @@
 				{@const absent = !missing && notOnDevice(status)}
 				<!-- Clicking anywhere on the row is a pointer convenience; the title button is the
 			     keyboard path. A right-click, the menu key or (where a hold does not select) a long
-			     press opens the row's menu. -->
+			     press opens the row's menu, and a swipe queues its song. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<li
-					class="row track"
+					class="track"
 					class:current
 					class:missing={missing && !canPlay(track)}
 					class:absent
@@ -694,67 +708,72 @@
 					{@attach libraryId ? shownInView(held, track.id) : false}
 					{@attach (editable ? contextMenuWithoutHold : contextMenu)(() => rowTarget(i))}
 				>
-					<span class="num tabular">
-						{#if current && player.playing}
-							<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
-						{:else}
-							<span class="n">{isAlbum ? (track.trackNumber ?? '–') : i + 1}</span>
-							<span class="play-icon"><Icon name="play" size={14} /></span>
-						{/if}
-					</span>
-					{#if !isAlbum}
-						<span class="thumb">
-							<Artwork image={track.album.image} seed={track.album.id} size={40} />
-						</span>
-					{/if}
-					<span class="title-col" {@attach fullText}>
-						<!-- Where rows select, a pointer's click on the title selects and Enter (detail 0)
-					     plays. Elsewhere the click reaches the row, which plays; playing here too
-					     would start twice. A missing track can still be selected, to remove it. -->
-						<button
-							type="button"
-							class="title"
-							disabled={!canPlay(track) && !editable}
-							aria-describedby={selected.has(i) ? hintId : undefined}
-							onclick={(e) => {
-								if (editable && e.detail === 0) play(i);
-							}}
-							onkeydown={(e) => titleKey(e, i)}
-							onkeyup={(e) => titleKey(e, i)}
-						>
-							{track.title}
-						</button>
-						{#if missing}<UnavailableBadge />{/if}
-						{#if absent}<UnavailableBadge absent />{/if}
-						<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
-						<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
-					</span>
-					<!-- Under the title where there is no room for its own column. -->
-					<span class="artist-col muted" {@attach fullText}
-						><ArtistLinks artists={track.artists} /></span
-					>
-					{#if isAlbum}{@render tagCells(track)}{/if}
-					{#if !isAlbum}
-						<span class="album-col muted" {@attach fullText}>
-							<span class="clip"
-								><a href={resolve('/albums/[id]', { id: track.album.id })}
-									>{albumTitle(track.album.title)}</a
-								></span
+					<SwipeRow {...swipes(track)}>
+						<div class="row">
+							<span class="num tabular">
+								{#if current && player.playing}
+									<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
+								{:else}
+									<span class="n">{isAlbum ? (track.trackNumber ?? '–') : i + 1}</span>
+									<span class="play-icon"><Icon name="play" size={14} /></span>
+								{/if}
+							</span>
+							{#if !isAlbum}
+								<span class="thumb">
+									<Artwork image={track.album.image} seed={track.album.id} size={40} />
+								</span>
+							{/if}
+							<span class="title-col" {@attach fullText}>
+								<!-- Where rows select, a pointer's click on the title selects and Enter
+								     (detail 0) plays. Elsewhere the click reaches the row, which plays; playing
+								     here too would start twice. A missing track can still be selected, to remove
+								     it. -->
+								<button
+									type="button"
+									class="title"
+									disabled={!canPlay(track) && !editable}
+									aria-describedby={selected.has(i) ? hintId : undefined}
+									onclick={(e) => {
+										if (editable && e.detail === 0) play(i);
+									}}
+									onkeydown={(e) => titleKey(e, i)}
+									onkeyup={(e) => titleKey(e, i)}
+								>
+									{track.title}
+								</button>
+								{#if missing}<UnavailableBadge />{/if}
+								{#if absent}<UnavailableBadge absent />{/if}
+								<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
+								<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
+							</span>
+							<!-- Under the title where there is no room for its own column. -->
+							<span class="artist-col muted" {@attach fullText}
+								><ArtistLinks artists={track.artists} /></span
 							>
-						</span>
-						{@render tagCells(track)}
-						<span class="year muted tabular">{releaseYear(track.releaseDate) ?? ''}</span>
-					{/if}
-					{#if added}
-						<span class="added muted tabular">{added[i] ? formatDate(added[i]) : ''}</span>
-					{/if}
-					<span class="like" class:on={marks.liked(libraryId, track)}>
-						<LikeButton library={libraryId} {track} />
-					</span>
-					<span class="duration muted tabular">{formatDuration(track.durationUs)}</span>
-					<!-- Named for its song even where it acts on the selection the row is in. -->
-					<MoreButton target={rowTarget(i)} label="Actions for {track.title}" />
-					{#if detail}<div class="detail">{@render detail(i)}</div>{/if}
+							{#if isAlbum}{@render tagCells(track)}{/if}
+							{#if !isAlbum}
+								<span class="album-col muted" {@attach fullText}>
+									<span class="clip"
+										><a href={resolve('/albums/[id]', { id: track.album.id })}
+											>{albumTitle(track.album.title)}</a
+										></span
+									>
+								</span>
+								{@render tagCells(track)}
+								<span class="year muted tabular">{releaseYear(track.releaseDate) ?? ''}</span>
+							{/if}
+							{#if added}
+								<span class="added muted tabular">{added[i] ? formatDate(added[i]) : ''}</span>
+							{/if}
+							<span class="like" class:on={marks.liked(libraryId, track)}>
+								<LikeButton library={libraryId} {track} />
+							</span>
+							<span class="duration muted tabular">{formatDuration(track.durationUs)}</span>
+							<!-- Named for its song even where it acts on the selection the row is in. -->
+							<MoreButton target={rowTarget(i)} label="Actions for {track.title}" />
+							{#if detail}<div class="detail">{@render detail(i)}</div>{/if}
+						</div>
+					</SwipeRow>
 				</li>
 			{/each}
 			{#if drag?.started && drag.gap !== null}
@@ -845,13 +864,16 @@
 	}
 
 	.track {
-		min-height: 56px;
-		padding-block: var(--space-1);
 		border-radius: var(--radius-m);
 		cursor: pointer;
 	}
 
-	.album .track {
+	.track .row {
+		min-height: 56px;
+		padding-block: var(--space-1);
+	}
+
+	.album .track .row {
 		min-height: 52px;
 	}
 
