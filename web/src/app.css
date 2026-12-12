@@ -201,6 +201,10 @@ h3 {
 	position: absolute;
 	width: 1px;
 	height: 1px;
+	/* No margin of its own, which would reach past the end of what holds it and make that scroll. */
+	margin: -1px;
+	padding: 0;
+	border: 0;
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
@@ -221,4 +225,35 @@ h3 {
 		-webkit-touch-callout: none;
 		user-select: none;
 	}
+}
+/* A round icon button, as the player bar draws its controls. */
+.icon-btn {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+/* A touch screen keeps :hover after a tap, so only a pointer that hovers gets the fill. */
+@media (hover: hover) {
+	.icon-btn:hover:not(:disabled) {
+		color: var(--text);
+		background: var(--surface-hover);
+	}
+}
+
+.icon-btn.on {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.icon-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
 }

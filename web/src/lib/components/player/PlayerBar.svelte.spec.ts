@@ -1,7 +1,8 @@
 import { page, userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
+import { tap as touch } from '$lib/test-mouse';
 import '../../../app.css';
 
 const brainStew = vi.hoisted(() => ({
@@ -14,14 +15,21 @@ const brainStew = vi.hoisted(() => ({
 const fake = vi.hoisted(() => ({
 	queue: { queueId: 'q' as string | null, shuffled: false, repeat: 'off' as 'off' | 'all' | 'one' },
 	player: { setShuffle: vi.fn(), setRepeat: vi.fn() },
-	realtime: { connected: true, on: () => () => {} },
+	realtime: { connected: true, deviceId: '2', on: () => () => {} },
 	playback: {
 		elsewhere: false,
 		deviceName: 'Desk',
 		error: null as string | null,
-		libraryId: '11' as string | null
+		libraryId: '11' as string | null,
+		thisDevice: '2',
+		devices: [] as unknown[],
+		state: null as unknown,
+		moving: null,
+		transfer: vi.fn()
 	},
 	controls: {
+		item: '0',
+		playHere: vi.fn(),
 		remote: true,
 		stopped: true,
 		pickable: true,
@@ -56,15 +64,11 @@ vi.mock('$lib/api/client', async (actual) => ({
 
 import { connectivity } from '$lib/connectivity.svelte';
 
-const {
-	default: PlayerBar,
-	META_MIN,
-	META_ROOM,
-	SEEK_MIN,
-	VOLUME_MIN
-} = await import('./PlayerBar.svelte');
+const { default: PlayerBar, META_MIN, META_ROOM, SEEK_MIN } = await import('./PlayerBar.svelte');
 const { default: ActionMenu } = await import('../menu/ActionMenu.svelte');
 const { marks } = await import('$lib/marks.svelte');
+
+const device = (id: string, name: string, type: string) => ({ id, name, type, connected: true });
 
 beforeEach(() => {
 	Object.assign(fake.queue, { queueId: 'q', shuffled: false, repeat: 'off' });
@@ -77,6 +81,13 @@ beforeEach(() => {
 	fake.realtime.connected = true;
 	connectivity.reach();
 	fake.controls.setVolume.mockClear();
+	fake.playback.transfer.mockClear();
+	fake.playback.devices = [
+		device('1', 'Desk', 'desktop'),
+		device('2', 'Phone', 'phone'),
+		device('4', 'Living Room', 'tv')
+	];
+	fake.playback.state = { status: 'playing', activeDeviceId: '1', itemId: '0' };
 	localStorage.clear();
 	shell.resizeArt(ART.start);
 	shell.setArtExpanded(true);
@@ -266,12 +277,147 @@ describe('PlayerBar.svelte', () => {
 		render(PlayerBar);
 		const bar = page.getByRole('region', { name: 'Player' });
 		for (const control of [
-			bar.getByRole('slider', { name: 'Volume' }),
+			bar.getByRole('button', { name: 'Mute' }),
 			bar.getByRole('button', { name: 'Shuffle' }),
 			bar.getByRole('button', { name: 'Repeat off' })
 		]) {
 			await expect.element(control).toBeVisible();
 		}
+	});
+
+	it('shows the volume slider upright above its button while it is hovered or focused', async () => {
+		Object.assign(fake.controls, { remote: false, stopped: false });
+		// The bar sits at the foot of the window, as in the shell, with room above it.
+		document.body.style.paddingTop = '300px';
+		onTestFinished(() => {
+			document.body.style.paddingTop = '';
+		});
+		render(PlayerBar);
+		const bar = page.getByRole('region', { name: 'Player' });
+		const mute = bar.getByRole('button', { name: 'Mute' });
+		const slider = bar.getByRole('slider', { name: 'Volume' });
+		// Hidden, it is out of the accessibility tree, so it is found by its markup.
+		const shown = () =>
+			bar
+				.element()
+				.querySelector('input[aria-label="Volume"]')!
+				.checkVisibility({ opacityProperty: true });
+		expect(shown()).toBe(false);
+
+		await mute.hover();
+		await expect.element(slider).toBeVisible();
+		const box = slider.element().getBoundingClientRect();
+		const button = mute.element().getBoundingClientRect();
+		expect(box.height).toBeGreaterThan(box.width);
+		expect(box.bottom).toBeLessThanOrEqual(button.top);
+		// Its low end is at the bottom: a press near the bottom sets a low volume.
+		await userEvent.click(slider, { position: { x: box.width / 2, y: box.height - 4 } });
+		expect(fake.controls.setVolume.mock.lastCall?.[0]).toBeLessThan(0.2);
+
+		await userEvent.unhover(mute);
+		await page.getByRole('button', { name: 'Shuffle' }).hover();
+		await expect.poll(shown).toBe(false);
+		// From the keyboard: the button shows it, and Tab from the button reaches it.
+		(mute.element() as HTMLElement).focus();
+		await userEvent.tab();
+		await userEvent.tab({ shift: true });
+		await expect.element(mute).toHaveFocus();
+		await expect.element(slider).toBeVisible();
+		await userEvent.tab();
+		await expect.element(slider).toHaveFocus();
+
+		// Shift+Tab from what follows the bar lands on the slider, which is faded out, not gone.
+		const after = document.createElement('button');
+		document.body.append(after);
+		onTestFinished(() => after.remove());
+		after.focus();
+		await userEvent.tab({ shift: true });
+		await expect.element(slider).toHaveFocus();
+		await expect.poll(shown).toBe(true);
+	});
+
+	describe('with no hover, the volume slider', () => {
+		const tap = async (el: Element) => {
+			const { x, y, width, height } = el.getBoundingClientRect();
+			await touch(x + width / 2, y + height / 2);
+		};
+		const shown = () =>
+			document
+				.querySelector('input[aria-label="Volume"]')!
+				.checkVisibility({ opacityProperty: true });
+
+		beforeEach(() => {
+			Object.assign(fake.controls, { remote: false, stopped: false, volume: 0.4 });
+			document.body.style.paddingTop = '300px';
+			onTestFinished(() => {
+				document.body.style.paddingTop = '';
+			});
+		});
+
+		it('opens on a finger\u2019s tap on the speaker without muting, and the next tap mutes', async () => {
+			render(PlayerBar);
+			const mute = page.getByRole('button', { name: 'Mute' }).element();
+			expect(shown()).toBe(false);
+			await tap(mute);
+			await expect.poll(shown).toBe(true);
+			expect(fake.controls.setVolume).not.toHaveBeenCalled();
+			await tap(mute);
+			await expect.poll(() => fake.controls.setVolume.mock.lastCall?.[0]).toBe(0);
+			expect(shown()).toBe(true);
+		});
+
+		it('mutes at once for a mouse click', async () => {
+			render(PlayerBar);
+			await page.getByRole('button', { name: 'Mute' }).click();
+			expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0);
+		});
+
+		it('closes on a tap elsewhere even where the speaker never took focus', async () => {
+			render(PlayerBar);
+			const mute = page.getByRole('button', { name: 'Mute' }).element();
+			const outside = document.createElement('button');
+			document.body.append(outside);
+			onTestFinished(() => outside.remove());
+			const open = () => document.querySelector('.knob')!.classList.contains('open');
+
+			// A tap on WebKit opens it without focusing the button, so no focusout will close it.
+			mute.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+			(mute as HTMLElement).click();
+			await expect.poll(open).toBe(true);
+			expect(document.activeElement).not.toBe(mute);
+			outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+			await expect.poll(open).toBe(false);
+		});
+
+		it('closes on a tap elsewhere, on Escape and when focus leaves', async () => {
+			render(PlayerBar);
+			const mute = page.getByRole('button', { name: 'Mute' }).element();
+			const outside = document.createElement('button');
+			outside.textContent = 'Elsewhere';
+			Object.assign(outside.style, { position: 'fixed', left: '0', top: '0' });
+			document.body.append(outside);
+			onTestFinished(() => outside.remove());
+			// This test's browser hovers and a tap leaves its pointer on the speaker, which would show
+			// the slider anyway; what a tap opened is the knob's own state.
+			const open = () => document.querySelector('.knob')!.classList.contains('open');
+
+			await tap(mute);
+			await expect.poll(open).toBe(true);
+			await tap(outside);
+			await expect.poll(open).toBe(false);
+
+			await tap(mute);
+			await expect.poll(open).toBe(true);
+			await userEvent.keyboard('{Escape}');
+			await expect.poll(open).toBe(false);
+
+			await tap(mute);
+			await expect.poll(open).toBe(true);
+			(mute as HTMLElement).focus();
+			outside.focus();
+			await expect.poll(open).toBe(false);
+			expect(fake.controls.setVolume).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('with the artwork kept large', () => {
@@ -298,7 +444,7 @@ describe('PlayerBar.svelte', () => {
 				modes: ['Shuffle', 'Repeat off'].every(
 					(name) => bar.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect().width > 0
 				),
-				volume: width('input[type="range"]') >= VOLUME_MIN
+				volume: width('.knob > button') > 0
 			};
 		}
 		const holds = {
@@ -514,5 +660,65 @@ describe('PlayerBar.svelte', () => {
 		fake.controls.volume = 0;
 		await mute.click();
 		expect(fake.controls.setVolume).toHaveBeenLastCalledWith(0.4);
+	});
+
+	describe('Devices', () => {
+		const devices = () => page.getByRole('list', { name: 'Devices' });
+
+		it('lists the devices from its button and moves playback from the keyboard', async () => {
+			await page.viewport(1280, 800);
+			render(PlayerBar);
+			const button = page.getByRole('region', { name: 'Player' }).getByRole('button', {
+				name: 'Devices',
+				exact: true
+			});
+			await expect.element(button).toHaveAttribute('aria-expanded', 'false');
+			await button.click();
+			await expect.element(page.getByRole('group', { name: 'Devices' })).toBeVisible();
+			await expect.element(devices().getByRole('listitem').nth(0)).toHaveTextContent(/Phone/);
+			await expect.element(button).toHaveAttribute('aria-expanded', 'true');
+			// Every device fits without a scrollbar.
+			const pop = page.getByRole('group', { name: 'Devices' }).element();
+			expect(pop.scrollHeight).toBeLessThanOrEqual(pop.clientHeight);
+
+			// Tab stays inside it: this device's Play here, then Living Room's Play there.
+			const there = page.getByRole('button', { name: 'Play there, on Living Room' });
+			await userEvent.tab();
+			await expect.element(page.getByRole('button', { name: 'Play here' })).toHaveFocus();
+			await userEvent.tab();
+			await expect.element(there).toHaveFocus();
+			await userEvent.keyboard('{Enter}');
+			expect(fake.playback.transfer).toHaveBeenCalledWith('4');
+			await expect.element(devices()).toBeVisible();
+		});
+
+		it('leaves an open queue panel open, and closes with its button or Escape', async () => {
+			await page.viewport(1280, 800);
+			shell.open('queue');
+			onTestFinished(() => shell.close());
+			render(PlayerBar);
+			const button = page.getByRole('button', { name: 'Devices', exact: true });
+			await button.click();
+			await expect.element(devices()).toBeVisible();
+			expect(shell.panel).toBe('queue');
+
+			await button.click();
+			await expect.element(devices()).not.toBeInTheDocument();
+			await button.click();
+			await expect.element(devices()).toBeVisible();
+			await userEvent.keyboard('{Escape}');
+			await expect.element(devices()).not.toBeInTheDocument();
+			await expect.element(button).toHaveFocus();
+			expect(shell.panel).toBe('queue');
+		});
+
+		it('says the list may be out of date while offline', async () => {
+			await page.viewport(1280, 800);
+			fake.realtime.connected = false;
+			connectivity.lose();
+			render(PlayerBar);
+			await page.getByRole('button', { name: 'Devices', exact: true }).click();
+			await expect.element(page.getByText('Offline, so this may be out of date')).toBeVisible();
+		});
 	});
 });

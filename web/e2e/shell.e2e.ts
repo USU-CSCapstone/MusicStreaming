@@ -80,7 +80,7 @@ test('the player’s controls share a row', async ({ page, server }) => {
 		player(page).getByRole('slider', { name: 'Seek' }),
 		player(page).getByRole('button', { name: 'Shuffle' }),
 		player(page).getByRole('button', { name: 'Queue' }),
-		player(page).getByRole('slider', { name: 'Volume' })
+		player(page).getByRole('button', { name: 'Mute' })
 	];
 	for (const control of controls) {
 		const box = (await control.boundingBox())!;
@@ -131,7 +131,7 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
 });
 
 /**
- * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 40px,
+ * Says the bar keeps a Seek of 120px, Shuffle, Repeat and the volume's button,
  * with the centre at least the column gap from the right cell and nothing overflowing.
  */
 async function expectBarHolds(page: Page, label: string) {
@@ -145,7 +145,7 @@ async function expectBarHolds(page: Page, label: string) {
 					seek: room.seek >= 120,
 					gap: room.gap >= room.columnGap,
 					overflow: room.overflow <= 0,
-					volume: room.volume >= 40
+					volume: room.volume > 0
 				};
 			},
 			{ message: label }
@@ -176,7 +176,7 @@ async function expectThumbOrRoom(page: Page, drawn: number, width: number) {
 }
 
 /**
- * What the player bar's cells leave: the Seek's and the volume slider's widths, and the gap from
+ * What the player bar's cells leave: the Seek's and the volume button's widths, and the gap from
  * the centre to the right cell beside the gap the bar's columns ask for.
  */
 function barRoom(page: Page) {
@@ -191,7 +191,7 @@ function barRoom(page: Page) {
 		};
 		return {
 			seek: bar.querySelector('.wave')!.getBoundingClientRect().width,
-			volume: bar.querySelector('input[type="range"]')!.getBoundingClientRect().width,
+			volume: bar.querySelector('.knob > button')!.getBoundingClientRect().width,
 			gap: edge('.options', 'left') - edge('.centre', 'right'),
 			columnGap: parseFloat(getComputedStyle(bar).columnGap),
 			overflow: bar.scrollWidth - bar.clientWidth
@@ -377,6 +377,23 @@ test('Back closes the phone’s player', async ({ page, server }) => {
 		await expect(page).toHaveURL(album);
 		await expect(nowPlaying(page)).toBeHidden();
 	}
+});
+
+test('Back with Devices open in the phone’s player closes both', async ({ page, server }) => {
+	const album = new RegExp(`/albums/${server.ids.albums.Signal}$`);
+	await openPhonePlayer(page, server);
+	await nowPlaying(page).getByRole('button', { name: 'Devices', exact: true }).click();
+	const devices = page.getByRole('group', { name: 'Devices' });
+	await expect(devices).toBeVisible();
+
+	await page.goBack();
+	await expect(devices).toBeHidden();
+	await expect(nowPlaying(page)).toBeHidden();
+	await expect(page).toHaveURL(album);
+	// One Back was all it took: the page is as it was, the player can be opened again.
+	await player(page).getByRole('button', { name: 'Expand' }).click();
+	await expect(nowPlaying(page)).toBeVisible();
+	await expect(devices).toBeHidden();
 });
 
 test.describe('on a touch screen', () => {

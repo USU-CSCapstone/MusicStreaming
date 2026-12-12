@@ -7,17 +7,15 @@
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { nowPlaying } from '$lib/now-playing.svelte';
-	import { playback } from '$lib/playback.svelte';
-	import { shell } from '$lib/shell.svelte';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Artwork from '../Artwork.svelte';
-	import Icon from '../Icon.svelte';
 	import LikeButton from '../LikeButton.svelte';
 	import LyricsBody from '../LyricsBody.svelte';
 	import QueueBody from '../QueueBody.svelte';
 	import QueueTabs, { TABPANEL, tabId, type PlayerTab } from '../QueueTabs.svelte';
 	import Waveform from '../Waveform.svelte';
 	import { repeat, shuffle } from './Modes.svelte';
+	import Devices from './Devices.svelte';
 	import OfflineBadge from './OfflineBadge.svelte';
 	import PlayerStatus from './PlayerStatus.svelte';
 	import PlayingMore from './PlayingMore.svelte';
@@ -35,9 +33,6 @@
 
 	const track = $derived(controls.track);
 	const tab = $derived(nowPlaying.tab);
-	const devicesLabel = $derived(
-		playback.elsewhere ? `Devices, playing on ${playback.deviceName}` : 'Devices'
-	);
 
 	/** What had focus before the player opened, which has it again once the player closes. */
 	const opener = document.activeElement;
@@ -117,19 +112,7 @@
 			{@render repeat(48)}
 		</div>
 		<div class="more">
-			<!-- Marked while another device plays, where the music can be taken back from. -->
-			<button
-				type="button"
-				class="devices"
-				class:on={shell.panel === 'devices'}
-				class:elsewhere={playback.elsewhere}
-				aria-label={devicesLabel}
-				aria-pressed={shell.panel === 'devices'}
-				title={devicesLabel}
-				onclick={() => shell.toggle('devices')}
-			>
-				<Icon name="devices" size={22} />
-			</button>
+			<span class="devices"><Devices variant="player" /></span>
 			{#if track}
 				<span class="song-actions">
 					<PlayingMore />
@@ -281,37 +264,6 @@
 		grid-column: 1;
 		grid-row: 1;
 		justify-self: start;
-		display: grid;
-		place-items: center;
-		width: 44px;
-		height: 44px;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--muted);
-		cursor: pointer;
-	}
-
-	.devices.on {
-		color: var(--accent);
-		background: var(--accent-soft);
-	}
-
-	.devices.elsewhere {
-		position: relative;
-		color: var(--accent);
-	}
-
-	.devices.elsewhere::after {
-		content: '';
-		position: absolute;
-		bottom: 4px;
-		left: 50%;
-		width: 4px;
-		height: 4px;
-		border-radius: 50%;
-		background: var(--accent);
-		transform: translateX(-50%);
 	}
 
 	/* A screen wider than tall: the artwork on the left, the controls beside it. */

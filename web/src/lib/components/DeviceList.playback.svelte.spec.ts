@@ -1,4 +1,4 @@
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Device, PlayerState } from '$lib/api/types';
@@ -34,8 +34,7 @@ const playback = $state(fake.playback);
 const controls = $state(fake.controls);
 Object.assign(fake, { playback, controls });
 
-const { shell } = await import('$lib/shell.svelte');
-const { default: DevicesPanel } = await import('./DevicesPanel.svelte');
+const { default: DeviceList } = await import('./DeviceList.svelte');
 
 const device = (id: string, name: string, type: Device['type'], connected: boolean) =>
 	({ id, name, type, connected, firstSeenAt: '', lastSeenAt: '' }) as Device;
@@ -66,14 +65,13 @@ beforeEach(() => {
 	fake.controls.item = '0';
 	fake.controls.remote = true;
 	fake.controls.pickable = true;
-	shell.open('devices');
 });
 
 const rows = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem');
 
-describe('DevicesPanel', () => {
+describe('DeviceList on the player\u2019s state', () => {
 	it('lists this device first, then those connected, then the rest, saying which', async () => {
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(0)).toHaveTextContent(/Phone\s*This device · Connected/);
 		await expect.element(rows().nth(1)).toHaveTextContent(/Desk\s*Playing · Brain Stew/);
 		await expect.element(rows().nth(2)).toHaveTextContent(/Old Laptop\s*Not connected/);
@@ -82,7 +80,7 @@ describe('DevicesPanel', () => {
 
 	it("takes playback elsewhere here from this device's row", async () => {
 		const playHere = vi.spyOn(fake.controls, 'playHere');
-		render(DevicesPanel);
+		render(DeviceList);
 		const here = rows().nth(0).getByRole('button', { name: 'Play here' });
 		await here.click();
 		expect(playHere).toHaveBeenCalledOnce();
@@ -97,7 +95,7 @@ describe('DevicesPanel', () => {
 	});
 
 	it('leaves focus where it is when a button it never had goes', async () => {
-		render(DevicesPanel);
+		render(DeviceList);
 		const here = rows().nth(0).getByRole('button', { name: 'Play here' });
 		await expect.element(here).toBeVisible();
 		(document.activeElement as HTMLElement).blur();
@@ -111,7 +109,7 @@ describe('DevicesPanel', () => {
 
 	it('offers nothing to take of a library this device does not play from', async () => {
 		fake.controls.pickable = false;
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(0)).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Play here' })).not.toBeInTheDocument();
 	});
@@ -119,7 +117,7 @@ describe('DevicesPanel', () => {
 	it('moves playback to another connected device', async () => {
 		fake.playback.devices.push(device('4', 'Living Room', 'tv', true));
 		const transfer = vi.spyOn(fake.playback, 'transfer');
-		render(DevicesPanel);
+		render(DeviceList);
 		const room = rows().nth(2);
 		await expect.element(room).toHaveTextContent(/Living Room\s*Connected/);
 		const there = room.getByRole('button', { name: 'Play there, on Living Room' });
@@ -139,7 +137,7 @@ describe('DevicesPanel', () => {
 		fake.playback.devices.push(device('4', 'Living Room', 'tv', true));
 		fake.playback.moving = { deviceId: '4', commandId: 'c' };
 		const transfer = vi.spyOn(fake.playback, 'transfer');
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(2)).toHaveTextContent(/Living Room\s*Starting…/);
 		const button = rows().nth(2).getByRole('button', { name: 'Play there' });
 		await expect.element(button).toHaveAttribute('aria-disabled', 'true');
@@ -153,7 +151,7 @@ describe('DevicesPanel', () => {
 		fake.playback.moving = { deviceId: '4', commandId: 'c' };
 		Object.assign(fake.realtime, { connected: false });
 		connectivity.lose();
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(2)).toHaveTextContent(/Living Room\s*Was connected/);
 		await expect.element(page.getByRole('button', { name: 'Play there' })).not.toBeInTheDocument();
 	});
@@ -165,27 +163,27 @@ describe('DevicesPanel', () => {
 			activeDeviceId: null,
 			itemId: null
 		};
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(1)).toHaveTextContent(/Desk\s*Connected/);
 		await expect.element(page.getByRole('button', { name: 'Play there' })).not.toBeInTheDocument();
 	});
 
 	it('offers nothing to take while this device plays, or is offline', async () => {
 		fake.controls.remote = false;
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(0)).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Play here' })).not.toBeInTheDocument();
 	});
 
 	it('shows a pause as the player bar does', async () => {
 		fake.controls.playing = false;
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(1)).toHaveTextContent(/Paused · Brain Stew/);
 	});
 
 	it('names the track from the item the state names, not another that is shown', async () => {
 		fake.controls.item = 'k.9';
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(rows().nth(1)).toHaveTextContent(/Desk\s*Playing$/);
 		fake.controls.item = '0';
 		await expect.element(rows().nth(1)).toHaveTextContent(/Playing · Brain Stew/);
@@ -194,20 +192,17 @@ describe('DevicesPanel', () => {
 	it('shows nothing as current while offline', async () => {
 		Object.assign(fake.realtime, { connected: false });
 		connectivity.lose();
-		render(DevicesPanel);
-		await expect.element(page.getByText('Offline, so this may be out of date')).toBeVisible();
+		render(DeviceList);
 		await expect.element(rows().nth(0)).toHaveTextContent(/Phone\s*This device · Not connected/);
 		await expect.element(rows().nth(1)).toHaveTextContent(/Desk\s*Was playing · Brain Stew/);
 		// Taken here from where it was last heard of.
 		await expect.element(rows().nth(0).getByRole('button', { name: 'Play here' })).toBeVisible();
 	});
 
-	it('says when there is nothing yet, and closes with Escape', async () => {
+	it('says when there is nothing yet', async () => {
 		fake.playback.devices = [];
 		fake.realtime.connected = false;
-		render(DevicesPanel);
+		render(DeviceList);
 		await expect.element(page.getByText('Your devices show once connected.')).toBeVisible();
-		await userEvent.keyboard('{Escape}');
-		expect(shell.panel).not.toBe('devices');
 	});
 });
