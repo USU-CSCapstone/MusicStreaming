@@ -157,6 +157,19 @@ describe('QueueSwitcher', () => {
 		expect(scrolls.map((el) => el.className)).toEqual([expect.stringContaining('kept')]);
 	});
 
+	it('fits its row at 320px, with touch-sized buttons on the phone', async () => {
+		await page.viewport(320, 700);
+		hold('a', 'An album with a very long title that cannot fit', [kept('b', '2')]);
+		render(QueueSwitcher);
+		await expect.element(named()).toBeVisible();
+		const row = switcher().element();
+		expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+		expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(innerWidth);
+		for (const button of row.querySelectorAll('button')) {
+			expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		}
+	});
+
 	it('says why a step did not happen, and offers no step with no queue beside', async () => {
 		fake.restore = async () => 'That queue is no longer kept.';
 		hold('a', '1', [kept('b', '2')]);

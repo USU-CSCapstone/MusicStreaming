@@ -70,7 +70,7 @@
 	}
 </script>
 
-<div class="switcher" role="group" aria-label="Switch queue">
+<div class="switcher" class:phone={viewport.phone} role="group" aria-label="Switch queue">
 	<button
 		type="button"
 		class="step"
@@ -158,6 +158,17 @@
 			background: var(--fill-hover);
 			color: var(--text);
 		}
+	}
+
+	/* A thumb's size, as the phone player's other controls. */
+	.phone .step {
+		width: 44px;
+		height: 44px;
+	}
+
+	.phone .pick {
+		height: 44px;
+		border-radius: 22px;
 	}
 
 	.pick[aria-expanded='true'] {
