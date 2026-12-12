@@ -158,10 +158,11 @@ their own sections and do not change.
   also takes arrow keys; `pointerDrag` reports a drag from one element.
 - **The sidebar** (`Sidebar`, in `components/shell/`) holds the library's destinations
   (`LibraryNav`: the sections, then one link per tag type), a divider, and the user's playlists
-  (`SidebarPlaylists`: "Your playlists" with New playlist, which asks nothing: `startPlaylist`
+  (`SidebarPlaylists`: "Your playlists" with New playlist, which asks nothing: `createUntitled`
   (`new-playlist.svelte.ts`) makes one titled "New playlist" and opens its page with the title being
   edited in place (`EditableTitle` in `DetailHeader`), as `/playlists` and `/me` do and as pressing
-  the title does later, while the menus' New playlist makes one holding what it was opened on; and a
+  the title does later; the menus' New playlist does the same with the songs it was opened on in
+  it, and one playlist is made at a time; and a
   show/hide toggle that is kept, the
   playlists with Liked Songs first and small covers, paged in as the list scrolls and live with the
   device's catalog). Where the playlists cannot be read (offline, the library not on the device) the
@@ -265,9 +266,10 @@ their own sections and do not change.
   open, its target and what it sits beside; `ActionMenu` is mounted outside `<main>` and the player,
   which the phone's player makes `inert`. It draws each action as a `MenuItem` (Go to album and Go
   to artist as links), a line between groups, the Download items through `DownloadButton`, and Add
-  to playlist through `PlaylistPicker`: New playlist… and the user's playlists, paged in, as items
-  of the same menu, with the duplicate warning and the new playlist's dialog inside it, so the
-  popover stays open under them (`Menu` leaves a dialog's keys alone). A song's Play starts the list
+  to playlist through `PlaylistPicker`: New playlist (made at once with the default title and opened
+  to be named, no dialog) and the user's playlists, paged in, as items of the same menu, with the
+  duplicate warning's dialog inside it, so the popover stays open under it (`Menu` leaves a
+  dialog's keys alone). A song's Play starts the list
   it is in at that song. A ⋯ is named `Actions for` and the target's label and the menu `Actions
   for` and its quoted name; a ⋯ pressed again closes its menu. Overlays use the Popover API
   (`popover="auto"`: the top layer, light dismiss) placed by measuring the anchor, not CSS anchor

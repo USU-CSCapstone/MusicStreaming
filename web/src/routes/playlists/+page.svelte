@@ -1,17 +1,9 @@
 <script lang="ts">
 	import CollectionPage from '$lib/components/collection/CollectionPage.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import { startPlaylist } from '$lib/new-playlist.svelte';
+	import { createUntitled, creating } from '$lib/new-playlist.svelte';
 
 	let { data } = $props();
-
-	let creating = $state(false);
-
-	async function create(library: string) {
-		creating = true;
-		await startPlaylist(library);
-		creating = false;
-	}
 </script>
 
 <CollectionPage {data}>
@@ -21,8 +13,8 @@
 			type="button"
 			class="new"
 			aria-label="New playlist"
-			disabled={creating}
-			onclick={() => create(data.lib)}
+			disabled={creating.busy}
+			onclick={() => createUntitled(data.lib)}
 		>
 			<Icon name="plus" size={18} />
 			<span class="label">New playlist</span>

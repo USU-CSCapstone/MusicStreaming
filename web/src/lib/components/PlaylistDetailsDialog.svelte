@@ -3,24 +3,16 @@
 </script>
 
 <script lang="ts">
-	// A playlist's title and description (`requirements/playlists.md` §2), for a new one or an
-	// existing one. Saving is the caller's: a failure it throws shows here, and the dialog stays.
+	// Edits a playlist's title and description (`requirements/playlists.md` §2). Saving is the
+	// caller's: a failure it throws shows here, and the dialog stays.
 	import { onMount } from 'svelte';
 
 	let {
-		heading,
-		action,
-		busyAction,
-		initial = { title: '', description: null },
+		initial,
 		onsave,
 		onclose
 	}: {
-		heading: string;
-		/** The submit button: "Create", "Save". */
-		action: string;
-		/** The submit button while saving: "Creating…". */
-		busyAction: string;
-		initial?: PlaylistDetails;
+		initial: PlaylistDetails;
 		/** Trimmed, with an empty description as null. */
 		onsave: (details: PlaylistDetails) => unknown;
 		onclose: () => void;
@@ -73,7 +65,7 @@
 	}}
 >
 	<form onsubmit={save}>
-		<h2 id={titleId}>{heading}</h2>
+		<h2 id={titleId}>Edit details</h2>
 
 		<label>
 			Title
@@ -89,7 +81,7 @@
 		<footer>
 			<button type="button" onclick={close} disabled={busy}>Cancel</button>
 			<button type="submit" class="primary" disabled={busy || !title.trim()}
-				>{busy ? busyAction : action}</button
+				>{busy ? 'Saving…' : 'Save'}</button
 			>
 		</footer>
 	</form>

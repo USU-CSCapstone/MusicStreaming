@@ -156,3 +156,20 @@ it('an empty Liked Songs is deleted without asking, its menu holding only Delete
 	expect(deleted.has('p1')).toBe(true);
 	expect(page.getByRole('dialog').elements()).toHaveLength(0);
 });
+
+it.each([
+	['a saved playlist’s title is pressed to rename it in place', {}, 1],
+	['Liked Songs’ title is plain text, as it cannot be renamed', { kind: 'liked' }, 0]
+] as const)('%s', async (_, overrides, buttons) => {
+	render(Playlist, {
+		data: {
+			lib: '11',
+			since: 0,
+			loaded: { playlist: { ...playlist, ...overrides }, items: [item(1), item(2)] }
+		}
+	} as never);
+	const heading = page.getByRole('heading', { level: 1 });
+	await expect.element(heading).toBeVisible();
+	expect(heading.getByRole('button').elements()).toHaveLength(buttons);
+	expect(heading.getByRole('textbox').elements()).toHaveLength(0);
+});
