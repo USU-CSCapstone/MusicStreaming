@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { BeforeNavigate } from '@sveltejs/kit';
 import type { Lyrics } from '$lib/api/types';
@@ -193,6 +193,27 @@ describe('NowPlaying.svelte', () => {
 		await view.unmount();
 		await vi.waitFor(() => expect(document.activeElement).toBe(opener));
 		opener.remove();
+	});
+
+	it("puts the Queue last icon in the player's padding, the list's scroller reaching its edges", async () => {
+		fake.queue.counts = { manual: 0, upNext: 2, history: 0 };
+		onTestFinished(() => {
+			fake.queue.counts = { manual: 0, upNext: 0, history: 0 };
+		});
+		const player = await open();
+		const line = player.getByRole('separator', { name: 'Queue last adds songs here' });
+		await expect.element(line).toBeInTheDocument();
+		const area = document.querySelector('.tabs-area')!;
+		const edges = area.getBoundingClientRect();
+		const scroller = document.querySelector('.scroll')!.getBoundingClientRect();
+		const icon = line.element().querySelector('svg')!.getBoundingClientRect();
+		const gutter = parseFloat(getComputedStyle(area).paddingLeft);
+		expect(gutter).toBeGreaterThan(0);
+		expect(scroller.left).toBe(edges.left);
+		expect(scroller.right).toBe(edges.right);
+		expect(icon.left).toBeGreaterThanOrEqual(edges.left);
+		expect(icon.right).toBeLessThanOrEqual(line.element().getBoundingClientRect().left);
+		expect(icon.right).toBeLessThanOrEqual(edges.left + gutter);
 	});
 
 	it('shuffles and steps through the repeat modes', async () => {
