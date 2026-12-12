@@ -1,4 +1,5 @@
 import type { Attachment } from 'svelte/attachments';
+import { SLOP } from './long-press';
 
 /** How far, in pixels, a pull goes before letting go of it does what it does. */
 export const PULL_THRESHOLD = 120;
@@ -6,6 +7,8 @@ export const PULL_THRESHOLD = 120;
 const FLICK = 0.5;
 /** How far a flick has to have gone at least, in pixels, so a tap's jitter is never one. */
 const FLICK_MIN = 24;
+/** How far back from the lift, in milliseconds, the finger's speed is measured. */
+const FLICK_WINDOW_MS = 100;
 
 /** What a pull on an element reports, from the moment it is claimed. */
 export type PullHandlers = {
@@ -21,7 +24,7 @@ export type PullHandlers = {
 
 /**
  * Recognises a finger pulling the element down: one whose first move is down, more than across,
- * from where `from` allows. From then on the page does not scroll for it, `onmove` follows it,
+ * from where `from` allows, once it has gone past `SLOP` so a tap that drifts stays a tap. From then on the page does not scroll for it, `onmove` follows it,
  * and as it lifts `onpull` says it went past `PULL_THRESHOLD` or was flicked down, `oncancel`
  * that it did not. A finger whose first move is up or across is left to scroll or to whatever
  * else it does, such as a swipe or a slider. Touch events, not pointer events: the browser takes
@@ -41,9 +44,8 @@ export function pullDown({
 			x: number;
 			y: number;
 			claimed: boolean;
-			/** Its last two places and times, for how fast it was going as it lifted. */
-			last: { y: number; t: number };
-			before: { y: number; t: number };
+			/** Its recent places and times, for how fast it was going as it lifted. */
+			recent: { y: number; t: number }[];
 		} | null = null;
 
 		const touchOf = (list: TouchList) => [...list].find((t) => t.identifier === finger?.id) ?? null;
@@ -59,8 +61,7 @@ export function pullDown({
 			if (e.touches.length !== 1) return giveUp();
 			if (!from(e.target)) return;
 			const { identifier: id, clientX: x, clientY: y } = e.touches[0];
-			const at = { y, t: e.timeStamp };
-			finger = { id, x, y, claimed: false, last: at, before: at };
+			finger = { id, x, y, claimed: false, recent: [] };
 		}
 
 		function move(e: TouchEvent) {
@@ -69,28 +70,37 @@ export function pullDown({
 			const dx = touch.clientX - finger.x;
 			const dy = touch.clientY - finger.y;
 			if (!finger.claimed) {
-				// The first move decides: down, more than across, and still the page's to stop.
-				if (dy <= 0 || Math.abs(dx) > dy || !e.cancelable) {
+				// Within the slop a downward finger is only kept from scrolling, so a tap stays one.
+				if (dy <= 0 || !e.cancelable) {
+					finger = null;
+					return;
+				}
+				if (Math.hypot(dx, dy) <= SLOP) return e.preventDefault();
+				// The first move past it decides: more than across.
+				if (Math.abs(dx) > dy) {
 					finger = null;
 					return;
 				}
 				finger.claimed = true;
 			}
 			e.preventDefault();
-			finger.before = finger.last;
-			finger.last = { y: touch.clientY, t: e.timeStamp };
+			const now = performance.now();
+			finger.recent = finger.recent.filter((s) => now - s.t <= FLICK_WINDOW_MS);
+			finger.recent.push({ y: touch.clientY, t: now });
 			onmove(Math.max(0, dy));
 		}
 
 		function end(e: TouchEvent) {
 			const touch = finger && touchOf(e.changedTouches);
 			if (!finger || !touch) return;
-			const { claimed, y, last, before } = finger;
+			const { claimed, y, recent } = finger;
 			finger = null;
 			if (!claimed) return;
 			if (e.cancelable) e.preventDefault();
 			const dy = touch.clientY - y;
-			const speed = last.t > before.t ? (last.y - before.y) / (last.t - before.t) : 0;
+			const now = performance.now();
+			const since = recent.find((s) => now - s.t <= FLICK_WINDOW_MS);
+			const speed = since && now > since.t ? (touch.clientY - since.y) / (now - since.t) : 0;
 			if (dy >= PULL_THRESHOLD || (speed >= FLICK && dy >= FLICK_MIN)) onpull();
 			else oncancel();
 		}
