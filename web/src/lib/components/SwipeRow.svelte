@@ -12,7 +12,6 @@
 	const DESTRUCTIVE: ReadonlySet<ActionId> = new Set([
 		'removeFromQueue',
 		'removeFromHistory',
-		'removeFromPlaylist',
 		'deletePlaylist'
 	]);
 
