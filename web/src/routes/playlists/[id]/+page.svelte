@@ -220,7 +220,7 @@
 		<!-- Pinned playlists list first (`requirements/playlists.md` §7). -->
 		<button
 			type="button"
-			class="action icon"
+			class="pin"
 			aria-label="Pin"
 			title={playlist.pinned
 				? 'Pinned to the top of your playlists'
@@ -308,28 +308,21 @@
 {/if}
 
 <style>
-	.action {
+	.pin {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
+		justify-content: center;
+		width: 38px;
 		height: 38px;
-		padding: 0 var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: 19px;
 		background: var(--surface);
 		color: var(--text);
-		font-weight: 500;
 		cursor: pointer;
 	}
 
-	.action:hover {
+	.pin:hover {
 		background: var(--surface-hover);
-	}
-
-	.action.icon {
-		justify-content: center;
-		width: 38px;
-		padding: 0;
 	}
 
 	dialog {
@@ -377,7 +370,7 @@
 		color: var(--accent-text);
 	}
 
-	.action[aria-pressed='true'] {
+	.pin[aria-pressed='true'] {
 		border-color: var(--accent);
 		background: var(--accent-soft);
 		color: var(--accent);
