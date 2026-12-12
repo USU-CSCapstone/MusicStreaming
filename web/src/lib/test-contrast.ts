@@ -37,7 +37,7 @@ export function stacked(...layers: string[]): Rgba {
 	return [...paint.getImageData(0, 0, 1, 1).data] as Rgba;
 }
 
-function luminance([r, g, b]: Rgba): number {
+export function luminance([r, g, b]: Rgba): number {
 	const [lr, lg, lb] = [r, g, b].map((v) => {
 		const s = v / 255;
 		return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
