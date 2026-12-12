@@ -510,9 +510,9 @@ test.describe('adding to a playlist', () => {
 		await page.goto(`/albums/${server.ids.albums.Signal}`);
 		await more(page, 'Signal Remix').click();
 		await page.getByRole('menuitem', { name: 'New playlist' }).click();
-		await expect(page.getByRole('status')).toHaveText(/Added “Signal Remix” to “New playlist”/);
-		// Still on the album.
-		await expect(page.getByRole('heading', { level: 1, name: 'Signal' })).toBeVisible();
+		// Opened, its title ready to be typed over, with the song in it.
+		await expect(page).toHaveURL(/\/playlists\/[^/]+$/);
+		await expect(page.getByRole('textbox', { name: 'Playlist title' })).toBeFocused();
 		await holds(server, 'New playlist', 1);
 
 		await page.goto('/playlists');

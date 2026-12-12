@@ -19,7 +19,7 @@ async function holds(server: Server, title: string, count: number) {
 	await expect.poll(songs, `${title} holds ${count}`).toBe(count);
 }
 
-test('New playlist from a song’s menu makes a playlist holding the song, with no questions', async ({
+test('New playlist from a song’s menu makes a playlist holding the song, opened for naming', async ({
 	page,
 	server
 }) => {
@@ -28,7 +28,9 @@ test('New playlist from a song’s menu makes a playlist holding the song, with 
 	await menu(page, 'Signal Part 2').getByRole('menuitem', { name: 'New playlist' }).click();
 	await expect(menu(page, 'Signal Part 2')).toBeHidden();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(page.getByRole('status')).toHaveText(/Added “Signal Part 2” to “New playlist”/);
+	// Opened, its title ready to be typed over.
+	await expect(page).toHaveURL(/\/playlists\/[^/]+$/);
+	await expect(page.getByRole('textbox', { name: 'Playlist title' })).toBeFocused();
 	await holds(server, 'New playlist', 1);
 });
 
