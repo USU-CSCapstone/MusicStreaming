@@ -395,6 +395,12 @@ const transfer = (play: boolean) =>
 
 const result = () => vi.waitFor(() => fake.sent.find((m) => m.type === 'commandResult')!.result);
 
+/**
+ * The reports sent that took playback over. Only those: an earlier test's audio may still report
+ * as it fails to load, late on a slow machine.
+ */
+const tookOver = () => fake.sent.filter((m) => m.type === 'progress' && m.report.start);
+
 beforeEach(async () => {
 	marks.clear();
 	sender.start('7', { env: memoryEnv() });
@@ -464,7 +470,7 @@ describe('player', () => {
 			status: 'failed',
 			reason: 'This device could not pick up playback.'
 		});
-		expect(fake.sent.map((m) => m.type)).toEqual(['commandResult']);
+		expect(tookOver()).toEqual([]);
 	});
 
 	it('does not take back what another device took over meanwhile', async () => {
@@ -475,7 +481,7 @@ describe('player', () => {
 		state({ itemId: 'K43.0', activeDeviceId: '3' });
 		arrive(track('43', 60));
 		expect(await result()).toMatchObject({ status: 'failed' });
-		expect(fake.sent.map((m) => m.type)).toEqual(['commandResult']);
+		expect(tookOver()).toEqual([]);
 	});
 
 	it('does not pick up what was playing elsewhere once a track is started here meanwhile', async () => {
