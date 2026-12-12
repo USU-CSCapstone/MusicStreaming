@@ -3,6 +3,7 @@
 import { resolve } from '$app/paths';
 import type {
 	AlbumSummary,
+	ArtistRef,
 	ArtistSummary,
 	ImageRef,
 	Playlist,
@@ -23,6 +24,8 @@ export type Card = {
 	image: ImageRef | null;
 	icon: IconName;
 	round: boolean;
+	/** An album's credited artists, for a link to each. */
+	artists?: ArtistRef[];
 	/** The stand-in's colour, where it is fixed rather than picked by the ID. */
 	hue?: number;
 };
@@ -53,7 +56,8 @@ export function albumCard(a: AlbumSummary): Card {
 		subtitle: [artists, year].filter(Boolean).join(' · '),
 		image: a.image,
 		icon: 'album',
-		round: false
+		round: false,
+		artists: a.artists
 	};
 }
 
