@@ -795,6 +795,10 @@
 		<p class="state muted">Play something to start a queue.</p>
 	{:else if !up && history === 0}
 		<p class="state muted">Nothing has played yet.</p>
+	{:else if up && upNext === 0 && !placing.what && incoming === null}
+		<!-- With nothing up next there is no line to queue last at, only this; a drag over it brings
+		     the line back to drop on, as choosing a place does. -->
+		<p class="state muted">Nothing else in the queue.</p>
 	{:else}
 		<ol
 			class="space"
