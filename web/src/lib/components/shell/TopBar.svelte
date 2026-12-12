@@ -34,16 +34,26 @@
 
 	.search {
 		display: flex;
+		align-items: center;
 		flex: 1;
 		gap: var(--space-2);
 		justify-content: flex-start;
 		max-width: 520px;
 		width: auto;
+		height: 36px;
 		padding: 0 var(--space-3);
+		border: 0;
 		border-radius: var(--radius-m);
 		background: var(--surface-2);
+		color: var(--text-muted);
+		cursor: pointer;
 		font: inherit;
 		text-align: start;
+	}
+
+	.search:hover {
+		background: var(--surface-hover);
+		color: var(--text);
 	}
 
 	.account {
