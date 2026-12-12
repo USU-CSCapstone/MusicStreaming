@@ -22,7 +22,6 @@
 		padding: var(--space-2) var(--space-6);
 	}
 
-
 	.search {
 		flex: 1;
 		max-width: 520px;
