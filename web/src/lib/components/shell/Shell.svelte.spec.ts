@@ -187,6 +187,9 @@ it("draws the ambient colour behind the phone's player, only while it is open", 
 	} as unknown as TrackSummary;
 	onTestFinished(() => {
 		player.current = null;
+		// Closed by clearing the pushed state: left open, a wider window closes it with a real Back,
+		// which takes the test's page away.
+		delete history.state.nowPlaying;
 	});
 	const phone = render(Shell, { children });
 	await expect.poll(() => phone.container.querySelectorAll('[data-ambient]').length).toBe(1);
