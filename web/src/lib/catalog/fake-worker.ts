@@ -96,6 +96,8 @@ export class Harness {
 	private closing = false;
 	/** What the engine has said of the downloads, and the libraries it said it re-keyed, in order. */
 	private progresses: Progress[] = [];
+	/** When the engine said each of `progresses`, by the worker's `performance.now()`. */
+	private progressTimes: number[] = [];
 	private rekeys: string[] = [];
 	/**
 	 * Whether the network may be there, and whether a player waits on a stream, as the sync is
@@ -253,6 +255,7 @@ export class Harness {
 		this.gates = [];
 		this.closing = false;
 		this.progresses = [];
+		this.progressTimes = [];
 		this.rekeys = [];
 		this.onlineNow = true;
 		this.waitingNow = false;
@@ -328,7 +331,10 @@ export class Harness {
 			downloadsLost: (library) => void this.sidecarsLost.push(library),
 			pinsGone: (library, pins) =>
 				this.pinsFoundGone.push(...pins.map((pin) => ({ library, ...pin }))),
-			progress: (progress) => this.progresses.push(progress),
+			progress: (progress) => {
+				this.progresses.push(progress);
+				this.progressTimes.push(performance.now());
+			},
 			rekeyed: (library) => void this.rekeys.push(library),
 			online: () => this.onlineNow,
 			waiting: () => this.waitingNow,
@@ -1285,6 +1291,11 @@ export class Harness {
 	/** What the engine has said of the downloads, in order. */
 	progress() {
 		return this.progresses;
+	}
+
+	/** When the engine said each of [`progress`](#progress), by the clock it spaces them by. */
+	progressAt() {
+		return this.progressTimes;
 	}
 
 	/** The libraries the engine said it re-keyed, in order. */
