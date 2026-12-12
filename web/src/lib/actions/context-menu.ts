@@ -68,7 +68,8 @@ export function contextMenuWithoutHold(target: () => Target | null): Attachment<
 			const at = { x: e.clientX, y: e.clientY };
 			// On Linux and macOS this comes as the button goes down; its release would then be taken
 			// for a press outside the menu, which closes it. The release has done that by the time
-			// it reaches a listener, so the menu opens there.
+			// it reaches a listener, so the menu opens there. A touch hold differs: it opens at once,
+			// and Popover shows the menu again on the lift that would otherwise dismiss it.
 			if (e.buttons === 0) open(chosen, at);
 			else afterRelease(() => open(chosen, at));
 		}
