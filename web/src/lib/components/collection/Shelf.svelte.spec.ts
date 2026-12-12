@@ -1,0 +1,76 @@
+import { page } from 'vitest/browser';
+import { expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import type { Card } from '$lib/cards';
+import '../../../app.css';
+
+vi.mock('$app/state', () => ({
+	page: { data: { library: { id: '11' }, tagTypes: [] }, url: new URL('https://jewelcase.test/') }
+}));
+vi.mock('$app/paths', () => ({
+	base: '',
+	assets: '',
+	asset: (file: string) => file,
+	resolve: (path: string) => path,
+	resolveRoute: (path: string) => path,
+	match: async () => null
+}));
+vi.mock('$lib/catalog/client.svelte', () => ({
+	catalog: {
+		libraries: {},
+		changes: 0,
+		onChanged: () => () => {},
+		changedSince: () => false,
+		setStreaming: () => {}
+	}
+}));
+
+const { default: Shelf } = await import('./Shelf.svelte');
+
+const cards = ['Signal', 'Hearth', 'Aurora'].map(
+	(title, i) =>
+		({
+			type: 'album',
+			id: `${i}`,
+			href: `/albums/${i}`,
+			title,
+			subtitle: 'Artist',
+			image: null
+		}) as Card
+);
+
+it('is a region named by its title, with its tiles in one scrolling row', async () => {
+	render(Shelf, { title: 'Recent', cards });
+	const region = page.getByRole('region', { name: 'Recent' });
+	await expect.element(region).toBeVisible();
+	const list = region.getByRole('list').element();
+	expect(region.getByRole('listitem').elements()).toHaveLength(3);
+	expect(getComputedStyle(list).display).toBe('flex');
+	expect(getComputedStyle(list).overflowX).toBe('auto');
+	// It scrolls with no bar of its own.
+	expect(getComputedStyle(list).scrollbarWidth).toBe('none');
+});
+
+it('draws every tile the same width, however long its title or subtitle', async () => {
+	const long = 'when autumn leaves fall, and the apology club, giving a butterfly a skeleton';
+	render(Shelf, {
+		title: 'Recent',
+		// First, so it is on screen and drawn: a tile out of view is skipped, and sized as none.
+		cards: [{ ...cards[0], id: '9', title: long, subtitle: long }, ...cards]
+	});
+	const tiles = page.getByRole('region', { name: 'Recent' }).getByRole('listitem').elements();
+	expect(tiles).toHaveLength(4);
+	// A tile in view is drawn a frame after it mounts, when its text first counts.
+	await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+	const widths = tiles.map((tile) => tile.getBoundingClientRect().width);
+	expect(widths).toEqual([160, 160, 160, 160]);
+});
+
+it('links to all of them only when it is told where they are', async () => {
+	const { rerender } = render(Shelf, { title: 'Recent', cards });
+	expect(page.getByRole('link', { name: 'Show all' }).elements()).toHaveLength(0);
+	await rerender({ title: 'Recent', cards, more: '/albums' });
+	await expect
+		.element(page.getByRole('link', { name: 'Show all' }))
+		.toHaveAttribute('href', '/albums');
+});

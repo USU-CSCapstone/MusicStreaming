@@ -32,6 +32,8 @@
 	--danger: light-dark(oklch(0.52 0.19 25), oklch(0.72 0.17 22));
 	--warn: light-dark(oklch(0.52 0.15 45), oklch(0.78 0.15 55));
 	--ok: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
+	--scrollbar: color-mix(in oklch, var(--text) 22%, transparent);
+	--scrollbar-hover: color-mix(in oklch, var(--text) 40%, transparent);
 
 	--shadow-colour: light-dark(oklch(0 0 0 / 0.06), oklch(0 0 0 / 0.25));
 	--shadow: 0 1px 2px var(--shadow-colour), 0 4px 16px var(--shadow-colour);
@@ -147,6 +149,8 @@
 		--material-overlay: Canvas;
 		--material-content: Canvas;
 		--material-edge: CanvasText;
+		--scrollbar: CanvasText;
+		--scrollbar-hover: CanvasText;
 	}
 }
 
@@ -174,6 +178,42 @@ body {
 a {
 	color: inherit;
 	text-decoration: none;
+}
+
+/* Scrollbars: a thin rounded thumb on a clear track, with no arrows, wherever the page or a panel
+   scrolls. Chromium and Safari draw them from the pseudo-elements; Chromium ignores those on an
+   element given the standard properties, so only a browser without them (Firefox) gets those.
+   A row that scrolls sideways shows no bar at all (`scrollbar-width: none` on it). */
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	/* The border is clear, so the thumb is 6px drawn inside a 10px bar. */
+	border: 2px solid transparent;
+	border-radius: 5px;
+	background: var(--scrollbar) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background-color: var(--scrollbar-hover);
+}
+
+::-webkit-scrollbar-button {
+	display: none;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--scrollbar) transparent;
+	}
 }
 
 a:hover {

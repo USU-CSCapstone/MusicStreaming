@@ -79,7 +79,9 @@ interface binds to (`player`, `controls`, `queue`, `playback`, `connectivity`) a
 their own sections and do not change.
 
 - **Tokens, not a library.** `app.css` holds the materials (`--material-base`, `-chrome`,
-  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-edge`), the text, muted and line
+  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-edge`), the scrollbars' thumb
+  (`--scrollbar`, `-hover`; thin, rounded, on a clear track with no arrows, and none on a row that scrolls
+  sideways), the text, muted and line
   colours, the accents, radii, a z-index scale and the focus ring, in OKLCH. Each token is
   written once with `light-dark()`, so dark and light follow the system (`color-scheme`) until
   `data-theme` chooses one; `data-accent` picks one of four accents. The ambient layer's most
@@ -110,9 +112,10 @@ their own sections and do not change.
   per-frame relayout costs 19 to 100 ms on a desktop and 130 to 950 ms on Pi-class hardware with a
   few thousand rows mounted. While an edge is dragged, the column follows the pointer but `<main>`
   keeps the width it had (its cell clips it) and reflows once on release; a panel opens with one
-  relayout and its contents slide in by `transform`; cards and rows use `content-visibility: auto`
-  with an intrinsic size. On a window narrower than 900px the panel lies over the page instead,
-  solid; on a phone it covers the page, which sits edge to edge over the player and the tab bar.
+  relayout and its contents slide in by `transform`; rows use `content-visibility: auto` with an
+  intrinsic size, and cards with only the size each last drew (`auto none`), since a fixed one
+  makes Chromium's restyle of every card at once cost the square of their count. On a window
+  narrower than 900px the panel lies over the page instead, solid; on a phone it covers the page, which sits edge to edge over the player and the tab bar.
   The floating chrome keeps its gaps clear of the screen's safe-area insets. There are no route
   groups, since route IDs are matched as literals.
 - **The shell's state has one owner.** `shell` holds the sidebar's width and rail, the open panel
