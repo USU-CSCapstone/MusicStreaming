@@ -209,8 +209,9 @@ describe('Popover.svelte closing', () => {
 		await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await new Promise((r) => setTimeout(r, 100));
 		if (held) {
+			// Shown again on the browser's next frame, which a busy machine may take a while to draw.
+			await vi.waitFor(() => expect(surface().matches(':popover-open')).toBe(true));
 			expect(onclose).not.toHaveBeenCalled();
-			expect(surface().matches(':popover-open')).toBe(true);
 			// Focus comes back after the browser's next frame.
 			await vi.waitFor(() => expect(surface().contains(document.activeElement)).toBe(true));
 		} else {
