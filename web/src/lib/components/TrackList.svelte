@@ -8,14 +8,10 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { PlayContext, TagType, TrackSummary } from '$lib/api/types';
-	import { type TagFilter, chosenTags, isFiltered, shownFilter } from '$lib/filters';
-	import { knownTags } from '$lib/known-tags.svelte';
+	import type { PlayContext, TrackSummary } from '$lib/api/types';
 	import { marks } from '$lib/marks.svelte';
 	import { fullText } from '$lib/full-text';
-	import { prefs } from '$lib/prefs.svelte';
-	import { tagTypeName } from '$lib/tags';
-	import { albumTitle, formatDate, formatDuration, plural, releaseYear } from '$lib/format';
+	import { albumTitle, formatDate, formatDuration, plural } from '$lib/format';
 	import { canDrag, drop, lift } from '$lib/dragging';
 	import { scrollParent } from '$lib/scroll-parent';
 	import { player } from '$lib/player.svelte';
@@ -63,12 +59,12 @@
 		editable = false,
 		onremove,
 		onmove,
-		filter,
+		filtered = false,
 		detail
 	}: {
 		tracks: TrackSummary[];
 		/**
-		 * `album`: track numbers and, unsorted, disc headings; no album or year column, and no
+		 * `album`: track numbers and, unsorted, disc headings; no album column and no
 		 * artwork.
 		 */
 		variant?: 'default' | 'album';
@@ -108,8 +104,11 @@
 		 * two rows of a sort is no place in the list's own order (`requirements/playlists.md` §4).
 		 */
 		onmove?: (moves: RowMove[]) => void;
-		/** The tag filter the rows are narrowed by, which a `TrackToolbar` above the list changes. */
-		filter?: TagFilter;
+		/**
+		 * Whether a tag filter narrows the rows, as its controls show it (one just chosen counts before
+		 * its load finishes). The filter itself belongs to the `TrackToolbar` above the list.
+		 */
+		filtered?: boolean;
 		/**
 		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
 		 * search found it by.
@@ -117,49 +116,13 @@
 		detail?: Snippet<[number]>;
 	} = $props();
 
-	// The filter as its controls show it: one just chosen shows before its load finishes.
-	const current = $derived(filter && shownFilter(filter));
 	// Filtered, rows are hidden between those shown, so a place among them is no place in the
 	// list's own order and none can move.
-	const tagFiltered = $derived(current !== undefined && isFiltered(current));
-	const movable = $derived(onmove !== undefined && sort === null && !tagFiltered);
+	const movable = $derived(onmove !== undefined && sort === null && !filtered);
 
-	// A column for each tag type the account shows, and any the filter names, so a filter never
-	// narrows the list unseen (`requirements/tags.md` §7).
 	const libraryId = $derived(page.data.library?.id ?? '');
-	$effect(() => {
-		if (current && libraryId) knownTags.load(libraryId, chosenTags(current));
-	});
 	/** What the device holds of each song, asked for the rows in view only. */
 	const held = $derived(states('track', libraryId));
-	const tagColumns: TagType[] = $derived.by(() => {
-		const chosen = current ? chosenTags(current) : [];
-		const filtering = new Set(chosen.map((id) => knownTags.get(libraryId, id)?.type));
-		const types: TagType[] = page.data.tagTypes ?? [];
-		return types.filter((type) => prefs.showsTagColumn(type.key) || filtering.has(type.key));
-	});
-	// Where every column has room, the tag columns go after the album, or the artist on an
-	// album's own page; a column's width and place are the grid's, set here for any number.
-	const wide = $derived.by(() => {
-		const sizes = tagColumns.map(() => ' minmax(0, 1.5fr)').join('');
-		const areas = tagColumns.map((_, i) => ` tag${i}`).join('');
-		if (isAlbum) {
-			return {
-				columns: `32px minmax(0, 3fr) minmax(0, 2fr)${sizes} 32px 56px 36px`,
-				areas: `'num title artist${areas} heart duration more'`
-			};
-		}
-		const lead = `32px 40px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr)${sizes} 48px`;
-		return added
-			? {
-					columns: `${lead} 104px 32px 56px 36px`,
-					areas: `'num thumb title artist album${areas} year added heart duration more'`
-				}
-			: {
-					columns: `${lead} 32px 56px 36px`,
-					areas: `'num thumb title artist album${areas} year heart duration more'`
-				};
-	});
 
 	const selected = new SvelteSet<number>();
 	/** Where a Shift-click range starts: the row last clicked on its own. */
@@ -464,9 +427,10 @@
 		isAlbum && sort === null && new Set(tracks.map((t) => t.discNumber)).size > 1
 	);
 
-	/** The columns this list shows, each of which it sorts by. */
+	/** The columns that have a heading, each of which it sorts by; the toolbar sorts by the rest. */
+	const COLUMNS: readonly SortField[] = ['title', 'album', 'added', 'duration'];
 	const columns: readonly SortField[] = $derived(
-		isAlbum ? ALBUM_FIELDS : added ? PLAYLIST_FIELDS : FIELDS
+		(isAlbum ? ALBUM_FIELDS : added ? PLAYLIST_FIELDS : FIELDS).filter((f) => COLUMNS.includes(f))
 	);
 	/** What the last click on a heading did, for screen readers. */
 	let sorted = $state('');
@@ -555,45 +519,19 @@
 
 <svelte:window {onkeydown} />
 
-{#snippet tagHeadings()}
-	{#each tagColumns as type, t (type.key)}
-		<span class="heading" style:grid-area="tag{t}">{tagTypeName(type.key, page.data.tagTypes)}</span
-		>
-	{/each}
-{/snippet}
-
-{#snippet tagCells(track: TrackSummary)}
-	{#each tagColumns as type, t (type.key)}
-		<span class="tag-col muted" style:grid-area="tag{t}" {@attach fullText}>
-			<span class="clip">
-				{#each track.tags[type.key] ?? [] as tag, i (tag.id)}
-					{#if i > 0}<span class="sep">, </span>{/if}
-					<a href={resolve('/tags/[id]', { id: tag.id })}>{tag.name}</a>
-				{/each}
-			</span>
-		</span>
-	{/each}
-{/snippet}
-
 {#snippet emptyNote()}
 	<p class="empty muted">
 		{empty}
 	</p>
 {/snippet}
 
-<!-- A filter that leaves no songs keeps the headings, so its tags can be changed one at a time. -->
-{#if tracks.length === 0 && !tagFiltered}
+<!-- A filter that leaves no songs keeps the headings and says so, beneath the toolbar that clears it. -->
+{#if tracks.length === 0 && !filtered}
 	{@render emptyNote()}
 {:else}
 	<!-- The list's own width, not the window's, decides its columns: the sidebar and the
 	     page's padding take some of the window. -->
-	<div
-		class="list"
-		class:album={isAlbum}
-		class:dated={added}
-		style:--wide-columns={wide.columns}
-		style:--wide-areas={wide.areas}
-	>
+	<div class="list" class:album={isAlbum} class:dated={added}>
 		<!-- Where every column has its heading; narrower lists sort from the toolbar above. -->
 		<div class="row head" role="group" aria-label="Sort songs">
 			<span class="heading" style:grid-area="num" aria-hidden="true">#</span>
@@ -618,7 +556,6 @@
 						{labels[field]}
 					{/if}
 				</span>
-				{#if field === (isAlbum ? 'artist' : 'album')}{@render tagHeadings()}{/if}
 			{/each}
 		</div>
 		<span class="visually-hidden" aria-live="polite">{sorted}</span>
@@ -703,11 +640,9 @@
 								<!-- A song gone from the server whose copy the device lacks is not downloaded, though pinned. -->
 								<DownloadState status={missing && !holdsCopy(status) ? undefined : status} />
 							</span>
-							<!-- Under the title where there is no room for its own column. -->
 							<span class="artist-col muted" {@attach fullText}
 								><ArtistLinks artists={track.artists} /></span
 							>
-							{#if isAlbum}{@render tagCells(track)}{/if}
 							{#if !isAlbum}
 								<span class="album-col muted" {@attach fullText}>
 									<span class="clip"
@@ -716,8 +651,6 @@
 										></span
 									>
 								</span>
-								{@render tagCells(track)}
-								<span class="year muted tabular">{releaseYear(track.releaseDate) ?? ''}</span>
 							{/if}
 							{#if added}
 								<span class="added muted tabular">{added[i] ? formatDate(added[i]) : ''}</span>
@@ -800,14 +733,14 @@
 		padding: 0;
 	}
 
-	/* Rows and the header share their columns. Each cell has an area, so the artists move
-	   between the title's second line and a column of their own without being drawn twice. */
+	/* Rows and the header share their columns. Each cell has an area: the artists sit under the
+	   title, and where the list is wide the album gets a column of its own. */
 	.row {
 		display: grid;
-		grid-template-columns: 32px 40px minmax(0, 3fr) minmax(0, 2fr) 32px 56px 36px;
+		grid-template-columns: 32px 40px minmax(0, 1fr) 32px 56px 36px;
 		grid-template-areas:
-			'num thumb title album heart duration more'
-			'num thumb artist album heart duration more';
+			'num thumb title heart duration more'
+			'num thumb artist heart duration more';
 		align-items: center;
 		column-gap: var(--space-3);
 		padding-inline: var(--space-3);
@@ -917,10 +850,6 @@
 		grid-area: album;
 	}
 
-	.year {
-		grid-area: year;
-	}
-
 	.added {
 		grid-area: added;
 	}
@@ -957,9 +886,7 @@
 		grid-area: more;
 	}
 
-	.year,
-	.added,
-	.tag-col {
+	.added {
 		display: none;
 	}
 
@@ -970,48 +897,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.tag-col a {
-		color: inherit;
-	}
-
-	/* Wide enough for every column: the artists get their own, and year and date added show. */
-	@container tracks (min-width: 880px) {
-		/* Set on the list for its tag columns, however many (`wide` in the script). An album's
-		   own rows are named too, or their narrow columns would win over these. */
-		.row,
-		.album .row {
-			grid-template-columns: var(--wide-columns);
-			grid-template-areas: var(--wide-areas);
-		}
-
-		/* Each fills its row's height, its text centred, so a pointer anywhere in the cell is over it. */
-		.title-col,
-		.artist-col {
-			align-self: stretch;
-			align-items: center;
-		}
-
-		.artist-col {
-			font-size: inherit;
-		}
-
-		.year,
-		.added {
-			display: block;
-		}
-
-		.tag-col {
-			display: flex;
-			align-items: center;
-			align-self: stretch;
-			min-width: 0;
-		}
-
-		.head {
-			display: grid;
-		}
 	}
 
 	/* With a mouse, ⋯ shows on the row being pointed at, focused, or selected; on touch, always. */
@@ -1202,11 +1087,9 @@
 		min-width: 0;
 	}
 
+	/* Shown, as a column of its own, where the list is wide. */
 	.album-col {
-		display: flex;
-		align-items: center;
-		align-self: stretch;
-		min-width: 0;
+		display: none;
 	}
 
 	.added {
@@ -1284,8 +1167,7 @@
 			padding-inline: var(--space-2);
 		}
 
-		.track .num,
-		.album-col {
+		.track .num {
 			display: none;
 		}
 
@@ -1311,6 +1193,61 @@
 
 		.bar-action :global(svg) {
 			display: none;
+		}
+	}
+
+	/* Where the list has room for the album, the album gets its column, and the headings show.
+	   Last, so it wins over the phone layout above where a phone's list is that wide. */
+	@container tracks (min-width: 600px) {
+		.row {
+			grid-template-columns: 32px 40px minmax(0, 3fr) minmax(0, 2fr) 32px 56px 36px;
+			grid-template-areas:
+				'num thumb title album heart duration more'
+				'num thumb artist album heart duration more';
+			padding-inline: var(--space-3);
+		}
+
+		.dated .row {
+			grid-template-columns: 32px 40px minmax(0, 3fr) minmax(0, 2fr) 104px 32px 56px 36px;
+			grid-template-areas:
+				'num thumb title album added heart duration more'
+				'num thumb artist album added heart duration more';
+		}
+
+		.album .row {
+			grid-template-columns: 32px minmax(0, 1fr) 32px 56px 36px;
+			grid-template-areas:
+				'num title heart duration more'
+				'num artist heart duration more';
+		}
+
+		.row.head {
+			display: grid;
+			grid-template-areas: 'num thumb title album heart duration more';
+		}
+
+		.dated .row.head {
+			grid-template-areas: 'num thumb title album added heart duration more';
+		}
+
+		.album .row.head {
+			grid-template-areas: 'num title heart duration more';
+		}
+
+		.track .num {
+			display: grid;
+		}
+
+		/* Each fills its row's height, its text centred, so a pointer anywhere in the cell is over it. */
+		.album-col {
+			display: flex;
+			align-items: center;
+			align-self: stretch;
+			min-width: 0;
+		}
+
+		.added {
+			display: block;
 		}
 	}
 </style>
