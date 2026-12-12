@@ -92,7 +92,7 @@
 		text-align: center;
 	}
 
-	/* The first line starts at the top; room below lets the last lines come up to the middle. */
+	/* The first line starts at the top; room below brings the last lines up from the bottom. */
 	.synced {
 		list-style: none;
 		margin: 0;
