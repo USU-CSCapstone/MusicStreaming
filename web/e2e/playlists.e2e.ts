@@ -721,7 +721,9 @@ test.describe('adding a whole album, artist, or playlist', () => {
 		);
 		await page.getByRole('menuitem', { name: 'New playlist' }).click();
 		expect((await created).postDataJSON().items).toEqual([{ type: 'artist', id: artist }]);
-		await expect(page.getByRole('status')).toHaveText(/Added “Aurora Lane” to “New playlist”/);
+		// It opens on its page with its title ready to be named.
+		await expect(page).toHaveURL(/\/playlists\/[^/]+$/);
+		await expect(page.getByRole('textbox', { name: 'Playlist title' })).toBeFocused();
 		await holds(server, 'New playlist', 3);
 
 		await page.goto('/playlists');
