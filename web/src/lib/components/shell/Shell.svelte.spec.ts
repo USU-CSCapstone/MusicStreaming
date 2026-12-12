@@ -187,8 +187,10 @@ it("draws the ambient colour behind the phone's player, only while it is open", 
 		artists: [{ id: '21', name: 'Green Day' }],
 		album: { id: '31', title: 'Insomniac', artists: [], image: { id: 'i', placeholder } },
 		liked: false
-	} as TrackSummary;
-	onTestFinished(() => (player.current = null));
+	} as unknown as TrackSummary;
+	onTestFinished(() => {
+		player.current = null;
+	});
 	const phone = render(Shell, { children });
 	await expect.poll(() => phone.container.querySelectorAll('[data-ambient]').length).toBe(1);
 
