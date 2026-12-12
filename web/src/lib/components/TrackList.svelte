@@ -573,10 +573,11 @@
 
 	/**
 	 * Whether a mouse's drag of this list's rows is over the page that scrolls it, where they
-	 * would land somewhere in the list; elsewhere, the queue or a playlist takes them.
+	 * would land somewhere in the list; elsewhere, the queue or a playlist takes them. A target
+	 * that took the event already (the queue panel lying over the page) has it.
 	 */
 	function overPage(e: DragEvent): boolean {
-		if (!drag?.native) return false;
+		if (!drag?.native || e.defaultPrevented) return false;
 		const box = scroller?.getBoundingClientRect() ?? {
 			left: 0,
 			top: 0,
