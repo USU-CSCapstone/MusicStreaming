@@ -1,10 +1,24 @@
 <script lang="ts">
 	import { pointerDrag } from '$lib/pointer-drag';
 
-	// The edge of a column that its width is dragged or stepped by. A drag reports the size under
-	// the pointer through `onpreview`, for the caller to move only the column's edge, and the final
-	// size through `onresize` once the drag is over, even when it ended where it began: that is
-	// where the page is meant to reflow and the size kept. Home and End go to `min` and `max`.
+	// The edge of a column, or the corner of a square, that its size is dragged or stepped by. A
+	// drag reports the size under the pointer through `onpreview`, for the caller to move only
+	// that edge, and the final size through `onresize` once the drag is over, even when it ended
+	// where it began: that is where the page is meant to reflow and the size kept. Home and End
+	// go to `min` and `max`.
+	type Side = 'start' | 'end' | 'corner';
+
+	/** The keys that grow, and those that shrink, what each side is the handle of. */
+	const GROW_KEYS: Record<Side, string[]> = {
+		end: ['ArrowRight'],
+		start: ['ArrowLeft'],
+		corner: ['ArrowRight', 'ArrowUp']
+	};
+	const SHRINK_KEYS: Record<Side, string[]> = {
+		end: ['ArrowLeft'],
+		start: ['ArrowRight'],
+		corner: ['ArrowLeft', 'ArrowDown']
+	};
 	let {
 		label,
 		value,
@@ -20,8 +34,11 @@
 		value: number;
 		min: number;
 		max: number;
-		/** Which edge of the column this is: its `end` grows when dragged right, its `start` when dragged left. */
-		side: 'start' | 'end';
+		/**
+		 * Which handle this is: a column's `end` grows when dragged right, its `start` when dragged
+		 * left, and a `corner` (a square's top right) by the larger of its rightward and upward drag.
+		 */
+		side: Side;
 		/** The size a key step of `delta` px leads to from `size`, for a column whose steps are not even. */
 		step?: (size: number, delta: number) => number;
 		onpreview: (px: number) => void;
@@ -29,7 +46,6 @@
 	} = $props();
 
 	const STEP = 16;
-	const direction = $derived(side === 'end' ? 1 : -1);
 	const clamp = (px: number) => Math.min(max, Math.max(min, Math.round(px)));
 
 	let from = 0;
@@ -41,12 +57,18 @@
 		if (size !== value) onresize(size);
 	}
 
+	/** How far a drag of `dx`, `dy` from where it began makes the size grow. */
+	function growth(dx: number, dy: number) {
+		if (side === 'corner') return Math.max(dx, -dy);
+		return side === 'end' ? dx : -dx;
+	}
+
 	function keyTarget(key: string): number | undefined {
 		if (key === 'Home') return min;
 		if (key === 'End') return max;
-		if (key !== 'ArrowLeft' && key !== 'ArrowRight') return undefined;
-		const grows = (key === 'ArrowRight') === (side === 'end');
-		return clamp(step(value, grows ? STEP : -STEP));
+		if (GROW_KEYS[side].includes(key)) return clamp(step(value, STEP));
+		if (SHRINK_KEYS[side].includes(key)) return clamp(step(value, -STEP));
+		return undefined;
 	}
 </script>
 
@@ -55,8 +77,9 @@
 <div
 	class="resizer"
 	class:start={side === 'start'}
+	class:corner={side === 'corner'}
 	role="separator"
-	aria-orientation="vertical"
+	aria-orientation={side === 'corner' ? undefined : 'vertical'}
 	aria-label={label}
 	aria-valuenow={value}
 	aria-valuemin={min}
@@ -65,8 +88,8 @@
 	{onkeydown}
 	{@attach pointerDrag({
 		onstart: () => (from = value),
-		onmove: (dx) => onpreview(clamp(from + direction * dx)),
-		onend: (dx) => onresize(clamp(from + direction * dx))
+		onmove: (dx, dy) => onpreview(clamp(from + growth(dx, dy))),
+		onend: (dx, dy) => onresize(clamp(from + growth(dx, dy)))
 	})}
 ></div>
 
@@ -82,6 +105,14 @@
 	.resizer.start {
 		inset-inline-end: auto;
 		inset-inline-start: -4px;
+	}
+	/* The top right corner of the positioned box it is in. */
+	.resizer.corner {
+		inset-block: 0 auto;
+		inset-inline: auto 0;
+		inline-size: 22px;
+		block-size: 22px;
+		cursor: nesw-resize;
 	}
 	.resizer:hover,
 	.resizer:focus-visible {

@@ -69,6 +69,8 @@ test('the player’s controls share a row', async ({ page, server }) => {
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
 	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
+	// The raised artwork stands above the row; it is the thumb that shares it.
+	await player(page).getByRole('button', { name: 'Shrink artwork' }).click();
 	const bar = (await player(page).boundingBox())!;
 
 	const controls = [
@@ -89,6 +91,211 @@ test('the player’s controls share a row', async ({ page, server }) => {
 	expect((await controls[3].boundingBox())!.width).toBe(440);
 	expect(Math.abs(centre.x + centre.width / 2 - (bar.x + bar.width / 2))).toBeLessThan(2);
 });
+
+test('the player links to what is playing', async ({ page, server }) => {
+	await page.goto(`/albums/${server.ids.albums.Signal}`);
+	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
+
+	await player(page).getByRole('link', { name: 'Aurora Lane' }).click();
+	await expect(page).toHaveURL(new RegExp(`/artists/${server.ids.artists['Aurora Lane']}$`));
+
+	await player(page).getByRole('button', { name: 'Shrink artwork' }).click();
+	await player(page).getByRole('link', { name: 'Open album' }).click();
+	await expect(page).toHaveURL(new RegExp(`/albums/${server.ids.albums.Signal}$`));
+
+	await player(page).getByRole('button', { name: 'Enlarge artwork' }).click();
+	await player(page).getByRole('link', { name: 'Aurora Lane' }).click();
+	await player(page).getByRole('link', { name: 'Open album' }).click();
+	await expect(page).toHaveURL(new RegExp(`/albums/${server.ids.albums.Signal}$`));
+});
+
+test('the largest artwork gives way on a narrow window, and the bar holds', async ({
+	page,
+	server
+}) => {
+	await page.addInitScript(() => localStorage.setItem('jewelcase.shell.art', '340'));
+	for (const width of [768, 800, 1000, 1100]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/albums/${server.ids.albums.Signal}`);
+		await main(page).getByRole('button', { name: 'Play', exact: true }).click();
+		const art = player(page).getByRole('link', { name: 'Open album' });
+		await expect(art).toBeVisible();
+		await settle(page);
+
+		const drawn = (await art.boundingBox())!.width;
+		expect(drawn, `${width}px`).toBeLessThan(340);
+		await expectThumbOrRoom(page, drawn, width, width === 768 ? 90 : width === 780 ? 100 : 119);
+		const bar = (await player(page).boundingBox())!;
+		const seek = (await player(page).getByRole('slider', { name: 'Seek' }).boundingBox())!;
+		const volume = (await player(page).getByRole('slider', { name: 'Volume' }).boundingBox())!;
+		expect(seek.width, `${width}px`).toBeGreaterThanOrEqual(120);
+		expect(volume.x + volume.width, `${width}px`).toBeLessThanOrEqual(bar.x + bar.width);
+		expect(
+			await player(page).evaluate((el) => el.scrollWidth - el.clientWidth)
+		).toBeLessThanOrEqual(0);
+	}
+});
+
+/**
+ * Says the artwork is the 48px thumb with nothing to resize, or raised with at least 96px, and the
+ * title is at least `title` wide beside it.
+ */
+async function expectThumbOrRoom(page: Page, drawn: number, width: number, title: number) {
+	const resize = player(page).getByRole('separator', { name: 'Resize artwork' });
+	if (drawn === 48) {
+		await expect(resize, `${width}px`).toHaveCount(0);
+		await expect(player(page).getByRole('button', { name: /Shrink|Enlarge/ })).toHaveCount(0);
+	} else {
+		expect(drawn, `${width}px`).toBeGreaterThanOrEqual(96);
+	}
+	const meta = (await player(page).locator('.meta').boundingBox())!;
+	expect(meta.width, `${width}px title`).toBeGreaterThanOrEqual(title);
+}
+
+/** What the player bar's cells leave: the Seek's width, and the gap from the centre to the right cell. */
+function barRoom(page: Page) {
+	return player(page).evaluate((bar) => {
+		const edge = (selector: string, side: 'left' | 'right') => {
+			const boxes = [...bar.querySelectorAll(`${selector} > *`)]
+				.map((el) => el.getBoundingClientRect())
+				.filter((box) => box.width > 0);
+			return side === 'left'
+				? Math.min(...boxes.map((box) => box.left))
+				: Math.max(...boxes.map((box) => box.right));
+		};
+		return {
+			seek: bar.querySelector('.wave')!.getBoundingClientRect().width,
+			gap: edge('.options', 'left') - edge('.centre', 'right'),
+			overflow: bar.scrollWidth - bar.clientWidth
+		};
+	});
+}
+
+test('offline, the bar holds at the narrowest windows with the artwork kept large or small', async ({
+	page,
+	server
+}) => {
+	// The audio element that last played, to see when it holds the whole song.
+	await page.addInitScript(() => {
+		const play = HTMLMediaElement.prototype.play;
+		HTMLMediaElement.prototype.play = function () {
+			(window as unknown as { audio?: HTMLMediaElement }).audio = this;
+			return play.call(this);
+		};
+	});
+	for (const kept of [340, 172]) {
+		for (const width of [768, 780, 800, 1000]) {
+			await page.setViewportSize({ width, height: 800 });
+			await page.goto('/');
+			await page.evaluate((px) => localStorage.setItem('jewelcase.shell.art', String(px)), kept);
+			await page.goto(`/albums/${server.ids.albums.Signal}`);
+			await main(page).getByRole('button', { name: 'Play', exact: true }).click();
+			await expect(player(page).getByRole('link', { name: 'Open album' })).toBeVisible();
+			// The whole song loaded: a load the connection cuts stops the player, and the bar then
+			// shows the account's playback, whose song offline it cannot name.
+			await expect(player(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+			await expect
+				.poll(() =>
+					page.evaluate(() => {
+						const audio = (window as unknown as { audio?: HTMLMediaElement }).audio;
+						const { buffered, duration } = audio ?? {};
+						return !!buffered?.length && buffered.end(buffered.length - 1) >= duration! - 0.1;
+					})
+				)
+				.toBe(true);
+			await page.context().setOffline(true);
+			await expect(player(page).getByRole('status')).toHaveText('Offline');
+			await settle(page);
+
+			const label = `${width}px, kept ${kept}`;
+			const room = await barRoom(page);
+			expect(room.seek, label).toBeGreaterThanOrEqual(120);
+			expect(room.gap, label).toBeGreaterThanOrEqual(0);
+			expect(room.overflow, label).toBeLessThanOrEqual(0);
+			const drawn = (await player(page).getByRole('link', { name: 'Open album' }).boundingBox())!;
+			const titles: Record<number, number> = { 768: 70, 780: 80, 800: 100, 1000: 119 };
+			await expectThumbOrRoom(page, drawn.width, width, titles[width]);
+			await page.context().setOffline(false);
+		}
+	}
+});
+
+/** Scrolls `el` into view and says whether what is drawn at its centre is it, or in it. */
+function reachable(el: import('@playwright/test').Locator) {
+	return el.evaluate((node) => {
+		node.scrollIntoView({ block: 'nearest' });
+		const box = node.getBoundingClientRect();
+		const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+		return hit !== null && node.contains(hit);
+	});
+}
+
+for (const [name, sidebar] of [
+	['the rail', 56],
+	['a wide sidebar', 248]
+] as const) {
+	for (const [width, height] of [
+		[1440, 900],
+		[1280, 720]
+	]) {
+		test(`the big artwork covers nothing beside ${name} at ${width}×${height}`, async ({
+			page,
+			server
+		}) => {
+			await page.setViewportSize({ width, height });
+			await page.addInitScript(
+				([width]) => {
+					localStorage.setItem('jewelcase.shell.sidebar', String(width));
+					localStorage.setItem('jewelcase.shell.art', '340');
+				},
+				[sidebar]
+			);
+			await page.goto(`/playlists/${await longMix(server)}`);
+			await main(page).getByRole('button', { name: 'Play', exact: true }).click();
+			const art = player(page).getByRole('link', { name: 'Open album' });
+			await expect(art).toBeVisible();
+			await settle(page);
+			await main(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+			await settle(page);
+
+			const under = (await art.boundingBox())!;
+			expect(under.height).toBe(340);
+			const nav = page.getByRole('navigation', { name: 'Library' });
+			const links = await nav.getByRole('link').all();
+			const covered = [...links, ...(await main(page).locator('.track').all())];
+			// What the sidebar scrolls out of sight is not under the artwork; it is reached below.
+			const sidebarBox = (await nav.boundingBox())!;
+			for (const el of covered) {
+				const box = await el.boundingBox();
+				if (!box || box.y + box.height < 0) continue;
+				if (links.includes(el) && box.y + box.height > sidebarBox.y + sidebarBox.height) continue;
+				const overlaps =
+					box.x < under.x + under.width &&
+					box.x + box.width > under.x &&
+					box.y < under.y + under.height &&
+					box.y + box.height > under.y;
+				expect(overlaps, await el.innerText()).toBe(false);
+			}
+			expect(covered.length).toBeGreaterThan(15);
+			// A sidebar runs down to the player bar, level with the page, the artwork on its foot;
+			// the rail is only as tall as its content.
+			const chrome = (await page.locator('.sidebar.chrome').boundingBox())!;
+			const pageCell = (await page.locator('.page').boundingBox())!;
+			if (sidebar > 56) expect(chrome.y + chrome.height).toBe(pageCell.y + pageCell.height);
+			else expect(chrome.y + chrome.height).toBeLessThanOrEqual(under.y);
+
+			// Every control of the sidebar can be reached, by scrolling it if it is short: it is a
+			// scroller, not a box that only clips.
+			expect(await nav.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
+			await expect(nav.getByRole('link', { name: 'Libraries' })).toBeVisible();
+			for (const el of [...links, ...(await nav.getByRole('button').all())]) {
+				const label = (await el.getAttribute('aria-label')) ?? (await el.innerText());
+				expect(await reachable(el), label).toBe(true);
+			}
+		});
+	}
+}
 
 test('a phone’s queue covers the page', async ({ page, server }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
