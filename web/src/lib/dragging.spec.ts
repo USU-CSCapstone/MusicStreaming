@@ -60,6 +60,20 @@ describe('lift and drop', () => {
 		expect(shell.panel).toBeNull();
 	});
 
+	it('leaves the user’s own queue open, and sets nothing aside, for a drag after a swapped one', () => {
+		vi.useFakeTimers();
+		shell.open('lyrics');
+		start();
+		vi.runAllTimers();
+		drop();
+
+		shell.open('queue');
+		start();
+		vi.runAllTimers();
+		drop();
+		expect(shell.panel).toBe('queue');
+	});
+
 	it('does not swap for a drag that ended before the swap was due', () => {
 		vi.useFakeTimers();
 		shell.open('lyrics');
