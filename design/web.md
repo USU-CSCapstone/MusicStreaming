@@ -226,29 +226,31 @@ their own sections and do not change.
   menu key (`contextMenu`) and the palette's Shift and Alt Enter all go through it, so every way in
   offers the same items: Play, Queue next, Queue last, Add to Up Next…, Add to or Remove from Liked
   Songs, Hide song, Download or Remove download, Go to album, Go to artist, Copy link and Add to
-  playlist. `actionMenu` holds the one menu open, its target and what it sits beside; `ActionMenu`
-  is mounted outside `<main>` and the player, which the phone's player makes `inert`. It draws
-  each action as a `MenuItem` (Go to album and Go to artist as links), a line between groups, the
-  Download items through `DownloadButton`, and Add to playlist through `PlaylistPicker`: New
-  playlist… and the user's playlists, paged in, as items of the same menu, with the duplicate
-  warning and the new playlist's dialog inside it, so the popover stays open under them (`Menu`
-  leaves a dialog's keys alone). A song's Play starts the list it is in at that song. A ⋯ is
-  named `Actions for` and the target's label and the menu `Actions for` and its quoted name; a ⋯
-  pressed again closes its menu. Overlays use the Popover API (`popover="auto"`: the top layer,
-  light dismiss) placed by measuring the anchor, not CSS anchor positioning, so there is one code
-  path in every browser. A right-click opens the menu at the pointer once its button is let go,
-  since on Linux and macOS the event comes on the press and the release would light-dismiss it; a
-  long press (`longPress`, 450ms, given up on 10px of movement, a scroll or a second finger) opens
-  it as the hold completes, with the finger still down, as a phone's own menus do. The menu is
-  marked `held`: the browser takes the lift for a press outside and light-dismisses it before any
-  listener hears the `pointerup`, so `Popover` shows it again from a capturing `pointerup` listener
-  in the same task (never drawn closed; the `toggle` that follows says open) and puts focus back
-  after the next frame, which is when the browser lets go of the focus it hid. The hold cancels that finger's
-  `touchend`, so no mouse events or click follow to land on the menu. Where a hold selects (an
-  editable list) only the right-click and the key open it. `Menu` keeps the browser's own menu off
-  itself, except in a dialog's fields. A modal
-  opened from a popover closes it unless it is inside it; `Popover`
-  consumes Escape, so the page's Space and Escape handlers do not also act. Every accessible name the tests rely on is kept.
+  playlist, then any of the page's own a card target carries (`own`): a playlist's page adds Edit
+  details and Delete playlist, and an empty playlist's menu holds only those. Download lives only
+  in these menus; no page header has a button of its own for it. `actionMenu` holds the one menu
+  open, its target and what it sits beside; `ActionMenu` is mounted outside `<main>` and the player,
+  which the phone's player makes `inert`. It draws each action as a `MenuItem` (Go to album and Go
+  to artist as links), a line between groups, the Download items through `DownloadButton`, and Add
+  to playlist through `PlaylistPicker`: New playlist… and the user's playlists, paged in, as items
+  of the same menu, with the duplicate warning and the new playlist's dialog inside it, so the
+  popover stays open under them (`Menu` leaves a dialog's keys alone). A song's Play starts the list
+  it is in at that song. A ⋯ is named `Actions for` and the target's label and the menu `Actions
+  for` and its quoted name; a ⋯ pressed again closes its menu. Overlays use the Popover API
+  (`popover="auto"`: the top layer, light dismiss) placed by measuring the anchor, not CSS anchor
+  positioning, so there is one code path in every browser. A right-click opens the menu at the
+  pointer once its button is let go, since on Linux and macOS the event comes on the press and the
+  release would light-dismiss it; a long press (`longPress`, 450ms, given up on 10px of movement, a
+  scroll or a second finger) opens it as the hold completes, with the finger still down, as a
+  phone's own menus do. The menu is marked `held`: the browser takes the lift for a press outside
+  and light-dismisses it before any listener hears the `pointerup`, so `Popover` shows it again from
+  a capturing `pointerup` listener in the same task (never drawn closed; the `toggle` that follows
+  says open) and puts focus back after the next frame, which is when the browser lets go of the
+  focus it hid. The hold cancels that finger's `touchend`, so no mouse events or click follow to
+  land on the menu. Where a hold selects (an editable list) only the right-click and the key open
+  it. `Menu` keeps the browser's own menu off itself, except in a dialog's fields. A modal opened
+  from a popover closes it unless it is inside it; `Popover` consumes Escape, so the page's Space
+  and Escape handlers do not also act. Every accessible name the tests rely on is kept.
 - **Collections are data.** `COLLECTIONS[kind]` describes albums, artists, playlists and tags: the
   noun, the sorts the API has, the default sort, whether tag filters apply, the list call and the
   card. `/albums`, `/artists`, `/playlists` and `/tags` are a load and `CollectionPage`: a title

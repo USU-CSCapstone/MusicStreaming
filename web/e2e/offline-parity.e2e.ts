@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { createPlaylist, downloaded, expect, go, onDevice, test } from './test';
+import { createPlaylist, downloaded, expect, go, onDevice, test, fromHeaderMenu } from './test';
 
 // The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
 // album downloaded first is what plays, and its lyrics are what a lyric search finds), done with Work offline on and the server stopped, then once online again:
@@ -99,7 +99,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(main.getByText('Signal Remix')).toBeVisible();
 	// Kept on the device, since offline a song with no copy there is passed over.
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-	await main.getByRole('button', { name: 'Download' }).click();
+	await fromHeaderMenu(page, 'Download');
 	await downloaded(page, 3);
 	await play();
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
@@ -241,19 +241,19 @@ test('everything offline.md says works offline works with Work offline on and th
 	);
 	await go(page, mixPath);
 	await expect(songs).toHaveText(['Signal Part 2']);
-	await page.getByRole('button', { name: 'Edit' }).click();
+	await fromHeaderMenu(page, 'Edit details');
 	const edit = page.getByRole('dialog', { name: 'Edit details' });
 	await edit.getByRole('textbox', { name: 'Title' }).fill('Offline Mix 2');
 	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('heading', { name: 'Offline Mix 2' })).toBeVisible();
 	await go(page, '/playlists');
 	await main.getByRole('link', { name: /Old Two/ }).click();
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	await expect(main.getByRole('link', { name: /Old Two/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(main.getByRole('link', { name: /Old Two/ })).toBeVisible();
 	await main.getByRole('link', { name: /Old One/ }).click();
-	await page.getByRole('button', { name: 'Delete playlist' }).click();
+	await fromHeaderMenu(page, 'Delete playlist');
 	await expect(main.getByRole('link', { name: /Old One/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Dismiss' }).click();
 

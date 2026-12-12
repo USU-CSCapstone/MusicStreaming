@@ -292,6 +292,15 @@ export async function touchStroke(page: Page, target: Locator, dx: number, dy = 
 	await cdp.detach();
 }
 
+/** Chooses `item` from the ⋯ menu in the page's header, where a page's own actions are. */
+export async function fromHeaderMenu(page: Page, item: string) {
+	await page
+		.locator('main header')
+		.getByRole('button', { name: /^Actions for / })
+		.click();
+	await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
 export const go = (page: Page, path: string) =>
 	page.evaluate((path) => {

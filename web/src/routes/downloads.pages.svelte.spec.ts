@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import type { Playlist, TrackSummary } from '$lib/api/types';
 import type { LibraryState } from '$lib/catalog/protocol';
 
-// A detail page's header, and its ⋯ menu, hand Download the page's own entity.
+// A detail page's ⋯ menu hands Download the page's own entity.
 
 const at = vi.hoisted(() => ({
 	data: { library: { id: '11' }, tagTypes: [] },
@@ -101,7 +101,8 @@ const artist = {
 	image: null,
 	tags: {},
 	trackCount: 2,
-	albumCount: 1
+	albumCount: 1,
+	appearanceCount: 1
 };
 const playlist = {
 	id: 'p1',
@@ -177,15 +178,15 @@ afterEach(() => {
 });
 
 for (const [name, kind, id, show] of pages) {
-	it(`the ${name} page's header downloads its ${kind}, and its ⋯ menu removes the download`, async () => {
+	it(`the ${name} page's ⋯ menu downloads its ${kind} and removes the download, and its header has no Download`, async () => {
 		show();
-		await page.getByRole('button', { name: 'Download' }).click();
+		const menu = page.getByRole('button', { name: /^Actions for / }).first();
+		expect(page.getByRole('button', { name: 'Download' }).elements()).toHaveLength(0);
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Download', exact: true }).click();
 		expect(pin).toHaveBeenCalledExactlyOnceWith(kind, '11', id);
 
-		await page
-			.getByRole('button', { name: /^Actions for / })
-			.first()
-			.click();
+		await menu.click();
 		await page.getByRole('menuitem', { name: 'Remove download' }).click();
 		expect(unpin).toHaveBeenCalledExactlyOnceWith(kind, '11', id);
 	});
@@ -193,11 +194,39 @@ for (const [name, kind, id, show] of pages) {
 	it(`the ${name} page's Download is disabled, with the reason said, for a library the device cannot keep`, async () => {
 		libraries['11'] = { ...libraries['11'], onDevice: false, noRoom: { need: 9, free: 1 } };
 		show();
-		const button = page.getByRole('button', { name: 'Download' });
-		await expect.element(button).toHaveAttribute('aria-disabled', 'true');
-		await expect.element(button).toHaveAccessibleDescription(/no room on this device/);
+		await page
+			.getByRole('button', { name: /^Actions for / })
+			.first()
+			.click();
+		const item = page.getByRole('menuitem', { name: 'Download', exact: true });
+		await expect.element(item).toHaveAttribute('aria-disabled', 'true');
+		await expect.element(item).toHaveAccessibleDescription(/no room on this device/);
 	});
 }
+
+it('the artist page’s Albums and Appears On follow one Cards/List toggle', async () => {
+	const { prefs } = await import('$lib/prefs.svelte');
+	prefs.setView('album', 'grid');
+	render(Artist, {
+		data: {
+			lib: '11',
+			since: 0,
+			artist,
+			appearances: list([{ ...album, id: '32', title: 'Guest Spot' }]),
+			albums: list([album]),
+			songs: sorted,
+			tracks: list(tracks)
+		}
+	} as never);
+	const appears = page.getByRole('region', { name: 'Appears On' });
+	await expect.element(appears.getByRole('list')).toHaveClass(/grid/);
+	await page
+		.getByRole('region', { name: 'Albums' })
+		.getByRole('button', { name: 'List view' })
+		.click();
+	await expect.element(appears.getByRole('list')).toHaveClass(/list/);
+	prefs.setView('album', 'grid');
+});
 
 it('the Songs page, filtered, is a view of the library and offers no download of it', async () => {
 	render(Songs, {
@@ -222,7 +251,8 @@ it('the Songs page, filtered, is a view of the library and offers no download of
 it('a filtered album still downloads the album, not the songs shown', async () => {
 	at.url = new URL('https://jewelcase.test/albums/31?tag=genre:Ambient');
 	render(Album, { data: { lib: '11', since: 0, album, tracks } } as never);
-	await page.getByRole('button', { name: 'Download' }).click();
+	await page.getByRole('button', { name: /^Actions for “Signal”/ }).click();
+	await page.getByRole('menuitem', { name: 'Download', exact: true }).click();
 	expect(pin).toHaveBeenCalledExactlyOnceWith('album', '11', '31');
 	at.url = new URL('https://jewelcase.test/');
 });

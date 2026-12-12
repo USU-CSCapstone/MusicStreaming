@@ -43,7 +43,7 @@ vi.mock('$lib/player.svelte', () => ({
 	player: { play: (...args: unknown[]) => fake.played.push(args) }
 }));
 
-const { actionsFor } = await import('./registry');
+const { actionsFor, deletePlaylist, editDetails } = await import('./registry');
 const { cardTarget, trackTarget } = await import('./target');
 const { songs, view } = await import('$lib/adding.svelte');
 const { toaster } = await import('$lib/toast.svelte');
@@ -317,5 +317,41 @@ describe('actionsFor', () => {
 			await copy();
 			expect(toaster.current?.message).toBe(`Copy this link: ${origin}/albums/c1`);
 		});
+	});
+});
+
+describe('a page’s own actions', () => {
+	const own = [editDetails(() => {}), deletePlaylist(() => {})];
+	const playlist = (count: number, shown = count): Target => ({
+		kind: 'card',
+		card: card('playlist', { count }),
+		adding: {
+			label: '“Static”',
+			count: shown,
+			refs: [{ type: 'playlist', id: 'c1' }],
+			tracks: async () => []
+		},
+		own
+	});
+
+	it('come last, after what any playlist’s menu has', () => {
+		expect(ids(playlist(3))).toEqual([
+			'play',
+			...queueIds,
+			'download',
+			'copyLink',
+			'addToPlaylist',
+			'editDetails',
+			'deletePlaylist'
+		]);
+	});
+
+	it('are all an empty playlist’s menu has, as there is nothing in it to play, queue or keep', () => {
+		expect(ids(playlist(0))).toEqual(['editDetails', 'deletePlaylist']);
+	});
+
+	it('come after the rest for a playlist whose filter shows none of its songs', () => {
+		expect(ids(playlist(3, 0))).toContain('queueLast');
+		expect(ids(playlist(3, 0)).slice(-2)).toEqual(['editDetails', 'deletePlaylist']);
 	});
 });

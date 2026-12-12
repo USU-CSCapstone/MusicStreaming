@@ -3,8 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { collection, opened, playables } from '$lib/adding.svelte';
+	import { deletePlaylist, editDetails } from '$lib/actions/registry';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import PlaylistDetailsDialog, {
 		type PlaylistDetails
@@ -217,15 +217,10 @@
 	{#if playlist.description}<span>{playlist.description}</span>{/if}
 	<span>{plural(playlist.trackCount, 'song')} · {formatLength(playlist.durationUs)}</span>
 	{#snippet actions()}
-		{#if !liked}
-			<button type="button" class="action" onclick={() => (editing = true)}>
-				<Icon name="edit" size={16} /> Edit
-			</button>
-		{/if}
 		<!-- Pinned playlists list first (`requirements/playlists.md` §7). -->
 		<button
 			type="button"
-			class="action icon"
+			class="pin"
 			aria-label="Pin"
 			title={playlist.pinned
 				? 'Pinned to the top of your playlists'
@@ -235,34 +230,18 @@
 		>
 			<Icon name="pin" size={16} />
 		</button>
-		<button
-			type="button"
-			class="action icon"
-			aria-label="Delete playlist"
-			title="Delete playlist"
-			onclick={remove}
-		>
-			<Icon name="trash" size={16} />
-		</button>
-		<DownloadButton
-			as="button"
-			kind="playlist"
-			library={data.lib}
-			id={playlist.id}
-			label={adding.label}
+		<!-- Editing, deleting and downloading are in the menu, which an empty playlist still has. -->
+		<MoreButton
+			target={{
+				kind: 'card',
+				card: playlistCard(playlist),
+				adding,
+				pin: { kind: 'playlist', id: playlist.id },
+				play,
+				own: [...(liked ? [] : [editDetails(() => (editing = true))]), deletePlaylist(remove)]
+			}}
+			variant="outlined"
 		/>
-		{#if tracks.length}
-			<MoreButton
-				target={{
-					kind: 'card',
-					card: playlistCard(playlist),
-					adding,
-					pin: { kind: 'playlist', id: playlist.id },
-					play
-				}}
-				variant="outlined"
-			/>
-		{/if}
 	{/snippet}
 </DetailHeader>
 
@@ -329,28 +308,21 @@
 {/if}
 
 <style>
-	.action {
+	.pin {
 		display: inline-flex;
 		align-items: center;
-		gap: var(--space-2);
+		justify-content: center;
+		width: 38px;
 		height: 38px;
-		padding: 0 var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: 19px;
 		background: var(--surface);
 		color: var(--text);
-		font-weight: 500;
 		cursor: pointer;
 	}
 
-	.action:hover {
+	.pin:hover {
 		background: var(--surface-hover);
-	}
-
-	.action.icon {
-		justify-content: center;
-		width: 38px;
-		padding: 0;
 	}
 
 	dialog {
@@ -398,7 +370,7 @@
 		color: var(--accent-text);
 	}
 
-	.action[aria-pressed='true'] {
+	.pin[aria-pressed='true'] {
 		border-color: var(--accent);
 		background: var(--accent-soft);
 		color: var(--accent);
