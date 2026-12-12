@@ -223,6 +223,13 @@ function browser() {
 /** The types of the messages the client has sent `worker`, in order. */
 const types = (worker: FakeWorker) => worker.sent.map((m) => m.type);
 
+/**
+ * Waits for a tab's first worker to be told to start. The tab makes it once it holds the lock, which
+ * a loaded machine can grant after longer than a `waitFor`'s second.
+ */
+const launched = (workers: FakeWorker[]) =>
+	vi.waitFor(() => expect(types(workers[0])).toContain('start'), { timeout: 5000 });
+
 describe('CatalogClient', () => {
 	// The device is the account's whose tabs these are, unless a test says otherwise.
 	beforeEach(() => claim('7'));
@@ -231,7 +238,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		b.hear({ type: 'hello', deviceId: '1', serverTime: '' });
 		b.hear({ type: 'devices', devices: [] });
 		b.hear({ type: 'libraryChanged', libraryId: '1', position: 5 });
@@ -257,7 +264,7 @@ describe('CatalogClient', () => {
 		connectivity.setWorkOffline(true);
 		onTestFinished(() => connectivity.setWorkOffline(false));
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		expect(types(workers[0]).slice(0, 3)).toEqual(['init', 'offline', 'start']);
 		client.setWorkingOffline(false);
 		expect(workers[0].sent.at(-1)).toEqual({ type: 'offline', value: false });
@@ -270,7 +277,7 @@ describe('CatalogClient', () => {
 		deviceBudget.set(5_000_000);
 		onTestFinished(() => deviceBudget.set(null));
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		expect(workers[0].sent.slice(0, 3)).toMatchObject([
 			{ type: 'init' },
 			{ type: 'budget', value: 5_000_000 },
@@ -290,7 +297,7 @@ describe('CatalogClient', () => {
 		other.setStreaming('waiting');
 		await flush(b.name);
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		expect(workers[0].sent.slice(0, 3)).toMatchObject([
 			{ type: 'init' },
 			{ type: 'streaming', value: 'waiting' },
@@ -320,7 +327,7 @@ describe('CatalogClient', () => {
 		// Offline and asked at once, before the election has the lock: it waits rather than saying no.
 		expect(await client.waitForDevice('1')).toBe(true);
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		expect(workers).toHaveLength(1);
 		b.hear({ type: 'hello', deviceId: '1', serverTime: '' });
 		expect(types(workers[0])).toContain('message');
@@ -334,7 +341,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.preconnect('7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		claim('8');
 		client.connect(b.realtime, '8');
 		await vi.waitFor(() => expect(workers).toHaveLength(2));
@@ -349,7 +356,7 @@ describe('CatalogClient', () => {
 		const { client, workers } = b.tab('a');
 		rememberDevice('7', ['1']);
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		workers[0].onerror?.();
 		// The lock is given back once the failed worker is stopped.
 		await vi.waitFor(async () =>
@@ -369,7 +376,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.preconnect('7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		await client.signOut();
 		expect(types(workers.at(-1)!)).toContain('signOut');
 	});
@@ -472,7 +479,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('owner');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		b.heavy(true);
 		await vi.waitFor(() => expect(client.onDevice('1')).toBe(false));
 		client.disconnect();
@@ -487,7 +494,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('owner');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		await vi.waitFor(() => expect(client.onDevice('1')).toBe(true));
 		b.silence(true);
 		const read = client.query('1', 'listTracks').catch(() => {});
@@ -505,7 +512,7 @@ describe('CatalogClient', () => {
 		};
 		const { client, workers } = b.tab('owner');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		await vi.waitFor(() => expect(localStorage.getItem('jewelcase-device:7')).toBe('["1"]'));
 		client.disconnect();
 	});
@@ -622,7 +629,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		const old = new BroadcastChannel(b.name);
 		old.postMessage({
 			type: 'request',
@@ -1142,7 +1149,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('owner');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		const answer = await b
 			.router()
 			.ask({ type: 'query', library: '1', name: 'listTracks', params: {} });
@@ -1381,7 +1388,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		client.disconnect();
 		await client.signOut();
 
@@ -1779,7 +1786,7 @@ describe('the downloads asks', () => {
 		const b = browser();
 		const { client, workers } = b.tab('owner');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		await vi.waitFor(() => expect(client.onDevice('1')).toBe(true));
 
 		const asker = b.router();
@@ -1818,7 +1825,7 @@ describe('the downloads asks', () => {
 			etag: 'e',
 			decode: false
 		});
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		expect(JSON.parse(await asked)).toMatchObject({ type: 'repair', user: '7' });
 		client.disconnect();
 	});
@@ -1905,7 +1912,7 @@ describe('the downloads asks', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		workers[0].say({ type: 'rekeyed', libraryId: '1' });
 		await vi.waitFor(() => expect(toaster.current).not.toBeNull());
 		expect(toaster.current?.message).toBe(
@@ -1920,7 +1927,7 @@ describe('the downloads asks', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		workers[0].say({ type: 'downloadsLost', libraryId: '1' });
 		await vi.waitFor(() => expect(toaster.current).not.toBeNull());
 		expect(toaster.current?.message).toBe(
@@ -1935,7 +1942,7 @@ describe('the downloads asks', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		const shown: string[] = [];
 		const show = vi.spyOn(toaster, 'show').mockImplementation((message) => {
 			shown.push(message);
@@ -2579,7 +2586,7 @@ describe('the downloads at a sign-out', () => {
 		const b = browser();
 		const { client, workers } = b.tab('a');
 		client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(workers[0])).toContain('start'));
+		await launched(workers);
 		const old = new BroadcastChannel(b.name);
 		old.postMessage({
 			protocol: PROTOCOL - 1,
