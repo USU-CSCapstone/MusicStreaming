@@ -4,6 +4,7 @@
 // in the URL, so Back, a reload and a link keep them: `from` the container offered, and `within`
 // the one the search keeps to.
 
+import { resolve } from '$app/paths';
 import { ApiError, getAlbum, getArtist, getPlaylist, getTag } from './api/client';
 import { albumTitle, artistName } from './format';
 import type { SearchSectionType } from './api/types';
@@ -87,4 +88,10 @@ export async function readContainer(
 export function scopeParams(from: string | null, within: boolean): Record<string, string> {
 	if (!from) return {};
 	return { [FROM_PARAM]: from, ...(within && { [WITHIN_PARAM]: from }) };
+}
+
+/** The search page as started from the page at `routeId` with `params`, offering its container. */
+export function searchFrom(routeId: string | null, params: Record<string, string>): string {
+	const query = new URLSearchParams(scopeParams(containerOf(routeId, params), false)).toString();
+	return query ? `${resolve('/search')}?${query}` : resolve('/search');
 }
