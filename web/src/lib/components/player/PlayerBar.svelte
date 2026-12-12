@@ -233,7 +233,9 @@
 	.info {
 		flex: 0 1 auto;
 		display: grid;
-		grid-template-columns: minmax(var(--meta-min), max-content) auto;
+		grid-template-columns: minmax(var(--meta-min), max-content);
+		grid-auto-flow: column;
+		grid-auto-columns: auto;
 		align-items: center;
 		gap: inherit;
 	}
