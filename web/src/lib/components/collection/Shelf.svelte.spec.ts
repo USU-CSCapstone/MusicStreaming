@@ -1,5 +1,6 @@
 import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
+import { createRawSnippet } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import type { Card } from '$lib/cards';
 import '../../../app.css';
@@ -73,4 +74,25 @@ it('links to all of them only when it is told where they are', async () => {
 	await expect
 		.element(page.getByRole('link', { name: 'Show all' }))
 		.toHaveAttribute('href', '/albums');
+});
+
+it('draws the tiles its children bring after those of its cards', async () => {
+	render(Shelf, {
+		title: 'Mixed',
+		cards: cards.slice(0, 1),
+		children: createRawSnippet(() => ({ render: () => '<li>Kept</li>' }))
+	});
+	const region = page.getByRole('region', { name: 'Mixed' });
+	await expect.element(region.getByRole('listitem').nth(1)).toHaveTextContent('Kept');
+	expect(region.getByRole('listitem').elements()).toHaveLength(2);
+});
+
+it('draws only its children when it has no cards', async () => {
+	render(Shelf, {
+		title: 'Mine',
+		children: createRawSnippet(() => ({ render: () => '<li>Only</li>' }))
+	});
+	expect(page.getByRole('region', { name: 'Mine' }).getByRole('listitem').elements()).toHaveLength(
+		1
+	);
 });

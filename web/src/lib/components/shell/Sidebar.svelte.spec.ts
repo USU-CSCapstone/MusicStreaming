@@ -53,24 +53,34 @@ it('the rail’s links are named', async () => {
 		.getByRole('link')
 		.elements()
 		.map((el) => el.getAttribute('title') ?? el.textContent);
-	expect(names).toEqual(['Albums', 'Artists', 'Songs', 'Playlists', 'Genres', 'Liked Songs']);
+	expect(names).toEqual([
+		'Home',
+		'Albums',
+		'Artists',
+		'Songs',
+		'Playlists',
+		'Genres',
+		'Liked Songs'
+	]);
 	for (const name of names) {
 		await expect.element(view.getByRole('link', { name, exact: true })).toBeVisible();
 	}
 	state.page.data.library = null;
 });
 
-it.each([
-	['shows', false],
-	['leaves out', true]
-])('the library footer: the sidebar %s it, the rail: %s', async (_, rail) => {
+it('starts with Home, and carries no library footer', async () => {
 	state.page.data.me = null;
 	state.page.data.library = { id: '1', name: 'Music', trackCount: 3, scanning: false };
-	render(Sidebar, { rail });
+	state.page.route.id = '/';
+	render(Sidebar);
 
 	await expect.element(view.getByRole('link', { name: 'Liked Songs' })).toBeVisible();
-	expect(view.getByText('3 songs').elements()).toHaveLength(rail ? 0 : 1);
+	const first = view.getByRole('link').first();
+	await expect.element(first).toHaveTextContent('Home');
+	await expect.element(first).toHaveAttribute('aria-current', 'page');
+	expect(view.getByText('3 songs').elements()).toHaveLength(0);
 	state.page.data.library = null;
+	state.page.route.id = '/albums';
 });
 
 it('ends what scrolls above the raised artwork, so no link is drawn behind it', async () => {
