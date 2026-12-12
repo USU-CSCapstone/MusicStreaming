@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import '../../../app.css';
 
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		route: { id: '/albums' },
 		url: new URL('http://localhost/albums'),

@@ -25,6 +25,7 @@ const shownField = () => [...fields].find((field) => field.checkVisibility());
 export async function focusSearch(): Promise<void> {
 	let field = shownField();
 	if (!field) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- searchFrom resolves the search page's path
 		await goto(searchFrom(page.route.id, page.params));
 		await tick();
 		field = shownField();
