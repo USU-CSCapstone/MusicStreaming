@@ -632,7 +632,9 @@ the tab's name carries from one to the other.
   on a larger window the player bar has them. They go through the player (`setShuffle`,
   `setRepeat`), so a shuffle sends a random 32-bit seed.
 - **Up Next** is the Manual Queue's items, then one line carrying the Queue last icon, then the
-  context's items; with nothing queued by hand the line leads the list. Nothing above the Manual
+  context's items; with nothing queued by hand the line leads the list. With nothing up next at
+  all, the list gives way to "Nothing else in the queue." and no line; a drag from a view over it,
+  or choosing a place, brings the line back to add at. Nothing above the Manual
   Queue and no text headings are drawn. The line (`role="separator"`, "Queue last adds songs here")
   is where Queue last inserts: a thin rule across the list, 16px tall (`LINE`), with the menu's
   Queue last icon left of the list, in the padding the host names (`--queue-gutter`: the panel's

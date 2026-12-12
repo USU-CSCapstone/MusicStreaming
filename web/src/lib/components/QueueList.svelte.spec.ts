@@ -961,6 +961,40 @@ describe('QueueList adding', () => {
 		expect(document.querySelector('.drop')).toBeNull();
 	});
 
+	it('says nothing else is queued instead of the line, which a drag over it or choosing a place brings back', async () => {
+		setUpNext([]);
+		mount();
+		const none = page.getByText('Nothing else in the queue.');
+		const line = page.getByRole('separator', { name: 'Queue last adds songs here' });
+		await expect.element(none).toBeVisible();
+		expect(line.query()).toBeNull();
+
+		// Dragged over from a view, the line is back to drop on; leaving takes it away again.
+		carried.what = two;
+		carried.libraryId = '11';
+		const over = await dropAt(0, 'dragover');
+		expect(over.defaultPrevented, 'accepts the drag').toBe(true);
+		await expect.element(line).toBeVisible();
+		await expect.element(none).not.toBeInTheDocument();
+		document
+			.querySelector('.scroll')!
+			.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: null }));
+		await expect.element(none).toBeVisible();
+
+		await dropAt(0, 'dragover');
+		await dropAt(0);
+		await expect
+			.poll(() => edits.at(-1))
+			.toMatchObject({ type: 'add', before: { type: 'manualEnd' } });
+
+		// Choosing a place by keyboard or touch offers the line's Add last.
+		placing.what = two;
+		placing.libraryId = '11';
+		await expect
+			.element(list().getByRole('button', { name: 'Add “Signal” last in Queued by you' }))
+			.toBeVisible();
+	});
+
 	it('takes nothing dropped on History, or that is not carried from a view', async () => {
 		mount('history');
 		const dragover = await dropAt(1, 'dragover');
