@@ -40,7 +40,9 @@ const fake = vi.hoisted(() => ({
 	}
 }));
 
-vi.mock('$app/state', () => ({ page: { data: { library: { id: '11' } } } }));
+vi.mock('$app/state', () => ({
+	page: { data: { library: { id: '11' } }, url: new URL('https://jewelcase.test/') }
+}));
 vi.mock('$lib/realtime.svelte', () => ({ realtime: fake.realtime }));
 vi.mock('$lib/playback.svelte', () => ({ playback: fake.playback }));
 vi.mock('$lib/controls.svelte', () => ({ controls: fake.controls }));
@@ -56,6 +58,8 @@ const {
 	SEEK_MIN,
 	VOLUME_MIN
 } = await import('./PlayerBar.svelte');
+const { default: ActionMenu } = await import('../menu/ActionMenu.svelte');
+const { marks } = await import('$lib/marks.svelte');
 
 beforeEach(() => {
 	Object.assign(fake.queue, { queueId: 'q', shuffled: false, repeat: 'off' });
@@ -77,7 +81,7 @@ describe('PlayerBar.svelte', () => {
 	it('plays here where playback stopped elsewhere, and says why it could not', async () => {
 		fake.playback.error = 'Could not play that here.';
 		render(PlayerBar);
-		await expect.element(page.getByRole('button', { name: 'Play' })).toBeEnabled();
+		await expect.element(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
 		await expect.element(page.getByRole('alert')).toHaveTextContent('Could not play that here.');
 	});
 
@@ -103,6 +107,81 @@ describe('PlayerBar.svelte', () => {
 		await expect.element(heart).toHaveAttribute('aria-pressed', 'false');
 	});
 
+	it('sits the heart and ⋯ just after the title and artists, not at the cell\u2019s far edge', async () => {
+		// Wide enough that the cell has room to spare.
+		await page.viewport(2400, 800);
+		render(PlayerBar);
+		const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+		await expect.element(page.getByRole('button', { name: /^Like/ })).toBeVisible();
+		const gap = parseFloat(getComputedStyle(document.querySelector('.now')!).columnGap);
+		expect(rect('.song-actions').left - rect('.meta').right).toBeCloseTo(gap, 0);
+		// A cell with room to spare leaves it after the Like and ⋯, not before.
+		expect(rect('.now').right - rect('.song-actions').right).toBeGreaterThan(40);
+	});
+
+	it('keeps the heart and ⋯ inside the cell, the title cut short, when the title is long', async () => {
+		await page.viewport(1280, 800);
+		fake.controls.track = {
+			...brainStew,
+			title: 'A title far longer than the room it is given '.repeat(4)
+		};
+		render(PlayerBar);
+		await expect.element(page.getByRole('button', { name: /^Like/ })).toBeVisible();
+		const title = document.querySelector<HTMLElement>('.title')!;
+		expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+		const now = document.querySelector('.now')!.getBoundingClientRect();
+		expect(
+			document.querySelector('.song-actions')!.getBoundingClientRect().right
+		).toBeLessThanOrEqual(now.right);
+	});
+
+	it('draws no empty column after the title while the library is not known', async () => {
+		await page.viewport(1280, 800);
+		fake.playback.libraryId = null;
+		render(PlayerBar);
+		await expect.element(page.getByText('Brain Stew', { exact: true })).toBeVisible();
+		const width = (selector: string) =>
+			document.querySelector(selector)!.getBoundingClientRect().width;
+		expect(width('.info')).toBe(width('.meta'));
+	});
+
+	it('opens the playing song\u2019s actions from a ⋯ named apart from its row\u2019s', async () => {
+		await page.viewport(1280, 800);
+		render(ActionMenu);
+		render(PlayerBar);
+		const bar = page.getByRole('region', { name: 'Player' });
+
+		await expect
+			.element(bar.getByRole('button', { name: 'Actions for Brain Stew' }))
+			.not.toBeInTheDocument();
+		await bar.getByRole('button', { name: 'Actions for the playing song' }).click();
+		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+	});
+
+	it('likes from the ⋯ in the library the song plays from, when that is the page\u2019s', async () => {
+		await page.viewport(1280, 800);
+		const like = vi.spyOn(marks, 'like').mockResolvedValue();
+		render(ActionMenu);
+		render(PlayerBar);
+		await page
+			.getByRole('region', { name: 'Player' })
+			.getByRole('button', { name: 'Actions for the playing song' })
+			.click();
+		await page.getByRole('menuitem', { name: 'Add to Liked Songs' }).click();
+		expect(like).toHaveBeenCalledExactlyOnceWith('11', expect.objectContaining({ id: '41' }), true);
+	});
+
+	it('has no ⋯ for a song playing from a library other than the page\u2019s, but still its heart', async () => {
+		await page.viewport(1280, 800);
+		fake.playback.libraryId = '99';
+		render(PlayerBar);
+		const bar = page.getByRole('region', { name: 'Player' });
+		await expect.element(bar.getByRole('button', { name: /^Like/ })).toBeVisible();
+		await expect
+			.element(bar.getByRole('button', { name: 'Actions for the playing song' }))
+			.not.toBeInTheDocument();
+	});
+
 	it('has no heart while the library is not known', async () => {
 		await page.viewport(1280, 800);
 		fake.playback.libraryId = null;
@@ -114,7 +193,7 @@ describe('PlayerBar.svelte', () => {
 	it('cannot play where playback stopped in a library this device does not play', async () => {
 		fake.controls.pickable = false;
 		render(PlayerBar);
-		await expect.element(page.getByRole('button', { name: 'Play' })).toBeDisabled();
+		await expect.element(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
 	});
 
 	it('says where playback is as the device list does, through a blip in the connection', async () => {
@@ -290,7 +369,8 @@ describe('PlayerBar.svelte', () => {
 		it.each([746, 978])(
 			'holds a %ipx bar offline with text wider than this machine draws, as another machine may',
 			async (bar) => {
-				document.body.style.letterSpacing = '0.1em';
+				// As wide as CI's fonts draw this, and some: the bar must keep its gaps there too.
+				document.body.style.letterSpacing = '0.15em';
 				connectivity.lose();
 				await drawn(bar, ART.max);
 				await expectTitleGivesUpOnlyWhatBarLacks();
@@ -346,7 +426,7 @@ describe('PlayerBar.svelte', () => {
 				.not.toBeInTheDocument();
 			expect([shell.artExpanded, shell.artSize]).toEqual([true, ART.max]);
 
-			document.body.style.cssText = 'margin:0;width:1280px';
+			document.body.style.cssText = 'margin:0;width:1340px';
 			await expect.poll(() => link.element().getBoundingClientRect().width).toBe(ART.max);
 			await expect
 				.element(page.getByRole('separator', { name: 'Resize artwork' }))

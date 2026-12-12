@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { marks } from '$lib/marks.svelte';
 	import { collection, playables } from '$lib/adding.svelte';
-	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
+	import { albumCard } from '$lib/cards';
 	import ArtistLinks from '$lib/components/ArtistLinks.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import TagLinks from '$lib/components/TagLinks.svelte';
+	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import {
 		currentFilter,
@@ -90,6 +91,8 @@
 		),
 		...(isFiltered(filter) && { refs: playables(shown) })
 	});
+	/** Plays the songs shown, from the header's Play or the ⋯ menu's. */
+	const play = $derived(shown.length ? () => player.play(shown, 0, context, from) : undefined);
 	const kinds = { album: 'Album', ep: 'EP', single: 'Single', compilation: 'Compilation' };
 	const kind = $derived(
 		[kinds[album.type], releaseYear(album.releaseDate)].filter(Boolean).join(' · ')
@@ -117,7 +120,7 @@
 	image={album.image}
 	seed={album.id}
 	icon="album"
-	onplay={shown.length ? () => player.play(shown, 0, context, from) : undefined}
+	onplay={play}
 >
 	<span class="artists"><ArtistLinks artists={album.artists} /></span>
 	{#if Object.keys(album.tags).length}<TagLinks tags={album.tags} />{/if}
@@ -134,7 +137,16 @@
 			label={adding.label}
 		/>
 		{#if albumTracks.length}
-			<AddToPlaylistButton what={adding} pin={{ kind: 'album', id: album.id }} />
+			<MoreButton
+				target={{
+					kind: 'card',
+					card: albumCard(album),
+					adding,
+					pin: { kind: 'album', id: album.id },
+					play
+				}}
+				variant="outlined"
+			/>
 		{/if}
 	{/snippet}
 </DetailHeader>

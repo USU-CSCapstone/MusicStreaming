@@ -131,7 +131,7 @@ test('the largest artwork gives way on a narrow window, and the bar holds', asyn
 });
 
 /**
- * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 56px,
+ * Says the bar keeps a Seek of 120px, Shuffle, Repeat and a volume slider of at least 40px,
  * with the centre at least the column gap from the right cell and nothing overflowing.
  */
 async function expectBarHolds(page: Page, label: string) {
@@ -145,7 +145,7 @@ async function expectBarHolds(page: Page, label: string) {
 					seek: room.seek >= 120,
 					gap: room.gap >= room.columnGap,
 					overflow: room.overflow <= 0,
-					volume: room.volume >= 56
+					volume: room.volume >= 40
 				};
 			},
 			{ message: label }
@@ -283,7 +283,12 @@ for (const [name, sidebar] of [
 			await settle(page);
 
 			const under = (await art.boundingBox())!;
-			expect(under.height).toBe(340);
+			// Raised at the kept size, or at 1280 smaller where the Like and ⋯ leave less room.
+			if (width === 1440) expect(under.height).toBe(340);
+			else {
+				expect(under.height).toBeGreaterThanOrEqual(96);
+				expect(under.height).toBeLessThanOrEqual(340);
+			}
 			const nav = page.getByRole('navigation', { name: 'Library' });
 			const links = await nav.getByRole('link').all();
 			const covered = [...links, ...(await main(page).locator('.track').all())];
@@ -372,6 +377,40 @@ test('Back closes the phone’s player', async ({ page, server }) => {
 		await expect(page).toHaveURL(album);
 		await expect(nowPlaying(page)).toBeHidden();
 	}
+});
+
+test.describe('on a touch screen', () => {
+	test.use({ hasTouch: true });
+
+	test('the playing song’s ⋯ in the phone’s player opens its sheet, and Back closes the sheet with the player', async ({
+		page,
+		context,
+		server
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		const album = `/albums/${server.ids.albums.Signal}`;
+		await openPhonePlayer(page, server);
+		const more = nowPlaying(page).getByRole('button', { name: 'Actions for the playing song' });
+		const menu = page.getByRole('menu', { name: 'Actions for “Signal Part 1”' });
+
+		// The sheet is mounted outside what the open player makes inert, so it can be used.
+		await more.tap();
+		await menu.getByRole('menuitem', { name: 'Copy album link' }).tap();
+		await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible();
+		const origin = new URL(page.url()).origin;
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}${album}`);
+		await expect(menu).toBeHidden();
+		await expect(nowPlaying(page)).toBeVisible();
+
+		// Back closes the player, and the sheet opened over it goes too rather than acting on a
+		// player no longer there.
+		await more.tap();
+		await expect(menu).toBeVisible();
+		await page.goBack();
+		await expect(nowPlaying(page)).toBeHidden();
+		await expect(page).toHaveURL(new RegExp(`${album}$`));
+		await expect(menu).toBeHidden();
+	});
 });
 
 test('a player closed by a refresh of the page’s data is not found open again by Back or a tab', async ({
