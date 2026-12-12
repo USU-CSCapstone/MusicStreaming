@@ -586,10 +586,11 @@ describe('a library’s lyric index', () => {
 			await h.query('1', 'search', LYRIC_SEARCH);
 			await reaches('ready');
 			await h.setLyricMode('hold');
-			const match = h.matchLyrics('1', ASK);
+			// Handled from the start: the rejection can arrive before the idle time's own answer.
+			const rejected = expect(h.matchLyrics('1', ASK)).rejects.toThrow('not on this device');
 			await until(async () => (await h.lyrics())[0].asks === 1);
 			await h.passLyricTime(LYRICS_IDLE_MS);
-			await expect(match).rejects.toThrow('not on this device');
+			await rejected;
 		});
 	});
 
