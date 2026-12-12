@@ -10,6 +10,13 @@ const FLICK_MIN = 24;
 /** How far back from the lift, in milliseconds, the finger's speed is measured. */
 const FLICK_WINDOW_MS = 100;
 
+/**
+ * Whether `target` keeps its own drags, so a pull never starts on it: a slider, which a finger
+ * drags along, or anything in a sheet or dialog layered over what is pulled.
+ */
+export const keepsItsDrags = (target: EventTarget | null) =>
+	target instanceof Element && !!target.closest('[role="slider"], [popover], dialog');
+
 /** What a pull on an element reports, from the moment it is claimed. */
 export type PullHandlers = {
 	/** Whether a finger going down on `target` may start a pull, such as only at the top of a scroller. */
