@@ -90,3 +90,23 @@ it.each([
 	expect(view.getByText('3 songs').elements()).toHaveLength(rail ? 0 : 1);
 	state.page.data.library = null;
 });
+
+it('ends what scrolls above the raised artwork, so no link is drawn behind it', async () => {
+	state.page.data.me = { id: '1', username: 'sam', displayName: 'Sam', role: 'owner' };
+	state.page.data.library = { id: '1', name: 'Music', trackCount: 3, scanning: false };
+	// A short box, as the shell's chrome around the sidebar is, with 120px kept for the artwork.
+	const box = document.createElement('div');
+	box.style.cssText =
+		'position: fixed; top: 0; left: 0; width: 240px; height: 360px; display: flex; flex-direction: column; --art-clearance: 120px';
+	document.body.append(box);
+	render(Sidebar, { target: box });
+	await expect.element(view.getByRole('link', { name: 'Liked Songs' })).toBeVisible();
+
+	const nav = box.querySelector<HTMLElement>('.sidebar')!;
+	expect(nav.scrollHeight, 'too short for its links, so it scrolls').toBeGreaterThan(
+		nav.clientHeight
+	);
+	expect(nav.getBoundingClientRect().bottom).toBeLessThanOrEqual(360 - 120);
+	box.remove();
+	state.page.data.library = null;
+});
