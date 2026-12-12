@@ -59,6 +59,7 @@ const { connectivity } = await import('$lib/connectivity.svelte');
 const { catalog } = (await import('$lib/catalog/client.svelte')) as unknown as {
 	catalog: { record: (library: string, kinds: readonly Kind[]) => void };
 };
+const { actionMenu } = await import('$lib/actions/menu.svelte');
 const { default: SidebarPlaylists } = await import('./SidebarPlaylists.svelte');
 
 const playlist = (id: string, title: string, kind = 'saved') =>
@@ -70,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	actionMenu.close();
 	deleted.clear();
 	current.route.id = '/albums';
 	current.params = {};
@@ -172,4 +174,12 @@ it('the current playlist is the page', async () => {
 	await expect
 		.element(view.getByRole('link', { name: 'Liked Songs' }))
 		.not.toHaveAttribute('aria-current');
+});
+
+it('opens a playlist’s menu on a right-click', async () => {
+	render(SidebarPlaylists, { library: '1' });
+	await view.getByRole('link', { name: 'Road Trip' }).click({ button: 'right' });
+
+	const target = actionMenu.current?.target;
+	expect(target?.kind === 'card' && target.card.title).toBe('Road Trip');
 });

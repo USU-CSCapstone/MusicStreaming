@@ -55,3 +55,88 @@ test('Go to album and Copy album link work from a song’s menu', async ({
 	await expect(page.getByRole('heading', { level: 1, name: 'Signal' })).toBeVisible();
 	await expect(page.getByRole('menu')).toBeHidden();
 });
+
+test('right-click opens a card’s menu at the pointer and suppresses the browser’s', async ({
+	page
+}) => {
+	await page.goto('/albums');
+	const card = page.locator('main li').filter({ hasText: 'Signal' }).first();
+	await expect(card).toBeVisible();
+	// Whether the browser's own menu was let through, for the last right-click.
+	await page.evaluate(() => {
+		addEventListener('contextmenu', (e) => {
+			(window as unknown as { native: boolean }).native = !e.defaultPrevented;
+		});
+	});
+	const box = (await card.boundingBox())!;
+	const at = { x: Math.round(box.x + 30), y: Math.round(box.y + 40) };
+	await page.mouse.move(at.x, at.y);
+	await page.mouse.down({ button: 'right' });
+	await page.mouse.up({ button: 'right' });
+
+	// Still open once the button is let go, which a press outside it would close.
+	const menu = page.getByRole('menu', { name: 'Actions for “Signal”' });
+	await expect(menu).toBeVisible();
+	await page.waitForTimeout(200);
+	await expect(menu).toBeVisible();
+	expect(await page.evaluate(() => (window as unknown as { native: boolean }).native)).toBe(false);
+	const surface = (await page.locator('[popover]:popover-open').boundingBox())!;
+	expect(Math.abs(surface.x - at.x)).toBeLessThanOrEqual(1);
+	expect(Math.abs(surface.y - at.y)).toBeLessThanOrEqual(1);
+	await expect(menu.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+});
+
+test.describe('on a phone’s touch screen', () => {
+	test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+	test('a hold opens a song’s actions', async ({ page }) => {
+		await page.goto('/songs');
+		const title = page.getByRole('button', { name: 'Signal Part 2', exact: true });
+		const box = (await title.boundingBox())!;
+		const finger = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+		const sheet = page.getByRole('menu', { name: 'Actions for “Signal Part 2”' });
+		// It opens while the finger is still down, and stays as it lifts, focused.
+		await expect(sheet).toBeVisible();
+		await page.waitForTimeout(300);
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await page.waitForTimeout(200);
+		await expect(sheet).toBeVisible();
+		await expect(page.locator('[popover]:popover-open')).toHaveCount(1);
+		expect(
+			await page.evaluate(() =>
+				document.querySelector('[popover]')!.contains(document.activeElement)
+			)
+		).toBe(true);
+		await expect(sheet.getByRole('menuitem', { name: 'Queue last' })).toBeVisible();
+		// The hold played nothing, as a tap would have.
+		await expect(page.getByRole('region', { name: 'Player' })).toBeHidden();
+	});
+});
+
+test.describe('on a tablet’s touch screen', () => {
+	test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+
+	test('a hold’s popover stays open when the finger, drifted a little, lifts beside it', async ({
+		page
+	}) => {
+		await page.goto('/songs');
+		const title = page.getByRole('button', { name: 'Signal Part 2', exact: true });
+		const box = (await title.boundingBox())!;
+		const finger = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+		await page.waitForTimeout(600);
+		// A few pixels of drift up and left, outside the corner the popover opens at.
+		const drifted = { x: finger.x - 4, y: finger.y - 3 };
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [drifted] });
+		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+		const menu = page.getByRole('menu', { name: 'Actions for “Signal Part 2”' });
+		await expect(menu).toBeVisible();
+		await page.waitForTimeout(300);
+		await expect(menu).toBeVisible();
+		await expect(page.locator('[popover]:popover-open')).toHaveCount(1);
+	});
+});

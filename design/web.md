@@ -224,7 +224,18 @@ their own sections and do not change.
   named `Actions for` and the target's label and the menu `Actions for` and its quoted name; a ⋯
   pressed again closes its menu. Overlays use the Popover API (`popover="auto"`: the top layer,
   light dismiss) placed by measuring the anchor, not CSS anchor positioning, so there is one code
-  path in every browser. A modal opened from a popover closes it unless it is inside it; `Popover`
+  path in every browser. A right-click opens the menu at the pointer once its button is let go,
+  since on Linux and macOS the event comes on the press and the release would light-dismiss it; a
+  long press (`longPress`, 450ms, given up on 10px of movement, a scroll or a second finger) opens
+  it as the hold completes, with the finger still down, as a phone's own menus do. The menu is
+  marked `held`: the browser takes the lift for a press outside and light-dismisses it before any
+  listener hears the `pointerup`, so `Popover` shows it again from a capturing `pointerup` listener
+  in the same task (never drawn closed; the `toggle` that follows says open) and puts focus back
+  after the next frame, which is when the browser lets go of the focus it hid. The hold cancels that finger's
+  `touchend`, so no mouse events or click follow to land on the menu. Where a hold selects (an
+  editable list) only the right-click and the key open it. `Menu` keeps the browser's own menu off
+  itself, except in a dialog's fields. A modal
+  opened from a popover closes it unless it is inside it; `Popover`
   consumes Escape, so the page's Space and Escape handlers do not also act. Every accessible name the tests rely on is kept.
 - **Collections are data.** `COLLECTIONS[kind]` describes albums, artists, playlists and tags: the
   noun, the sorts the API has, the default sort, whether tag filters apply, the list call and the
@@ -748,7 +759,13 @@ the tab's name carries from one to the other.
   in. From the keyboard, Space on a title selects, Alt+↑/↓ moves the selection (or the row) a place,
   Delete or Backspace removes it. Presses made before the list has caught up with the last edit wait
   for it, so holding a key moves one place per press. Clicking a title jumps to it (`player.jump`),
-  Ctrl or Cmd with it selects, and everything ahead of it goes to History.
+  Ctrl or Cmd with it selects, and everything ahead of it goes to History. A row's menu (a
+  right-click, a long press or the menu key, `contextMenu`) offers Remove from queue, which removes
+  its own row only, even inside a selection; a row whose track is not known yet has none, nor has one held to be moved, so a
+  finger that pauses on a grip still drags, and a hold that opens the menu ends any press under way, so the lift does not select. The press
+  itself (select, drag, drag out, Escape, a lost pointer) is `queue/row-press.svelte.ts`'s
+  `RowPress`, given the list's gaps, panel edge and scrolling; the list decides which pointer may
+  press and what each outcome does.
 - **History** is the same virtualized list, newest first, read as `rows('history', offset, limit)`
   (each row carries its play number) and shown through the same by-IDs lookup. A row is named
   `<play>:<item>`, since Repeat All can play an item more than once, and every History edit names
@@ -758,8 +775,9 @@ the tab's name carries from one to the other.
   row has no buttons beside its title, and a click beside the title, or Space on it, selects, as in
   Up Next. On a phone or by touch a check button where Up Next has its grab handle selects, the ✕
   removes, and the plus puts the play at the front of Up Next (`requeue`, with its own key) and
-  takes it out of History. A row that is still being learned or cannot be read cannot be rewound to
-  or re-queued, and can be removed. An empty History says nothing has played.
+  takes it out of History. Its menu, at every size, offers Queue next and Remove from history, the
+  same edits. A row that is still being learned or cannot be read cannot be rewound to or
+  re-queued, and can be removed. An empty History says nothing has played.
 - **Kept** is the third tab, so kept queues (`requirements/queue.md` §6) are reached the same way
   at every width, by touch, mouse and keyboard, beside the queue they were once the active one of
   (`KeptQueues.svelte`). The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn

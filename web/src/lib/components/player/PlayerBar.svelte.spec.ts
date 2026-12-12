@@ -1,4 +1,4 @@
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ART, ART_THUMB, shell } from '$lib/shell.svelte';
@@ -48,6 +48,11 @@ vi.mock('$lib/playback.svelte', () => ({ playback: fake.playback }));
 vi.mock('$lib/controls.svelte', () => ({ controls: fake.controls }));
 vi.mock('$lib/player.svelte', () => ({ player: fake.player }));
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
+// A menu's playlist picker lists playlists: none here, and no request to a server.
+vi.mock('$lib/api/client', async (actual) => ({
+	...(await actual<typeof import('$lib/api/client')>()),
+	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
+}));
 
 import { connectivity } from '$lib/connectivity.svelte';
 
@@ -180,6 +185,26 @@ describe('PlayerBar.svelte', () => {
 		await expect
 			.element(bar.getByRole('button', { name: 'Actions for the playing song' }))
 			.not.toBeInTheDocument();
+	});
+
+	it('opens the playing song\u2019s actions on a right-click on its artwork, only from the page\u2019s library', async () => {
+		await page.viewport(1280, 800);
+		// The thumb, in the bar: raised, the artwork stands above the top of the test's page.
+		shell.setArtExpanded(false);
+		render(ActionMenu);
+		render(PlayerBar);
+		const art = page
+			.getByRole('region', { name: 'Player' })
+			.getByRole('link', { name: 'Open album' });
+		await art.click({ button: 'right' });
+		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+
+		fake.playback.libraryId = '99';
+		const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+		art.element().dispatchEvent(menu);
+		expect(menu.defaultPrevented).toBe(false);
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 
 	it('has no heart while the library is not known', async () => {
