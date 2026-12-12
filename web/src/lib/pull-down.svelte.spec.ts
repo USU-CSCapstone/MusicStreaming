@@ -57,12 +57,13 @@ function stroke(steps: readonly (readonly [number, number])[], target?: Element)
 	return touch('touchend', { 1: [100, 100 + last] }, target);
 }
 
-it('closes a pull that goes past the threshold, however slowly', () => {
-	stroke([
+it('closes a pull that goes past the threshold, however slowly, and its lift gives no click', () => {
+	const end = stroke([
 		[40, 100],
 		[PULL_THRESHOLD + 5, 400]
 	]);
 	expect(said.at(-1)).toBe('pull');
+	expect(end.defaultPrevented).toBe(true);
 });
 
 it('closes a short flick', () => {
@@ -71,6 +72,14 @@ it('closes a short flick', () => {
 		[50, 8]
 	]);
 	expect(said).toEqual(['move 20', 'move 50', 'pull']);
+});
+
+it('springs back a fast stroke too short to be a flick', () => {
+	stroke([
+		[11, 2],
+		[15, 2]
+	]);
+	expect(said).toEqual(['move 11', 'move 15', 'cancel']);
 });
 
 it('springs a short, slow pull back', () => {
@@ -120,7 +129,8 @@ it('gives up the pull when a second finger comes down', () => {
 	touch('touchstart', { 1: [100, 100] });
 	touch('touchmove', { 1: [100, 160] });
 	touch('touchstart', { 1: [100, 160], 2: [200, 160] });
-	touch('touchend', { 1: [100, 200] });
+	// Past the threshold, so a pull that was not given up would close.
+	touch('touchend', { 1: [100, 260] });
 	expect(said).toEqual(['move 60', 'cancel']);
 });
 
