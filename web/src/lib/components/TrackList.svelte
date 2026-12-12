@@ -186,6 +186,14 @@
 		moved = '';
 	}
 
+	/** Whether a click landed on `el`'s own scrollbar, beyond its client box, which is no click elsewhere. */
+	function onScrollbar(e: MouseEvent, el: Element) {
+		const box = el.getBoundingClientRect();
+		const x = e.clientX - box.left - el.clientLeft;
+		const y = e.clientY - box.top - el.clientTop;
+		return x >= el.clientWidth || y >= el.clientHeight;
+	}
+
 	/**
 	 * A click anywhere but the list gives the selection up, except in a menu, dialog or popover,
 	 * which may be acting on it.
@@ -194,6 +202,7 @@
 		if (!selection.size || !listEl) return;
 		const at = e.target as Element;
 		if (listEl.contains(at) || at.closest('[popover], dialog, [role="menu"]')) return;
+		if (onScrollbar(e, at)) return;
 		clear();
 	}
 
@@ -275,7 +284,7 @@
 
 	/** Ready to drag row `i`, or the selection if it is in it, once the pointer moves. */
 	function arm(i: number, row: Element, id: number, at: { x: number; y: number }) {
-		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const indexes = rowIndexes(i);
 		drag = { indexes, native: false, ...at, started: false, gap: null, line: 0 };
 		dragFrom = at;
 		dragPointer = { row, id };
@@ -534,12 +543,12 @@
 		onplay?.(tracks[i]);
 	}
 
-	/** The selected rows, and their songs, in the list's order. */
+	/** The selected rows in the list's order. */
 	const selectedIndexes = $derived(selection.keys.sort((a, b) => a - b));
-	const selectedTracks = $derived(selectedIndexes.map((k) => tracks[k]));
 
-	/** Row `i`'s song, or the selection if the row is in it, as a drag or a ⋯ takes it. */
-	const rowTracks = (i: number) => (selection.has(i) ? selectedTracks : [tracks[i]]);
+	/** Row `i`, or the selection if the row is in it, as a drag, a ⋯ or a removal takes it. */
+	const rowIndexes = (i: number) => (selection.has(i) ? selectedIndexes : [i]);
+	const rowTracks = (i: number) => rowIndexes(i).map((k) => tracks[k]);
 
 	/**
 	 * What row `i`'s ⋯ and context menu act on: its song, which plays from here in the list, or the
@@ -547,7 +556,7 @@
 	 */
 	function rowTarget(i: number): Target {
 		const chosen = rowTracks(i);
-		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const indexes = rowIndexes(i);
 		const remove = onremove && (() => removeRows(indexes));
 		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen, remove };
 		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined, remove);
@@ -571,7 +580,7 @@
 		lift(e, songs(rowTracks(i)), libraryId);
 		if (!movable) return;
 		if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove';
-		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const indexes = rowIndexes(i);
 		const at = { x: e.clientX, y: e.clientY };
 		lifting = setTimeout(() => {
 			if (!selection.has(i)) {
@@ -802,7 +811,6 @@
 		<span class="visually-hidden" aria-live="polite">{sorted}</span>
 		<ol
 			class="tracks"
-			class:selecting={selection.size > 0}
 			class:reorderable={editable && movable}
 			class:dragging={drag?.started}
 			bind:this={listEl}
@@ -1037,11 +1045,6 @@
 
 	.track:hover {
 		background: var(--fill-hover);
-	}
-
-	/* Room under the last row for the selection bar, which never covers a row it can scroll off. */
-	.tracks.selecting {
-		padding-bottom: 64px;
 	}
 
 	/* A drag that starts on a row's link or artwork drags the row, not the link or the image. */
