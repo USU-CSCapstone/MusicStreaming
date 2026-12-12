@@ -15,6 +15,7 @@
 {#snippet shuffle(px: number)}
 	<button
 		type="button"
+		class="icon-btn"
 		class:on={queue.shuffled}
 		style:--size="{px}px"
 		aria-label="Shuffle"
@@ -30,6 +31,7 @@
 {#snippet repeat(px: number)}
 	<button
 		type="button"
+		class="icon-btn"
 		class:on={queue.repeat !== 'off'}
 		style:--size="{px}px"
 		aria-label="Repeat {queue.repeat}"
@@ -55,32 +57,7 @@
 	}
 
 	button {
-		display: grid;
-		flex: none;
-		place-items: center;
 		width: var(--size);
 		height: var(--size);
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--muted);
-		cursor: pointer;
-	}
-
-	@media (hover: hover) {
-		button:hover:not(:disabled) {
-			color: var(--text);
-			background: var(--surface-hover);
-		}
-	}
-
-	button.on {
-		color: var(--accent);
-		background: var(--accent-soft);
-	}
-
-	button:disabled {
-		opacity: 0.4;
-		cursor: default;
 	}
 </style>
