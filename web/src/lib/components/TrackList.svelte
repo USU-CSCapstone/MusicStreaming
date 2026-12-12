@@ -186,8 +186,12 @@
 		moved = '';
 	}
 
-	/** Whether a click landed on `el`'s own scrollbar, beyond its client box, which is no click elsewhere. */
+	/**
+	 * Whether a click landed on `el`'s own scrollbar, beyond its client box, which is no click
+	 * elsewhere. An element that does not scroll, such as an inline link or an icon's shape, has none.
+	 */
 	function onScrollbar(e: MouseEvent, el: Element) {
+		if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) return false;
 		const box = el.getBoundingClientRect();
 		const x = e.clientX - box.left - el.clientLeft;
 		const y = e.clientY - box.top - el.clientTop;
