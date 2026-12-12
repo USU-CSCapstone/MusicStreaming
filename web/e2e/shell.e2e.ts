@@ -627,7 +627,7 @@ test('a narrow sidebar is a rail', async ({ page }) => {
 	await page.goto('/albums');
 	const sidebar = page.getByRole('navigation', { name: 'Library' });
 	// The floating bar the navigation sits in, whose width is the column's.
-	const bar = sidebar.locator('xpath=..');
+	const bar = sidebar.locator('xpath=../..');
 	const edge = page.getByRole('separator', { name: 'Resize sidebar' });
 	const wide = (await bar.boundingBox())!;
 	expect(wide.width).toBe(248);
