@@ -218,6 +218,39 @@ describe('Popover.svelte closing', () => {
 		}
 	});
 
+	/** Opens a popover under a finger that is still down; its lift is a `touchEnd`. */
+	async function openHeld() {
+		const target = anchorAt({ left: '300px', top: '100px' });
+		const { x, y } = box(target);
+		const at = { x: x + 10, y: y + 10 };
+		target.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
+		await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+		const onclose = vi.fn();
+		render(Popover, {
+			props: { anchor: at, held: true, label: 'Test', onclose, children: content() }
+		});
+		await expect.element(page.getByText('Content')).toBeVisible();
+		return onclose;
+	}
+
+	it('stays open for the held finger\u2019s lift after another pointer lifted', async () => {
+		const onclose = await openHeld();
+		dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, isPrimary: false }));
+		await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await new Promise((r) => setTimeout(r, 100));
+		expect(onclose).not.toHaveBeenCalled();
+		expect(surface().matches(':popover-open')).toBe(true);
+	});
+
+	it('lets a press outside close it once the hold was cancelled', async () => {
+		const onclose = await openHeld();
+		dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, isPrimary: true }));
+		await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await new Promise((r) => setTimeout(r, 100));
+		expect(surface().matches(':popover-open')).toBe(false);
+		await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+	});
+
 	it('leaves focus on the control that was pressed outside it', async () => {
 		const field = document.createElement('input');
 		Object.assign(field.style, { position: 'fixed', left: '900px', top: '600px' });
