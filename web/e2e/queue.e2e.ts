@@ -243,6 +243,31 @@ test('reorders and removes in Up Next', async ({ page, server }) => {
 	await expect.poll(() => sent.edits.at(-1)).toMatchObject({ type: 'jump' });
 });
 
+test('dragging a song out removes it', async ({ page, server }) => {
+	const sent = observe(page);
+	const { panel, list } = await openUpNext(page, server);
+	const titles = () => list.locator('[data-item] .title').allInnerTexts();
+	await expect.poll(titles).toEqual(['Signal Part 2', 'Signal Remix']);
+
+	// Dragged by its body over the page beside the panel, the row is to be removed.
+	const [from, box] = [
+		await list.locator('[data-item]').first().locator('.thumb').boundingBox(),
+		await panel.boundingBox()
+	];
+	await page.mouse.move(from!.x + 5, from!.y + 5);
+	await page.mouse.down();
+	await page.mouse.move(from!.x + 5, from!.y + 40, { steps: 4 });
+	await page.mouse.move(box!.x - 120, from!.y + 40, { steps: 4 });
+	await expect(page.locator('.ghost')).toHaveText('Remove from queue');
+	await expect(list.locator('.drop')).toHaveCount(0);
+	await page.mouse.up();
+	await expect.poll(titles).toEqual(['Signal Remix']);
+	await expect
+		.poll(() => sent.edits.at(-1))
+		.toMatchObject({ type: 'remove', items: [expect.any(String)] });
+	await expect(page.locator('.ghost')).toHaveCount(0);
+});
+
 test('reaches Shuffle and Repeat from the panel at phone width', async ({ page, server }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	const sent = observe(page);
