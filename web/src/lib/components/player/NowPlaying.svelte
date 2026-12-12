@@ -68,9 +68,11 @@
 	let sheet = $state<HTMLElement>();
 
 	const pull = pullDown({
-		// Only from the first screen, and not from the waveform, which a finger drags to seek.
+		// Only from the first screen, and not from the waveform, which a finger drags to seek,
+		// nor from a sheet or dialog layered over the player, which keeps its own drags.
 		from: (target) =>
-			region!.scrollTop <= 0 && !(target instanceof Element && target.closest('[role="slider"]')),
+			region!.scrollTop <= 0 &&
+			!(target instanceof Element && target.closest('[role="slider"], [popover], dialog')),
 		onmove: (dy) => {
 			held = true;
 			pulled = dy;
