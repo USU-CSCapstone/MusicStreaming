@@ -2,7 +2,8 @@
 	import { tick, untrack } from 'svelte';
 
 	// A title edited in place: pressed, it becomes a field holding the title, which Enter or
-	// leaving it saves and Escape gives up. An empty title is not saved.
+	// leaving it saves and Escape gives up; Enter and Escape give focus back to the title. An empty
+	// title is not saved.
 	let {
 		title,
 		label,
@@ -29,36 +30,33 @@
 		el.select();
 	}
 
-	async function finish(save: boolean) {
+	/** Closes the field, saving what it holds if `save`; focus returns to the title if `refocus`. */
+	async function finish(save: boolean, refocus: boolean) {
 		if (!editing) return;
 		const named = input?.value.trim() ?? '';
 		editing = false;
 		if (save && named && named !== title) onsave(named);
 		await tick();
-		if (!save) button?.focus();
+		if (refocus) button?.focus();
 	}
 
 	function onkeydown(e: KeyboardEvent) {
+		// An Enter that accepts an input method's candidate is not the user's.
+		if (e.isComposing) return;
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			void finish(true);
+			void finish(true, true);
 		} else if (e.key === 'Escape') {
 			// Only the field's: nothing else closes on it.
 			e.preventDefault();
 			e.stopPropagation();
-			void finish(false);
+			void finish(false, true);
 		}
 	}
 </script>
 
 {#if editing}
-	<input
-		{@attach start}
-		aria-label={label}
-		maxlength="200"
-		{onkeydown}
-		onblur={() => finish(true)}
-	/>
+	<input {@attach start} aria-label={label} {onkeydown} onblur={() => finish(true, false)} />
 {:else}
 	<button bind:this={button} type="button" title="Rename" onclick={() => (editing = true)}
 		>{title}</button

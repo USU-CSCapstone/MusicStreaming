@@ -1,20 +1,19 @@
 <script lang="ts">
 	// Puts songs in a playlist (`requirements/playlists.md` §4): one of the user's own, paged in as
 	// the list scrolls, warning first of songs already there (`AddingToPlaylist`), or a new one made
-	// on the spot with the default title, renamed later on its page. Its items belong to the menu it
+	// on the spot with the default title and opened to be named. Its items belong to the menu it
 	// sits in; its dialog is inside it too, so a popover holding it stays open under it.
 	import { onMount } from 'svelte';
 	import { listPlaylists } from '$lib/api/client';
 	import type { Playlist } from '$lib/api/types';
-	import { type Adding, newPlaylist } from '$lib/adding.svelte';
+	import type { Adding } from '$lib/adding.svelte';
 	import { catalog } from '$lib/catalog/client.svelte';
 	import { deleted } from '$lib/deletions.svelte';
 	import { plural } from '$lib/format';
 	import { DEPENDS } from '$lib/live.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { Paged } from '$lib/paged.svelte';
-	import { NEW_PLAYLIST_TITLE } from '$lib/new-playlist.svelte';
-	import { toast } from '$lib/toast.svelte';
+	import { createUntitled } from '$lib/new-playlist.svelte';
 	import AddingToPlaylist from '../AddingToPlaylist.svelte';
 	import MenuItem from './MenuItem.svelte';
 
@@ -59,20 +58,11 @@
 		if (step.kind === 'choosing') step = { kind: 'adding', playlist };
 	}
 
-	/** Makes a playlist holding `what`, with the default title, saying so once it can be opened. */
+	/** Makes a playlist holding `what` with the default title, and opens it to be named. */
 	async function create() {
 		if (step.kind !== 'choosing') return;
 		step = { kind: 'creating' };
-		try {
-			const { open } = await newPlaylist(
-				libraryId,
-				{ title: NEW_PLAYLIST_TITLE, description: null },
-				what
-			);
-			if (open) toast(`Added ${what.label} to “${NEW_PLAYLIST_TITLE}”`);
-		} catch (e) {
-			toast(`Couldn’t create a playlist. ${e instanceof Error ? e.message : ''}`.trim());
-		}
+		await createUntitled(libraryId, what);
 		ondone();
 	}
 </script>

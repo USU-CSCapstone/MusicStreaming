@@ -1,11 +1,22 @@
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { goto } from '$app/navigation';
 import type { Adding } from '$lib/adding.svelte';
 import type { Playlist, TrackSummary } from '$lib/api/types';
 
 // Choosing a playlist for songs, with the server's playlists and the adding itself faked.
 
+vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
+vi.mock('$app/paths', () => ({
+	base: '',
+	assets: '',
+	asset: (file: string) => file,
+	resolve: (path: string, params: Record<string, string> = {}) =>
+		path.replace(/\[(\w+)\]/g, (_, key) => params[key]),
+	resolveRoute: (path: string) => path,
+	match: async () => null
+}));
 const fake = vi.hoisted(() => ({
 	repeated: [] as string[],
 	added: [] as { playlist: string; only?: string[] }[],
@@ -106,12 +117,15 @@ describe('PlaylistPicker.svelte', () => {
 		expect(ondone).toHaveBeenCalledOnce();
 	});
 
-	it('makes a new playlist holding the songs, with the default title and no questions', async () => {
+	it('makes a new playlist holding the songs, with the default title and no questions, and opens it for naming', async () => {
 		const ondone = pick([three[0]]);
 		await page.getByRole('menuitem', { name: 'New playlist' }).click();
 		await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce());
 		expect(page.getByRole('dialog').elements()).toHaveLength(0);
 		expect(fake.created).toEqual([{ title: 'New playlist', label: '“Signal Part 1”' }]);
-		expect(toaster.current?.message).toBe('Added “Signal Part 1” to “New playlist”');
+		// Opened for naming, as the New playlist buttons do.
+		expect(goto).toHaveBeenCalledWith('/playlists/new');
+		const { takeNaming } = await import('$lib/new-playlist.svelte');
+		expect(takeNaming('new')).toBe(true);
 	});
 });
