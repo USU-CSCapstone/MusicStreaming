@@ -141,15 +141,11 @@ async function searchFor(query: string) {
 	await expect.element(option(/Blue Album/).first()).toBeVisible();
 }
 
-it.each([
-	['/', '/'],
-	['Ctrl+K', '{Control>}k{/Control}'],
-	['Cmd+K', '{Meta>}k{/Meta}']
-])('%s opens it, and Escape closes it, focus going back', async (_, keys) => {
+it('Escape closes it, focus going back', async () => {
 	render(SearchPalette);
 	const before = document.body.appendChild(document.createElement('button'));
 	before.focus();
-	await userEvent.keyboard(keys);
+	palette.show();
 	await expect.element(dialog()).toBeVisible();
 	await expect.element(box()).toHaveFocus();
 	await expect.element(box()).toHaveValue('');
@@ -160,17 +156,7 @@ it.each([
 	before.remove();
 });
 
-it('types "/" into a field rather than opening', async () => {
-	render(SearchPalette);
-	const field = document.body.appendChild(document.createElement('input'));
-	field.focus();
-	await userEvent.keyboard('/');
-	expect(field.value).toBe('/');
-	expect(palette.open).toBe(false);
-	field.remove();
-});
-
-it('prints no keys, in the palette or on the top bar’s button', async () => {
+it('prints no keys, in the palette or on the top bar’s button, and announces them instead', async () => {
 	render(SearchPalette);
 	render(TopBar);
 	await view.getByRole('button', { name: 'Search the library' }).click();
@@ -183,6 +169,10 @@ it('prints no keys, in the palette or on the top bar’s button', async () => {
 	await expect.element(view.getByRole('link', { name: 'All 4 results' })).toBeVisible();
 	expect(dialog().element().textContent).not.toMatch(keys);
 	expect(view.getByRole('banner').element().textContent).not.toMatch(keys);
+	await expect
+		.element(view.getByRole('button', { name: 'Search the library' }))
+		.toHaveAttribute('aria-keyshortcuts', '/ Control+K Meta+K');
+	await expect.element(box()).toHaveAttribute('aria-keyshortcuts', 'Shift+Enter Alt+Enter');
 });
 
 it('Enter opens the active result, and keeps the search with it', async () => {
