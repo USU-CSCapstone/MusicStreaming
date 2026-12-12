@@ -211,7 +211,9 @@ export type Launched = Pick<
  * noting each request: bodies are piped, headers pass unchanged (`Host` too, which agrees with the
  * `Origin` the pages send), and WebSocket upgrades are tunnelled. Playwright's routes miss a
  * worker's requests in WebKit, so a count is taken here. `open` and `close` start and stop its
- * listening: closed, a connection is refused as it is by a server that is down.
+ * serving: closed, a connection is ended as it opens, as a server that is down fails it. It keeps
+ * its port meanwhile: a port given up while the server restarts can be taken by any socket, the
+ * ones polling for the restart included, and listening on it again would then fail.
  */
 function passThrough(target: number, port: number) {
 	const seen: Seen[] = [];
@@ -276,6 +278,8 @@ function passThrough(target: number, port: number) {
 	});
 	// Tunnels belong to no HTTP connection the server tracks, so `close` ends them itself.
 	const tunnels = new Set<Socket>();
+	let serving = false;
+	proxy.on('connection', (socket: Socket) => serving || socket.destroy());
 	proxy.on('upgrade', (incoming, socket, head) => {
 		seen.push({ method: incoming.method!, url: incoming.url!, range: null, served: 0 });
 		const upstream = connect(target, '127.0.0.1', () => {
@@ -308,9 +312,21 @@ function passThrough(target: number, port: number) {
 				hold.send?.();
 			};
 		},
-		open: () => new Promise<void>((done) => proxy.listen(port, '127.0.0.1', done)),
-		close: () =>
+		open: async () => {
+			if (!proxy.listening)
+				await new Promise<void>((done) => proxy.listen(port, '127.0.0.1', done));
+			serving = true;
+		},
+		/** Ends every connection and fails new ones until `open`; `stop` lets the port go too. */
+		close: async () => {
+			serving = false;
+			proxy.closeAllConnections();
+			for (const tunnel of tunnels) tunnel.destroy();
+		},
+		stop: () =>
 			new Promise<void>((done) => {
+				serving = false;
+				if (!proxy.listening) return done();
 				proxy.close(() => done());
 				proxy.closeAllConnections();
 				for (const tunnel of tunnels) tunnel.destroy();
@@ -331,8 +347,8 @@ export async function launch(withMusic = true, watched = false): Promise<Launche
 	let child: ChildProcess | undefined;
 	let watch: ReturnType<typeof passThrough> | undefined;
 	/**
-	 * Stops listening, if watched, so a connection is refused; stops the process and waits for it to
-	 * exit, leaving the folders; does nothing if they are not running.
+	 * Stops serving, if watched, so a connection fails; stops the process and waits for it to exit,
+	 * leaving the folders; does nothing if they are not running.
 	 */
 	const halt = async () => {
 		await watch?.close();
@@ -344,9 +360,10 @@ export async function launch(withMusic = true, watched = false): Promise<Launche
 			clearTimeout(timer);
 		}
 	};
-	/** Halts the process and removes the folders. */
+	/** Halts the process, lets the pass-through's port go, and removes the folders. */
 	const stop = async () => {
 		await halt();
+		await watch?.stop();
 		rmSync(home, { recursive: true, force: true });
 	};
 	try {
