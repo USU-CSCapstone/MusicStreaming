@@ -132,10 +132,10 @@
 		color: var(--accent-text);
 	}
 
-	/* Taking something away is red from the first pixel, and solid once letting go would do it. */
+	/* Taking something away is red from the first pixel, and solid once letting go would do it. The
+	   label stays `--text`, which reads over the tint wherever the row sits. */
 	.behind.danger {
 		background: color-mix(in oklch, var(--danger) 18%, transparent);
-		color: var(--danger);
 	}
 
 	.behind.danger.armed {
