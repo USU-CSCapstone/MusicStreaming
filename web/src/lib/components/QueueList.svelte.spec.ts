@@ -789,6 +789,12 @@ describe('QueueList line', () => {
 		expect(scroller.left).toBe(panel.getBoundingClientRect().left);
 		expect(scroller.right).toBe(panel.getBoundingClientRect().right);
 		expect(getComputedStyle(line().element(), '::before').content).toBe('none');
+		// Something being placed makes it a full row, to hold its Add last button.
+		placing.what = { label: '“Signal”', count: 1, refs: [], tracks: async () => [] };
+		placing.libraryId = '11';
+		await expect.poll(() => lineBox().height).toBe(ROW);
+		placing.what = null;
+		await expect.poll(() => lineBox().height).toBe(LINE);
 		expect(drawnRule.content).toBe('""');
 		expect(drawnRule.height).toBe('1px');
 		expect(rule.left - lineBox().left).toBeLessThanOrEqual(8);
