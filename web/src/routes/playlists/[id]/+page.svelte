@@ -310,9 +310,6 @@
 
 {#if editing}
 	<PlaylistDetailsDialog
-		heading="Edit details"
-		action="Save"
-		busyAction="Saving…"
 		initial={{ title: playlist.title, description: playlist.description }}
 		onsave={save}
 		onclose={() => (editing = false)}

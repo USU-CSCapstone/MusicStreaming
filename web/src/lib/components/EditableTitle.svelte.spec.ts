@@ -16,6 +16,20 @@ describe('EditableTitle.svelte', () => {
 		await userEvent.keyboard('Drive North{Enter}');
 		expect(onsave).toHaveBeenCalledExactlyOnceWith('Drive North');
 		await expect.element(field()).not.toBeInTheDocument();
+		await expect.element(shown()).toHaveFocus();
+	});
+
+	it('does not save on the Enter that accepts an input method’s candidate', async () => {
+		const onsave = vi.fn();
+		render(EditableTitle, { title: 'Road Trip', label: 'Playlist title', onsave, editing: true });
+		await userEvent.keyboard('とうき');
+		field()
+			.element()
+			.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })
+			);
+		expect(onsave).not.toHaveBeenCalled();
+		await expect.element(field()).toBeInTheDocument();
 	});
 
 	it('starts as a field, its text selected, when it is told to', async () => {

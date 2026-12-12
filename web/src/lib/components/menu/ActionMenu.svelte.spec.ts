@@ -1,6 +1,7 @@
 import { cdp, page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { goto } from '$app/navigation';
 import type { TrackSummary } from '$lib/api/types';
 import type { LibraryState } from '$lib/catalog/protocol';
 import '../../../app.css';
@@ -21,6 +22,7 @@ vi.mock('$app/paths', () => ({
 	resolveRoute: (path: string) => path,
 	match: async () => null
 }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
 const did = vi.hoisted(() => [] as unknown[][]);
 vi.mock('$lib/catalog/client.svelte', () => ({
 	catalog: {
@@ -192,11 +194,12 @@ describe('ActionMenu.svelte', () => {
 		expect(writeText).toHaveBeenCalledWith(`${location.origin}/albums/31`);
 	});
 
-	it('makes a playlist from New playlist, with the default title, and closes', async () => {
+	it('makes a playlist from New playlist, with the default title, opens it and closes', async () => {
 		show();
 		await more('Signal Part 2').click();
 		await item('New playlist').click();
 		await vi.waitFor(() => expect(did).toEqual([['create', 'New playlist']]));
+		expect(goto).toHaveBeenCalledWith('/playlists/p2');
 		await expect.element(menu()).not.toBeInTheDocument();
 	});
 
