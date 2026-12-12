@@ -62,7 +62,9 @@ it('draws every tile the same width, however long its title or subtitle', async 
 	expect(tiles).toHaveLength(4);
 	// A tile in view is drawn a frame after it mounts, when its text first counts.
 	await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-	const widths = tiles.map((tile) => tile.getBoundingClientRect().width);
+	// The width it is laid out at: a tile under the pointer is drawn scaled up, which the box it
+	// is drawn in would count.
+	const widths = tiles.map((tile) => parseFloat(getComputedStyle(tile).width));
 	expect(widths).toEqual([160, 160, 160, 160]);
 });
 
