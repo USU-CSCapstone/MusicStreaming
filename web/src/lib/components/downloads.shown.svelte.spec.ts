@@ -79,7 +79,7 @@ const card = (type: Card['type'], id: string): Card => ({
 	subtitle: '',
 	image: null,
 	icon: type === 'artist' ? 'artist' : 'album',
-	round: type === 'artist'
+	shape: type === 'artist' ? 'circle' : 'square'
 });
 /** The status of an entity that is downloaded, whole. */
 const downloaded = (id: string): DownloadStatus => ({

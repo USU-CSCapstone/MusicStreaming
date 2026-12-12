@@ -62,7 +62,7 @@ describe('addToQueue', () => {
 			subtitle: '',
 			image: null,
 			icon: 'playlist' as const,
-			round: false
+			shape: 'square' as const
 		};
 		const what = cardAdding(fetched as unknown as typeof fetch, '11', card);
 		expect(await addToQueue(what, '11', { type: 'manualEnd' })).toBe(true);

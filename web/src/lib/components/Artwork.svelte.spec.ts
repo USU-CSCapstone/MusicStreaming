@@ -70,6 +70,19 @@ describe('Artwork', () => {
 		expect(picture(container).classList).toContain('loaded');
 	});
 
+	it.each(['square', 'circle', 'stack', 'hex'] as const)(
+		'still loads the image lazily as a %s',
+		async (shape) => {
+			const { container } = await render(Artwork, { ...props, shape });
+
+			expect(container.querySelector('.art')!.classList).toContain(shape);
+			expect(picture(container).getAttribute('loading')).toBe('lazy');
+			expect(picture(container).getAttribute('decoding')).toBe('async');
+			picture(container).dispatchEvent(new Event('load'));
+			await vi.waitFor(() => expect(picture(container).classList).toContain('loaded'));
+		}
+	);
+
 	it('keeps the placeholder when the image cannot be fetched', async () => {
 		const { container } = await render(Artwork, props);
 
