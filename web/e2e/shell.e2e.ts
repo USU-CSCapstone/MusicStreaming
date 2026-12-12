@@ -474,7 +474,7 @@ test.describe('on a touch screen', () => {
 				type: 'touchMove',
 				touchPoints: [{ x, y: y + by }]
 			});
-			await page.waitForTimeout(16);
+			await page.waitForTimeout(60);
 		}
 		// It follows the finger, under the tab bar, which stays over it.
 		await expect(sheet).toHaveCSS('translate', '0px 60px');
