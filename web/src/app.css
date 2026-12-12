@@ -149,6 +149,8 @@
 		--material-overlay: Canvas;
 		--material-content: Canvas;
 		--material-edge: CanvasText;
+		--scrollbar: CanvasText;
+		--scrollbar-hover: CanvasText;
 	}
 }
 
