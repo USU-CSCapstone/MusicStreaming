@@ -933,7 +933,7 @@
 		user-select: none;
 	}
 
-	/* Lined up with the rows' cells, so its icon sits under their artwork. */
+	/* Spaces the rule from the Add last button. */
 	.line {
 		gap: var(--space-3);
 	}

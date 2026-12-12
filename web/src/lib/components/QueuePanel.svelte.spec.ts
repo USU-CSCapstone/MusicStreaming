@@ -207,6 +207,25 @@ describe('QueuePanel', () => {
 		}
 	);
 
+	it("puts the Queue last icon in the panel's padding, the list's scroller reaching its edges", async () => {
+		fake.queue.counts = { manual: 0, upNext: 2, history: 0 };
+		render(QueuePanel);
+		const line = page.getByRole('separator', { name: 'Queue last adds songs here' });
+		await expect.element(line).toBeVisible();
+		const body = document.querySelector('aside.panel .body')!.getBoundingClientRect();
+		const scroller = document.querySelector('.scroll')!.getBoundingClientRect();
+		const icon = line.element().querySelector('svg')!.getBoundingClientRect();
+		const gutter = parseFloat(
+			getComputedStyle(document.querySelector('aside.panel .body')!).paddingLeft
+		);
+		expect(gutter).toBeGreaterThan(0);
+		expect(scroller.left).toBe(body.left);
+		expect(scroller.right).toBe(body.right);
+		expect(icon.left).toBeGreaterThanOrEqual(body.left);
+		expect(icon.right).toBeLessThanOrEqual(line.element().getBoundingClientRect().left);
+		expect(icon.right).toBeLessThanOrEqual(body.left + gutter);
+	});
+
 	it('is not drawn while closed', async () => {
 		shell.close();
 		render(QueuePanel);

@@ -111,6 +111,7 @@ describe('Rows', () => {
 		}
 		// Halfway down the short row is halfway between the gaps either side of it.
 		expect(rows.at(2 * ROW + LINE / 2)).toBe(2.5);
+		expect(rows.at(2 * ROW + LINE / 4)).toBe(2.25);
 	});
 
 	it('is every row alike without a short one', () => {
