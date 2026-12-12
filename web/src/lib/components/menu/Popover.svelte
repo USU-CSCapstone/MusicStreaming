@@ -142,7 +142,9 @@
 	// browser lets go of the focus it hid at its next frame, so focus is put back after that.
 	$effect(() => {
 		if (!held) return;
-		const lifted = () => {
+		const lifted = (e: PointerEvent) => {
+			// Only the finger that is holding; a second one lifting is a tap elsewhere.
+			if (!e.isPrimary) return;
 			forget();
 			const node = surface;
 			if (!node || asked || node.matches(':popover-open')) return;
