@@ -1,9 +1,9 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
-import { rgbaToThumbHash } from 'thumbhash';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { createRawSnippet, flushSync } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
+import { solid } from '$lib/test-thumbhash';
 import { nowPlaying } from '$lib/now-playing.svelte';
 import { player } from '$lib/player.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
@@ -177,10 +177,7 @@ it('has a top bar and a sidebar on a desktop and neither on a phone', async () =
 
 it("draws the ambient colour behind the phone's player, only while it is open", async () => {
 	await page.viewport(390, 800);
-	// A thumbhash of a solid red 4x4 image.
-	const rgba = new Uint8Array(4 * 4 * 4);
-	for (let i = 0; i < rgba.length; i += 4) rgba.set([220, 30, 30, 255], i);
-	const placeholder = btoa(String.fromCharCode(...rgbaToThumbHash(4, 4, rgba)));
+	const placeholder = solid(220, 30, 30);
 	player.current = {
 		id: '41',
 		title: 'Brain Stew',
