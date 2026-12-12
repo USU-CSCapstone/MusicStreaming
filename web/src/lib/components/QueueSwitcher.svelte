@@ -11,7 +11,7 @@
 	import type { KeptQueue } from '$lib/api/types';
 	import { controls } from '$lib/controls.svelte';
 	import { queue } from '$lib/queue/client.svelte';
-	import { KeptView } from '$lib/queue/kept-view.svelte';
+	import { KeptView, type Describable } from '$lib/queue/kept-view.svelte';
 	import { ringOf, ringOrder } from '$lib/queue/ring';
 	import { toast } from '$lib/toast.svelte';
 	import { viewport } from '$lib/viewport.svelte';
@@ -39,20 +39,14 @@
 	const next = $derived(entry(ring[at + 1]));
 
 	/**
-	 * The active queue as the kept ones are described, for its context's name, which is looked up
-	 * in the library of what plays; no song of its own is looked up.
+	 * The active queue as far as its context's name is looked up, in the library of what plays;
+	 * no song of its own is looked up.
 	 */
-	const active = $derived<KeptQueue | null>(
+	const active = $derived<Describable | null>(
 		queue.queueId && queue.context
 			? {
-					queueId: queue.queueId,
 					context: queue.context,
-					current: controls.libraryId
-						? { libraryId: controls.libraryId, trackId: null }
-						: undefined,
-					lastActive: '',
-					upNext: queue.counts.upNext,
-					history: queue.counts.history
+					current: controls.libraryId ? { libraryId: controls.libraryId, trackId: null } : undefined
 				}
 			: null
 	);
@@ -60,7 +54,7 @@
 
 	// Only what is shown is looked up: the active queue's context and the two a press would restore.
 	$effect(() => {
-		const shown = [active, previous, next].filter((e): e is KeptQueue => !!e);
+		const shown = [active, previous, next].filter((e): e is Describable => !!e);
 		untrack(() => void view.describe(shown));
 	});
 
