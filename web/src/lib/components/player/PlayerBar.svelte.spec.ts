@@ -107,6 +107,44 @@ describe('PlayerBar.svelte', () => {
 		await expect.element(heart).toHaveAttribute('aria-pressed', 'false');
 	});
 
+	it('sits the heart and ⋯ just after the title and artists, not at the cell\u2019s far edge', async () => {
+		// Wide enough that the cell has room to spare.
+		await page.viewport(2400, 800);
+		render(PlayerBar);
+		const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+		await expect.element(page.getByRole('button', { name: /^Like/ })).toBeVisible();
+		const gap = parseFloat(getComputedStyle(document.querySelector('.now')!).columnGap);
+		expect(rect('.song-actions').left - rect('.meta').right).toBeCloseTo(gap, 0);
+		// A cell with room to spare leaves it after the Like and ⋯, not before.
+		expect(rect('.now').right - rect('.song-actions').right).toBeGreaterThan(40);
+	});
+
+	it('keeps the heart and ⋯ inside the cell, the title cut short, when the title is long', async () => {
+		await page.viewport(1280, 800);
+		fake.controls.track = {
+			...brainStew,
+			title: 'A title far longer than the room it is given '.repeat(4)
+		};
+		render(PlayerBar);
+		await expect.element(page.getByRole('button', { name: /^Like/ })).toBeVisible();
+		const title = document.querySelector<HTMLElement>('.title')!;
+		expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+		const now = document.querySelector('.now')!.getBoundingClientRect();
+		expect(
+			document.querySelector('.song-actions')!.getBoundingClientRect().right
+		).toBeLessThanOrEqual(now.right);
+	});
+
+	it('draws no empty column after the title while the library is not known', async () => {
+		await page.viewport(1280, 800);
+		fake.playback.libraryId = null;
+		render(PlayerBar);
+		await expect.element(page.getByText('Brain Stew', { exact: true })).toBeVisible();
+		const width = (selector: string) =>
+			document.querySelector(selector)!.getBoundingClientRect().width;
+		expect(width('.info')).toBe(width('.meta'));
+	});
+
 	it('opens the playing song\u2019s actions from a ⋯ named apart from its row\u2019s', async () => {
 		await page.viewport(1280, 800);
 		render(ActionMenu);
