@@ -205,7 +205,8 @@ test('setup is not offered once it is done', async ({ page }) => {
 
 test('logging out ends the session', async ({ page }) => {
 	await page.goto('/albums');
-	await page.getByRole('banner').getByRole('link', { name: 'Account: owner' }).click();
+	await page.getByRole('banner').getByRole('button', { name: 'Account: owner' }).click();
+	await page.getByRole('menuitem', { name: 'Settings' }).click();
 	await page
 		.getByRole('navigation', { name: 'Settings' })
 		.getByRole('link', { name: 'Profile' })
@@ -231,7 +232,7 @@ test('logging out ends the session', async ({ page }) => {
 		if (route.request().url().endsWith('/auth/logout')) down = true;
 		return route.fallback();
 	});
-	await page.getByRole('button', { name: 'Log out' }).click();
+	await page.getByRole('main').getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
 	await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 	expect(await listsKept(page)).toEqual([]);
@@ -247,7 +248,7 @@ test('the account is reachable on a phone', async ({ page }) => {
 	await page.goto('/albums');
 	await page.getByRole('link', { name: 'Account: owner' }).click();
 	await page.getByRole('main').getByRole('link', { name: 'Profile' }).click();
-	await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+	await expect(page.getByRole('main').getByRole('button', { name: 'Log out' })).toBeVisible();
 });
 
 test('lyrics follow the playing track', async ({ page }) => {

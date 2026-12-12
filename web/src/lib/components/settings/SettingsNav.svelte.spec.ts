@@ -1,5 +1,5 @@
 import { page as view } from 'vitest/browser';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
 const state = vi.hoisted(() => ({
@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
 	}
 }));
 vi.mock('$app/state', () => state);
+vi.mock('$lib/session', () => ({ logOut: vi.fn() }));
 vi.mock('$app/paths', () => ({
 	base: '',
 	assets: '',
@@ -20,7 +21,11 @@ vi.mock('$app/paths', () => ({
 	match: async () => null
 }));
 
+const { logOut } = await import('$lib/session');
 const { default: SettingsNav } = await import('./SettingsNav.svelte');
+const { loggingOut } = await import('$lib/log-out.svelte');
+
+afterEach(() => loggingOut.cancel());
 
 it('names its groups and marks the section on screen', async () => {
 	state.page.data.me = { role: 'owner' };
@@ -56,4 +61,30 @@ it('as the rail keeps every link named', async () => {
 	for (const name of ['Back to library', 'Profile', 'Hidden songs', 'Audit log']) {
 		await expect.element(view.getByRole('link', { name, exact: true })).toBeVisible();
 	}
+});
+
+it('Log out at its foot logs the account out and asks first about unsent changes', async () => {
+	state.page.data.me = { id: '1', role: 'owner' } as never;
+	vi.mocked(logOut).mockReset().mockResolvedValueOnce({ unsent: 3, setAside: 0 });
+	render(SettingsNav);
+	await view.getByRole('button', { name: 'Log out' }).click();
+	expect(logOut).toHaveBeenCalledWith('1', false);
+	await vi.waitFor(() => expect(loggingOut.left).toEqual({ unsent: 3, setAside: 0 }));
+	// The question is the shell's to draw.
+	expect(view.getByRole('dialog').elements()).toHaveLength(0);
+});
+
+it('Log out at its foot waits while a log out started anywhere is under way', async () => {
+	state.page.data.me = { id: '1', role: 'owner' } as never;
+	let finish: (value: null) => void = () => {};
+	vi.mocked(logOut)
+		.mockReset()
+		.mockReturnValueOnce(new Promise((done) => (finish = done)));
+	const elsewhere = loggingOut.start('1');
+	render(SettingsNav);
+	await expect.element(view.getByRole('button', { name: 'Log out' })).toBeDisabled();
+	expect(logOut).toHaveBeenCalledTimes(1);
+	finish(null);
+	await elsewhere;
+	await expect.element(view.getByRole('button', { name: 'Log out' })).toBeEnabled();
 });

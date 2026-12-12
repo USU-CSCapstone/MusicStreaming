@@ -6,6 +6,7 @@ import { mouse } from '$lib/test-mouse';
 import { solid } from '$lib/test-thumbhash';
 import { nowPlaying } from '$lib/now-playing.svelte';
 import { player } from '$lib/player.svelte';
+import { loggingOut } from '$lib/log-out.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 import type { TrackSummary } from '$lib/api/types';
 import '../../../app.css';
@@ -218,4 +219,15 @@ it('stands the volume slider above an overlaid panel', async () => {
 	const box = slider.element().getBoundingClientRect();
 	const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
 	expect(top).toBe(slider.element());
+});
+
+it('asks "Log out anyway?" from the shell, whatever page offered Log out', async () => {
+	render(Shell, { children });
+	loggingOut.left = { unsent: 2, setAside: 0 };
+	onTestFinished(() => loggingOut.cancel());
+	await expect
+		.element(page.getByText("2 plays and changes haven't reached the server. Log out anyway?"))
+		.toBeVisible();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	expect(loggingOut.left).toBeNull();
 });

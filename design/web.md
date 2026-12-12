@@ -292,8 +292,13 @@ their own sections and do not change.
   `/account` is gone, with no redirect. The administration pages are routes under
   `/settings` too (`libraries`, `accounts`, `invites`, `plugins`, `audit`); `/admin/*` is gone,
   and they are drawn as rows in tiles like the others. Profile holds
-  the name, change password and Log out (`logOut()` in `lib/session.ts`, after `unsentAtLogout()`
-  has counted what the server has not heard); Offline and downloads holds Work offline, the
+  the name, change password and Log out. Every Log out (Profile, the settings sidebar's foot, the avatar menu) starts the app's one
+  `loggingOut` (`lib/log-out.svelte.ts`), whose question the shell's one `LogOutDialog` draws, so
+  it outlives the menu and the page that asked: it calls
+  `logOut(account, anyway?)` (`lib/session.ts`), which counts what the server has not heard and
+  answers those counts instead of logging out, and the dialog asks "Log out anyway?" before it
+  is called again with `anyway`; a second press anywhere while one is under way does nothing, and
+  a "Logging out…" toast shows until it ends; Offline and downloads holds Work offline, the
   changes not sent, stored images, storage and downloads. Appearance (`/settings/appearance`) chooses the theme,
   the accent, the colour from artwork and reduced transparency; a forced theme also sets the
   `theme-color` meta (`applyAppearance`), and a script in `app.html` sets `data-theme` before the
