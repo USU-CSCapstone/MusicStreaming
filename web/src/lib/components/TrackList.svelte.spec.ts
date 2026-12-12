@@ -524,6 +524,10 @@ describe('TrackList.svelte selecting', () => {
 		await remove.click();
 		expect(onremove).toHaveBeenLastCalledWith([2]);
 		await row('Signal Part 1').click();
+		await row('Signal Remix').click({ button: 'right' });
+		await remove.click();
+		expect(onremove).toHaveBeenLastCalledWith([2]);
+		await row('Signal Part 1').click();
 		await row('Signal Part 2').click({ modifiers: ['Shift'] });
 		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 		await remove.click();
@@ -556,6 +560,27 @@ describe('TrackList.svelte selecting', () => {
 		await page.getByRole('menu').click({ position: { x: 4, y: 4 } });
 		await expect.poll(selected).toEqual(['Signal Part 1', 'Signal Part 2']);
 		await page.getByText('Elsewhere').click();
+		await expect.poll(selected).toEqual([]);
+	});
+
+	it('keeps the selection at a click on a scrollbar, and lets go at one inside the scroller', async () => {
+		render(TrackList, { tracks: three });
+		const scroller = document.body.appendChild(document.createElement('div'));
+		scroller.style.cssText =
+			'width:100px;height:100px;overflow:scroll;border:0;scrollbar-width:auto';
+		scroller.innerHTML = '<div style="height:500px;width:500px"></div>';
+		onTestFinished(() => scroller.remove());
+		await row('Signal Part 1').click();
+		const clickAt = (x: number, y: number) => {
+			const box = scroller.getBoundingClientRect();
+			scroller.dispatchEvent(
+				new MouseEvent('click', { bubbles: true, clientX: box.left + x, clientY: box.top + y })
+			);
+		};
+		const beyond = scroller.clientWidth + 1;
+		clickAt(beyond, 10);
+		await expect.poll(selected).toEqual(['Signal Part 1']);
+		clickAt(10, 10);
 		await expect.poll(selected).toEqual([]);
 	});
 
