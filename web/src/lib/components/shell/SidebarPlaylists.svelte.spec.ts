@@ -294,6 +294,18 @@ describe('a drop on a playlist', () => {
 		expect(adds.to).toEqual([]);
 	});
 
+	it('takes a different playlist, as it takes any other drop', async () => {
+		rows.playlists = [...rows.playlists, playlist('g', 'Gym')];
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Gym' })).toBeVisible();
+		const other = { label: '“Gym”', count: 2, refs: [{ type: 'playlist', id: 'g' }] };
+		Object.assign(carried, { what: { ...other, tracks: async () => three }, libraryId: '1' });
+
+		expect(dragEvent('dragover', 'Road Trip')).toBe(true);
+		expect(dragEvent('drop', 'Road Trip')).toBe(true);
+		await vi.waitFor(() => expect(adds.to).toEqual(['“Gym” to Road Trip']));
+	});
+
 	it.each([
 		['nothing is carried', null, '1'],
 		[
