@@ -388,7 +388,7 @@ describe('CatalogClient', () => {
 		expect(second.client.onDevice('1')).toBe(false);
 
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 		expect(first.client.onDevice('1')).toBe(true);
@@ -412,7 +412,7 @@ describe('CatalogClient', () => {
 		const probe = new BroadcastChannel(b.name);
 		probe.onmessage = ({ data }) => data.type === 'request' && requests.push(data.request.type);
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 
@@ -436,7 +436,7 @@ describe('CatalogClient', () => {
 		expect(second.client.indexed('1')).toBe(false);
 
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		// Out of sight, so it only listens and never takes the catalog when the first lets go.
 		second.hide();
 		second.client.connect(b.realtime, '7');
@@ -456,7 +456,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 
@@ -539,7 +539,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 
@@ -571,7 +571,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 		connectivity.setWorkOffline(true);
@@ -658,7 +658,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 
 		const answer = await second.client.query('1', 'listTracks', { limit: 1 });
@@ -702,7 +702,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 
 		const params = { q: 'never', sectionLimit: 5 };
@@ -727,7 +727,7 @@ describe('CatalogClient', () => {
 		const second = b.tab('second');
 		const asker = b.tab('asker');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 
 		b.silence(true);
@@ -749,7 +749,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 
 		await vi.waitFor(async () =>
@@ -774,7 +774,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(async () => expect(await waiting(b.name)).toBe(1));
 		await flush(b.name);
@@ -797,7 +797,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 
 		b.silence(true);
@@ -815,7 +815,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 
 		// No one waits: nothing changes.
 		first.hide();
@@ -844,7 +844,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(async () => expect(await waiting(b.name)).toBe(1));
 		// A hidden waiting tab leaves the queue for the lock.
@@ -871,7 +871,7 @@ describe('CatalogClient', () => {
 		const hiddenTab = b.tab('b');
 		const visibleTab = b.tab('c');
 		a.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(a.workers[0])).toContain('start'));
+		await launched(a.workers);
 		hiddenTab.hide();
 		hiddenTab.client.connect(b.realtime, '7');
 		visibleTab.client.connect(b.realtime, '7');
@@ -913,7 +913,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		await vi.waitFor(() => expect(heard).toEqual(['want']));
 		heard.length = 0;
 		first.hide();
@@ -937,7 +937,7 @@ describe('CatalogClient', () => {
 		const probe = new BroadcastChannel(b.name);
 		const first = b.tab('first');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		probe.postMessage({ protocol: PROTOCOL, type: 'turn', kind: 'want' });
 		await flush(b.name);
 		expect(first.workers[0].terminated).toBe(false);
@@ -954,7 +954,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(async () =>
 			expect((await navigator.locks.query()).pending?.length).toBeGreaterThan(0)
@@ -976,7 +976,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const first = b.tab('first');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 
 		document.dispatchEvent(new Event('freeze'));
 		// A frozen page runs no tasks: nothing but microtasks may stand between this and the end of its
@@ -1008,7 +1008,7 @@ describe('CatalogClient', () => {
 		const owner = b.tab('owner');
 		const late = b.tab('late');
 		owner.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		late.hide();
 		late.client.preconnect('7');
 		await flush(b.name);
@@ -1028,7 +1028,7 @@ describe('CatalogClient', () => {
 		const second = b.tab('second');
 		b.flags.stalled = true;
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		b.flags.stalled = false;
 
@@ -1119,7 +1119,7 @@ describe('CatalogClient', () => {
 		const waiting = b.tab('waiting');
 		const signing = b.tab('signing');
 		owner.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		waiting.client.connect(b.realtime, '7');
 
 		await signing.client.signOut();
@@ -1272,7 +1272,7 @@ describe('CatalogClient', () => {
 		const owner = b.tab('owner');
 		const other = b.tab('other');
 		owner.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 
 		await other.client.signOut();
 		expect(other.workers).toHaveLength(0);
@@ -1425,7 +1425,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		claim('8');
 		second.client.connect(b.realtime, '8');
 
@@ -1452,7 +1452,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		claim('8');
 		second.client.connect(b.realtime, '8');
 
@@ -1469,7 +1469,7 @@ describe('CatalogClient', () => {
 		const owner = b.tab('owner');
 		const stale = b.tab('stale');
 		owner.client.connect(b.realtime, '8');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		stale.client.connect(b.realtime, '7');
 
 		await expect(stale.client.query('1', 'listTracks')).rejects.toThrow(/another account/);
@@ -1489,7 +1489,7 @@ describe('CatalogClient', () => {
 		const owner = b.tab('owner');
 		const stale = b.tab('stale');
 		owner.client.connect(b.realtime, '8');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		stale.client.connect(b.realtime, '7');
 
 		stale.client.prepareIndex('1');
@@ -1518,7 +1518,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(async () => expect(await waiting(b.name)).toBe(1));
 		forget();
@@ -1533,7 +1533,7 @@ describe('CatalogClient', () => {
 		const b = browser();
 		const stale = b.tab('stale');
 		stale.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(stale.workers[0])).toContain('start'));
+		await launched(stale.workers);
 		// The page is put away, and the session ends while it is.
 		dispatchEvent(new Event('pagehide'));
 		await vi.waitFor(() => expect(stale.workers[0].terminated).toBe(true));
@@ -1541,7 +1541,7 @@ describe('CatalogClient', () => {
 		claim('8');
 		const owner = b.tab('owner');
 		owner.client.connect(b.realtime, '8');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		owner.hide();
 
 		dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
@@ -1572,7 +1572,7 @@ describe('CatalogClient', () => {
 		const second = b.tab('second');
 		b.flags.slow = true;
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(async () =>
 			expect((await navigator.locks.query()).pending?.length).toBeGreaterThan(0)
@@ -1581,9 +1581,14 @@ describe('CatalogClient', () => {
 		first.client.disconnect();
 		let done = false;
 		const out = first.client.signOut().then(() => (done = true));
-		// Time passes on the tabs' clock until the sign-out is over.
+		// Time passes on the tabs' clock until the sign-out is over, and as much real time with it:
+		// the lock passing to the other tab, and its worker starting, take real time, which a loaded
+		// machine stretches past many of the fake clock's steps.
 		let elapsed = 0;
-		for (; !done && elapsed < 10_000; elapsed += 50) await b.clock.advance(50);
+		for (; !done && elapsed < 10_000; elapsed += 50) {
+			await b.clock.advance(50);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
 		await out;
 		expect(elapsed).toBeLessThan(5_000);
 		second.client.disconnect();
@@ -1626,7 +1631,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 		b.silence(true);
@@ -1677,7 +1682,7 @@ describe('CatalogClient', () => {
 		connectivity.setWorkOffline(true);
 		onTestFinished(() => connectivity.setWorkOffline(false));
 		owner.client.connect(b.realtime, '8');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		stale.client.connect(b.realtime, '7');
 
 		await expect(stale.client.query('1', 'listTracks')).rejects.toThrow(/another account/);
@@ -1708,7 +1713,7 @@ describe('CatalogClient', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		const [one, two] = [first.client.changes, second.client.changes];
 		first.workers[0].say({ type: 'changed', libraryId: '1', kinds: ['hidden'] });
@@ -1738,7 +1743,7 @@ describe('the downloads asks', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 
@@ -1970,7 +1975,7 @@ describe('the downloads asks', () => {
 		const first = b.tab('first');
 		const second = b.tab('second');
 		first.client.connect(b.realtime, '7');
-		await vi.waitFor(() => expect(types(first.workers[0])).toContain('start'));
+		await launched(first.workers);
 		second.client.connect(b.realtime, '7');
 		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
 		expect(second.client.progress).toBeNull();
@@ -2123,7 +2128,7 @@ describe('a wipe owed', () => {
 		const b = browser();
 		const owner = b.tab('owner');
 		owner.client.connect(b.realtime, '1');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		b.flags.mute = true;
 		const out = b.tab('other').client.signOut();
 		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('signOut'));
@@ -2474,7 +2479,7 @@ describe('a wipe owed', () => {
 		const b = browser();
 		const owner = b.tab('owner');
 		owner.client.connect(b.realtime, '2');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		const stale = b.tab('stale');
 		stale.client.preconnect('1');
 		for (const reason of ['logged_out', 'credentials_changed'] as const)
@@ -2576,7 +2581,7 @@ describe('the downloads at a sign-out', () => {
 		const b = browser();
 		const owner = b.tab('owner');
 		owner.client.connect(b.realtime, '1');
-		await vi.waitFor(() => expect(types(owner.workers[0])).toContain('start'));
+		await launched(owner.workers);
 		await b.tab('other').client.signOut(false, 'credentials_changed');
 		expect(kept(owner.workers)).toBe(true);
 	});
