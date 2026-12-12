@@ -138,7 +138,10 @@ their own sections and do not change.
   snaps to the rail live (`shell.snapSidebar`) and `<main>` holds its width. As the rail it is
   56px of icons and covers, as tall as its content, and every link keeps its name as hidden text and
   a tooltip.
-- **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
+- **Right panel.** One slot, the queue or the lyrics. While a song, a selection or a card is
+  dragged with the lyrics open, the queue takes their place, so Up Next is there to drop in, and
+  the lyrics come back when the drag ends, unless the queue was closed meanwhile (`lift` and
+  `drop` in `dragging.ts`). Devices is a popover from its button, and a
   bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
   reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
   now-playing section and no text headings: one short line, with the Queue last icon in the
@@ -264,10 +267,14 @@ their own sections and do not change.
   own column, linked, from about 600px of list width (a narrower list drops the album and the
   headings); there are no genre or year columns, and no setting for them. A click on an empty part of a row
   selects it, Shift and Ctrl or Cmd extend and toggle the selection (`Selection`, in every list),
-  and the row's Play button and links act instead. Double-click, Enter or Play plays; on touch a
-  tap plays and a hold opens the menu. A selection drags onto a playlist in the sidebar or into
-  the queue. On a phone a swipe right on a song queues it last and a swipe left queues it next; in
-  the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
+  and the row's Play button and links act instead. Space on a title selects it too, in every list,
+  and Ctrl or Cmd+A selects the rows loaded so far. Loading more rows keeps the selection; a new
+  sort, a filter or another page of songs clears it. Double-click, Enter or Play plays; on touch a
+  tap plays and a hold opens the menu (in an editable playlist the hold selects). A row, or the
+  selection it is in, drags onto a playlist in the sidebar, which warns of songs already there as
+  the menu's playlist picker does (`AddingToPlaylist`), or into the queue, which opens as the drag
+  passes over the player's Queue button; in an unsorted playlist a drag reorders instead. On a
+  phone a swipe right on a song queues it last and a swipe left queues it next; in the queue, right moves it to the top and left removes it, and a handle reorders. A swipe starting
   at the screen's left edge is left to the browser's back gesture, swipes are horizontal only
   (`touch-action: pan-y pinch-zoom`, so a pinch still zooms), and every swipe's action is also in the row's menu. What a swipe uncovers is the accent, or the danger colour for one that takes something away (a removal), solid once letting go would do it.
 - **Settings are routes.** `/settings` is a hub listing the sections at every size, and

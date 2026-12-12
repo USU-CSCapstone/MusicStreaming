@@ -229,7 +229,7 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 
 	// Played, it is the search within the tag, as the server resolves it.
 	const sent = observe(page);
-	await main(page).getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+	await main(page).getByRole('button', { name: 'Signal Part 2', exact: true }).dblclick();
 	await expect(player(page).getByText('Signal Part 2')).toBeVisible();
 	await expect.poll(() => distinctStarts(sent).length).toBe(1);
 	const [kept] = distinctStarts(sent);
@@ -257,7 +257,7 @@ test('a search started from a tag’s page keeps to it when asked, and plays wit
 		`/search?q=signal+part&type=tracks&sort=title&order=desc&from=${ambient}&within=${ambient}`
 	);
 	await expect(songTitles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
-	await main(page).getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await main(page).getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 	// The first start may be sent again by the page loaded before it heard it was taken.
 	await expect.poll(() => distinctStarts(sent).length).toBe(2);
 	const sorted = distinctStarts(sent).find((start) => start.queueId !== kept.queueId);
@@ -374,7 +374,7 @@ test('a line of a song’s lyrics finds it, shown among its words, and plays it'
 	await expect(lyrics.getByRole('button', { name: 'Actions for Signal Part 1' })).toBeVisible();
 
 	// Played, the song plays, and the search is kept.
-	await lyrics.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
+	await lyrics.getByRole('button', { name: 'Signal Part 1', exact: true }).dblclick();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
 	await expect
 		.poll(searches)

@@ -5,7 +5,6 @@
 
 <script lang="ts">
 	import { type Snippet, tick } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { PlayContext, TrackSummary } from '$lib/api/types';
@@ -24,6 +23,7 @@
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
+	import { Selection } from '$lib/selection.svelte';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
 	import {
@@ -92,9 +92,8 @@
 		/** Called as the user starts one playing. */
 		onplay?: (track: TrackSummary) => void;
 		/**
-		 * Rows can be selected, for edits the selection bar offers. A click, a long press on
-		 * touch, or Space on the title then selects; a double click, the play icon, a tap with
-		 * nothing selected, or Enter on the title plays.
+		 * The rows are the user's to edit: on touch a long press selects a row, and lifts it to be
+		 * moved, rather than opening its menu.
 		 */
 		editable?: boolean;
 		/** Removes the rows at these indexes, in order. */
@@ -124,9 +123,9 @@
 	/** What the device holds of each song, asked for the rows in view only. */
 	const held = $derived(states('track', libraryId));
 
-	const selected = new SvelteSet<number>();
-	/** Where a Shift-click range starts: the row last clicked on its own. */
-	let anchor: number | null = null;
+	// Rows are known by their place in the list: a playlist may hold the same song twice.
+	const selection = new Selection<number>();
+	const order = $derived(tracks.map((_, i) => i));
 	const uid = $props.id();
 	const hintId = `selected-${uid}`;
 
@@ -156,21 +155,23 @@
 	/** What the last move was, for screen readers. */
 	let moved = $state('');
 
+	let shown: readonly TrackSummary[] = tracks;
+
 	// Indexes shift with every change, so a selection does not outlive the list it was made
-	// in, unless the change was a move made here.
+	// in, unless the change was a move made here or only more rows were added at the end.
 	$effect.pre(() => {
-		void tracks;
+		const before = shown;
+		shown = tracks;
 		const keep = kept;
 		kept = null;
+		if (!keep && before.length <= tracks.length && before.every((t, i) => t === tracks[i])) return;
 		dragStop();
 		clear();
-		for (const i of keep ?? []) selected.add(i);
-		anchor = keep?.[0] ?? null;
+		if (keep) selection.set(keep);
 	});
 
 	function clear() {
-		selected.clear();
-		anchor = null;
+		selection.clear();
 		moved = '';
 	}
 
@@ -179,29 +180,25 @@
 	 * selection stays scattered. A row at the edge, or against one that cannot move, stays.
 	 */
 	function step(by: -1 | 1) {
-		const order = [...selected].sort((a, b) => (a - b) * -by);
+		const outward = selection.keys.sort((a, b) => (a - b) * -by);
 		let blocked = by === -1 ? -1 : tracks.length;
 		const moves: RowMove[] = [];
-		for (const i of order) {
+		for (const i of outward) {
 			if (i + by === blocked) blocked = i;
 			else moves.push({ indexes: [i], to: i + by });
 		}
 		if (moves.length)
-			void move(moves, `${plural(selected.size, 'song')} moved ${by < 0 ? 'up' : 'down'}`);
+			void move(moves, `${plural(selection.size, 'song')} moved ${by < 0 ? 'up' : 'down'}`);
 	}
 
 	/** Makes `moves`, keeping the moved rows selected and focus on the row it was on. */
 	async function move(moves: RowMove[], said: string) {
 		// Where each row ends up: the moves, made on the indexes themselves.
 		const ops = moves.map((m) => ({ op: 'move' as const, positions: m.indexes, at: m.to }));
-		const order = applyOps(
-			tracks.map((_, i) => i),
-			ops,
-			() => []
-		);
+		const after = applyOps(order, ops, () => []);
 		const titles = () => [...(listEl?.querySelectorAll<HTMLElement>('.title') ?? [])];
 		const focused = titles().findIndex((t) => t === document.activeElement);
-		kept = order.flatMap((was, now) => (selected.has(was) ? [now] : []));
+		kept = after.flatMap((was, now) => (selection.has(was) ? [now] : []));
 		try {
 			onmove?.(moves);
 		} catch (e) {
@@ -210,35 +207,19 @@
 		}
 		await tick();
 		moved = said;
-		if (focused >= 0) titles()[order.indexOf(focused)]?.focus();
+		if (focused >= 0) titles()[after.indexOf(focused)]?.focus();
 	}
 
-	function toggle(i: number) {
-		if (!selected.delete(i)) selected.add(i);
-		anchor = i;
-		moved = '';
-	}
-
-	/**
-	 * Shift extends from the anchor, and Ctrl/Cmd adds or takes away one. Otherwise a selected
-	 * row is let go, and any other becomes the selection. On touch, a tap plays until something
-	 * is selected, and then adds or takes away a row.
-	 */
+	/** Selects row `i` as a click or a key with these modifiers does (`Selection.click`). */
 	function select(e: MouseEvent | KeyboardEvent, i: number) {
-		const adding = e.metaKey || e.ctrlKey;
-		const touch = (e as PointerEvent).pointerType === 'touch';
-		if (e.shiftKey && anchor !== null) {
-			moved = '';
-			if (!adding) selected.clear();
-			for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) selected.add(k);
-		} else if (adding || selected.has(i) || (touch && selected.size > 0)) {
-			toggle(i);
-		} else if (touch) {
-			play(i);
-		} else {
-			selected.clear();
-			toggle(i);
-		}
+		moved = '';
+		selection.click(i, order, { shift: e.shiftKey, toggle: e.metaKey || e.ctrlKey });
+	}
+
+	/** Adds row `i` to the selection, or takes it away, as a tap does once something is selected. */
+	function toggle(i: number) {
+		moved = '';
+		selection.click(i, order, { shift: false, toggle: true });
 	}
 
 	// A row is dragged from anywhere on it. With a mouse, a press that moves a few pixels is a
@@ -252,7 +233,7 @@
 	let dragged = false;
 
 	function pointerDown(e: PointerEvent, i: number) {
-		if (!editable || e.button !== 0 || (e.target as Element).closest('.more, .like')) return;
+		if (!editable || e.button !== 0 || (e.target as Element).closest('.more, .like, .play')) return;
 		longPressed = false;
 		dragged = false;
 		const row = e.currentTarget as Element;
@@ -261,10 +242,7 @@
 			const timer = setTimeout(() => {
 				press = null;
 				longPressed = true;
-				if (!selected.has(i)) {
-					selected.add(i);
-					anchor = i;
-				}
+				if (!selection.has(i)) toggle(i);
 				if (movable) arm(i, row, e.pointerId, at);
 			}, HOLD_MS);
 			press = { timer, ...at };
@@ -275,7 +253,7 @@
 
 	/** Ready to drag row `i`, or the selection if it is in it, once the pointer moves. */
 	function arm(i: number, row: Element, id: number, at: { x: number; y: number }) {
-		const indexes = selected.has(i) ? [...selected].sort((a, b) => a - b) : [i];
+		const indexes = selection.has(i) ? selection.keys.sort((a, b) => a - b) : [i];
 		drag = { indexes, ...at, started: false, gap: null, line: 0 };
 		dragFrom = at;
 		dragPointer = { row, id };
@@ -295,10 +273,9 @@
 			} catch {
 				// The pointer is gone already; the drag ends with it.
 			}
-			if (!selected.has(drag.indexes[0])) {
-				clear();
-				selected.add(drag.indexes[0]);
-				anchor = drag.indexes[0];
+			if (!selection.has(drag.indexes[0])) {
+				moved = '';
+				selection.only(drag.indexes[0]);
 			}
 			scroller = scrollParent(listEl);
 			frame = requestAnimationFrame(autoScroll);
@@ -331,14 +308,14 @@
 
 	/** Space on a title selects, as Enter plays. */
 	function titleKey(e: KeyboardEvent, i: number) {
-		if (!editable || e.key !== ' ') return;
+		if (e.key !== ' ') return;
 		// The browser would click the button on Space too.
 		e.preventDefault();
 		if (e.type === 'keydown') select(e, i);
 	}
 
 	function remove() {
-		onremove?.([...selected].sort((a, b) => a - b));
+		onremove?.(selection.keys.sort((a, b) => a - b));
 		clear();
 	}
 
@@ -390,9 +367,21 @@
 		frame = requestAnimationFrame(autoScroll);
 	}
 
-	/** Ctrl/Cmd+A selects every row and Escape lets go, unless focus is somewhere they mean more. */
+	/**
+	 * Whether a key pressed at `target` is this list's: focus is in it, or in no song list and this
+	 * is the page's first.
+	 */
+	function ours(target: Element) {
+		const list = target.closest('[data-song-list]') ?? document.querySelector('[data-song-list]');
+		return list === listEl;
+	}
+
+	/**
+	 * Ctrl/Cmd+A selects every row and Escape lets go, unless focus is somewhere they mean more;
+	 * Alt+↑/↓ moves the selection.
+	 */
 	function onkeydown(e: KeyboardEvent) {
-		if (!editable || e.defaultPrevented) return;
+		if (e.defaultPrevented) return;
 		if (drag && e.key === 'Escape') {
 			// Escape drops nothing.
 			e.preventDefault();
@@ -403,16 +392,17 @@
 			return;
 		}
 		if (e.key === 'a' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+			if (!ours(e.target as Element)) return;
 			e.preventDefault();
 			moved = '';
-			tracks.forEach((_, i) => selected.add(i));
-		} else if (e.key === 'Escape' && selected.size > 0) {
+			selection.all(order);
+		} else if (e.key === 'Escape' && selection.size > 0) {
 			clear();
 		} else if (
 			(e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
 			e.altKey &&
 			onmove &&
-			selected.size > 0
+			selection.size > 0
 		) {
 			e.preventDefault();
 			if (movable) step(e.key === 'ArrowUp' ? -1 : 1);
@@ -464,10 +454,10 @@
 	}
 
 	/** The selected songs, in the list's order. */
-	const selectedTracks = $derived([...selected].sort((a, b) => a - b).map((k) => tracks[k]));
+	const selectedTracks = $derived(selection.keys.sort((a, b) => a - b).map((k) => tracks[k]));
 
 	/** Row `i`'s song, or the selection if the row is in it, as a drag or a ⋯ takes it. */
-	const rowTracks = (i: number) => (selected.has(i) ? selectedTracks : [tracks[i]]);
+	const rowTracks = (i: number) => (selection.has(i) ? selectedTracks : [tracks[i]]);
 
 	/**
 	 * What row `i`'s ⋯ and context menu act on: its song, which plays from here in the list, or the
@@ -492,28 +482,32 @@
 	let barButton = $state<HTMLButtonElement>();
 
 	/**
-	 * A mouse drags the row, or the selection if the row is in it, toward the queue panel. Not
-	 * where rows are moved by dragging, which is the pointer's own.
+	 * A mouse drags the row, or the selection if the row is in it, to the queue or a playlist in
+	 * the sidebar. Not where rows are moved by dragging, which is the pointer's own.
 	 */
 	function dragRow(e: DragEvent, i: number) {
-		if (onmove) return;
-		lift(e, songs(rowTracks(i)), page.data.library?.id ?? '');
+		if (movable) return;
+		lift(e, songs(rowTracks(i)), libraryId);
 	}
 
+	/** Whether a click at `target` is on one of the row's links or buttons, which act on their own. */
+	const onControl = (target: EventTarget | null) =>
+		!!(target as Element).closest('a, button:not(.title)');
+
 	/**
-	 * A click on row `i`: selects where rows select, otherwise plays once; links, the heart and the
-	 * ⋯ menu are left alone.
+	 * A click on row `i`, away from its links and buttons: selects it, as Shift and Ctrl or Cmd
+	 * say. On touch a tap plays instead, until something is selected; then it adds or takes away
+	 * its row.
 	 */
 	function rowClick(e: MouseEvent, i: number) {
-		// Links inside the row navigate, its heart likes, and its ⋯ opens its own menu.
-		if ((e.target as Element).closest('a, .more, .like')) return;
+		if (onControl(e.target)) return;
 		if (longPressed || dragged) {
 			longPressed = dragged = false;
 			return;
 		}
-		if (editable && !(e.target as Element).closest('.num')) select(e, i);
-		// A double-click's second click (detail 2) would start again; keyboard clicks are detail 0.
-		else if (e.detail <= 1) play(i);
+		if ((e as PointerEvent).pointerType !== 'touch') select(e, i);
+		else if (selection.size > 0) toggle(i);
+		else play(i);
 	}
 </script>
 
@@ -561,12 +555,13 @@
 		<span class="visually-hidden" aria-live="polite">{sorted}</span>
 		<ol
 			class="tracks"
-			class:editable
+			class:selecting={selection.size > 0}
 			class:reorderable={editable && movable}
 			class:dragging={drag?.started}
 			bind:this={listEl}
+			data-song-list
 			{@attach holdTouch}
-			ondragstart={(e) => onmove && e.preventDefault()}
+			ondragstart={(e) => movable && e.preventDefault()}
 		>
 			<!-- Keyed by position: a playlist may hold the same track twice. -->
 			{#each tracks as track, i (i)}
@@ -577,25 +572,25 @@
 				{@const missing = track.availability === 'missing'}
 				{@const status = held.get(track.id)}
 				{@const absent = !missing && notOnDevice(status)}
-				<!-- Clicking anywhere on the row is a pointer convenience; the title button is the
-			     keyboard path. A right-click, the menu key or (where a hold does not select) a long
-			     press opens the row's menu, and a swipe queues its song. -->
+				<!-- A click selects the row and a double click plays it, a pointer's conveniences;
+				     the title button is the keyboard's way to both. A right-click, the menu key or
+				     (where a hold does not select) a long press opens the row's menu, and a swipe
+				     queues its song. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<li
 					class="track"
 					class:current
 					class:missing={missing && !canPlay(track)}
 					class:absent
-					class:selected={selected.has(i)}
+					class:selected={selection.has(i)}
 					class:dragged={drag?.started && drag.indexes.includes(i)}
 					onclick={(e) => rowClick(e, i)}
-					ondblclick={(e) =>
-						editable && !(e.target as Element).closest('a, .more, .like') && play(i)}
+					ondblclick={(e) => !onControl(e.target) && play(i)}
 					onpointerdown={(e) => pointerDown(e, i)}
 					onpointermove={pointerMove}
 					onpointerup={pointerUp}
 					onpointercancel={pointerCancel}
-					draggable={canDrag && !onmove}
+					draggable={canDrag && !movable}
 					ondragstart={(e) => dragRow(e, i)}
 					ondragend={drop}
 					oncontextmenu={(e) => (press || longPressed) && e.preventDefault()}
@@ -609,7 +604,18 @@
 									<span class="eq" aria-label="Playing"><i></i><i></i><i></i></span>
 								{:else}
 									<span class="n">{isAlbum ? (track.trackNumber ?? '–') : i + 1}</span>
-									<span class="play-icon"><Icon name="play" size={14} /></span>
+									{#if canPlay(track)}
+										<!-- The pointer's; the keyboard plays with Enter on the title. -->
+										<button
+											type="button"
+											class="play"
+											tabindex="-1"
+											aria-label="Play {track.title}"
+											onclick={(e) => e.detail <= 1 && play(i)}
+										>
+											<Icon name="play" size={14} />
+										</button>
+									{/if}
 								{/if}
 							</span>
 							{#if !isAlbum}
@@ -618,17 +624,17 @@
 								</span>
 							{/if}
 							<span class="title-col" {@attach fullText}>
-								<!-- Where rows select, a pointer's click on the title selects and Enter
-								     (detail 0) plays. Elsewhere the click reaches the row, which plays; playing
-								     here too would start twice. A missing track can still be selected, to remove
-								     it. -->
+								<!-- A pointer's click on the title reaches the row, which selects; Enter
+								     (detail 0) plays, and Space selects. A song that cannot play can still
+								     be selected, to remove it or add it elsewhere. -->
 								<button
 									type="button"
 									class="title"
-									disabled={!canPlay(track) && !editable}
-									aria-describedby={selected.has(i) ? hintId : undefined}
+									aria-describedby={selection.has(i) ? hintId : undefined}
 									onclick={(e) => {
-										if (editable && e.detail === 0) play(i);
+										if (e.detail !== 0) return;
+										e.stopPropagation();
+										play(i);
 									}}
 									onkeydown={(e) => titleKey(e, i)}
 									onkeyup={(e) => titleKey(e, i)}
@@ -682,44 +688,42 @@
 	{/if}
 {/if}
 
-{#if editable}
-	<span id={hintId} hidden>Selected</span>
-	<span class="visually-hidden" aria-live="polite">
-		{moved || (selected.size ? `${plural(selected.size, 'song')} selected` : '')}
-	</span>
-	{#if selected.size > 0 && !drag?.started}
-		<!-- Floats over the bottom of the list as it scrolls, so the rows never jump. It steps
-		     aside during a drag, so as not to hide where the rows would land. -->
-		<div class="bar-anchor">
-			<div class="bar" role="toolbar" aria-label="Selected songs">
-				<span class="count"
-					>{selected.size.toLocaleString()}<span class="unit"
-						>{` ${selected.size === 1 ? 'song' : 'songs'}`}</span
-					> selected</span
-				>
-				<button
-					bind:this={barButton}
-					type="button"
-					class="bar-action"
-					aria-haspopup="menu"
-					aria-expanded={!!barButton && actionMenu.isOpenAt(barButton)}
-					aria-label="Add to queue or playlist"
-					onclick={() => actionMenu.toggle({ kind: 'tracks', tracks: selectedTracks }, barButton!)}
-				>
-					<Icon name="plus" size={16} />
-					<span>Add <span class="unit">to…</span></span>
+<span id={hintId} hidden>Selected</span>
+<span class="visually-hidden" aria-live="polite">
+	{moved || (selection.size ? `${plural(selection.size, 'song')} selected` : '')}
+</span>
+{#if selection.size > 0 && !drag?.started}
+	<!-- Floats over the bottom of the list as it scrolls, so the rows never jump. It steps
+	     aside during a drag, so as not to hide where the rows would land. -->
+	<div class="bar-anchor">
+		<div class="bar" role="toolbar" aria-label="Selected songs">
+			<span class="count"
+				>{selection.size.toLocaleString()}<span class="unit"
+					>{` ${selection.size === 1 ? 'song' : 'songs'}`}</span
+				> selected</span
+			>
+			<button
+				bind:this={barButton}
+				type="button"
+				class="bar-action"
+				aria-haspopup="menu"
+				aria-expanded={!!barButton && actionMenu.isOpenAt(barButton)}
+				aria-label="Add to queue or playlist"
+				onclick={() => actionMenu.toggle({ kind: 'tracks', tracks: selectedTracks }, barButton!)}
+			>
+				<Icon name="plus" size={16} />
+				<span>Add <span class="unit">to…</span></span>
+			</button>
+			{#if onremove}
+				<button type="button" class="bar-action" onclick={remove}>
+					<Icon name="trash" size={16} /> Remove
 				</button>
-				{#if onremove}
-					<button type="button" class="bar-action" onclick={remove}>
-						<Icon name="trash" size={16} /> Remove
-					</button>
-				{/if}
-				<button type="button" class="bar-close" aria-label="Clear selection" onclick={clear}>
-					<Icon name="close" size={16} />
-				</button>
-			</div>
+			{/if}
+			<button type="button" class="bar-close" aria-label="Clear selection" onclick={clear}>
+				<Icon name="close" size={16} />
+			</button>
 		</div>
-	{/if}
+	</div>
 {/if}
 
 <style>
@@ -917,11 +921,11 @@
 	}
 
 	/* Room under the last row for the selection bar, which never covers a row it can scroll off. */
-	.tracks.editable {
+	.tracks.selecting {
 		padding-bottom: 64px;
 	}
 
-	.editable .track {
+	.track {
 		/* Shift-click and a long press select rows, not text. */
 		user-select: none;
 		-webkit-touch-callout: none;
@@ -1046,17 +1050,26 @@
 		color: var(--text-muted);
 	}
 
-	.play-icon {
+	/* A row that can play shows Play in place of its number while pointed at. */
+	.play {
 		display: none;
-	}
-
-	.track:not(.missing, .absent):hover .n {
-		display: none;
-	}
-
-	.track:not(.missing, .absent):hover .play-icon {
-		display: grid;
+		place-items: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: none;
 		color: var(--text);
+		cursor: pointer;
+	}
+
+	.track:hover .play {
+		display: grid;
+	}
+
+	.track:hover .num:has(.play) .n {
+		display: none;
 	}
 
 	.title-col {

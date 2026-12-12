@@ -1,7 +1,7 @@
 import { page as view } from 'vitest/browser';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import type { Playlist } from '$lib/api/types';
+import type { Playlist, TrackSummary } from '$lib/api/types';
 import type { Kind } from '$lib/catalog/kinds';
 
 const listeners = new Set<(library: string, kinds: readonly Kind[]) => void>();
@@ -50,7 +50,25 @@ vi.mock('$lib/api/client', async (actual) => ({
 	}
 }));
 
+const adds = vi.hoisted(() => ({
+	repeated: [] as string[],
+	to: [] as string[],
+	/** What the check for duplicates waits on before it answers. */
+	held: Promise.resolve()
+}));
+vi.mock('$lib/adding.svelte', async (actual) => ({
+	...(await actual<typeof import('$lib/adding.svelte')>()),
+	alreadyIn: async () => {
+		await adds.held;
+		return adds.repeated;
+	},
+	addTo: async (_f: unknown, to: Playlist, what: { label: string }) =>
+		void adds.to.push(`${what.label} to ${to.title}`)
+}));
+
 const { ApiError } = await import('$lib/api/root');
+const { songs } = await import('$lib/adding.svelte');
+const { carried, drop } = await import('$lib/dragging');
 const { deleted } = await import('$lib/deletions.svelte');
 const { page: current } = await import('$app/state');
 const { RELOAD_MS } = await import('$lib/live.svelte');
@@ -68,6 +86,9 @@ const playlist = (id: string, title: string, kind = 'saved') =>
 beforeEach(() => {
 	rows.playlists = [playlist('l', 'Liked Songs', 'liked'), playlist('a', 'Road Trip')];
 	rows.failure = null;
+	adds.repeated = [];
+	adds.to.length = 0;
+	adds.held = Promise.resolve();
 });
 
 afterEach(() => {
@@ -77,6 +98,7 @@ afterEach(() => {
 	current.params = {};
 	shell.setPlaylistsOpen(true);
 	localStorage.clear();
+	drop();
 });
 
 it('lists the playlists, Liked Songs first, and a new one appears without a reload', async () => {
@@ -182,4 +204,81 @@ it('opens a playlist’s menu on a right-click', async () => {
 
 	const target = actionMenu.current?.target;
 	expect(target?.kind === 'card' && target.card.title).toBe('Road Trip');
+});
+
+describe('a drop on a playlist', () => {
+	const three = ['1', '2', '3'].map((id) => ({ id, title: `Song ${id}` }) as TrackSummary);
+
+	/** Sends `type` to the playlist link named `name`, as the browser does during a drag; says whether it took it. */
+	function dragEvent(type: string, name: string) {
+		const link = view.getByRole('link', { name }).element();
+		const e = new DragEvent(type, {
+			bubbles: true,
+			cancelable: true,
+			dataTransfer: new DataTransfer()
+		});
+		link.dispatchEvent(e);
+		return e.defaultPrevented;
+	}
+
+	it('adds what is carried, with the drop shown where it would land', async () => {
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+		Object.assign(carried, { what: songs(three), libraryId: '1' });
+
+		expect(dragEvent('dragover', 'Road Trip')).toBe(true);
+		await expect.element(view.getByRole('listitem').nth(1)).toHaveClass('over');
+		expect(dragEvent('drop', 'Road Trip')).toBe(true);
+		await vi.waitFor(() => expect(adds.to).toEqual(['3 songs to Road Trip']));
+		await expect.element(view.getByRole('listitem').nth(1)).not.toHaveClass('over');
+		expect(carried.what).toBeNull();
+	});
+
+	it('asks before adding songs the playlist has already', async () => {
+		adds.repeated = ['2'];
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+		Object.assign(carried, { what: songs(three), libraryId: '1' });
+		dragEvent('drop', 'Road Trip');
+
+		const dialog = view.getByRole('dialog', { name: 'Already in this playlist' });
+		await expect.element(dialog).toHaveTextContent('1 of these 3 songs is already in “Road Trip”');
+		await dialog.getByRole('button', { name: 'Add anyway' }).click();
+		expect(adds.to).toEqual(['3 songs to Road Trip']);
+		await expect.element(dialog).not.toBeInTheDocument();
+	});
+
+	it('adds a second drop of its own while the first is still being checked', async () => {
+		rows.playlists = [...rows.playlists, playlist('g', 'Gym')];
+		let release = () => {};
+		adds.held = new Promise((done) => (release = done));
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Gym' })).toBeVisible();
+
+		Object.assign(carried, { what: songs(three.slice(0, 2)), libraryId: '1' });
+		dragEvent('drop', 'Gym');
+		Object.assign(carried, { what: songs(three.slice(0, 1)), libraryId: '1' });
+		dragEvent('drop', 'Road Trip');
+		release();
+		await vi.waitFor(() =>
+			expect(adds.to.toSorted()).toEqual(['2 songs to Gym', '“Song 1” to Road Trip'])
+		);
+	});
+
+	it.each([
+		['nothing is carried', null, '1'],
+		[
+			'what is carried names no songs',
+			{ label: 'all songs', count: 3, refs: [], tracks: async () => [] },
+			'1'
+		],
+		['it is from another library', 'songs', '2']
+	])('takes nothing when %s', async (_, what, libraryId) => {
+		render(SidebarPlaylists, { library: '1' });
+		await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+		Object.assign(carried, { what: what === 'songs' ? songs(three) : what, libraryId });
+		expect(dragEvent('dragover', 'Road Trip')).toBe(false);
+		expect(dragEvent('drop', 'Road Trip')).toBe(false);
+		expect(adds.to).toEqual([]);
+	});
 });
