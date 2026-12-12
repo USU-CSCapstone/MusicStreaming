@@ -240,9 +240,12 @@ h3 {
 	cursor: pointer;
 }
 
-.icon-btn:hover:not(:disabled) {
-	color: var(--text);
-	background: var(--surface-hover);
+/* A touch screen keeps :hover after a tap, so only a pointer that hovers gets the fill. */
+@media (hover: hover) {
+	.icon-btn:hover:not(:disabled) {
+		color: var(--text);
+		background: var(--surface-hover);
+	}
 }
 
 .icon-btn.on {

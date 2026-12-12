@@ -100,15 +100,6 @@
 		align-items: center;
 	}
 
-	/* A thin line before the volume, between the groups. */
-	.volume::before {
-		content: '';
-		width: 1px;
-		height: 20px;
-		margin: 0 var(--space-2);
-		background: var(--line);
-	}
-
 	/* The slider stands above the button, drawn only while the button or the slider is hovered or
 	   focused from the keyboard, or, with no hover, opened by a tap. It is faded out rather than
 	   hidden, so Shift+Tab and a screen reader's cursor still reach it. The pop's padding bridges
@@ -165,13 +156,6 @@
 	@media (prefers-reduced-motion: reduce) {
 		.pop {
 			transition: none;
-		}
-	}
-
-	/* The narrowest bars: the right cell gives up its dividers. */
-	@container player-bar (width < 800px) {
-		.volume::before {
-			display: none;
 		}
 	}
 </style>
