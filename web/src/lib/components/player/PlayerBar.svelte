@@ -9,18 +9,13 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import { connectivity } from '$lib/connectivity.svelte';
 	import { controls } from '$lib/controls.svelte';
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { playback } from '$lib/playback.svelte';
-	import { player } from '$lib/player.svelte';
 	import { realtime } from '$lib/realtime.svelte';
 	import { ART_THUMB, PLAYER_HEIGHT, shell } from '$lib/shell.svelte';
-	import { viewport } from '$lib/viewport.svelte';
 	import ArtistLinks from '../ArtistLinks.svelte';
-	import Artwork from '../Artwork.svelte';
 	import Icon from '../Icon.svelte';
 	import LikeButton from '../LikeButton.svelte';
 	import Waveform from '../Waveform.svelte';
@@ -36,10 +31,8 @@
 	// As the bar narrows, the artwork and then the title give way, then the times leave, and on
 	// the narrowest bars the volume slider narrows; every control stays.
 
-	const remote = $derived(controls.remote);
 	const track = $derived(controls.track);
-	/** The library `track` is in: this device's queue's, or the device it controls. */
-	const library = $derived((remote ? playback.libraryId : player.libraryId) ?? '');
+	const library = $derived(controls.libraryId);
 	const devicesLabel = $derived(
 		playback.elsewhere ? `Devices, playing on ${playback.deviceName}` : 'Devices'
 	);
@@ -100,11 +93,8 @@
 	$effect(() => () => shell.limitArt(null));
 </script>
 
-<!-- Shown on a phone while offline, or while saying why a command failed, even with nothing
-     playing, so the user knows. -->
 <section
 	class="bar"
-	class:idle={!track && !remote && !connectivity.label && !playback.error}
 	aria-label="Player"
 	style:--player-height="{PLAYER_HEIGHT}px"
 	style:--meta-min="{metaFloor}px"
@@ -115,17 +105,7 @@
 >
 	<div class="now" bind:this={now}>
 		{#if track}
-			{#if viewport.phone}
-				<a
-					class="art"
-					href={resolve('/albums/[id]', { id: track.album.id })}
-					aria-label="Open album"
-				>
-					<Artwork image={track.album.image} seed={track.album.id} size={48} />
-				</a>
-			{:else}
-				<PlayerArt album={track.album} />
-			{/if}
+			<PlayerArt album={track.album} />
 			<div class="meta">
 				<span class="title" {@attach fullText}>{track.title}</span>
 				<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
@@ -146,7 +126,7 @@
 		>
 		<div class="wave">
 			<Waveform
-				height={viewport.phone ? 20 : 32}
+				height={32}
 				points={track ? controls.waveform : null}
 				position={controls.position}
 				duration={track ? controls.duration : 0}
@@ -239,11 +219,6 @@
 		align-items: center;
 		gap: var(--space-3);
 		min-width: 0;
-	}
-
-	.art {
-		flex: none;
-		width: 48px;
 	}
 
 	/* Takes what room the cell has but asks only for a few words', so a long title never pushes
@@ -381,60 +356,6 @@
 
 		input[type='range'] {
 			width: var(--volume-min);
-		}
-	}
-
-	/* Phone width: the song and play/pause in a row, the waveform as a thin strip below. */
-	@media (max-width: 767px) {
-		.bar {
-			grid-template-columns: minmax(0, 1fr) auto auto;
-			grid-template-areas:
-				'now transport options'
-				'wave wave wave';
-			gap: var(--space-1) var(--space-3);
-			height: auto;
-			padding: var(--space-2) var(--space-3) var(--space-1);
-		}
-
-		.bar.idle {
-			display: none;
-		}
-
-		.now {
-			grid-area: now;
-		}
-
-		.art {
-			width: 44px;
-		}
-
-		.meta {
-			min-width: 0;
-		}
-
-		.centre {
-			display: contents;
-		}
-
-		.transport {
-			grid-area: transport;
-		}
-
-		.wave {
-			grid-area: wave;
-			width: auto;
-		}
-
-		.options {
-			grid-area: options;
-		}
-
-		/* No room for them: the queue panel has Shuffle and Repeat, and a song's menu likes it. */
-		.time,
-		.modes,
-		.volume,
-		.like {
-			display: none;
 		}
 	}
 </style>

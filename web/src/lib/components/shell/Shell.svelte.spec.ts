@@ -1,16 +1,29 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { createRawSnippet, flushSync } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
+import { solid } from '$lib/test-thumbhash';
+import { nowPlaying } from '$lib/now-playing.svelte';
+import { player } from '$lib/player.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
+import type { TrackSummary } from '$lib/api/types';
 import '../../../app.css';
+
+const history = vi.hoisted(() => ({ state: {} as { nowPlaying?: string } }));
+
+// Opening the phone's player pushes a history entry, whose state the page then carries.
+vi.mock('$app/navigation', async (actual) => ({
+	...(await actual<typeof import('$app/navigation')>()),
+	pushState: (_url: string, state: { nowPlaying?: string }) => Object.assign(history.state, state)
+}));
 
 vi.mock('$app/state', () => ({
 	page: {
 		route: { id: '/songs' },
 		url: new URL('http://localhost/songs'),
 		params: {},
+		state: history.state,
 		data: { me: null, library: null, tagTypes: [] }
 	}
 }));
@@ -160,4 +173,34 @@ it('has a top bar and a sidebar on a desktop and neither on a phone', async () =
 	expect(page.getByRole('banner').elements()).toHaveLength(0);
 	// Not hidden but absent, so its playlists are not read for a list no one can see.
 	expect(phone.container.querySelectorAll('.sidebar.chrome')).toHaveLength(0);
+});
+
+it("draws the ambient colour behind the phone's player, only while it is open", async () => {
+	await page.viewport(390, 800);
+	const placeholder = solid(220, 30, 30);
+	player.current = {
+		id: '41',
+		title: 'Brain Stew',
+		artists: [{ id: '21', name: 'Green Day' }],
+		album: { id: '31', title: 'Insomniac', artists: [], image: { id: 'i', placeholder } },
+		liked: false
+	} as unknown as TrackSummary;
+	onTestFinished(() => {
+		player.current = null;
+		// Closed by clearing the pushed state: left open, a wider window closes it with a real Back,
+		// which takes the test's page away.
+		delete history.state.nowPlaying;
+	});
+	const phone = render(Shell, { children });
+	await expect.poll(() => phone.container.querySelectorAll('[data-ambient]').length).toBe(1);
+
+	nowPlaying.show();
+	const region = page.getByRole('region', { name: 'Now playing' });
+	await expect.element(region).toBeVisible();
+	await expect.poll(() => phone.container.querySelectorAll('[data-ambient]').length).toBe(2);
+	const wrapper = document.querySelector('.now-playing')!;
+	expect(wrapper.querySelector('[data-ambient]')).not.toBeNull();
+	expect(getComputedStyle(region.element()).backgroundColor).toMatch(
+		/rgba\(0, 0, 0, 0\)|transparent/
+	);
 });

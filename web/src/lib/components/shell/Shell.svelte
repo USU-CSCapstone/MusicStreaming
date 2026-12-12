@@ -1,10 +1,13 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { type Snippet, untrack } from 'svelte';
 	import { controls } from '$lib/controls.svelte';
+	import { nowPlaying } from '$lib/now-playing.svelte';
 	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
 	import DevicesPanel from '../DevicesPanel.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
+	import MiniPlayer from '../player/MiniPlayer.svelte';
+	import NowPlaying from '../player/NowPlaying.svelte';
 	import PlayerBar from '../player/PlayerBar.svelte';
 	import QueuePanel from '../QueuePanel.svelte';
 	import TabBar from '../TabBar.svelte';
@@ -15,11 +18,30 @@
 	import TopBar from './TopBar.svelte';
 
 	// The app's regions: the sidebar, the page and the right panel over a full-width player bar,
-	// as floating chrome, the page under a top bar; on a phone the page over the player and the
-	// tab bar. The page is `<main>`, the one thing that scrolls. A panel is a column of the grid,
-	// so it pushes the page, except where the window is too narrow (`shell.panelOverlays`): there
-	// it lies over the page.
+	// as floating chrome, the page under a top bar; on a phone the page over the mini-player and
+	// the tab bar, and the phone's player over both when it is open. The page is `<main>`, the one
+	// thing that scrolls. A panel is a column of the grid, so it pushes the page, except where the
+	// window is too narrow (`shell.panelOverlays`): there it lies over the page. On a phone the
+	// queue and the lyrics are tabs of the phone's player, not panels.
 	let { children }: { children: Snippet } = $props();
+
+	const playerOpen = $derived(viewport.phone && nowPlaying.open);
+
+	// On a phone, a panel asked for (the queue to add a song to, say) opens the phone's player at
+	// its tab instead.
+	$effect(() => {
+		const asked = shell.panel;
+		if (!viewport.phone || (asked !== 'queue' && asked !== 'lyrics')) return;
+		untrack(() => {
+			shell.close();
+			nowPlaying.show(asked === 'lyrics' ? 'lyrics' : 'upNext');
+		});
+	});
+
+	// A window that grows past a phone's has no phone's player, so its history entry goes.
+	$effect(() => {
+		if (!viewport.phone && nowPlaying.open) void nowPlaying.close();
+	});
 
 	let main = $state<HTMLElement>();
 	/** The panel's width under the pointer while its edge is dragged. */
@@ -116,6 +138,7 @@
 		{#if !viewport.phone}<TopBar />{/if}
 		<main
 			bind:this={main}
+			inert={playerOpen}
 			style:width={heldWidth === null ? null : `${heldWidth}px`}
 			style:padding-bottom={pageClearance > 0 ? `max(var(--space-6), ${pageClearance}px)` : null}
 		>
@@ -144,11 +167,19 @@
 				/>
 			</div>
 		{/if}
-		<LyricsPanel />
-		<QueuePanel />
+		{#if !viewport.phone}
+			<LyricsPanel />
+			<QueuePanel />
+		{/if}
 		<DevicesPanel />
 	</div>
-	<div class="player chrome"><PlayerBar /></div>
+	<div class="player chrome" inert={playerOpen}>
+		{#if viewport.phone}<MiniPlayer />{:else}<PlayerBar />{/if}
+	</div>
+	{#if playerOpen}
+		<!-- The phone's player has the ambient colour behind it too, over its solid ground. -->
+		<div class="now-playing"><Ambient /><NowPlaying /></div>
+	{/if}
 	<div class="tabs"><TabBar /></div>
 </div>
 
@@ -329,6 +360,17 @@
 
 		.player {
 			border-top: 1px solid var(--material-edge);
+		}
+
+		/* Over the page and the mini-player, under a panel (Devices) and the toasts. */
+		.now-playing {
+			grid-row: 1 / 3;
+			grid-column: 1 / -1;
+			z-index: var(--z-now-playing);
+			position: relative;
+			isolation: isolate;
+			min-height: 0;
+			background: var(--chrome-solid);
 		}
 
 		.tabs {

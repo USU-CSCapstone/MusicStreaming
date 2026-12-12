@@ -48,6 +48,7 @@
 	--space-6: 32px;
 
 	--z-sticky: 5;
+	--z-now-playing: 8;
 	--z-panel: 10;
 	--z-toast: 20;
 	--focus-ring: 2px solid var(--accent);

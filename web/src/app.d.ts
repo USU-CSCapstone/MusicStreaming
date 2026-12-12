@@ -18,7 +18,13 @@ declare global {
 			/** The logged-in account; null on the setup and login pages. */
 			me: User | null;
 		}
-		// interface PageState {}
+		interface PageState {
+			/**
+			 * The token of the opening of the phone's player that pushed this entry: it is open over
+			 * the page while the token is the current opening's, so Back closes it (`now-playing.svelte.ts`).
+			 */
+			nowPlaying?: string;
+		}
 		// interface Platform {}
 	}
 }
