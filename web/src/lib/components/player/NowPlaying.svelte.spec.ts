@@ -102,6 +102,11 @@ async function open() {
 	return page.getByRole('region', { name: 'Now playing' });
 }
 
+// A pull or Escape that closes the player goes Back, and the real one would take the test's page
+// away, even late, between one test's restored spies and the next one's. Stubbed for the whole
+// file and never restored: a test's own spy wraps this, and restoring it comes back here.
+history.back = () => {};
+
 beforeEach(async () => {
 	await page.viewport(390, 844);
 	Object.assign(fake.queue, { queueId: 'q1', repeat: 'off', shuffled: false });
@@ -111,8 +116,6 @@ beforeEach(async () => {
 	fake.pageState.nowPlaying = undefined;
 	nowPlaying.show();
 	vi.clearAllMocks();
-	// A pull that closes the player goes Back; the real one would take the test's page away.
-	vi.spyOn(history, 'back').mockImplementation(() => {});
 });
 
 afterEach(() => vi.restoreAllMocks());
