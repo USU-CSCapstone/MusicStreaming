@@ -21,6 +21,7 @@ vi.mock('$app/navigation', async (actual) => ({
 }));
 
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		route: { id: '/songs' },
 		url: new URL('http://localhost/songs'),
