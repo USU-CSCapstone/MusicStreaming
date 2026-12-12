@@ -1862,7 +1862,9 @@ describe('QueueList swipes', () => {
 		'reads the removing swipe\u2019s label at 4.5:1 in the %s theme, before and once armed, over the ambient layer too',
 		async (theme) => {
 			document.documentElement.dataset.theme = theme;
-			onTestFinished(() => delete document.documentElement.dataset.theme);
+			onTestFinished(() => {
+				delete document.documentElement.dataset.theme;
+			});
 			mount();
 			await expect
 				.element(list().getByRole('button', { name: 'Song 1', exact: true }))
