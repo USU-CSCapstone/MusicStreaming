@@ -1,4 +1,4 @@
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
@@ -279,5 +279,22 @@ describe('ActionMenu.svelte', () => {
 		await more('Signal Part 2').click();
 		await expect.element(menu()).toBeVisible();
 		expect(surface()!.querySelector('.header')).toBeNull();
+	});
+
+	it('a hold’s menu beside the finger stays open as it lifts, on a window wider than a phone', async () => {
+		render(ActionMenu);
+		const target = document.body.appendChild(document.createElement('div'));
+		target.style.cssText = 'position:fixed;left:300px;top:100px;width:80px;height:40px';
+		// As a hold does, the lift's `touchend` is cancelled, so no mouse events or click follow it.
+		target.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
+		const point = { x: 310, y: 110 };
+		await cdp().send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+		actionMenu.open(trackTarget(song), point, true);
+		await expect.element(menu()).toBeVisible();
+		await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		await new Promise((r) => setTimeout(r, 150));
+		expect(actionMenu.current).not.toBeNull();
+		await expect.element(menu()).toBeVisible();
+		target.remove();
 	});
 });
