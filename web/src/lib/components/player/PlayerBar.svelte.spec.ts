@@ -45,7 +45,13 @@ vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 
 import { connectivity } from '$lib/connectivity.svelte';
 
-const { default: PlayerBar, META_MIN, META_ROOM, SEEK_MIN } = await import('./PlayerBar.svelte');
+const {
+	default: PlayerBar,
+	META_MIN,
+	META_ROOM,
+	SEEK_MIN,
+	VOLUME_MIN
+} = await import('./PlayerBar.svelte');
 
 beforeEach(() => {
 	Object.assign(fake.queue, { queueId: 'q', shuffled: false, repeat: 'off' });
@@ -149,11 +155,23 @@ describe('PlayerBar.svelte', () => {
 		}
 	});
 
-	it('a narrow bar keeps the volume', async () => {
+	it('a narrow bar keeps the volume, Shuffle and Repeat', async () => {
 		await page.viewport(800, 600);
 		render(PlayerBar);
 		const bar = page.getByRole('region', { name: 'Player' });
-		await expect.element(bar.getByRole('slider', { name: 'Volume' })).toBeVisible();
+		for (const control of [
+			bar.getByRole('slider', { name: 'Volume' }),
+			bar.getByRole('button', { name: 'Shuffle' }),
+			bar.getByRole('button', { name: 'Repeat off' })
+		]) {
+			await expect.element(control).toBeVisible();
+		}
+	});
+
+	it('leaves Shuffle and Repeat to the queue panel on a phone', async () => {
+		await page.viewport(390, 800);
+		render(PlayerBar);
+		const bar = page.getByRole('region', { name: 'Player' });
 		for (const name of ['Shuffle', 'Repeat off']) {
 			const button = bar.getByRole('button', { name, includeHidden: true });
 			await expect.element(button).toBeInTheDocument();
@@ -181,11 +199,17 @@ describe('PlayerBar.svelte', () => {
 				leftOffCentre: right('.now') <= left('.centre'),
 				centreOffRight: right('.centre') <= left('.options'),
 				gapKept: left('.options') - right('.centre') >= parseFloat(getComputedStyle(bar).columnGap),
-				rightInside: right('.options') <= bar.clientWidth
+				rightInside: right('.options') <= bar.clientWidth,
+				modes: ['Shuffle', 'Repeat off'].every(
+					(name) => bar.querySelector(`[aria-label="${name}"]`)!.getBoundingClientRect().width > 0
+				),
+				volume: width('input[type="range"]') >= VOLUME_MIN
 			};
 		}
 		const holds = {
 			seek: true,
+			modes: true,
+			volume: true,
 			fits: true,
 			leftOffCentre: true,
 			centreOffRight: true,
@@ -196,7 +220,7 @@ describe('PlayerBar.svelte', () => {
 		/** Draws the bar `barWidth` wide on a desktop window, with the artwork kept at `kept`. */
 		async function drawn(barWidth: number, kept = ART.max) {
 			await page.viewport(1280, 800);
-			document.body.style.cssText = `margin:0;width:${barWidth}px`;
+			Object.assign(document.body.style, { margin: '0', width: `${barWidth}px` });
 			shell.resizeArt(kept);
 			fake.controls.track = { ...brainStew, title: 'A title far longer than the room it is given' };
 			render(PlayerBar);
@@ -209,10 +233,19 @@ describe('PlayerBar.svelte', () => {
 		});
 
 		/**
-		 * The title's width the bar can give beside the thumb with the Seek at its minimum: all of
-		 * `META_ROOM` from a 778px bar, a little less in the narrower ones.
+		 * Says the title gives up only what the bar lacks: it keeps its floor, and is under its room
+		 * only where the Seek is down to its minimum (a few px over for the widths measured rounded
+		 * up). The widths depend on the fonts, the rule not.
 		 */
-		const titleBeside = (bar: number) => (bar >= 778 ? META_ROOM - 1 : bar === 758 ? 100 : 90);
+		async function expectTitleGivesUpOnlyWhatBarLacks() {
+			await expect
+				.poll(() => ({ title: width('.meta'), seek: width('.wave') }))
+				.toSatisfy(
+					({ title, seek }: { title: number; seek: number }) =>
+						title >= META_MIN && (title >= META_ROOM - 1 || seek <= SEEK_MIN + 6),
+					'the title keeps its floor and is under its room only with the Seek at its minimum'
+				);
+		}
 
 		/** The widths the shell gives the bar: 22px under its window's. */
 		const windows = [768, 780, 800, 1000, 1100, 1280];
@@ -233,7 +266,7 @@ describe('PlayerBar.svelte', () => {
 			async (bar, kept) => {
 				await drawn(bar, kept);
 				expect(shell.artSize).toBe(kept);
-				await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(titleBeside(bar));
+				await expectTitleGivesUpOnlyWhatBarLacks();
 			}
 		);
 
@@ -242,13 +275,14 @@ describe('PlayerBar.svelte', () => {
 			async (bar, kept) => {
 				await drawn(bar, kept);
 				expect(shell.artRaised).toBe(false);
-				await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(titleBeside(bar));
+				await expectTitleGivesUpOnlyWhatBarLacks();
 			}
 		);
 
-		it('keeps the title its room beside a thumb the user chose, at 800px', async () => {
+		it('keeps the title its room beside a thumb the user chose, at 1100px', async () => {
 			shell.setArtExpanded(false);
-			await drawn(800 - 22);
+			await drawn(1100 - 22);
+			expect(shell.artRaised).toBe(false);
 			await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(119);
 		});
 
@@ -258,12 +292,19 @@ describe('PlayerBar.svelte', () => {
 			connectivity.lose();
 			await drawn(bar, kept);
 			await expect.element(page.getByRole('status')).toHaveTextContent('Offline');
-			// The title gives up only what the bar lacks, and never goes under its floor.
-			const title = () => Math.round(width('.meta'));
-			if (bar < 900) await expect.poll(title).toBeGreaterThanOrEqual(META_MIN);
-			if (bar < 900) await expect.poll(title).toBeLessThanOrEqual(META_ROOM);
-			if (bar >= 900) await expect.poll(title).toBeGreaterThanOrEqual(META_ROOM - 1);
+			await expectTitleGivesUpOnlyWhatBarLacks();
+			expect(width('.meta')).toBeLessThanOrEqual(META_ROOM);
 		});
+
+		it.each([746, 978])(
+			'holds a %ipx bar offline with text wider than this machine draws, as another machine may',
+			async (bar) => {
+				document.body.style.letterSpacing = '0.1em';
+				connectivity.lose();
+				await drawn(bar, ART.max);
+				await expectTitleGivesUpOnlyWhatBarLacks();
+			}
+		);
 
 		it('gives the title what the narrowest offline bar has left, more than its floor', async () => {
 			connectivity.lose();
@@ -281,7 +322,7 @@ describe('PlayerBar.svelte', () => {
 		});
 
 		it('keeps the title readable wherever the artwork is raised', async () => {
-			for (const w of [1000, 1100, 1280]) {
+			for (const w of [1100, 1280]) {
 				document.body.style.cssText = `margin:0;width:${w - 22}px`;
 				const view = render(PlayerBar);
 				await expect.poll(layout).toEqual(holds);
@@ -322,7 +363,7 @@ describe('PlayerBar.svelte', () => {
 		});
 
 		it('draws it smaller on a narrow bar, and at the kept size again on a wide one', async () => {
-			await drawn(1000 - 22);
+			await drawn(1100 - 22);
 			const link = page.getByRole('link', { name: 'Open album' });
 			expect(link.element().getBoundingClientRect().width).toBeLessThan(ART.max);
 			const handle = page.getByRole('separator', { name: 'Resize artwork' });

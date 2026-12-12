@@ -134,9 +134,9 @@ their own sections and do not change.
 - **Right panel.** One slot, the queue or the lyrics. Devices is a popover from its button, and a
   bottom sheet on a phone. The queue panel's tabs are Up Next, History and Kept (kept queues stay
   reachable from a dedicated list, `requirements/queue.md` §6, and Home shows them too); it has no
-  now-playing section and no text headings: one line carrying the Queue last icon sits between the
-  Manual Queue and the context's items, where Queue last inserts. A row dragged out of the queue
-  removes it.
+  now-playing section and no text headings: one short line, with the Queue last icon in the
+  padding to its left, sits between the Manual Queue and the context's items, where Queue last inserts. On desktop a
+  selected row is removed with Delete or Backspace.
 - **The player is three presentations of one state.** `PlayerBar` is 64px in one row: the playing
   track (artwork, title, artists, Like) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
@@ -144,9 +144,11 @@ their own sections and do not change.
   before them, on the right. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
   nothing does. The side cells share what the centre leaves, so the centre stays centred unless a
   side needs more than its half; the centre takes its width first and its waveform gives way when
-  there is less. As the bar narrows (container queries on the bar, not the window), Shuffle and
-  Repeat leave it below 1000px (the queue panel has them), then the times below 900px; the volume
-  stays at every desktop width. The artist's name goes to the artist and the artwork to the album.
+  there is less. Every control stays at every desktop width. As the bar narrows the artwork and
+  then the title give way (below), the times leave below 900px of bar (container queries on the
+  bar, not the window), and below 800px the right cell drops its dividers and the volume slider
+  narrows from 84px to `VOLUME_MIN` (56px); a phone's bar leaves Shuffle and Repeat to the queue
+  panel. The artist's name goes to the artist and the artwork to the album.
   The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
   left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
   `corner`: the larger of rightward and upward drag, Up and Right grow, 96 to 340px, independent
@@ -622,36 +624,65 @@ has three tabs, Up Next, History and Kept, an accessible tab list (arrows, Home 
 tabs, and the selected tab's panel is labelled by it); each tab draws its own list, so nothing but
 the tab's name carries from one to the other.
 
-- **Up Next** is the Manual Queue under its own heading (a hint stands in when it is empty), then
-  the context's items under theirs. **Shuffle and Repeat** (Off, All, One) sit beside the heading,
-  since the player bar hides them on a narrow bar and at phone width; they go through the player (`setShuffle`,
+- **The header** is the tab list, drawn as one segmented control on the content material, with each
+  tab's count in compact form ("500K"), so the tabs fit the narrowest panel however long the queue,
+  and a count a locale does not shorten ("500.003") ends in an ellipsis before its label is cut;
+  the exact count is in the tab's name ("Up Next 500,003"). On a phone **Shuffle and Repeat** (Off,
+  All, One, the player's `Modes`) sit beside it, since the phone's player bar has no room for them;
+  on a larger window the player bar has them. They go through the player (`setShuffle`,
   `setRepeat`), so a shuffle sends a random 32-bit seed.
+- **Up Next** is the Manual Queue's items, then one line carrying the Queue last icon, then the
+  context's items; with nothing queued by hand the line leads the list. With nothing up next at
+  all, the list gives way to "Nothing else in the queue." and no line; a drag from a view over it,
+  or choosing a place, brings the line back to add at. Nothing above the Manual
+  Queue and no text headings are drawn. The line (`role="separator"`, "Queue last adds songs here")
+  is where Queue last inserts: a thin rule across the list, 16px tall (`LINE`), with the menu's
+  Queue last icon left of the list, in the padding the host names (`--queue-gutter`, the panel's own
+  padding). The list's scroller reaches into that padding on both sides and pads
+  itself back, so the rows stay put, the icon is inside what scrolls, and the scrollbar is at the
+  panel's edge. For screen readers the two
+  runs are groups named with their counts, "Queued by you, 2 songs" and "Up next, 10 songs", inside
+  the list "Up Next".
 - **Rows are one fixed height, so the list is virtualized by arithmetic** (`queue/layout.ts`,
-  `QueueList.svelte`): the rows to draw come from the scroll position, and the worker is asked for
-  those rows only (`rows('upNext', offset, limit)`, the Manual Queue's first). Each is drawn as
-  soon as the worker names its item, and shows its track once the batch lookup by IDs has it
-  (`queue/summaries.ts`, at most 100 IDs per library per request, never none). A `loading` row is
-  one the worker is still learning (it is asked again when the queue changes); an `unavailable`
-  one, or a track out of reach or missing, shows "Unavailable". A 500,000-item Up Next draws about
-  twenty rows. The list is drawn at most 10 million pixels tall, since Firefox ignores a taller
-  height, and past that the scroll position is scaled into the whole list.
-- **Editing.** A grab handle drags one row, or the selected rows together, anywhere in Up Next,
-  across the Manual Queue's end too (`move`, with an anchor from `anchorAt`); the handle takes no
-  scroll from a finger, and pressing it without moving selects the row. From the keyboard, Space on
-  a title selects, Alt+↑/↓ moves the selection (or the row) a place, Delete removes. A row's ✕
-  removes it, or the selection it is in. Presses made before the list has caught up with the last
-  edit wait for it, so holding a key moves one place per press. Clicking a row jumps to it
-  (`player.jump`), and everything ahead of it goes to History.
+  `QueueList.svelte`): every item is `ROW` tall and the line (row `manual`, after the Manual
+  Queue's) `LINE` tall, or `ROW` while something is being placed, to hold its Add last button.
+  `Rows` turns a row into its top and a point into a row and back, with the one short row taken
+  into account. The rows to draw come from the scroll
+  position, and the worker is asked for those rows only (`rows('upNext', offset, limit)`, the Manual
+  Queue's first). Each is drawn as soon as the worker names its item, and shows its track once the
+  batch lookup by IDs has it (`queue/summaries.ts`, at most 100 IDs per library per request, never
+  none). A `loading` row is one the worker is still learning (it is asked again when the queue
+  changes); an `unavailable` one, or a track out of reach or missing, shows "Unavailable". A
+  500,000-item Up Next draws about twenty rows. The list is drawn at most 10 million pixels tall,
+  since Firefox ignores a taller height, and past that the scroll position is scaled into the whole
+  list.
+- **Editing.** A row drags alone, or with the selected rows together, anywhere in Up Next, across
+  the line too (`move`, with an anchor from `anchorAt`: just above the line is the Manual Queue's
+  end, just below it the context's first item). Rows are drawn for the input as well as the width
+  (`viewport.touch`, the primary pointer being coarse). With a mouse on a larger window a row has no
+  handle and no buttons beside its title: a mouse or pen pressing it anywhere and moving 4px drags
+  it (its text is not selected and the browser's own drag does not start), a finger moving on it
+  scrolls the list, and a press beside the title that does not move selects that row alone, or
+  clears the selection if it was the only one selected; with Ctrl, Cmd or Shift it adds the row to
+  the selection or takes it out (the list has no ranges). A press let go of outside the list ends
+  with nothing done, and after a drop focus is on the moved row's title. On a phone, or wherever the
+  primary pointer is a finger (a tablet), a grab handle drags, taking no scroll from a finger, and
+  pressing it without moving selects or unselects; the row's ✕ removes it, or the selection it is
+  in. From the keyboard, Space on a title selects, Alt+↑/↓ moves the selection (or the row) a place,
+  Delete or Backspace removes it. Presses made before the list has caught up with the last edit wait
+  for it, so holding a key moves one place per press. Clicking a title jumps to it (`player.jump`),
+  Ctrl or Cmd with it selects, and everything ahead of it goes to History.
 - **History** is the same virtualized list, newest first, read as `rows('history', offset, limit)`
   (each row carries its play number) and shown through the same by-IDs lookup. A row is named
   `<play>:<item>`, since Repeat All can play an item more than once, and every History edit names
   `{play, item}`. Clicking a title, or Enter on it, goes back to that play (`player.rewind`, a
-  `rewind` edit with a key minted here, the device taking playback as for a jump); the ✕, or
-  Delete, removes it (`removePlays`); the plus puts it at the front of Up Next (`requeue`, with its
-  own key) and takes it out of History. Rows do not move, so where Up Next has its grab handle
-  History has a check button that selects, and Space on a title selects too; the ✕ removes the
-  whole selection. A row that is still being learned or cannot be read cannot be rewound to or
-  re-queued, and can be removed. An empty History says nothing has played.
+  `rewind` edit with a key minted here, the device taking playback as for a jump); Delete removes
+  it, or the selection it is in (`removePlays`). Rows do not move; with a mouse on a larger window a
+  row has no buttons beside its title, and a click beside the title, or Space on it, selects, as in
+  Up Next. On a phone or by touch a check button where Up Next has its grab handle selects, the ✕
+  removes, and the plus puts the play at the front of Up Next (`requeue`, with its own key) and
+  takes it out of History. A row that is still being learned or cannot be read cannot be rewound to
+  or re-queued, and can be removed. An empty History says nothing has played.
 - **Kept** is the third tab, so kept queues (`requirements/queue.md` §6) are reached the same way
   at every width, by touch, mouse and keyboard, beside the queue they were once the active one of
   (`KeptQueues.svelte`). The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
@@ -676,9 +707,9 @@ the tab's name carries from one to the other.
   a point:** with a mouse (`pointer: fine`) song rows, the selection and cards drag from a view
   onto Up Next, which draws the drop line and scrolls near its edges; the gap becomes an anchor
   with `anchorAt`. Touch and keyboard use **choose where**: Add to Up Next… opens the panel on Up
-  Next with a bar (Add to the end, Cancel), an Add-here button and the title of each row, and
-  Add first / Add last on the Manual Queue's headings; Escape or Cancel gives it up, and closing
-  the panel clears it. **With no queue** these say "Start something playing first, then queue
+  Next with a bar (Add first, Add to the end, Cancel), an Add-here button and the title of each
+  row, and Add last on the line; Escape or Cancel gives it up, and closing the panel clears it.
+  **With no queue** these say "Start something playing first, then queue
   more." and send nothing, since the core has no empty queue to add to (D25).
 - **A change that did not stay is explained** in the panel from the client's `refusal` (`anchor_gone`,
   `play_gone`, `superseded`, `lost`, ...), until dismissed. A rewind to a play another device

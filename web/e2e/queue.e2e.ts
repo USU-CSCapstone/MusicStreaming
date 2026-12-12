@@ -163,12 +163,19 @@ test('reorders and removes in Up Next', async ({ page, server }) => {
 	const { panel, list } = await openUpNext(page, server);
 	const titles = () => list.locator('[data-item] .title').allInnerTexts();
 	await expect.poll(titles).toEqual(['Signal Part 2', 'Signal Remix']);
-	await expect(panel.getByText('Nothing queued.')).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 0 songs', exact: true })
+	).toBeAttached();
 
-	// Dragging the grip of the first row below the last moves it to the end of the context.
-	const grip = list.locator('[data-item]').first().locator('.grip');
+	// A desktop row has no grab handle and no remove button, and the panel no Shuffle or Repeat.
+	await expect(list.locator('.grip')).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: /^Remove / })).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: /^(Shuffle|Repeat)/ })).toHaveCount(0);
+
+	// Dragging the first row by its body below the last moves it to the end of the context.
+	const body = list.locator('[data-item]').first().locator('.thumb');
 	const [from, last] = [
-		await grip.boundingBox(),
+		await body.boundingBox(),
 		await list.locator('[data-item]').last().boundingBox()
 	];
 	await page.mouse.move(from!.x + 5, from!.y + 5);
@@ -180,23 +187,55 @@ test('reorders and removes in Up Next', async ({ page, server }) => {
 	await expect
 		.poll(() => sent.edits.at(-1))
 		.toMatchObject({ type: 'move', before: { type: 'contextEnd' } });
+	expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
+
+	// A click beside a row's title selects it, and plays nothing.
+	const edits = sent.edits.length;
+	await list.locator('[data-item]').first().locator('.sub').click();
+	await expect(list.locator('[data-item]').first()).toHaveClass(/selected/);
+	await list.locator('[data-item]').first().locator('.sub').click();
+	await expect(list.locator('[data-item]').first()).not.toHaveClass(/selected/);
+	expect(sent.edits).toHaveLength(edits);
 
 	// Alt+↑ from the keyboard moves the last row up, and up again across the Manual Queue's end.
 	await list.getByRole('button', { name: 'Signal Part 2', exact: true }).focus();
 	await page.keyboard.press('Alt+ArrowUp');
 	await expect.poll(titles).toEqual(['Signal Part 2', 'Signal Remix']);
 	await page.keyboard.press('Alt+ArrowUp');
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*1/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 	await expect
 		.poll(() => sent.edits.at(-1))
 		.toMatchObject({ type: 'move', before: { type: 'manualEnd' } });
-	await expect(panel.getByText('Nothing queued.')).toBeHidden();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 0 songs', exact: true })
+	).toHaveCount(0);
 
-	// One press removes a row from anywhere, the Manual Queue's included.
-	await panel.getByRole('button', { name: 'Remove Signal Part 2' }).click();
+	// Dragging the context's row by its body above the line puts it in the Manual Queue.
+	const [remix, top] = [
+		await list.locator('[data-item]').last().locator('.thumb').boundingBox(),
+		await list.locator('[data-item]').first().boundingBox()
+	];
+	await page.mouse.move(remix!.x + 5, remix!.y + 5);
+	await page.mouse.down();
+	await page.mouse.move(remix!.x + 5, remix!.y - 20, { steps: 4 });
+	await page.mouse.move(remix!.x + 5, top!.y + 4, { steps: 4 });
+	await page.mouse.up();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
+	).toBeAttached();
+	await expect.poll(titles).toEqual(['Signal Remix', 'Signal Part 2']);
+
+	// Delete removes a row from anywhere, the Manual Queue's included: a click beside its title
+	// selects it and brings the keys to it.
+	await list.locator('[data-item]').filter({ hasText: 'Signal Part 2' }).locator('.sub').click();
+	await page.keyboard.press('Delete');
 	await expect.poll(titles).toEqual(['Signal Remix']);
 	await expect.poll(() => sent.edits.at(-1)).toMatchObject({ type: 'remove' });
-	await expect(panel.getByText('Nothing queued.')).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 
 	// Clicking a row plays it, the rows before it going to History.
 	await list.getByRole('button', { name: 'Signal Remix', exact: true }).click();
@@ -258,7 +297,8 @@ test('rewinds from History', async ({ page, server }) => {
 		.toEqual(['Signal Part 2', 'Signal Remix']);
 });
 
-test('re-queues a played track', async ({ page, server }) => {
+test('re-queues a played track on a phone', async ({ page, server }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
 	const sent = observe(page);
 	const { panel, player, history } = await openHistory(page, server, 1);
 	await expect(player.getByText('Signal Part 2')).toBeVisible();
@@ -273,7 +313,9 @@ test('re-queues a played track', async ({ page, server }) => {
 	// It is at the front of Up Next, in the Manual Queue, and the song playing is undisturbed.
 	await panel.getByRole('tab', { name: /Up Next/ }).click();
 	const upNext = panel.getByRole('list', { name: 'Up Next' });
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*1/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 	await expect
 		.poll(() => upNext.locator('[data-item] .title').allInnerTexts())
 		.toEqual(['Signal Part 1', 'Signal Remix']);
@@ -302,7 +344,9 @@ test('queues an album next', async ({ page, server }) => {
 	expect(sent.edits.at(-1)).not.toHaveProperty('source.tracks');
 
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*3/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 3 songs', exact: true })
+	).toBeAttached();
 	await expect
 		.poll(() =>
 			panel.getByRole('list', { name: 'Up Next' }).locator('[data-item] .title').allInnerTexts()
@@ -325,8 +369,47 @@ test('queues a song last', async ({ page, server }) => {
 			before: { type: 'manualEnd' }
 		});
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*1/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 	await expect.poll(manual).toEqual(['Signal Remix', 'Signal Part 2', 'Signal Remix']);
+});
+
+test('Queue last lands above the line', async ({ page, server }) => {
+	const sent = observe(page);
+	const { player, panel, manual } = await playAlbum(page, server);
+	/** Queues the song `title` from its row's menu with `how`. */
+	const queueSong = async (title: string, how: 'Queue next' | 'Queue last') => {
+		await main(page)
+			.getByRole('button', { name: `Actions for ${title}` })
+			.click();
+		await page.getByRole('menuitem', { name: how }).click();
+	};
+	await queueSong('Signal Part 1', 'Queue next');
+	await queueSong('Signal Remix', 'Queue last');
+	await expect
+		.poll(() => sent.edits.at(-1))
+		.toMatchObject({ type: 'add', before: { type: 'manualEnd' } });
+	await player.getByRole('button', { name: 'Queue' }).click();
+	await expect
+		.poll(manual)
+		.toEqual(['Signal Part 1', 'Signal Remix', 'Signal Part 2', 'Signal Remix']);
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
+	).toBeAttached();
+
+	// The song queued last is the row just above the line, and the context's first just below it.
+	const rows = panel.locator('[data-item]');
+	const line = panel.getByRole('separator', { name: 'Queue last adds songs here' });
+	const [above, rule, below] = await Promise.all([
+		rows.nth(1).boundingBox(),
+		line.boundingBox(),
+		rows.nth(2).boundingBox()
+	]);
+	expect(above!.y + above!.height).toBeLessThanOrEqual(rule!.y);
+	expect(rule!.y + rule!.height).toBeLessThanOrEqual(below!.y);
+	// Nothing but the line lies between them, and it is far shorter than a row.
+	expect(below!.y - (above!.y + above!.height)).toBe(16);
 });
 
 test('drops a song into Up Next where it lands', async ({ page, server }) => {
@@ -815,7 +898,9 @@ test('a filtered playlist queues as many pending rows as it shows', async ({ pag
 	await page.getByRole('menuitem', { name: 'Queue last' }).click();
 	await player(page).getByRole('button', { name: 'Queue' }).click();
 	// Two rows, not the playlist's three.
-	await expect(panelOf(page).getByRole('heading', { name: /Queued by you\s*2/ })).toBeVisible();
+	await expect(
+		panelOf(page).getByRole('group', { name: 'Queued by you, 2 songs', exact: true })
+	).toBeAttached();
 	release();
 });
 

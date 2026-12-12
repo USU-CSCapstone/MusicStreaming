@@ -91,9 +91,11 @@
 		color: var(--text);
 	}
 
+	/* `--panel-gutter` is the body's inline padding, for what reaches into it. */
 	.body {
+		--panel-gutter: var(--space-5);
 		flex: 1;
 		overflow-y: auto;
-		padding: var(--space-4) var(--space-5) var(--space-6);
+		padding: var(--space-4) var(--panel-gutter) var(--space-6);
 	}
 </style>
