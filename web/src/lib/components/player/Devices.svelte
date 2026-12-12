@@ -24,7 +24,7 @@
 <button
 	bind:this={button}
 	type="button"
-	class={variant}
+	class="icon-btn {variant}"
 	class:on={open}
 	class:elsewhere={playback.elsewhere}
 	aria-label={label}
@@ -52,35 +52,9 @@
 {/if}
 
 <style>
-	button {
-		display: grid;
-		flex: none;
-		place-items: center;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--muted);
-		cursor: pointer;
-	}
-
-	.bar {
-		width: 34px;
-		height: 34px;
-	}
-
 	.player {
 		width: 44px;
 		height: 44px;
-	}
-
-	.bar:hover {
-		color: var(--text);
-		background: var(--surface-hover);
-	}
-
-	.on {
-		color: var(--accent);
-		background: var(--accent-soft);
 	}
 
 	.elsewhere {
