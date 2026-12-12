@@ -3,7 +3,7 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { createRawSnippet, flushSync } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
-import { PANEL, shell } from '$lib/shell.svelte';
+import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 import '../../../app.css';
 
 vi.mock('$app/state', () => ({
@@ -27,6 +27,7 @@ afterEach(async () => {
 	await cdp().send('Emulation.setEmulatedMedia', { features: [] });
 	shell.close();
 	shell.resizePanel(PANEL.start);
+	shell.resizeSidebar(SIDEBAR.start);
 });
 
 it('the page reflows when the drag ends', async () => {
@@ -56,6 +57,35 @@ it('the page reflows when the drag ends', async () => {
 	expect(shell.panelWidth).toBe(PANEL.start + 60);
 	await frames();
 	expect(widths).toEqual([before.at(-1)! - 60]);
+});
+
+it('the page reflows when the sidebar’s drag ends, and the sidebar becomes the rail on the way', async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	const main = page.getByRole('main').element();
+	const widths: number[] = [];
+	new ResizeObserver(([entry]) => widths.push(entry.borderBoxSize[0].inlineSize)).observe(main);
+	await frames();
+	const before = widths.splice(0).at(-1)!;
+	const sidebar = document.querySelector('.sidebar')!;
+	const edge = page.getByRole('separator', { name: 'Resize sidebar' }).element();
+	const box = edge.getBoundingClientRect();
+	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+
+	await mouse('mousePressed', x, y);
+	await mouse('mouseMoved', x - 40, y);
+	await frames();
+	expect(sidebar.getBoundingClientRect().width).toBeCloseTo(SIDEBAR.start - 40, 0);
+	await mouse('mouseMoved', x - 190, y);
+	await frames();
+	expect(sidebar.getBoundingClientRect().width).toBe(RAIL);
+	expect(sidebar.classList).toContain('rail');
+	expect(widths).toEqual([]);
+
+	await mouse('mouseReleased', x - 190, y);
+	await frames();
+	expect(shell.rail).toBe(true);
+	expect(widths).toEqual([before + SIDEBAR.start - RAIL]);
 });
 
 it('closing the panel mid-drag leaves the page filling its cell', async () => {
@@ -117,14 +147,17 @@ it('a window too narrow to push the page has the panel lie over it, solid', asyn
 	expect(style.backgroundColor).not.toMatch(/\/|transparent/);
 });
 
-it('has a top bar on a desktop and none on a phone', async () => {
+it('has a top bar and a sidebar on a desktop and neither on a phone', async () => {
 	await page.viewport(1280, 800);
 	const desktop = render(Shell, { children });
 	await expect.element(page.getByRole('banner')).toBeVisible();
+	expect(desktop.container.querySelectorAll('.sidebar.chrome')).toHaveLength(1);
 	desktop.unmount();
 
 	await page.viewport(390, 800);
-	render(Shell, { children });
+	const phone = render(Shell, { children });
 	await expect.element(page.getByRole('main')).toBeVisible();
 	expect(page.getByRole('banner').elements()).toHaveLength(0);
+	// Not hidden but absent, so its playlists are not read for a list no one can see.
+	expect(phone.container.querySelectorAll('.sidebar.chrome')).toHaveLength(0);
 });

@@ -44,9 +44,9 @@ test('creates a playlist and opens it', async ({ page }) => {
 	await page.goto('/playlists');
 	// Every user has Liked Songs from the start (`requirements/playlists.md` §11).
 	await expect(page.getByText('1 playlist', { exact: true })).toBeVisible();
-	await expect(page.getByRole('link', { name: /Liked Songs/ })).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: /Liked Songs/ })).toBeVisible();
 
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	const dialog = page.getByRole('dialog', { name: 'New playlist' });
 	const title = dialog.getByRole('textbox', { name: 'Title' });
 	await expect(title).toBeFocused();
@@ -65,20 +65,20 @@ test('creates a playlist and opens it', async ({ page }) => {
 
 	await page.goBack();
 	await expect(page.getByText('2 playlists', { exact: true })).toBeVisible();
-	await expect(page.getByRole('link', { name: /Road Trip/ })).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: /Road Trip/ })).toBeVisible();
 });
 
 test('cancelling creates nothing', async ({ page }) => {
 	await page.goto('/playlists');
 
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	const dialog = page.getByRole('dialog', { name: 'New playlist' });
 	await dialog.getByRole('textbox', { name: 'Title' }).fill('Never mind');
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();
 
 	// Escape closes it too.
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	await expect(dialog).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
@@ -89,7 +89,7 @@ test('cancelling creates nothing', async ({ page }) => {
 
 test('edits a playlist’s details and pins it', async ({ page }) => {
 	await page.goto('/playlists');
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	const create = page.getByRole('dialog', { name: 'New playlist' });
 	await create.getByRole('textbox', { name: 'Title' }).fill('Road Trip');
 	await create.getByRole('textbox', { name: 'Description' }).fill('For the drive north.');
@@ -127,7 +127,7 @@ test('edits a playlist’s details and pins it', async ({ page }) => {
 
 test('cancelling an edit changes nothing', async ({ page }) => {
 	await page.goto('/playlists');
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	await page.getByRole('textbox', { name: 'Title' }).fill('Road Trip');
 	await page.getByRole('button', { name: 'Create' }).click();
 	await expect(page.getByRole('heading', { name: 'Road Trip' })).toBeVisible();
@@ -142,7 +142,7 @@ test('cancelling an edit changes nothing', async ({ page }) => {
 
 test('deletes a playlist, with a moment to undo it', async ({ page }) => {
 	await page.goto('/playlists');
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	await page.getByRole('textbox', { name: 'Title' }).fill('Road Trip');
 	await page.getByRole('button', { name: 'Create' }).click();
 	await expect(page.getByRole('heading', { name: 'Road Trip' })).toBeVisible();
@@ -153,11 +153,14 @@ test('deletes a playlist, with a moment to undo it', async ({ page }) => {
 	await expect(page.getByText('1 playlist', { exact: true })).toBeVisible();
 	await expect(page.getByRole('status')).toHaveText(/Deleted “Road Trip”/);
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(page.getByRole('link', { name: /Road Trip/ })).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: /Road Trip/ })).toBeVisible();
 	await expect(page.getByText('2 playlists', { exact: true })).toBeVisible();
 
 	// Dismissing the toast deletes it for good.
-	await page.getByRole('link', { name: /Road Trip/ }).click();
+	await page
+		.locator('main')
+		.getByRole('link', { name: /Road Trip/ })
+		.click();
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
 	// Sent once the Undo has passed, which the log waits out.
 	const sent = page.waitForResponse((r) => r.request().method() === 'DELETE', { timeout: 20_000 });
@@ -165,7 +168,7 @@ test('deletes a playlist, with a moment to undo it', async ({ page }) => {
 	expect((await sent).status()).toBe(204);
 	await page.reload();
 	await expect(page.getByText('1 playlist', { exact: true })).toBeVisible();
-	await expect(page.getByRole('link', { name: /Road Trip/ })).toBeHidden();
+	await expect(page.locator('main').getByRole('link', { name: /Road Trip/ })).toBeHidden();
 
 	// Back does not return to the deleted playlist.
 	await page.goBack();
@@ -453,7 +456,9 @@ test.describe('adding to a playlist', () => {
 		await holds(server, 'Favorites', 1);
 
 		await page.goto('/playlists');
-		await expect(page.getByRole('link', { name: /Favorites/ })).toContainText('1 song');
+		await expect(page.locator('main').getByRole('link', { name: /Favorites/ })).toContainText(
+			'1 song'
+		);
 	});
 
 	test('adds the selection, skipping songs already there if asked', async ({ page, server }) => {
@@ -656,7 +661,9 @@ test.describe('adding a whole album, artist, or playlist', () => {
 		await holds(server, 'All of Aurora', 3);
 
 		await page.goto('/playlists');
-		await expect(page.getByRole('link', { name: /All of Aurora/ })).toContainText('3 songs');
+		await expect(page.locator('main').getByRole('link', { name: /All of Aurora/ })).toContainText(
+			'3 songs'
+		);
 	});
 
 	test('adds a playlist to another, or to itself at once', async ({ page, server }) => {
