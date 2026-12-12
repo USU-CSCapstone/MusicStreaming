@@ -256,6 +256,38 @@ their own sections and do not change.
   for kinds, a top result, songs, "Albums, artists and playlists", "In the lyrics", and "All N
   results", which opens `/search`; empty, it shows recent searches and browse tiles from the tag
   types. `/search` stays the full page and the phone's search.
+- **Menus.** One surface, `Popover`, serves every transient overlay. It is a native popover
+  (`popover="auto"`), so it sits in the top layer, above the panels and the player and still
+  usable when the rest of the page is `inert`, and a press outside dismisses it. Its position is
+  measured in JS from the anchor (an element, or the point of a right-click), not by CSS anchor
+  positioning, so there is one code path in every browser: under the anchor and lined up with
+  its left edge, lined up with its right edge when the left would run off, above when it does not
+  fit below, and always inside the window (its height is capped and it scrolls). Up to 767px it
+  is a bottom sheet instead: full width over everything, tab bar included, clear of
+  `env(safe-area-inset-bottom)`, and it does not follow the page's scrolling. The popover element
+  is itself the full-screen scrim and the sheet a panel inside it, since a `::backdrop` does not
+  catch presses; a tap on the scrim closes it and hits nothing beneath, and the page under it
+  does not scroll by touch. It is the overlay
+  material, blurred (`--overlay-filter`, with the `-webkit-` prefix), and opens with a short
+  fade and scale unless motion is reduced; the animation is on the popover element itself, as an
+  ancestor's `opacity` would flatten the blur. It is shown only while its host renders it, and
+  the host removes it in `onclose`: Escape, a press outside, what holds its anchor scrolling (for a point, what lay under it when it opened; not for a sheet, nor while a dialog it
+  hosts is open) and focus moving out of it to anything else, by Tab or a click, ask for that. Tab
+  does not close it by itself, so a popover of plain buttons is walked by Tab and one past the last
+  leaves; a `Menu` keeps its items out of the Tab order, so Tab leaves it. Focus goes back to what
+  had it unless a click has put it elsewhere.
+  Escape is handled on the popover's own `keydown` with `preventDefault` and `stopPropagation`, as
+  the key reaches `window` before the popover closes and would otherwise also close an open panel
+  and clear a selection. A modal `<dialog>` opened anywhere else would close the popover, so one
+  the content opens is rendered in the `dialogs` snippet, inside the popover's element. `Menu` is
+  `role="menu"` and moves focus with the arrows, Home, End and a typed letter (letters typed
+  together make a prefix; one letter repeated steps through those that start with it); it starts
+  on the item that is on, or the first. `MenuItem` is an action, a radio or a checkbox
+  (`menuitem`, `menuitemradio`, `menuitemcheckbox`, with `aria-checked`), or, with `href`, an
+  `<a role="menuitem">` that middle-click and open-in-new-tab work on. A disabled item stays in
+  the menu and in reach of the keyboard, shows its reason and names it with `aria-describedby`.
+  Space and Enter select and stop at the menu, so the layout's Space (play and pause) never sees
+  them.
 - **Keyboard.** No key is printed on a control. `SHORTCUTS` lists each with its label and group, one
   `window` listener runs them, and a dialog draws the same list: Space, `/` and Ctrl or Cmd+K for
   search, `?` for the list, Escape, and the list keys.
