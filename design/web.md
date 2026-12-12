@@ -637,8 +637,8 @@ the tab's name carries from one to the other.
   or choosing a place, brings the line back to add at. Nothing above the Manual
   Queue and no text headings are drawn. The line (`role="separator"`, "Queue last adds songs here")
   is where Queue last inserts: a thin rule across the list, 16px tall (`LINE`), with the menu's
-  Queue last icon left of the list, in the padding the host names (`--queue-gutter`: the panel's
-  and the phone player's). The list's scroller reaches into that padding on both sides and pads
+  Queue last icon left of the list, in the padding the host names (`--queue-gutter`, the panel's own
+  padding). The list's scroller reaches into that padding on both sides and pads
   itself back, so the rows stay put, the icon is inside what scrolls, and the scrollbar is at the
   panel's edge. For screen readers the two
   runs are groups named with their counts, "Queued by you, 2 songs" and "Up next, 10 songs", inside
