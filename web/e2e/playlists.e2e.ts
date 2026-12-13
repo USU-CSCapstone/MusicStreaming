@@ -541,26 +541,30 @@ test.describe('adding to a playlist', () => {
 		await page.goto(`/albums/${server.ids.albums.Signal}`);
 		await more(page, 'Signal Part 1').focus();
 		await page.keyboard.press('Enter');
-		await expect(page.getByRole('menuitem', { name: 'Queue next' })).toBeFocused();
-		// The five song actions, Download, New playlist and the three playlists.
-		await expect(page.getByRole('menuitem')).toHaveCount(10);
+		await expect(page.getByRole('menuitem', { name: 'Play', exact: true })).toBeFocused();
+		// Play, the five song actions, Download, the two ways on that are not this album, New playlist
+		// and the three playlists.
+		await expect(page.getByRole('menuitem')).toHaveCount(13);
 		const names = [
+			'Queue next',
 			'Queue last',
 			'Add to Up Next…',
 			'Add to Liked Songs',
 			'Hide song',
 			'Download',
+			'Go to artist',
+			'Copy album link',
 			'New playlist…'
 		];
 		for (const name of names) {
 			await page.keyboard.press('ArrowDown');
-			await expect(page.getByRole('menuitem', { name })).toBeFocused();
+			await expect(page.getByRole('menuitem', { name, exact: true })).toBeFocused();
 		}
 		await page.keyboard.press('ArrowDown');
 		await expect(page.getByRole('menuitem', { name: new RegExp(`^${liked}`) })).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		await expect(page.getByRole('menuitem', { name: next })).toBeFocused();
-		for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowUp');
+		for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowUp');
 		await expect(page.getByRole('menuitem', { name: last })).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('menu')).toBeHidden();

@@ -181,6 +181,12 @@ describe('actionsFor', () => {
 		expect(here.map((a) => a.href)).toEqual(['/artists/r2']);
 	});
 
+	it('leaves out Go to album on that album’s own page', () => {
+		const target = trackTarget(track);
+		expect(ids(target, '/albums/a1')).not.toContain('goToAlbum');
+		expect(ids(target, '/albums/other')).toContain('goToAlbum');
+	});
+
 	it('runs Queue next and Queue last as manualStart and manualEnd', async () => {
 		const target = trackTarget(track);
 		await find(target, 'queueNext').run!();
