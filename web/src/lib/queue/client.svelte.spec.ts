@@ -174,27 +174,71 @@ describe('QueueClient', () => {
 		expect((await second).section).toBe('history');
 	});
 
-	it('says it has caught up once the worker has answered after everything sent before, and at once with no worker', async () => {
-		const { worker, client } = setup();
-		void client.start({} as StartRequest);
-		let caught = false;
-		const caughtUp = client.caughtUp().then(() => (caught = true));
-		// Asked after the start, so the worker, which answers in order, answers it after the start.
-		const [start, ask] = worker.sent.slice(1);
-		expect(start.type).toBe('start');
-		expect(ask).toMatchObject({ type: 'rows', limit: 0 });
-		await Promise.resolve();
-		expect(caught).toBe(false);
-		worker.say({
-			type: 'rows',
-			id: (ask as Extract<ToWorker, { type: 'rows' }>).id,
-			window: { section: 'upNext', offset: 0, total: 0, revision: 1, rows: [] }
-		});
-		await caughtUp;
-		expect(caught).toBe(true);
+	describe('caughtUp', () => {
+		const window = { section: 'upNext' as const, offset: 0, total: 0, revision: 1, rows: [] };
+		/** The rows the client asked for to hear the worker has taken what came before. */
+		const asked = (worker: FakeWorker) =>
+			worker.sent.find((m) => m.type === 'rows' && m.limit === 0) as Extract<
+				ToWorker,
+				{ type: 'rows' }
+			>;
+		/** Whether `promise` has settled, a turn of the event loop later. */
+		async function settled(promise: Promise<unknown>) {
+			let done = false;
+			void promise.then(() => (done = true));
+			await new Promise((turn) => setTimeout(turn));
+			return done;
+		}
 
-		client.disconnect();
-		await client.caughtUp();
+		it('settles once the worker has answered after everything sent before, and at once with no worker', async () => {
+			const { worker, client } = setup();
+			const caughtUp = client.caughtUp();
+			expect(await settled(caughtUp)).toBe(false);
+			worker.say({ type: 'rows', id: asked(worker).id, window });
+			expect(await settled(caughtUp)).toBe(true);
+
+			client.disconnect();
+			expect(await settled(client.caughtUp())).toBe(true);
+		});
+
+		it('waits for a restore the worker has taken but not finished, and for a start', async () => {
+			const { worker, client } = setup();
+			void client.restore('q1');
+			void client.start({} as StartRequest);
+			const [restore, start] = worker.sent.slice(1) as { id: number }[];
+			expect(client.arriving).toBe(true);
+			const caughtUp = client.caughtUp();
+			// The worker answers the rows at once, while the restore still fetches what it lacks.
+			worker.say({ type: 'rows', id: asked(worker).id, window });
+			expect(await settled(caughtUp)).toBe(false);
+			worker.say({ type: 'started', id: start.id, ok: true });
+			expect(await settled(caughtUp)).toBe(false);
+			worker.say({ type: 'restored', id: restore.id, result: { ok: true } as never });
+			expect(await settled(caughtUp)).toBe(true);
+			expect(client.arriving).toBe(false);
+
+			// Answered, they are waited for no more.
+			const next = client.caughtUp();
+			const again = worker.sent.filter((m) => m.type === 'rows' && m.limit === 0).at(-1)!;
+			worker.say({ type: 'rows', id: (again as { id: number }).id, window });
+			expect(await settled(next)).toBe(true);
+		});
+
+		it('settles when the worker is stopped or fails, which answers nothing more', async () => {
+			const { worker, client } = setup();
+			void client.restore('q1');
+			const stopped = client.caughtUp();
+			expect(await settled(stopped)).toBe(false);
+			client.disconnect();
+			expect(await settled(stopped)).toBe(true);
+
+			const failing = setup();
+			const failed = failing.client.caughtUp();
+			expect(await settled(failed)).toBe(false);
+			(failing.worker as unknown as { onerror: () => void }).onerror();
+			expect(await settled(failed)).toBe(true);
+			expect(worker.terminated).toBe(true);
+		});
 	});
 
 	it('settles a start with what the worker says of it', async () => {
