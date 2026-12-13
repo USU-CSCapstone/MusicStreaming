@@ -139,7 +139,7 @@
 
 	/** Opens the queue panel to pick the point in Up Next. */
 	function placeIt() {
-		startPlacing(what, libraryId);
+		void startPlacing(what, libraryId);
 		onclose();
 	}
 
