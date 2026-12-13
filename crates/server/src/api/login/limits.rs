@@ -36,15 +36,17 @@ pub fn wait_ms(
 ) -> rusqlite::Result<i64> {
     let (since, key) = (now - WINDOW_MS, origin_key(origin));
     // At an origin the account has signed in from, only that origin's failures count; with
-    // `None`, failures from every origin do.
+    // `None`, failures from every origin do. The failures since the account's last success are
+    // those recorded after it, by ID: attempts are recorded one at a time, and by their times one
+    // recorded in the millisecond of the success would not count.
     let only_from = signed_in_from(conn, username, &key)?.then_some(&key);
     let account = conn
         .prepare_cached(
             "SELECT count(*), max(attempted_at) FROM login_attempts \
              WHERE username_attempted = ?1 AND succeeded = 0 AND (?3 IS NULL OR origin = ?3) \
-             AND attempted_at > coalesce( \
-             (SELECT max(attempted_at) FROM login_attempts \
-              WHERE username_attempted = ?1 AND succeeded = 1 AND attempted_at > ?2), ?2)",
+             AND attempted_at > ?2 AND id > coalesce( \
+             (SELECT max(id) FROM login_attempts \
+              WHERE username_attempted = ?1 AND succeeded = 1 AND attempted_at > ?2), 0)",
         )?
         .query_row(params![username, since, only_from], |row| Ok((row.get(0)?, row.get(1)?)))?;
     let origin = conn

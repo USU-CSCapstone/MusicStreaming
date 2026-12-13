@@ -290,6 +290,27 @@ async fn an_ipv6_sweep_is_limited_across_its_64() {
 }
 
 #[tokio::test]
+async fn failures_recorded_in_the_millisecond_of_the_last_success_count() {
+    let (_temp, db, app) = server().await;
+    for _ in 0..5 {
+        assert_eq!(login(&app, "203.0.113.5", "sam", "wrong").await.0, StatusCode::UNAUTHORIZED);
+    }
+    // All in one millisecond with the sign-in that setup recorded, as a quick machine makes them.
+    db.write(|tx| {
+        tx.execute(
+            "UPDATE login_attempts SET attempted_at = (SELECT max(attempted_at) FROM login_attempts)",
+            [],
+        )
+    })
+    .await
+    .unwrap();
+    since_latest(&db, 0).await;
+    let (status, headers, _) = login(&app, "203.0.113.5", "sam", PASSWORD).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(headers[header::RETRY_AFTER], "1");
+}
+
+#[tokio::test]
 async fn attempts_made_at_once_count_against_each_other() {
     let (_temp, _db, app) = server().await;
     let mut attempts = tokio::task::JoinSet::new();
