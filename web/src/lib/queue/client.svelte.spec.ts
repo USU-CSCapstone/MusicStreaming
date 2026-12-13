@@ -174,6 +174,29 @@ describe('QueueClient', () => {
 		expect((await second).section).toBe('history');
 	});
 
+	it('says it has caught up once the worker has answered after everything sent before, and at once with no worker', async () => {
+		const { worker, client } = setup();
+		void client.start({} as StartRequest);
+		let caught = false;
+		const caughtUp = client.caughtUp().then(() => (caught = true));
+		// Asked after the start, so the worker, which answers in order, answers it after the start.
+		const [start, ask] = worker.sent.slice(1);
+		expect(start.type).toBe('start');
+		expect(ask).toMatchObject({ type: 'rows', limit: 0 });
+		await Promise.resolve();
+		expect(caught).toBe(false);
+		worker.say({
+			type: 'rows',
+			id: (ask as Extract<ToWorker, { type: 'rows' }>).id,
+			window: { section: 'upNext', offset: 0, total: 0, revision: 1, rows: [] }
+		});
+		await caughtUp;
+		expect(caught).toBe(true);
+
+		client.disconnect();
+		await client.caughtUp();
+	});
+
 	it('settles a start with what the worker says of it', async () => {
 		const { worker, client } = setup();
 		const request: StartRequest = {

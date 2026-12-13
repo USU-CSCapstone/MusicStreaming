@@ -218,6 +218,18 @@ export class QueueClient {
 		return this.#ask((id) => ({ type: 'save', id }));
 	}
 
+	/**
+	 * Settles once the worker has handled everything sent to it so far, a start or a restore among
+	 * them, so that `queueId` and the rest say what those made of the queue; at once with no worker.
+	 * The worker answers in the order it was asked, and nothing before it has loaded and shown the
+	 * queue the app left, so an empty window of rows asked for now is answered after them. Never
+	 * settles if the worker is stopped first.
+	 */
+	async caughtUp(): Promise<void> {
+		if (!this.#worker) return;
+		await this.rows('upNext', 0, 0);
+	}
+
 	/** Sends the message `make` builds with a fresh ID, settling with the worker's answer to it. */
 	#ask<T>(make: (id: number) => ToWorker): Promise<T> {
 		const id = ++this.#askId;

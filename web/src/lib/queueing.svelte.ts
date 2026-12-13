@@ -26,16 +26,24 @@ export const placing = $state<{ what: Adding | null; libraryId: string }>({
 	libraryId: ''
 });
 
-/** Opens the queue panel to choose where `what`, which is in library `libraryId`, goes. */
-export function startPlacing(what: Adding, libraryId: string) {
-	if (!hasQueue()) return;
+/**
+ * Opens the queue panel to choose where `what`, which is in library `libraryId`, goes, once the
+ * queue to add to is here (`hasQueue`).
+ */
+export async function startPlacing(what: Adding, libraryId: string) {
+	if (!(await hasQueue())) return;
 	placing.what = what;
 	placing.libraryId = libraryId;
 	panels.queue = true;
 }
 
-/** Whether there is a queue to add to; says so if not, since there is nothing to queue into. */
-function hasQueue(): boolean {
+/**
+ * Whether there is a queue to add to; says so if not, since there is nothing to queue into. A
+ * song just started plays at once and its queue is here a moment later, longer while the app is
+ * still loading: one on its way is waited for, not taken for none.
+ */
+async function hasQueue(): Promise<boolean> {
+	if (!queue.queueId) await queue.caughtUp();
 	if (queue.queueId) return true;
 	toast('Start something playing first, then queue more.');
 	return false;
@@ -53,7 +61,7 @@ export async function addToQueue(
 	libraryId: string,
 	before: QueueAnchor
 ): Promise<boolean> {
-	if (!hasQueue()) return false;
+	if (!(await hasQueue())) return false;
 	const key = crypto.randomUUID();
 	try {
 		if (what.recipe) {

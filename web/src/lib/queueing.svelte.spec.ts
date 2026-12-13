@@ -5,7 +5,9 @@ import type { SentEdit, TrackSummary } from './api/types';
 const fake = vi.hoisted(() => ({
 	queue: {
 		queueId: 'q1' as string | null,
-		edit: (() => {}) as (edit: SentEdit, length?: number) => void
+		edit: (() => {}) as (edit: SentEdit, length?: number) => void,
+		/** Settles once the worker has handled what it was sent: a start on its way, in a test of one. */
+		caughtUp: (() => Promise.resolve()) as () => Promise<void>
 	}
 }));
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
@@ -40,6 +42,7 @@ beforeEach(() => {
 	edits = [];
 	lengths = [];
 	fake.queue.queueId = 'q1';
+	fake.queue.caughtUp = () => Promise.resolve();
 	fake.queue.edit = (e, length) => {
 		edits.push(e);
 		lengths.push(length);
@@ -112,7 +115,7 @@ describe('addToQueue', () => {
 
 	it('sends the recipe of what is being placed in a form that can be posted to the worker', async () => {
 		fake.queue.edit = (e) => void structuredClone(e);
-		startPlacing(album, '11');
+		await startPlacing(album, '11');
 
 		expect(await addToQueue(placing.what!, '11', { type: 'manualEnd' })).toBe(true);
 	});
@@ -122,6 +125,23 @@ describe('addToQueue', () => {
 		await addToQueue(songs(['4']), '11', { type: 'manualEnd' });
 		const [a, b] = edits.map((e) => (e.type === 'add' ? e.source.key : ''));
 		expect(a).not.toBe(b);
+	});
+
+	it('queues into a queue still on its way, as when a song has just been started', async () => {
+		// The song plays at once; the worker has its queue only once it has handled the start.
+		fake.queue.queueId = null;
+		const here = Promise.withResolvers<void>();
+		fake.queue.caughtUp = () => here.promise;
+		const added = addToQueue(songs(['4']), '11', { type: 'manualEnd' });
+		await new Promise((turn) => setTimeout(turn));
+		expect(edits).toEqual([]);
+		expect(toaster.current).toBeNull();
+
+		fake.queue.queueId = 'q2';
+		here.resolve();
+		expect(await added).toBe(true);
+		expect(edits).toHaveLength(1);
+		expect(toaster.current?.message).toBe('1 songs queued last');
 	});
 
 	it('says to start something first when there is no queue, and sends nothing', async () => {
@@ -146,15 +166,31 @@ describe('addToQueue', () => {
 });
 
 describe('startPlacing', () => {
-	it('opens the queue panel with what is to be placed', () => {
-		startPlacing(album, '11');
+	it('opens the queue panel with what is to be placed', async () => {
+		await startPlacing(album, '11');
 		expect(placing).toMatchObject({ what: album, libraryId: '11' });
 		expect(panels.queue).toBe(true);
 	});
 
-	it('does nothing but say so when there is no queue', () => {
+	it('opens it for a queue still on its way, once that is here', async () => {
 		fake.queue.queueId = null;
-		startPlacing(album, '11');
+		const here = Promise.withResolvers<void>();
+		fake.queue.caughtUp = () => here.promise;
+		const opened = startPlacing(album, '11');
+		await new Promise((turn) => setTimeout(turn));
+		expect(panels.queue).toBe(false);
+
+		fake.queue.queueId = 'q2';
+		here.resolve();
+		await opened;
+		expect(placing).toMatchObject({ what: album, libraryId: '11' });
+		expect(panels.queue).toBe(true);
+		expect(toaster.current).toBeNull();
+	});
+
+	it('does nothing but say so when there is no queue', async () => {
+		fake.queue.queueId = null;
+		await startPlacing(album, '11');
 		expect(placing.what).toBeNull();
 		expect(panels.queue).toBe(false);
 		expect(toaster.current?.message).toBe('Start something playing first, then queue more.');
