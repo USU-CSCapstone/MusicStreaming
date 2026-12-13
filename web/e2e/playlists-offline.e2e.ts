@@ -23,7 +23,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 			.sort();
 
 	await page.goto('/playlists');
-	await expect(page.getByRole('link', { name: /Old Two/ })).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: /Old Two/ })).toBeVisible();
 	await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
 	// What the toasts say, kept, as they come and go.
 	await page.evaluate(() => {
@@ -45,7 +45,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 	requests.length = 0;
 
 	// A new playlist opens at its own address at once.
-	await page.getByRole('button', { name: 'New playlist' }).click();
+	await page.locator('main').getByRole('button', { name: 'New playlist' }).click();
 	const dialog = page.getByRole('dialog', { name: 'New playlist' });
 	await dialog.getByRole('textbox', { name: 'Title' }).fill('Offline Mix');
 	await dialog.getByRole('button', { name: 'Create' }).click();
@@ -74,15 +74,21 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 
 	// One delete is undone, another is not.
 	await go(page, '/playlists');
-	await page.getByRole('link', { name: /Old Two/ }).click();
+	await page
+		.locator('main')
+		.getByRole('link', { name: /Old Two/ })
+		.click();
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
 	await expect(page).toHaveURL(/\/playlists$/);
-	await expect(page.getByRole('link', { name: /Old Two/ })).toBeHidden();
+	await expect(page.locator('main').getByRole('link', { name: /Old Two/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(page.getByRole('link', { name: /Old Two/ })).toBeVisible();
-	await page.getByRole('link', { name: /Old One/ }).click();
+	await expect(page.locator('main').getByRole('link', { name: /Old Two/ })).toBeVisible();
+	await page
+		.locator('main')
+		.getByRole('link', { name: /Old One/ })
+		.click();
 	await page.getByRole('button', { name: 'Delete playlist' }).click();
-	await expect(page.getByRole('link', { name: /Old One/ })).toBeHidden();
+	await expect(page.locator('main').getByRole('link', { name: /Old One/ })).toBeHidden();
 	await page.getByRole('button', { name: 'Dismiss' }).click();
 	await expect(page.getByText('3 playlists', { exact: true })).toBeVisible();
 
