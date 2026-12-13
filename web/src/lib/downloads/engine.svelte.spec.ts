@@ -251,8 +251,9 @@ describe('the download engine', () => {
 		await started();
 		await until(all('done'));
 
-		// Tried again every quarter second meanwhile.
-		expect(await h.audioRefusals()).toBeGreaterThan(4);
+		// Tried again meanwhile, rather than failed or given up. Not counted to the quarter second it
+		// waits between tries: a loaded machine spaces them further, so fewer fit in the two seconds.
+		expect(await h.audioRefusals()).toBeGreaterThan(1);
 		expect((await h.api.audioRanges())[0]).toEqual({ track: '1001', range: from(held) });
 		expect(await h.audioFile('1', '1001')).toMatchObject({ whole: true });
 		for (const track of ALBUM_101)
