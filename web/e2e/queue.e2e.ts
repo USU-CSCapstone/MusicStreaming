@@ -705,6 +705,9 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	await expect(entry).toContainText('0 plays played');
 
 	sent.reports.length = 0;
+	// The song is kept from loading until the first report is read: one sent once it plays says
+	// where it has got to by then, a few milliseconds on, and which comes first is a race.
+	const load = await hold(page, /\/tracks\/[^/]+\/playback/);
 	const restored = page.waitForResponse((r) => r.url().endsWith(`/me/queues/${first}/restore`));
 	await entry.getByRole('button', { name: /^Restore/ }).click();
 	await expect.poll(() => sent.restores).toEqual([first]);
@@ -719,6 +722,7 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	await expect
 		.poll(() => sent.reports[0])
 		.toMatchObject({ itemId: position.item, start: true, positionMs: left });
+	load();
 	await expect(player.getByText('Signal Part 1')).toBeVisible();
 	await expect(
 		panel
