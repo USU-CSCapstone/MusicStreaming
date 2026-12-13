@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { queueLists } from './observe';
 import { playsHeld } from './server';
 import { expect, onDevice, test } from './test';
 
@@ -129,15 +130,7 @@ test('a queue edit made offline is on the server after reopening online', async 
 			.getByRole('complementary', { name: 'Queue' })
 			.getByRole('heading', { name: /Queued by you\s*1/ });
 	/** The tracks of each list the server's queue holds, none before the start reaches it. */
-	const lists = async () => {
-		const queue = await server.api('/me/queue').catch(() => null);
-		if (!queue) return [];
-		return Promise.all(
-			queue.state.sources.map(
-				async ({ list }: { list: string }) => (await server.api(`/me/queue/lists/${list}`)).tracks
-			)
-		);
-	};
+	const lists = () => queueLists(server);
 
 	await page.goto(`/albums/${Signal}`);
 	await page.getByRole('main').getByRole('button', { name: 'Play', exact: true }).click();
