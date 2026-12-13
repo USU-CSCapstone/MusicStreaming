@@ -65,6 +65,31 @@ test('a resized panel stays resized', async ({ page }) => {
 	expect((await openQueue(page)).width).toBe(panel.width + 100);
 });
 
+test('the player’s controls share a row', async ({ page, server }) => {
+	await page.goto(`/albums/${server.ids.albums.Signal}`);
+	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
+	const bar = (await player(page).boundingBox())!;
+
+	const controls = [
+		player(page).getByRole('link', { name: 'Open album' }),
+		player(page).getByRole('button', { name: 'Previous' }),
+		player(page).getByRole('button', { name: 'Pause' }),
+		player(page).getByRole('slider', { name: 'Seek' }),
+		player(page).getByRole('button', { name: 'Shuffle' }),
+		player(page).getByRole('button', { name: 'Queue' }),
+		player(page).getByRole('slider', { name: 'Volume' })
+	];
+	for (const control of controls) {
+		const box = (await control.boundingBox())!;
+		expect(Math.abs(box.y + box.height / 2 - (bar.y + bar.height / 2))).toBeLessThan(2);
+	}
+	// The transport, the times and the waveform, as wide as the waveform allows and in the middle.
+	const centre = (await player(page).locator('.centre').boundingBox())!;
+	expect((await controls[3].boundingBox())!.width).toBe(440);
+	expect(Math.abs(centre.x + centre.width / 2 - (bar.x + bar.width / 2))).toBeLessThan(2);
+});
+
 test('a phone’s queue covers the page', async ({ page, server }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`/albums/${server.ids.albums.Signal}`);

@@ -11,7 +11,7 @@
 
 	// The account's queue: what is coming and what has played, with shuffle and repeat. It shows
 	// and edits the account's queue, whichever device plays it (`requirements/queue.md` §2, §7).
-	// Shuffle and Repeat are here at every width, since the player bar hides them on a phone.
+	// Shuffle and Repeat are here at every width, since the player bar hides them when narrow.
 	// Kept queues are a third tab, so they are reached the same way at every width, by touch, mouse
 	// and keyboard, and sit beside the queue they were once the active one of.
 
