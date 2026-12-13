@@ -45,7 +45,7 @@
 	.region {
 		position: absolute;
 		inset: auto 0 var(--space-4);
-		z-index: 20;
+		z-index: var(--z-toast);
 		display: grid;
 		justify-items: center;
 		padding: 0 var(--space-4);

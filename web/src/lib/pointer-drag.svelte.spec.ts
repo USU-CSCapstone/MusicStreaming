@@ -3,6 +3,7 @@ import { mouse } from './test-mouse';
 import { pointerDrag } from './pointer-drag';
 
 let target: HTMLElement | undefined;
+let detach: () => void;
 afterEach(() => target?.remove());
 
 /** A box at a known place, drawn by the page itself so the mouse hits it. */
@@ -11,7 +12,7 @@ function box(handlers: Parameters<typeof pointerDrag>[0]) {
 	target.style.cssText =
 		'position:fixed;left:100px;top:100px;width:50px;height:50px;touch-action:none';
 	document.body.append(target);
-	pointerDrag(handlers)(target);
+	detach = pointerDrag(handlers)(target) as () => void;
 	return target;
 }
 
@@ -56,4 +57,28 @@ it('takes a second drag after the first', async () => {
 	await mouse('mouseReleased', 135, 120);
 
 	expect(log).toEqual(['start', 'end 0', 'start', 'move 15', 'end 15']);
+});
+
+it('ends a drag in progress once when the element is removed, where the pointer last was', async () => {
+	const log: string[] = [];
+	box({
+		onmove: (dx) => log.push(`move ${Math.round(dx)}`),
+		onend: (dx, dy) => log.push(`end ${Math.round(dx)},${Math.round(dy)}`)
+	});
+
+	await mouse('mousePressed', 120, 120);
+	await mouse('mouseMoved', 140, 120);
+	detach();
+	await mouse('mouseReleased', 200, 120);
+
+	expect(log).toEqual(['move 20', 'end 20,0']);
+});
+
+it('reports no end when the element is removed with no drag in progress', () => {
+	const log: string[] = [];
+	box({ onmove: () => {}, onend: () => log.push('end') });
+
+	detach();
+
+	expect(log).toEqual([]);
 });
