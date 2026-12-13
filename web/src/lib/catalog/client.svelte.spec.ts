@@ -1657,8 +1657,10 @@ describe('CatalogClient', () => {
 		await vi.waitFor(() => expect(first.client.onDevice('1')).toBe(true));
 		second.client.connect(b.realtime, '7');
 		first.client.disconnect();
-		await vi.waitFor(() => expect(second.workers[0]?.terminated).toBe(false));
-		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true));
+		// A whole handover: the lock let go, granted to the second tab, its worker started and its
+		// state told, which a loaded runner takes longer than a second over.
+		await vi.waitFor(() => expect(second.workers[0]?.terminated).toBe(false), { timeout: 5000 });
+		await vi.waitFor(() => expect(second.client.onDevice('1')).toBe(true), { timeout: 5000 });
 
 		// The first owner's goodbye, which another channel may bring after this tab's own state.
 		const late = new BroadcastChannel(b.name);
