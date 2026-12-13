@@ -224,13 +224,27 @@ export async function alreadyIn(fetch: Fetch, playlist: Playlist, what: Adding):
 const SERVER_WAIT_MS = 3000;
 
 /**
- * The IDs of the songs `read` gives where the device holds library `libraryId`, which shows them
- * at once; none where it does not, or they cannot be read, as the server expands what it is sent.
+ * The songs of `found` that adding `items` adds, as the server expands them
+ * (`crates/server/src/api/playables.rs`): an album, artist or playlist stands for the songs its
+ * page shows, so without those the user hid, one hidden since `found` was read among them; a
+ * song named on its own is itself, hidden or not.
  */
-async function deviceTracks(libraryId: string, read: () => Promise<TrackSummary[]>) {
+const added = (libraryId: string, items: Playable[], found: TrackSummary[]) =>
+	items.some((item) => item.type !== 'track') ? marks.unhidden(libraryId, found) : found;
+
+/**
+ * The IDs of the songs adding `items` adds, of those `read` gives, where the device holds
+ * library `libraryId`, which shows them at once; none where it does not, or they cannot be read,
+ * as the server expands what it is sent.
+ */
+async function deviceTracks(
+	libraryId: string,
+	items: Playable[],
+	read: () => Promise<TrackSummary[]>
+) {
 	if (!catalog.onDevice(libraryId)) return undefined;
 	return read().then(
-		(found) => marks.unhidden(libraryId, found).map((track) => track.id),
+		(found) => added(libraryId, items, found).map((track) => track.id),
 		() => undefined
 	);
 }
@@ -249,7 +263,9 @@ export async function newPlaylist(
 ): Promise<{ id: string; open: boolean }> {
 	const id = mintId();
 	const refs = what?.refs ?? [];
-	const tracks = refs.length ? await deviceTracks(libraryId, () => what!.tracks()) : undefined;
+	const tracks = refs.length
+		? await deviceTracks(libraryId, refs, () => what!.tracks())
+		: undefined;
 	const queued = sender.enqueue('createPlaylist', {
 		libraryId,
 		id,
@@ -300,7 +316,7 @@ export async function addTo(fetch: Fetch, playlist: Playlist, what: Adding, only
 		}
 		const items = only ? playables(only) : what.refs;
 		// One whose songs cannot be read is sent all the same, and shows once the server has it.
-		const tracks = await deviceTracks(libraryId, async () => only ?? what.tracks());
+		const tracks = await deviceTracks(libraryId, items, async () => only ?? what.tracks());
 		// Kept in the log, so it survives a closed app and goes once the server can be reached.
 		// Appending names no positions, so a change made elsewhere meanwhile is no reason to refuse
 		// it: it is sent again against the newer version.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addTo, alreadyIn, cardAdding, newPlaylist, songs } from './adding.svelte';
+import { type Adding, addTo, alreadyIn, cardAdding, newPlaylist, songs } from './adding.svelte';
 import { catalog } from './catalog/client.svelte';
 import { marks } from './marks.svelte';
 import { connectivity } from './connectivity.svelte';
@@ -136,18 +136,46 @@ describe('with the library on the device', () => {
 		).toEqual([]);
 	});
 
-	it('leaves a hidden song out of what the device adds', async () => {
+	/** The songs the device was last asked to add. */
+	const addedOnDevice = () => {
+		const [, local] = device.apply.mock.lastCall as unknown as [string, { calls: object[] }];
+		return (local.calls[0] as { args: { items: string[] } }).args.items;
+	};
+
+	it('leaves a hidden song out of an album the device adds, as the server expands the album', async () => {
 		const read = [9, 8].map((id) => ({ id: String(id), title: 'S' }) as TrackSummary);
 		// The mark shows at once; the mutation's settling is not what is read.
 		void marks.hide('11', read[1], true);
+		const album: Adding = {
+			label: '“Signal”',
+			count: 2,
+			refs: [{ type: 'album', id: '5' }],
+			tracks: async () => read
+		};
+		await newPlaylist('11', { title: 'New', description: null }, album);
+		expect(addedOnDevice()).toEqual(['9']);
+
+		await addTo(reader, { ...playlist, id: 'p2' }, album);
+		await sender.idle();
+		expect(addedOnDevice()).toEqual(['9']);
+	});
+
+	it('adds a hidden song named on its own, as the server does', async () => {
+		const read = [9, 8].map((id) => ({ id: String(id), title: 'S' }) as TrackSummary);
+		void marks.hide('11', read[1], true);
 		await newPlaylist('11', { title: 'New', description: null }, songs(read));
-		expect(device.apply).toHaveBeenLastCalledWith(
-			'1',
-			expect.objectContaining({
-				calls: [expect.objectContaining({ args: expect.objectContaining({ items: ['9'] }) })]
-			}),
-			false
-		);
+		expect(addedOnDevice()).toEqual(['9', '8']);
+
+		// Some of an album's songs, picked from it, are named each on their own too.
+		const album: Adding = {
+			label: '“Signal”',
+			count: 2,
+			refs: [{ type: 'album', id: '5' }],
+			tracks: async () => read
+		};
+		await addTo(reader, { ...playlist, id: 'p2' }, album, [read[1]]);
+		await sender.idle();
+		expect(addedOnDevice()).toEqual(['8']);
 	});
 
 	it('makes a playlist with the songs on the device, which can be opened at once offline', async () => {
