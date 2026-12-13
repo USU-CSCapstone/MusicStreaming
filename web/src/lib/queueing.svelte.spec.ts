@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Adding } from './adding.svelte';
 import type { SentEdit, TrackSummary } from './api/types';
 
 const fake = vi.hoisted(() => ({
 	queue: {
 		queueId: 'q1' as string | null,
+		/** Whether a start or a restore is on its way. */
+		arriving: false,
 		edit: (() => {}) as (edit: SentEdit, length?: number) => void,
 		/** Settles once the worker has handled what it was sent: a start on its way, in a test of one. */
 		caughtUp: (() => Promise.resolve()) as () => Promise<void>
@@ -13,7 +15,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 
 const { cardAdding } = await import('./adding.svelte');
-const { addToQueue, placing, startPlacing } = await import('./queueing.svelte');
+const { QUEUE_WAIT_MS, addToQueue, placing, startPlacing } = await import('./queueing.svelte');
 const { panels } = await import('./panels.svelte');
 const { toaster } = await import('./toast.svelte');
 
@@ -43,6 +45,7 @@ beforeEach(() => {
 	lengths = [];
 	fake.queue.queueId = 'q1';
 	fake.queue.caughtUp = () => Promise.resolve();
+	fake.queue.arriving = false;
 	fake.queue.edit = (e, length) => {
 		edits.push(e);
 		lengths.push(length);
@@ -142,6 +145,36 @@ describe('addToQueue', () => {
 		expect(await added).toBe(true);
 		expect(edits).toHaveLength(1);
 		expect(toaster.current?.message).toBe('1 songs queued last');
+	});
+
+	it('waits for a queue being restored over the one here, so the songs go to it', async () => {
+		fake.queue.arriving = true;
+		const here = Promise.withResolvers<void>();
+		fake.queue.caughtUp = () => here.promise;
+		const added = addToQueue(songs(['4']), '11', { type: 'manualEnd' });
+		await new Promise((turn) => setTimeout(turn));
+		// Sent now, the worker would add them to the queue the restore is about to replace.
+		expect(edits).toEqual([]);
+
+		fake.queue.arriving = false;
+		here.resolve();
+		expect(await added).toBe(true);
+		expect(edits).toHaveLength(1);
+	});
+
+	it('waits no longer than a few seconds for a queue that never comes, then says there is none', async () => {
+		// A worker that could not load answers nothing.
+		fake.queue.queueId = null;
+		fake.queue.caughtUp = () => new Promise(() => {});
+		vi.useFakeTimers();
+		onTestFinished(() => void vi.useRealTimers());
+		const added = addToQueue(songs(['4']), '11', { type: 'manualEnd' });
+		await vi.advanceTimersByTimeAsync(QUEUE_WAIT_MS - 1);
+		expect(toaster.current).toBeNull();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await added).toBe(false);
+		expect(edits).toEqual([]);
+		expect(toaster.current?.message).toBe('Start something playing first, then queue more.');
 	});
 
 	it('says to start something first when there is no queue, and sends nothing', async () => {

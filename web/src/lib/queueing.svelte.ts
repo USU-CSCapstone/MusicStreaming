@@ -38,12 +38,25 @@ export async function startPlacing(what: Adding, libraryId: string) {
 }
 
 /**
+ * How long queueing waits for a queue that is on its way before it says there is none: long
+ * enough for a start or a restore to reach the queue's worker while the app is still loading,
+ * and short enough that what was asked for does not happen once the user has moved on.
+ */
+export const QUEUE_WAIT_MS = 5000;
+
+/**
  * Whether there is a queue to add to; says so if not, since there is nothing to queue into. A
- * song just started plays at once and its queue is here a moment later, longer while the app is
- * still loading: one on its way is waited for, not taken for none.
+ * song just started plays at once and its queue is here a moment later, as a restored queue is,
+ * longer while the app is still loading: one on its way is waited for, for `QUEUE_WAIT_MS` at
+ * most, and not taken for none, nor passed over for the queue it is about to replace.
  */
 async function hasQueue(): Promise<boolean> {
-	if (!queue.queueId) await queue.caughtUp();
+	if (!queue.queueId || queue.arriving) {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, QUEUE_WAIT_MS)));
+		await Promise.race([queue.caughtUp(), late]);
+		clearTimeout(timer);
+	}
 	if (queue.queueId) return true;
 	toast('Start something playing first, then queue more.');
 	return false;

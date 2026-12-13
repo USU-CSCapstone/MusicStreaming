@@ -80,6 +80,11 @@ export class QueueClient {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- waiting askers are not state to render
 	#waiting = new Map<number, (answer: never) => void>();
 	#askId = 0;
+	/** The starts and restores the worker has yet to answer, each a queue on its way. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- what is on its way is not state to render
+	#arriving = new Set<Promise<unknown>>();
+	/** Ends the waits of `caughtUp` for a worker that has stopped or failed. */
+	#stopped = Promise.withResolvers<void>();
 
 	/**
 	 * Makes a client that starts its worker with `create` on `connect`, and gives its mutations to
@@ -103,7 +108,10 @@ export class QueueClient {
 	connect(realtime: Pick<Realtime, 'on'>, user: string, marks?: Pick<typeof Marks, 'onHidden'>) {
 		if (this.#worker) return;
 		const worker = (this.#worker = this.#spawn());
+		const stopped = (this.#stopped = Promise.withResolvers<void>());
 		worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.#heard(data);
+		// A worker that failed answers nothing more.
+		worker.onerror = worker.onmessageerror = () => stopped.resolve();
 		this.#send({ type: 'init', api: API, wasm: wasmUrl, user });
 		if (connectivity.workOffline) this.#send({ type: 'offline', value: true });
 		const unsubscribe = realtime.on((message: RealtimeServerMessage) => {
@@ -146,6 +154,8 @@ export class QueueClient {
 		this.#worker?.terminate();
 		this.#worker = null;
 		this.#waiting.clear();
+		this.#arriving.clear();
+		this.#stopped.resolve();
 		this.queueId = null;
 		this.context = null;
 		this.current = null;
@@ -175,11 +185,13 @@ export class QueueClient {
 	 * app counts itself offline, as with `edit`.
 	 */
 	start(request: StartRequest): Promise<boolean> {
-		return this.#ask((id) => ({
-			type: 'start',
-			id,
-			request: { ...request, offline: connectivity.state !== 'online' }
-		}));
+		return this.#arrive(
+			this.#ask((id) => ({
+				type: 'start',
+				id,
+				request: { ...request, offline: connectivity.state !== 'online' }
+			}))
+		);
 	}
 
 	/**
@@ -191,7 +203,22 @@ export class QueueClient {
 	 */
 	restore(queueId: string, parked?: Parked): Promise<RestoreResult> {
 		const offline = connectivity.state !== 'online';
-		return this.#ask((id) => ({ type: 'restore', id, queueId, offline, parked }));
+		return this.#arrive(this.#ask((id) => ({ type: 'restore', id, queueId, offline, parked })));
+	}
+
+	/**
+	 * Whether a start or a restore is on its way: the queue is about to be another, which
+	 * `caughtUp` waits for.
+	 */
+	get arriving(): boolean {
+		return this.#arriving.size > 0;
+	}
+
+	/** Counts `asked`, a start or a restore, as a queue on its way until the worker answers it. */
+	#arrive<T>(asked: Promise<T>): Promise<T> {
+		this.#arriving.add(asked);
+		void asked.then(() => this.#arriving.delete(asked));
+		return asked;
 	}
 
 	/** Deletes a kept queue here at once; the log sends the deletion (`QueueStore.deleteKept`). */
@@ -219,15 +246,19 @@ export class QueueClient {
 	}
 
 	/**
-	 * Settles once the worker has handled everything sent to it so far, a start or a restore among
-	 * them, so that `queueId` and the rest say what those made of the queue; at once with no worker.
-	 * The worker answers in the order it was asked, and nothing before it has loaded and shown the
-	 * queue the app left, so an empty window of rows asked for now is answered after them. Never
-	 * settles if the worker is stopped first.
+	 * Settles once the queue is what everything asked of the worker so far made it, so that
+	 * `queueId` and the rest say so: once the worker has loaded and shown the queue the app left,
+	 * and has answered every start and restore asked for before this. The worker takes its
+	 * messages in order and none before it has loaded, so an empty window of rows asked for now is
+	 * answered after both; a restore goes on after its message is taken, fetching what the device
+	 * lacks, so each start and restore still unanswered is waited for by its own answer. Settles
+	 * at once with no worker, and as soon as the worker stops or fails, with the queue as it is
+	 * then. A worker that loads nothing says nothing, so a caller should not wait long.
 	 */
 	async caughtUp(): Promise<void> {
 		if (!this.#worker) return;
-		await this.rows('upNext', 0, 0);
+		const arrived = Promise.all([this.rows('upNext', 0, 0), ...this.#arriving]);
+		await Promise.race([arrived, this.#stopped.promise]);
 	}
 
 	/** Sends the message `make` builds with a fresh ID, settling with the worker's answer to it. */
