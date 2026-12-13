@@ -11,6 +11,7 @@
 	import { shownStatus } from '$lib/downloads/shown.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
+	import MenuItem from './menu/MenuItem.svelte';
 
 	let {
 		kind,
@@ -46,7 +47,6 @@
 					? 'Not available until this library is on this device.'
 					: ''
 	);
-	const role = $derived(as === 'item' ? 'menuitem' : undefined);
 
 	/**
 	 * Asks `action` of the entity and then calls `onact`, which may close what these props come
@@ -60,31 +60,43 @@
 	}
 </script>
 
-{#if kept !== true}
-	<!-- Not `disabled`, so the keyboard still reaches it and its reason is read. -->
-	<button
-		type="button"
-		{role}
-		class:action={as === 'button'}
-		aria-disabled={reason ? 'true' : undefined}
-		aria-describedby={reason ? reasonId : undefined}
-		onclick={() => !reason && act(downloads.pin, 'Couldn’t download')}
-	>
-		<Icon name="download" size={16} />
-		Download
-		{#if as === 'item' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
-	</button>
-	{#if as === 'button' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
-{/if}
-{#if kept === true || (kept === undefined && as === 'item')}
-	<button
-		type="button"
-		{role}
-		class:action={as === 'button'}
-		onclick={() => act(downloads.unpin, 'Couldn’t remove the download of')}
-	>
-		<Icon name="trash" size={16} /> Remove download
-	</button>
+{#if as === 'item'}
+	{#if kept !== true}
+		<MenuItem
+			icon="download"
+			disabled={reason || undefined}
+			onselect={() => act(downloads.pin, 'Couldn’t download')}>Download</MenuItem
+		>
+	{/if}
+	{#if kept !== false}
+		<MenuItem icon="trash" onselect={() => act(downloads.unpin, 'Couldn’t remove the download of')}
+			>Remove download</MenuItem
+		>
+	{/if}
+{:else}
+	{#if kept !== true}
+		<!-- Not `disabled`, so the keyboard still reaches it and its reason is read. -->
+		<button
+			type="button"
+			class="action"
+			aria-disabled={reason ? 'true' : undefined}
+			aria-describedby={reason ? reasonId : undefined}
+			onclick={() => !reason && act(downloads.pin, 'Couldn’t download')}
+		>
+			<Icon name="download" size={16} />
+			Download
+		</button>
+		{#if reason}<small id={reasonId} class="muted">{reason}</small>{/if}
+	{/if}
+	{#if kept === true}
+		<button
+			type="button"
+			class="action"
+			onclick={() => act(downloads.unpin, 'Couldn’t remove the download of')}
+		>
+			<Icon name="trash" size={16} /> Remove download
+		</button>
+	{/if}
 {/if}
 
 <style>
@@ -106,17 +118,9 @@
 		background: var(--surface-hover);
 	}
 
-	button[aria-disabled='true'] {
+	.action[aria-disabled='true'] {
 		opacity: 0.6;
 		cursor: not-allowed;
-	}
-
-	button {
-		flex-wrap: wrap;
-	}
-
-	button small {
-		flex-basis: 100%;
 	}
 
 	/* Beside the header's buttons, the reason takes a line of its own, under them all. */

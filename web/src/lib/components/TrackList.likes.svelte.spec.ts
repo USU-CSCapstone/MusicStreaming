@@ -26,6 +26,7 @@ const { memoryEnv } = await import('$lib/sync/store');
 const { player } = await import('$lib/player.svelte');
 const { toaster } = await import('$lib/toast.svelte');
 const { default: TrackList } = await import('./TrackList.svelte');
+const { default: ActionMenu } = await import('./menu/ActionMenu.svelte');
 
 const track = (id: string, title: string, liked = false): TrackSummary => ({
 	id,
@@ -75,6 +76,7 @@ describe('TrackList.svelte likes', () => {
 	});
 
 	it('likes and hides a song from its menu, a hide with Undo', async () => {
+		render(ActionMenu);
 		render(TrackList, { tracks });
 		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 		await page.getByRole('menuitem', { name: 'Add to Liked Songs' }).click();
@@ -94,6 +96,7 @@ describe('TrackList.svelte likes', () => {
 	});
 
 	it('offers no like or hide for a selection', async () => {
+		render(ActionMenu);
 		render(TrackList, { tracks, editable: true });
 		await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
 		await page
