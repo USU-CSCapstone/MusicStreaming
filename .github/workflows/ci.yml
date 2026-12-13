@@ -64,7 +64,7 @@ jobs:
         with:
           key: ${{ matrix.crate }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+      - run: .github/scripts/apt-install.sh ffmpeg
       # Some plugin and server tests run them.
       - name: Build the example plugins
         if: matrix.crate == 'plugins' || matrix.crate == 'server'
@@ -127,10 +127,19 @@ jobs:
       # The end-to-end tests run the real server, which needs ffmpeg, as does making their music;
       # Firefox plays nothing without a sound server, which PulseAudio's null sink stands in for.
       - if: matrix.server
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg pulseaudio
+        run: ../.github/scripts/apt-install.sh ffmpeg pulseaudio
       - if: matrix.server
         run: pulseaudio --start --exit-idle-time=-1
       - run: ${{ matrix.run }}
+      # What Playwright kept of each test that failed, its page as it stood among it, which the log
+      # does not carry.
+      - if: failure() && matrix.server
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results
+          path: web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   api-lint:
     name: API Spec Lint
