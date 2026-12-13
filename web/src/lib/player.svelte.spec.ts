@@ -510,7 +510,7 @@ describe('player', () => {
 		expect(player.current?.id).toBe('48');
 		expect(player.item).toBe('K48.0');
 		// One start: what the audio reports after it, as it loads on a slow machine, is not another.
-		expect(fake.sent.filter((m) => m.type === 'progress' && m.report.start)).toHaveLength(1);
+		expect(tookOver()).toHaveLength(1);
 	});
 
 	it('starts no later than the end of the track', async () => {
@@ -519,7 +519,7 @@ describe('player', () => {
 		await heldAs('45', { positionMs: 30_000 });
 		transfer(true);
 		await result();
-		expect(fake.sent[0].report.positionMs).toBe(5000);
+		expect(tookOver()[0].report.positionMs).toBe(5000);
 	});
 
 	it('waits paused on a track that cannot play, rather than playing the next', async () => {
@@ -817,7 +817,7 @@ describe('player', () => {
 		await heldAs('42', { activeDeviceId: null, status: 'stopped' });
 		transfer(false);
 		expect(await result()).toMatchObject({ status: 'applied' });
-		expect(fake.sent[0].report).toMatchObject({
+		expect(tookOver()[0].report).toMatchObject({
 			start: true,
 			itemId: 'K42.0',
 			status: 'paused',
@@ -1473,7 +1473,7 @@ describe('player and the queue', () => {
 
 			expect(await result()).toMatchObject({ status: 'applied' });
 			expect(queueWorker.starts).toEqual([]);
-			expect(fake.sent[0].report).toMatchObject({ itemId: 'K.1' });
+			expect(tookOver()[0].report).toMatchObject({ itemId: 'K.1' });
 		});
 
 		it('fails, and starts no queue, while the item’s row is still being learned', async () => {
