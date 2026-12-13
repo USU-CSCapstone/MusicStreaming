@@ -51,3 +51,26 @@ export const activeQueue = (server: Server) =>
 		(q) => q.queueId as string,
 		() => null
 	);
+
+/**
+ * The track IDs of each list the server's active queue holds, in the order its sources were
+ * added. None before a start reaches the server, and none where a list is gone by the time it
+ * is asked for: the queue read was replaced meanwhile, as by a start still on its way when it
+ * was read, and the server lets go of the lists of a queue it does not keep. A poll asks again
+ * and reads the new queue.
+ */
+export async function queueLists(server: Server): Promise<string[][]> {
+	const queue = await server.api('/me/queue').catch(() => null);
+	if (!queue) return [];
+	try {
+		return await Promise.all(
+			queue.state.sources.map(
+				async ({ list }: { list: string }) => (await server.api(`/me/queue/lists/${list}`)).tracks
+			)
+		);
+	} catch (error) {
+		if (error instanceof Error && /^GET \/me\/queue\/lists\/\S+: 404 /.test(error.message))
+			return [];
+		throw error;
+	}
+}

@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test';
-import { activeQueue, observe } from './observe';
+import { activeQueue, observe, queueLists } from './observe';
 import { type Server, setupOwner } from './server';
 import { createPlaylist, expect, login, test } from './test';
 
@@ -9,19 +9,8 @@ import { createPlaylist, expect, login, test } from './test';
 /** The IDs of the tracks titled `titles`, in that order. */
 const ids = (server: Server, ...titles: string[]) => titles.map((t) => server.ids.tracks[t]);
 
-/**
- * The track IDs of each list the active queue holds, in the order its sources were added; none
- * before a start reaches the server.
- */
-async function lists(server: Server): Promise<string[][]> {
-	const queue = await server.api('/me/queue').catch(() => null);
-	if (!queue) return [];
-	return Promise.all(
-		queue.state.sources.map(
-			async ({ list }: { list: string }) => (await server.api(`/me/queue/lists/${list}`)).tracks
-		)
-	);
-}
+/** The track IDs of each list the active queue holds (`queueLists`). */
+const lists = queueLists;
 
 /** The IDs of the account's kept queues, newest first. */
 async function kept(server: Server): Promise<string[]> {

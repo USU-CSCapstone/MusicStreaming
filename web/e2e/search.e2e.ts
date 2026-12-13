@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
-import { activeQueue, distinctStarts, observe } from './observe';
+import { activeQueue, distinctStarts, observe, queueLists } from './observe';
 import { setupOwner, type Server } from './server';
 import { createPlaylist, expect, login, test } from './test';
 
@@ -29,12 +29,9 @@ const recentSearches = (server: Server) => async () =>
 		(s: { query: string; selected: unknown }) => [s.query, s.selected]
 	);
 
-/** The tracks of the active queue's last list, as the server resolved it. */
-async function lastList(server: Server): Promise<string[]> {
-	const { state } = await server.api('/me/queue');
-	const { list } = state.sources.at(-1);
-	return (await server.api(`/me/queue/lists/${list}`)).tracks;
-}
+/** The tracks of the active queue's last list, as the server resolved it; none before it has one. */
+const lastList = async (server: Server): Promise<string[]> =>
+	(await queueLists(server)).at(-1) ?? [];
 
 test('the top result plays a song or an album from where it stands, and keeps the search', async ({
 	page,
