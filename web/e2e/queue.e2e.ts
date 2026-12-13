@@ -493,6 +493,10 @@ test('a filtered playlist sends its songs until a tag type is known, then a reci
 	server
 }) => {
 	const { Ambient, Folk } = server.ids.tags;
+	// The device's own copy of the library knows every tag's type and, once it serves, answers in
+	// place of the server, which a reload can bring before the page asks for Folk: it is kept from
+	// coming in, so the server alone answers, and its answer is the one held below.
+	await page.context().route('**/libraries/*/catalog', () => {});
 	const sent = observe(page);
 	const mix = await createPlaylist(server, 'Signal Mix', [
 		'Signal Part 1',
