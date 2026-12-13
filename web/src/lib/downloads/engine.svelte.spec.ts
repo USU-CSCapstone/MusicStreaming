@@ -1453,6 +1453,8 @@ describe('the lyrics and waveforms the engine fetches', () => {
 		await h.pinAsk('1', 'track', '1001');
 		await h.pinAsk('1', 'track', '1003');
 		await h.idle();
+		// From here: the two pins were asked for in one request or in two, as they came.
+		const before = (await asked()).length;
 		await h.api.hold('/track-extras');
 		await h.sql('1', 'UPDATE dl.downloads SET extras_rev = NULL');
 		await h.message(hello);
@@ -1467,7 +1469,9 @@ describe('the lyrics and waveforms the engine fetches', () => {
 		expect(await h.extrasRevs('1')).not.toHaveProperty('1001', 0);
 		expect((await h.extrasRevs('1'))[1003]).toBeNull();
 		// The held request and at most one more: the backoff stops the loop asking for 1003 at once.
-		expect(await asked()).toHaveLength(2);
+		const since = (await asked()).length - before;
+		expect(since).toBeGreaterThanOrEqual(1);
+		expect(since).toBeLessThanOrEqual(2);
 	});
 
 	it('are all fetched past a hundred from one trigger, with no audio due', async () => {
