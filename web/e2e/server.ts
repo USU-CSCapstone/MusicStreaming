@@ -116,15 +116,31 @@ export function generateMusic(dir: string) {
 /** The `.lrc` beside a track's file. */
 const sidecar = (file: string) => file.replace(/\.flac$/, '.lrc');
 
-/** A free TCP port on the loopback; another process could take it before use, which is rare. */
-function freePort(): Promise<number> {
-	return new Promise((done, fail) => {
-		const probe = createServer().unref().on('error', fail);
-		probe.listen(0, '127.0.0.1', () => {
-			const { port } = probe.address() as { port: number };
-			probe.close(() => done(port));
+/** The ports each Playwright worker hands out, in turn, from its own block. */
+const PORTS_EACH = 500;
+/** How many ports this worker has handed out. */
+let handedOut = 0;
+
+/**
+ * A free TCP port on the loopback, below the ports the system gives outgoing connections (from
+ * 32768 on Linux, 49152 on macOS and Windows): one the system hands out could be taken by any
+ * connection, such as one polling a restarting server, between this check and its use, and again
+ * while its server restarts. Each worker takes its ports in turn from a block of its own, so two
+ * workers, or two servers one worker starts at once, never pick the same port.
+ */
+async function freePort(): Promise<number> {
+	const first = 20_000 + (Number(process.env.TEST_PARALLEL_INDEX ?? 0) % 24) * PORTS_EACH;
+	for (let tries = 0; tries < PORTS_EACH; tries++) {
+		const port = first + (handedOut++ % PORTS_EACH);
+		const free = await new Promise<boolean>((done) => {
+			const probe = createServer()
+				.unref()
+				.once('error', () => done(false));
+			probe.listen(port, '127.0.0.1', () => probe.close(() => done(true)));
 		});
-	});
+		if (free) return port;
+	}
+	throw new Error(`No port free from ${first} to ${first + PORTS_EACH - 1}`);
 }
 
 /** Polls `check` until it is truthy, or throws after `ms`. A throwing check counts as not yet. */
