@@ -158,12 +158,15 @@ describe('the download engine', () => {
 		expect(progress).toContainEqual({ active: 1, done: 1, total: 2, bytes: 0, holdsFile: true });
 		expect(progress.at(-1)).toEqual({ active: 0, done: 2, total: 2, bytes: 0, holdsFile: true });
 		// Spaced out while a file arrives, not one for each piece: what it tells of a file part
-		// held comes at least 250 ms after what it told before. Checked by the gap, since how many
-		// it tells hangs on how long the machine takes.
+		// held comes about 250 ms after what it told before. Checked by the gap, since how many
+		// it tells hangs on how long the machine takes. The engine spaces them by when it starts
+		// to gather what it tells, and they are timed here once told, so two a full 250 ms apart
+		// are a little closer here when the first took longer to gather: 50 ms is allowed for
+		// that, where one for each piece comes a few milliseconds after the last.
 		const at = await h.progressAt();
 		expect(at).toHaveLength(progress.length);
 		for (let i = 1; i < progress.length; i++)
-			if (progress[i].bytes > 0) expect(at[i] - at[i - 1]).toBeGreaterThanOrEqual(250);
+			if (progress[i].bytes > 0) expect(at[i] - at[i - 1]).toBeGreaterThanOrEqual(200);
 		expect((await h.changedKinds()).at(-1)).toEqual(['downloads']);
 		expect(await h.reported()).toEqual([]);
 	});
