@@ -118,15 +118,20 @@ const sidecar = (file: string) => file.replace(/\.flac$/, '.lrc');
 
 /** The ports each Playwright worker hands out, in turn, from its own block. */
 const PORTS_EACH = 500;
-/** How many ports this worker has handed out. */
-let handedOut = 0;
+/**
+ * How many ports this worker has handed out, counted from a place in its block that is this run's
+ * own: two runs at once on one machine, as from two worktrees, have the same blocks, and from
+ * one starting place both would find the same port free and start a server on it.
+ */
+let handedOut = Math.floor(Math.random() * PORTS_EACH);
 
 /**
  * A free TCP port on the loopback, below the ports the system gives outgoing connections (from
  * 32768 on Linux, 49152 on macOS and Windows): one the system hands out could be taken by any
  * connection, such as one polling a restarting server, between this check and its use, and again
  * while its server restarts. Each worker takes its ports in turn from a block of its own, so two
- * workers, or two servers one worker starts at once, never pick the same port.
+ * workers, or two servers one worker starts at once, never pick the same port; another run's
+ * workers seldom do (`handedOut`).
  */
 async function freePort(): Promise<number> {
 	const first = 20_000 + (Number(process.env.TEST_PARALLEL_INDEX ?? 0) % 24) * PORTS_EACH;
