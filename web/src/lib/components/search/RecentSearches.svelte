@@ -1,10 +1,14 @@
 <script lang="ts">
 	// The library's recent searches, which a search surface offers while its box is empty
 	// (`requirements/search.md` §6). Removing and clearing apply at once, offline too, and reach the
-	// server through the sync log (`requirements/general.md` §3.4). Shows nothing when there are none.
+	// server through the sync log (`requirements/general.md` §3.4). The list follows the device's
+	// copy as every list does (`$lib/live.svelte`): a copy that has just taken over from the server
+	// may not hold yet a search the server kept meanwhile. Shows nothing when there are none.
 	import { listRecentSearches } from '$lib/api/client';
 	import type { RecentSearch } from '$lib/api/types';
-	import { changeSearches, searchesApplied } from '$lib/search/settler';
+	import { catalog } from '$lib/catalog/client.svelte';
+	import { reloadOnChange } from '$lib/live.svelte';
+	import { changeSearches, searchChanges, searchesReadable } from '$lib/search/settler';
 	import Icon from '../Icon.svelte';
 
 	let {
@@ -18,17 +22,32 @@
 
 	let recent = $state<RecentSearch[]>([]);
 
+	/** Reads the list. One that cannot be read leaves what is shown, which is none at first. */
 	async function load() {
 		if (!libraryId) return;
-		try {
-			await searchesApplied();
-			recent = (await listRecentSearches(fetch, libraryId)).items;
-		} catch {
-			recent = [];
+		for (;;) {
+			const made = searchChanges();
+			let items: RecentSearch[];
+			try {
+				await searchesReadable(libraryId);
+				items = (await listRecentSearches(fetch, libraryId)).items;
+			} catch {
+				return;
+			}
+			// A change made here while it was read may not be in it, and would be undone on screen.
+			if (made !== searchChanges()) continue;
+			recent = items;
+			return;
 		}
 	}
 
-	$effect(() => void load());
+	$effect(() => {
+		const library = libraryId;
+		if (!library) return;
+		const since = catalog.changes;
+		void load();
+		return reloadOnChange(library, ['searches'], load, since);
+	});
 
 	function remove(r: RecentSearch) {
 		recent = recent.filter((other) => other.id !== r.id);
