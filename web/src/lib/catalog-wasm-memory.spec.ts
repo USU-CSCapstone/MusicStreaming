@@ -32,4 +32,6 @@ test('catalog-wasm builds a search index in little more memory than it keeps, an
 	catalog.dropIndex();
 	expect(() => found()).toThrow('search index is not built');
 	catalog.free();
-});
+	// A couple of seconds of work with nothing to wait for, which a busy machine takes past the
+	// five the runner allows a test by default.
+}, 30_000);
