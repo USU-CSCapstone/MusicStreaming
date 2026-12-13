@@ -17,11 +17,17 @@ vi.mock('$lib/api/client', async (original) => ({
 }));
 vi.mock('$lib/search/settler', () => ({
 	settler: { settle: vi.fn(), shown: vi.fn(), leave: vi.fn() },
-	searchesApplied: () => Promise.resolve(),
+	searchesReadable: () => Promise.resolve(),
+	searchChanges: () => 0,
 	changeSearches: vi.fn(() => true)
+}));
+// The recent searches follow the device's copy, which no test here changes.
+vi.mock('$lib/catalog/client.svelte', () => ({
+	catalog: { changes: 0, changedSince: () => false, onChanged: () => () => {} }
 }));
 
 const { listRecentSearches } = await import('$lib/api/client');
+const { settler } = await import('$lib/search/settler');
 const { default: SearchBox } = await import('./SearchBox.svelte');
 
 const items = (...queries: string[]) => ({
@@ -105,4 +111,16 @@ it('offers nothing, and draws no frame, when there are no recent searches', asyn
 		.not.toBeInTheDocument();
 	await expect.poll(() => document.querySelector('.offer') as HTMLElement | null).not.toBeNull();
 	await expect.poll(() => getComputedStyle(document.querySelector('.offer')!).display).toBe('none');
+});
+
+it('emptied, leaves the search it held at once, without waiting for the page to follow', async () => {
+	render(SearchBox, {});
+	const box = view.getByRole('searchbox', { name: 'Search the library' });
+	await box.fill('foo');
+	vi.mocked(settler.leave).mockClear();
+	await box.fill('');
+	// Nothing here navigates, so no page has followed. Leaving may keep the search under a new ID,
+	// which the recent searches offered now have to be read with for it to be removed.
+	expect(settler.leave).toHaveBeenCalledTimes(1);
+	await expect.element(row('alpha')).toBeVisible();
 });
