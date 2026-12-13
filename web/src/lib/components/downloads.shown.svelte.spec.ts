@@ -122,13 +122,32 @@ it('asks for about a screenful of 10,000 rows, and for the new rows as the list 
 	expect(asked('track')).not.toContain('5000');
 	expect(asked('track').length).toBeLessThan(first + 100);
 
+	// Rows are not laid out until they are near, and take their real height as they come into view,
+	// which can move the list after the scroll: the row is brought back until it stays where it is.
+	const row = document.querySelectorAll('li.track')[8999];
+	const frame = () => new Promise((painted) => requestAnimationFrame(painted));
+	await expect
+		.poll(
+			async () => {
+				const top = row.getBoundingClientRect().top;
+				await frame();
+				await frame();
+				const stays = row.getBoundingClientRect().top === top && top >= 0 && top < innerHeight;
+				if (!stays) row.scrollIntoView();
+				return stays;
+			},
+			{ timeout: 10_000 }
+		)
+		.toBe(true);
+
 	// A change refreshes what is shown, which no longer includes the rows scrolled away from.
 	const before = asks.length;
 	for (const listener of changed) listener('11', ['downloads']);
-	await expect.poll(() => asks.length, { timeout: 5000 }).toBeGreaterThan(before);
-	const refreshed = asks.slice(before).flatMap((a) => a.ids);
-	expect(refreshed).toContain('9000');
-	expect(refreshed).not.toContain('1');
+	// The refresh names every row shown, row 9000 among them. Rows still coming into view after
+	// the scroll are asked for on their own first, and are not it.
+	const refresh = () => asks.slice(before).find((a) => a.ids.includes('9000'));
+	await expect.poll(refresh, { timeout: 5000 }).toBeDefined();
+	expect(refresh()!.ids).not.toContain('1');
 }, 60_000);
 
 it('shows a row’s state once it is asked for', async () => {
