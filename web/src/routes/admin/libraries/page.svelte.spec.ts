@@ -109,3 +109,13 @@ it('shows a scan running, queues one behind it, and follows both to the end', as
 	expect(page.getByText('Manual scan ·').elements()).toHaveLength(0);
 	expect(fake.invalidated).toBe(1);
 });
+
+it('shows files moved beside the other counts, and not as nothing changed', async () => {
+	const done = scan('1', 'watch', 'completed', { added: 3, moved: 500, missing: 2 });
+	fake.scans = [done];
+	render(Libraries, { data: { libraries: [library], scans: { '1': [done] } } } as never);
+	await expect
+		.element(page.getByText(/^Last scanned .*: 3 added · 500 moved · 2 missing$/))
+		.toBeVisible();
+	expect(page.getByText(/nothing changed/).elements()).toHaveLength(0);
+});

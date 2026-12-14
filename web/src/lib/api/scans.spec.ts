@@ -137,6 +137,15 @@ describe('findings', () => {
 		expect(findings({ ...finished, updated: 1, problems: 4 })).toBe('1 updated · 4 problems');
 	});
 
+	it('counts files moved to a new path, between updated and missing', () => {
+		const found = { ...finished, added: 3, updated: 1, moved: 500, missing: 2 };
+		expect(findings(found)).toBe('3 added · 1 updated · 500 moved · 2 missing');
+	});
+
+	it('is not empty for a scan that only moved files', () => {
+		expect(findings({ ...finished, moved: 1200 })).toBe('1,200 moved');
+	});
+
 	it('is empty when nothing changed', () => {
 		expect(findings(finished)).toBe('');
 	});
