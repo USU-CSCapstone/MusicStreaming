@@ -52,6 +52,7 @@ function scan(
 		filesProcessed: 0,
 		added: 0,
 		updated: 0,
+		moved: 0,
 		missing: 0,
 		problems: 0,
 		wholeLibrary: true,

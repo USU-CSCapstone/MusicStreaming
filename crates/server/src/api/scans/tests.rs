@@ -73,6 +73,35 @@ async fn an_admin_starts_a_scan_and_sees_it_finish() {
     stop(thread).await;
 }
 
+/// A scan reports the files it bound to an existing track at a new path, so a reorganisation does
+/// not read as a scan that did nothing.
+#[tokio::test]
+async fn a_scan_reports_its_moves() {
+    let (temp, app, thread) = scanned().await;
+    let latest = async |id: &str| {
+        eventually("the scan finishes", async || {
+            let (_, list) = json(&app, SCANS).await;
+            let items = list["items"].as_array().unwrap().clone();
+            (items.len() == 1 && items[0]["state"] == "completed" && items[0]["id"] != id)
+                .then(|| items[0].clone())
+        })
+        .await
+    };
+    let (status, _) = call(&app, TOKEN, "POST", SCANS, None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let first = latest("").await;
+    assert_eq!((&first["added"], &first["moved"]), (&json!(1), &json!(0)));
+
+    let album = temp.path().join("music/Album");
+    std::fs::rename(album.join("01.wav"), album.join("Renamed.wav")).unwrap();
+    let (status, _) = call(&app, TOKEN, "POST", SCANS, None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let second = latest(first["id"].as_str().unwrap()).await;
+    assert_eq!(second["moved"], 1, "{second}");
+    assert_eq!(second["added"], 0, "a moved file is not a new track");
+    stop(thread).await;
+}
+
 /// Scanning is an admin's (`requirements/users.md` §1), and a user who reaches the library is
 /// told they may not, not that it is missing (§10).
 #[tokio::test]
