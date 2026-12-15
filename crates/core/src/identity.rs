@@ -4,6 +4,8 @@
 //! fold of tags is one-to-one with a recording. The scanner, the duplicate report and takeover
 //! all call [`match_keys`], so every one of them, and every device, folds alike.
 
+use std::borrow::Cow;
+
 use unicode_normalization::char::is_combining_mark;
 
 use crate::fold::{collapse_spaces, fold_accents, strip_article};
@@ -42,9 +44,11 @@ impl MatchKeys {
 
 /// Fold a title and its artists, in credit order, into their match keys.
 ///
-/// The title and each artist are accent-folded and lowercased. From the title a `feat.` clause
-/// and the named noise are dropped (see [`is_noise`]): a bracketed group `( … )` or `[ … ]`, or
-/// a ` - …` suffix, goes only when the whole of it is noise, so `(Live, Remastered 2011)` stays.
+/// The title and each artist are accent-folded and lowercased. From the title and from each
+/// artist a `feat.` clause is dropped, so `A feat. B` counts as `A` (a name that opens with the
+/// word is kept). A bare clause in an artist needs the dot (`feat.`, `ft.`) or `featuring`, so
+/// "Little Feat & Bonnie Raitt" stays whole. From the title the named noise is dropped too (see
+/// [`is_noise`]): a bracketed group `( … )` or `[ … ]`, or a ` - …` suffix, goes only when the whole of it is noise, so `(Live, Remastered 2011)` stays.
 /// Every other bracket and suffix stays. A leading article goes from the title and from each
 /// artist, then only letters and digits are kept (with the combining marks that follow them,
 /// which spell Indic text). Nothing is transliterated. A title or artist that folds to nothing
@@ -76,9 +80,69 @@ pub fn durations_agree(a: Option<u64>, b: Option<u64>, tolerance_ms: u64) -> boo
     }
 }
 
-/// The folded artist: accents and case, a leading article, then letters and digits only.
+/// The canonical form of an identifier value, or `None` when the value is malformed for its
+/// scheme, so a malformed tag makes no row (`design/identity.md` §3).
+///
+/// - `isrc`: uppercase, hyphens and spaces removed, then two letters, three letters or digits and
+///   seven digits (12 ASCII characters).
+/// - `musicbrainz.recording`: a UUID in the 8-4-4-4-12 hyphenated form, lowercase.
+/// - Any other scheme: the value unchanged, surrounding whitespace included.
+///
+/// For the two known schemes surrounding whitespace is trimmed first, since tag values often
+/// carry it. The value is borrowed when it is already canonical.
+pub fn canonical_identifier<'a>(scheme: &str, value: &'a str) -> Option<Cow<'a, str>> {
+    match scheme {
+        "isrc" => canonical_isrc(value.trim()),
+        "musicbrainz.recording" => canonical_uuid(value.trim()),
+        _ => Some(Cow::Borrowed(value)),
+    }
+}
+
+fn canonical_isrc(value: &str) -> Option<Cow<'_, str>> {
+    let canonical = |ch: &u8| ch.is_ascii_uppercase() || ch.is_ascii_digit();
+    let bytes = value.as_bytes();
+    let already = bytes.len() == 12 && bytes.iter().all(canonical);
+    let code: Cow<str> = if already {
+        Cow::Borrowed(value)
+    } else {
+        Cow::Owned(
+            value
+                .chars()
+                .filter(|ch| !matches!(ch, '-' | ' '))
+                .collect::<String>()
+                .to_ascii_uppercase(),
+        )
+    };
+    let b = code.as_bytes();
+    let valid = b.len() == 12
+        && b[..2].iter().all(u8::is_ascii_uppercase)
+        && b[2..5].iter().all(canonical)
+        && b[5..].iter().all(u8::is_ascii_digit);
+    valid.then_some(code)
+}
+
+fn canonical_uuid(value: &str) -> Option<Cow<'_, str>> {
+    let b = value.as_bytes();
+    let valid = b.len() == 36
+        && b.iter().enumerate().all(|(i, ch)| match i {
+            8 | 13 | 18 | 23 => *ch == b'-',
+            _ => ch.is_ascii_hexdigit(),
+        });
+    if !valid {
+        return None;
+    }
+    if b.iter().any(u8::is_ascii_uppercase) {
+        Some(Cow::Owned(value.to_ascii_lowercase()))
+    } else {
+        Some(Cow::Borrowed(value))
+    }
+}
+
+/// The folded artist: accents and case, a feat clause dropped (so "A feat. B" is "A", as the
+/// title form gives), a leading article, then letters and digits only. Noise is not dropped.
 fn artist_key(artist: &str) -> String {
-    compact(strip_article(&collapse_spaces(&fold_accents(artist))))
+    let folded = fold_accents(artist);
+    compact(strip_article(&collapse_spaces(&drop_clauses(&folded, false, false))))
 }
 
 /// The folded title: accents and case, then the feat clause and named noise dropped.
@@ -92,7 +156,7 @@ fn title_key(title: &str) -> String {
         if index > 0 && is_noise(segment) {
             continue;
         }
-        kept.push(drop_clauses(segment, index > 0));
+        kept.push(drop_clauses(segment, index > 0, true));
     }
     compact(strip_article(&collapse_spaces(&kept.join(" "))))
 }
@@ -145,22 +209,26 @@ fn split_suffixes(title: &str) -> Vec<String> {
     segments
 }
 
-/// `segment` without its noise or feat bracket groups and without a bare feat clause, which runs
-/// to the next bracket or the end. A `suffix` may open with the clause.
-fn drop_clauses(segment: &str, suffix: bool) -> String {
+/// `segment` without its feat bracket groups (and, for a title, its noise groups) and without a
+/// bare feat clause, which runs to the next bracket or the end. A `suffix` may open with the
+/// clause. One pass: the brackets are paired once and the feat prefix is read in place.
+fn drop_clauses(segment: &str, suffix: bool, drop_noise: bool) -> String {
     let chars: Vec<char> = segment.chars().collect();
+    let ends = group_ends(&chars);
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
         let ch = chars[i];
-        if let Some(close) = group_end(&chars, i) {
-            let inner: String = chars[i + 1..close].iter().collect();
-            if !(is_noise(&inner) || is_feat(&inner)) {
+        if let Some(close) = ends[i] {
+            let inner = &chars[i + 1..close];
+            let noise = drop_noise && is_noise(&inner.iter().collect::<String>());
+            if !(noise || is_feat(inner)) {
                 out.extend(&chars[i..=close]);
             }
             i = close + 1;
-        } else if ((i == 0 && suffix) || (i > 0 && chars[i - 1].is_whitespace()))
-            && is_feat(&chars[i..].iter().collect::<String>())
+        } else if !ch.is_whitespace()
+            && ((i == 0 && suffix) || (i > 0 && chars[i - 1].is_whitespace()))
+            && if drop_noise { is_feat(&chars[i..]) } else { is_dotted_feat(&chars[i..]) }
         {
             while i < chars.len() && !matches!(chars[i], '(' | '[') {
                 i += 1;
@@ -173,36 +241,56 @@ fn drop_clauses(segment: &str, suffix: bool) -> String {
     out
 }
 
-/// The index of the bracket closing the group that opens at `open`, if one does.
-fn group_end(chars: &[char], open: usize) -> Option<usize> {
-    let close = match chars[open] {
-        '(' => ')',
-        '[' => ']',
-        _ => return None,
-    };
-    let mut depth = 0usize;
-    for (offset, &ch) in chars[open..].iter().enumerate() {
-        if ch == chars[open] {
-            depth += 1;
-        } else if ch == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(open + offset);
+/// For each index of `chars`, the index of the bracket closing the group that opens there, if it
+/// does. `(` pairs only with `)` and `[` only with `]`, each counted on its own, so the other
+/// kind inside a group is ignored. One pass with a stack per kind.
+fn group_ends(chars: &[char]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; chars.len()];
+    let mut round: Vec<usize> = Vec::new();
+    let mut square: Vec<usize> = Vec::new();
+    for (i, &ch) in chars.iter().enumerate() {
+        match ch {
+            '(' => round.push(i),
+            '[' => square.push(i),
+            ')' => {
+                if let Some(open) = round.pop() {
+                    ends[open] = Some(i);
+                }
             }
+            ']' => {
+                if let Some(open) = square.pop() {
+                    ends[open] = Some(i);
+                }
+            }
+            _ => {}
         }
     }
-    None
+    ends
+}
+
+/// Whether `text` opens with a bare feat clause in an artist name: `feat.` or `ft.` (the dot is
+/// required, as "Little Feat & X" is a name) or `featuring`, with something after it.
+fn is_dotted_feat(text: &[char]) -> bool {
+    [("featuring", false), ("feat", true), ("ft", true)].iter().any(|&(word, dot)| {
+        let len = word.chars().count();
+        text.len() > len
+            && word.chars().zip(text).all(|(w, &c)| w == c)
+            && (text[len] == '.' || (!dot && text[len].is_whitespace()))
+            && text[len..].iter().any(|ch| *ch != '.' && !ch.is_whitespace())
+    })
 }
 
 /// Whether `text` opens with a feat clause: `feat`, `ft` or `featuring` as a whole word (ended
 /// by a dot or a space) with something after it. "Feather" and "Featherweight" are not.
-fn is_feat(text: &str) -> bool {
-    let text = text.trim_start();
+fn is_feat(text: &[char]) -> bool {
+    let start = text.iter().position(|ch| !ch.is_whitespace()).unwrap_or(text.len());
+    let text = &text[start..];
     ["featuring", "feat", "ft"].iter().any(|word| {
-        text.strip_prefix(word).is_some_and(|rest| {
-            rest.starts_with(|ch: char| ch == '.' || ch.is_whitespace())
-                && !rest.trim_start_matches(|ch: char| ch == '.' || ch.is_whitespace()).is_empty()
-        })
+        let len = word.chars().count();
+        text.len() > len
+            && word.chars().zip(text).all(|(w, &c)| w == c)
+            && (text[len] == '.' || text[len].is_whitespace())
+            && text[len..].iter().any(|ch| *ch != '.' && !ch.is_whitespace())
     })
 }
 

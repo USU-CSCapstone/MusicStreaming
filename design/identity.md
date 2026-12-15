@@ -190,13 +190,13 @@ A row per play is what lets a chain of joins be undone in any order. The record 
 
 **Core functions** (`crates/core/src/identity.rs`, pure, shared with clients):
 
-- **Built:** `match_keys(title, artists) -> MatchKeys { full, first_artist }`, `MatchKeys::shares`, `durations_agree`, `MATCH_KEY_VERSION = 1` and `DURATION_TOLERANCE_MS = 7_000`. It builds on `crates/core/src/fold.rs` (`fold_accents`, `strip_article`, `collapse_spaces`).
+- **Built:** `canonical_identifier`, `match_keys(title, artists) -> MatchKeys { full, first_artist }`, `MatchKeys::shares`, `durations_agree`, `MATCH_KEY_VERSION = 1` and `DURATION_TOLERANCE_MS = 7_000`. It builds on `crates/core/src/fold.rs` (`fold_accents`, `strip_article`, `collapse_spaces`).
 - `match_keys(title, artists)` folds in these steps, in order:
 
 | Step | Rule | Example |
 |---|---|---|
 | Accents and case | `fold_accents`: lowercase, diacritics dropped; marks that spell a letter of another script kept | `Café` gives `cafe` |
-| `feat.` clause | Title only. `feat.`, `ft.` or `featuring` as a whole word, in a bracket or bare after the title. A bare clause runs to the next bracket or the end | `Song (feat. B)`, `Song feat. B` give `song`; `Feather` is kept |
+| `feat.` clause | Title and each artist. `feat.`, `ft.` or `featuring` as a whole word, in a bracket or bare after the name. A bare clause runs to the next bracket or the end. A name that opens with the word is kept. In an artist a bare clause needs the dot (`feat.`, `ft.`) or is `featuring`; a bracketed one follows the title rule | `Song (feat. B)`, `Song feat. B` give `song`; artist `A feat. B` gives `a`; `Feather`, `Little Feat & B` and artist `A ft B` are kept |
 | Named noise | Title only. `remaster…` (with a year, `digitally` or `version`), `album version`, `explicit`, `bonus track`, `deluxe…` (`edition`, `version`), as a whole `( … )` or `[ … ]` group or a whole ` - …` suffix | `- 2009 Remaster`, `(Remastered 2011)`, `[Explicit]` dropped |
 | Everything else kept | Any other bracket or suffix, and a noise word beside other words | `(Live)`, `(Taylor's Version)`, `Pt. 2`, `(Live, Remastered 2011)` kept |
 | Leading article | `the`, `a`, `an`, from the title and from each artist, unless it is all of it | `The Beatles` gives `beatles` |
@@ -205,7 +205,7 @@ A row per play is what lets a chain of joins be undone in any order. The record 
 - The keys: `full` is the folded title, a space, then every folded artist, sorted and without repeats, each separated by a space (artist order in the tags does not matter). `first_artist` is the title and the first artist as the tags list them. A folded part holds no space, so the space cannot be made by the folding and `ab` by `c` never equals `a` by `bc`. An empty folded title, or no artist left after folding, gives `None` for both keys. Duration is never in a key.
 - `MatchKeys::shares(&other) -> bool`: `full` equal on both sides, or `first_artist` equal on both. A `None` shares nothing, so two keyless tracks do not share.
 - `durations_agree(a, b, tolerance_ms) -> bool`: true when either is unknown, else the difference is at most the tolerance. Duration is compared numerically, never baked into a key, which would split near-equal durations.
-- `canonical_identifier(scheme, value) -> Option<Cow<str>>`: the canonical form above; the value unchanged for any other scheme; none for a malformed `isrc` or `musicbrainz.recording`.
+- `canonical_identifier(scheme, value) -> Option<Cow<str>>`: the canonical form above; the value unchanged for any other scheme; none for a malformed `isrc` or `musicbrainz.recording`. Surrounding whitespace is trimmed for those two schemes, and the value is borrowed when already canonical.
 
 **External matching is deferred.** How plugins attach a service's IDs to tracks, how a plugin matches a library to a service, and how results from several sources merge belong to a separate design. It builds on the stable track IDs, the `identifiers` table and the match keys here.
 
