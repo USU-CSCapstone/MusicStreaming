@@ -200,3 +200,71 @@ fn early_statistics_leave_a_batch_costing_what_it_changes() {
     // least 1,000 steps more.
     assert!(among < alone + 500, "{among} steps against {alone}");
 }
+
+/// What the identifier rows and match keys add to a batch of 32 upserts, each setting an ISRC and
+/// a recording ID, is a fixed number of steps a track, however large the library is: measured as
+/// `refresh_track` run on the 32 tracks written, their rows and keys cleared first, as a write
+/// finds them new, and as a batch with the identifiers against one without.
+#[test]
+fn identifier_rows_keep_a_batch_cheap() {
+    // Steps a track may cost beyond what its row does today: two rows, two indexes, the keys.
+    // Measured at about 320 for the refresh and 130 for the rows alone.
+    const PER_TRACK: u64 = 400;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    // The identifiers track `i` carries, distinct per track.
+    let identified = |mut rec: TrackRecord, i: usize| {
+        rec.tags.isrc = Some(format!("USABC{i:07}"));
+        rec.tags.musicbrainz_recording_id = Some(format!("3a1b2c3d-0000-4abc-8def-{i:012}"));
+        rec
+    };
+    // A library to grow, each track with two identifiers, so `identifiers` holds 2,000 rows and a
+    // scan of it, which reads at least 2,000 steps a lookup, shows.
+    for start in (0..1000).step_by(250) {
+        let upserts = (start..start + 250).map(|i| identified(track(&root, "Large", i), i));
+        store.apply(1, Batch { upserts: upserts.collect(), ..Batch::default() }).unwrap();
+    }
+    let batch = |album: &str, tagged: bool| {
+        let upserts = (0..32)
+            .map(|i| {
+                let rec = track(&root, album, i);
+                if tagged { identified(rec, 5000 + i) } else { rec }
+            })
+            .collect();
+        Batch { upserts, ..Batch::default() }
+    };
+    let plain = cost(&store, batch("Plain", false));
+    let tagged = cost(&store, batch("Tagged", true));
+    let tracks = ids(&store, "Tagged");
+    assert_eq!(tracks.len(), 32);
+    let cleared = tracks.clone();
+    let clear = move |tx: &rusqlite::Transaction<'_>| {
+        for id in cleared {
+            tx.execute(
+                "DELETE FROM identifiers \
+                 WHERE library_id = 1 AND entity_kind = 'track' AND entity_id = ?1",
+                [id],
+            )?;
+            tx.execute(
+                "UPDATE tracks SET match_key = NULL, match_key_first = NULL, \
+                 match_key_version = 0 WHERE id = ?1",
+                [id],
+            )?;
+        }
+        Ok(())
+    };
+    store.db().write_blocking(clear).unwrap();
+    let refreshed = steps(&store, || {
+        let refresh = move |tx: &rusqlite::Transaction<'_>| {
+            for id in tracks {
+                crate::db::identifiers::refresh_track(tx, 1, id)?;
+            }
+            Ok(())
+        };
+        store.db().write_blocking(refresh).unwrap();
+    });
+    eprintln!("32 upserts: {plain} steps without identifiers, {tagged} with; refresh {refreshed}");
+    assert!(tagged < plain + 32 * PER_TRACK, "{tagged} steps against {plain}");
+    assert!(refreshed < 32 * PER_TRACK, "{refreshed} steps to refresh 32 tracks");
+}

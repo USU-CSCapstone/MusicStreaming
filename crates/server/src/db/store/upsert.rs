@@ -13,6 +13,7 @@ use super::tracks::track_changed;
 use crate::db::Json;
 use crate::db::catalog::Touched;
 use crate::db::feed::{self, Entity, Op};
+use crate::db::identifiers::refresh_track;
 use row::write_row;
 
 mod row;
@@ -93,6 +94,7 @@ pub fn upsert_track(
         return Ok(Upserted::Skipped);
     };
     replace_links(tx, lib, id, &credits, &rec.tags.tag_values, touched)?;
+    refresh_track(tx, lib, id)?;
     replace_lyrics(tx, lib, id, rec.lyrics())?;
     feed::record(tx, lib, Entity::Track, id, Op::Upsert, now)?;
     Ok(Upserted::Written { displaced })
@@ -211,7 +213,9 @@ fn replace_links(
 /// with the generation they were read with, and keeps everything else the track holds, its analysis
 /// included. Only when its tags changed does it record the track in the feed at `now` and add
 /// what it points at to `touched`, so tags read as they were change nothing derived and announce
-/// nothing. A track of another library is logged and skipped.
+/// nothing. A track of another library is logged and skipped. A reread carries tag types' values
+/// only, never the title, ISRC, identifiers or artists, so it leaves the track's identifier rows
+/// and match keys as they are.
 pub fn reread_tags(
     tx: &Transaction<'_>,
     lib: i64,
