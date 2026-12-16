@@ -170,3 +170,85 @@ fn match_keys_follow_the_tags() {
     store.apply(1, Batch { upserts: vec![retagged], ..Batch::default() }).unwrap();
     assert_eq!(keys(&store), (None, None, MATCH_KEY_VERSION));
 }
+
+/// Library `lib`'s `identity_changed_at`.
+fn stamp(store: &SqliteStore, lib: LibraryId) -> i64 {
+    store
+        .db()
+        .read_blocking(move |conn| {
+            conn.query_row("SELECT identity_changed_at FROM libraries WHERE id = ?1", [lib], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_batch_that_writes_a_track_stamps_its_library() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    assert_eq!(stamp(&store, 1), 0);
+    apply(&store, 1, record(&root, 0));
+    assert!(stamp(&store, 1) > 0);
+}
+
+#[test]
+fn a_batch_that_only_marks_a_track_missing_stamps_its_library() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    let id = apply(&store, 1, record(&root, 0));
+    store
+        .db()
+        .write_blocking(|tx| tx.execute("UPDATE libraries SET identity_changed_at = 0", []))
+        .unwrap();
+    store.apply(1, Batch { missing: vec![id], ..Batch::default() }).unwrap();
+    assert!(stamp(&store, 1) > 0);
+}
+
+#[test]
+fn a_stamp_never_goes_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    let id = apply(&store, 1, record(&root, 0));
+    let future = i64::MAX / 2;
+    store
+        .db()
+        .write_blocking(move |tx| {
+            tx.execute("UPDATE libraries SET identity_changed_at = ?1", [future])
+        })
+        .unwrap();
+    store.apply(1, Batch { missing: vec![id], ..Batch::default() }).unwrap();
+    assert_eq!(stamp(&store, 1), future);
+}
+
+#[test]
+fn an_empty_batch_and_a_batch_of_tag_rereads_leave_the_stamp_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    let id = apply(&store, 1, record(&root, 0));
+    store
+        .db()
+        .write_blocking(|tx| tx.execute("UPDATE libraries SET identity_changed_at = 0", []))
+        .unwrap();
+    store.apply(1, Batch::default()).unwrap();
+    assert_eq!(stamp(&store, 1), 0);
+
+    let reread = TagsReread { track_id: id, tag_values: Default::default(), tags_generation: 1 };
+    store.apply(1, Batch { rereads: vec![reread], ..Batch::default() }).unwrap();
+    assert_eq!(stamp(&store, 1), 0);
+}
+
+#[test]
+fn a_batch_stamps_only_its_own_library() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    add_second_library(&store, tmp.path());
+    apply(&store, 2, record(&tmp.path().join("other"), 0));
+    assert!(stamp(&store, 2) > 0);
+    assert_eq!(stamp(&store, 1), 0);
+}

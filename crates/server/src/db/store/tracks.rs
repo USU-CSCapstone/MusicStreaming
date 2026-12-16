@@ -22,6 +22,13 @@ use crate::db::{DbError, now_ms};
 /// not already. A displaced track counts among them only when the batch leaves it missing, so a
 /// swap applied in one batch counts none. Returns those tracks and the upserts refused because
 /// their track no longer exists.
+///
+/// A batch that changed what the duplicate report and the takeover check read stamps its library's
+/// `identity_changed_at` once, at the batch's `now`, never lower than it was: a track written
+/// (inserted, updated, moved, and any track that write displaced), a track marked missing, a
+/// missing track returned, or an audio key made again. Tags read again change only tag values, a
+/// skipped or refused upsert writes nothing, and an empty batch does neither, so none of them
+/// stamps. Purging is not part of a batch.
 pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbError> {
     let roots = store.roots.clone();
     store.db.write_blocking(move |tx| {
@@ -29,11 +36,15 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
         let mut touched = Touched::default();
         let mut displaced = BTreeSet::new();
         let mut refused = Vec::new();
+        let mut changed_identity = false;
         // In order: a move onto a path another track holds displaces it before the track that
         // held it moves on, as in a rename chain or a swap.
         for record in &batch.upserts {
             match upsert_track(&roots, tx, lib, record, now, &mut touched)? {
-                Upserted::Written { displaced: by } => displaced.extend(by),
+                Upserted::Written { displaced: by } => {
+                    changed_identity = true;
+                    displaced.extend(by);
+                }
                 Upserted::Skipped => {}
                 Upserted::Gone(id) => refused.push(id),
             }
@@ -50,16 +61,18 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
         for rekey in &batch.rekeys {
             // Only the key and its version: the file is as it was, so nothing else changes and
             // nothing is announced. A track of another library matches no row.
-            tx.prepare_cached(
-                "UPDATE tracks SET audio_key = ?3, audio_key_version = ?4 \
-                 WHERE id = ?1 AND library_id = ?2",
-            )?
-            .execute(params![
-                rekey.track_id,
-                lib,
-                rekey.audio_key.as_ref().map(|k| k.as_bytes().as_slice()),
-                rekey.audio_key_version
-            ])?;
+            let changed = tx
+                .prepare_cached(
+                    "UPDATE tracks SET audio_key = ?3, audio_key_version = ?4 \
+                     WHERE id = ?1 AND library_id = ?2",
+                )?
+                .execute(params![
+                    rekey.track_id,
+                    lib,
+                    rekey.audio_key.as_ref().map(|k| k.as_bytes().as_slice()),
+                    rekey.audio_key_version
+                ])?;
+            changed_identity |= changed > 0;
         }
         for &id in &batch.missing {
             let changed = tx
@@ -70,6 +83,7 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
                 .execute(params![id, lib, now])?;
             if changed > 0 {
                 track_changed(tx, lib, id, now, &mut touched)?;
+                changed_identity = true;
                 marked.push(id);
             }
         }
@@ -82,6 +96,7 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
                 .execute(params![id, lib])?;
             if changed > 0 {
                 track_changed(tx, lib, id, now, &mut touched)?;
+                changed_identity = true;
             }
         }
         for path in &batch.cleared {
@@ -94,6 +109,14 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
             record_problem(&roots, tx, lib, problem)?;
         }
         catalog::recompute(tx, lib, &touched, now)?;
+        if changed_identity {
+            // MAX keeps the stamp from going back if the clock does.
+            tx.prepare_cached(
+                "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at, ?2) \
+                 WHERE id = ?1",
+            )?
+            .execute(params![lib, now])?;
+        }
         if let Some(mut scan) = batch.scan {
             scan.progress.missing += i64::try_from(marked.len()).unwrap_or(i64::MAX);
             scans::save(tx, &roots, &scan)?;
