@@ -1,17 +1,18 @@
 <script lang="ts">
 	import { shell } from '$lib/shell.svelte';
-	import { player } from '$lib/player.svelte';
 	import { queue } from '$lib/queue/client.svelte';
 	import { placing } from '$lib/queueing.svelte';
-	import type { Refusal, Repeat } from '$lib/queue/protocol';
+	import { viewport } from '$lib/viewport.svelte';
+	import type { Refusal } from '$lib/queue/protocol';
 	import Icon from './Icon.svelte';
 	import KeptQueues from './KeptQueues.svelte';
 	import Panel from './Panel.svelte';
+	import Modes from './player/Modes.svelte';
 	import QueueList from './QueueList.svelte';
 
-	// The account's queue: what is coming and what has played, with shuffle and repeat. It shows
-	// and edits the account's queue, whichever device plays it (`requirements/queue.md` §2, §7).
-	// Shuffle and Repeat are here at every width, since the player bar hides them when narrow.
+	// The account's queue: what is coming and what has played. It shows and edits the account's
+	// queue, whichever device plays it (`requirements/queue.md` §2, §7). On a phone it also has
+	// Shuffle and Repeat, which the phone's player bar has no room for; elsewhere the bar has them.
 	// Kept queues are a third tab, so they are reached the same way at every width, by touch, mouse
 	// and keyboard, and sit beside the queue they were once the active one of.
 
@@ -29,6 +30,8 @@
 		if (shell.panel !== 'queue') placing.what = null;
 	});
 	const count = $derived({ upNext: queue.counts.upNext, history: queue.counts.history });
+	/** A tab's count in a few characters ("500K"), so the tabs fit the narrowest panel. */
+	const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
 
 	/** Left and Right, Home and End move between the tabs, as a tab list does. */
 	function onkeydown(e: KeyboardEvent) {
@@ -41,9 +44,6 @@
 		tab = tabs[(to + tabs.length) % tabs.length].id;
 		document.getElementById(`queue-tab-${tab}`)?.focus();
 	}
-
-	/** What each repeat mode turns into when pressed: Off, All, One, then Off again. */
-	const NEXT_REPEAT: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' };
 
 	/** What a refusal's code means to the person whose edit it was. */
 	const WHY: Record<string, string> = {
@@ -65,10 +65,12 @@
 			<div class="bar">
 				<div class="tabs" role="tablist" aria-label="Queue" tabindex="-1" {onkeydown}>
 					{#each tabs as { id, label } (id)}
+						<!-- The name carries the exact count; the tab shows it short. -->
 						<button
 							type="button"
 							role="tab"
 							id="queue-tab-{id}"
+							aria-label={id === 'kept' ? undefined : `${label} ${count[id].toLocaleString()}`}
 							aria-selected={tab === id}
 							aria-controls="queue-tabpanel"
 							tabindex={tab === id ? 0 : -1}
@@ -76,34 +78,12 @@
 						>
 							{label}
 							{#if id !== 'kept'}
-								<span class="muted tabular">{count[id].toLocaleString()}</span>
+								<span class="muted tabular">{compact.format(count[id])}</span>
 							{/if}
 						</button>
 					{/each}
 				</div>
-				<button
-					type="button"
-					class="toggle"
-					class:on={queue.shuffled}
-					aria-label="Shuffle"
-					aria-pressed={queue.shuffled}
-					title="Shuffle"
-					disabled={!queue.queueId}
-					onclick={() => player.setShuffle(!queue.shuffled)}
-				>
-					<Icon name="shuffle" size={18} />
-				</button>
-				<button
-					type="button"
-					class="toggle"
-					class:on={queue.repeat !== 'off'}
-					aria-label="Repeat {queue.repeat}"
-					title="Repeat {queue.repeat}"
-					disabled={!queue.queueId}
-					onclick={() => player.setRepeat(NEXT_REPEAT[queue.repeat])}
-				>
-					<Icon name={queue.repeat === 'one' ? 'repeatOne' : 'repeat'} size={18} />
-				</button>
+				{#if viewport.phone}<Modes />{/if}
 			</div>
 			{#if refusal}
 				<div class="refusal" role="alert">
@@ -118,7 +98,7 @@
 					{#if tab === 'kept'}
 						<KeptQueues onrestored={() => (tab = 'upNext')} />
 					{:else}
-						<QueueList {tab} />
+						<QueueList --queue-gutter="var(--panel-gutter)" {tab} />
 					{/if}
 				{/key}
 			</div>
@@ -137,24 +117,38 @@
 	.bar {
 		display: flex;
 		align-items: center;
-		gap: var(--space-1);
+		justify-content: space-between;
+		gap: var(--space-2);
 	}
 
+	/* The tabs as one segmented control on the panel's material. */
 	.tabs {
 		display: flex;
-		flex: 1;
-		gap: var(--space-1);
+		min-width: 0;
+		gap: 2px;
+		padding: 3px;
+		border-radius: var(--radius-m);
+		background: var(--material-content);
+		box-shadow: inset 0 0 0 1px var(--line);
 	}
 
 	.tabs button {
-		padding: var(--space-2) var(--space-3);
+		display: inline-flex;
+		min-width: 0;
+		padding: 5px var(--space-2);
 		border: 0;
-		border-radius: var(--radius-m);
+		border-radius: var(--radius-s);
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		font: inherit;
-		font-size: 14px;
+		font-size: 13px;
+		font-weight: 500;
+		white-space: nowrap;
 		cursor: pointer;
+	}
+
+	.tabs button:hover {
+		color: var(--text);
 	}
 
 	.tabs button[aria-selected='true'] {
@@ -162,38 +156,27 @@
 		color: var(--accent);
 	}
 
+	.tabs button:focus-visible {
+		outline: var(--focus-ring);
+		outline-offset: -2px;
+	}
+
+	/* A count that does not fit ends in an ellipsis; the label beside it stays whole. */
+	.tabs .tabular {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		margin-inline-start: var(--space-1);
+		font-size: 12px;
+		font-weight: 400;
+	}
+
 	.tabpanel {
 		display: flex;
 		flex: 1;
 		flex-direction: column;
 		min-height: 0;
-	}
-
-	.toggle {
-		display: grid;
-		place-items: center;
-		width: 36px;
-		height: 36px;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--text-muted);
-		cursor: pointer;
-	}
-
-	.toggle:hover:not(:disabled) {
-		background: var(--surface-hover);
-		color: var(--text);
-	}
-
-	.toggle:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-
-	.toggle.on {
-		color: var(--accent);
-		background: var(--accent-soft);
 	}
 
 	.refusal {

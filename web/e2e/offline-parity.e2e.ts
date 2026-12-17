@@ -206,7 +206,9 @@ test('everything offline.md says works offline works with Work offline on and th
 		'aria-selected',
 		'true'
 	);
-	await expect(panel.getByRole('heading', { name: /Queued by you\s*1/ })).toBeVisible();
+	await expect(
+		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
+	).toBeAttached();
 	await expect(panel.getByRole('alert')).toHaveCount(0);
 	await panel.getByRole('button', { name: 'Close queue' }).click();
 
