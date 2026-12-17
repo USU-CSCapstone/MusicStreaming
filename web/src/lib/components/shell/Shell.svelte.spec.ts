@@ -158,6 +158,15 @@ it("runs the page under the player bar to the window's foot, its end clear of th
 	expect(end).toBeLessThanOrEqual(bar.top);
 });
 
+it("frosts the player bar the page runs under, but not the phone's mini-player", async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	const bar = document.querySelector('.player')!;
+	expect(getComputedStyle(bar).backdropFilter).toContain('blur');
+	await page.viewport(390, 800);
+	await expect.poll(() => getComputedStyle(bar).backdropFilter).toBe('none');
+});
+
 it('has a top bar and a sidebar on a desktop and neither on a phone', async () => {
 	await page.viewport(1280, 800);
 	const desktop = render(Shell, { children });

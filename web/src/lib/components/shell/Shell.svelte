@@ -289,11 +289,14 @@
 		}
 	}
 
-	/* Over the page that scrolls under it, as it comes after it. Positioned without a z-index, so
-	   what stands out of it (the volume slider, the raised artwork) stacks with the page's panels. */
+	/* Frosted over the page that scrolls under it. The frost makes it a layer of its own, so it is
+	   raised over the panels too: what stands out of it (the volume slider, the raised artwork)
+	   lies over a panel that overlays the page. */
 	.player {
 		grid-area: player;
 		position: relative;
+		z-index: var(--z-player);
+		backdrop-filter: var(--chrome-filter);
 	}
 
 	.tabs {
@@ -343,8 +346,11 @@
 			width: 100%;
 		}
 
+		/* Nothing scrolls under the mini-player, and the phone's player lies over it. */
 		.player {
+			z-index: auto;
 			border-top: 1px solid var(--material-edge);
+			backdrop-filter: none;
 		}
 
 		.tabs {
