@@ -1,4 +1,4 @@
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { BeforeNavigate } from '@sveltejs/kit';
@@ -67,7 +67,9 @@ vi.mock('$lib/playback.svelte', () => ({ playback: fake.playback }));
 vi.mock('$lib/controls.svelte', () => ({ controls: fake.controls }));
 vi.mock('$lib/api/client', async (actual) => ({
 	...(await actual<typeof import('$lib/api/client')>()),
-	getLyrics: async () => fake.lyrics
+	getLyrics: async () => fake.lyrics,
+	// A menu's playlist picker lists playlists: none here, and no request to a server.
+	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
 }));
 
 // Reactive, so a change of state is drawn; the mocks hand it out, as they are read only at import.
@@ -114,6 +116,26 @@ describe('NowPlaying.svelte', () => {
 		// Back to the first opening's entry: it is not this opening's.
 		fake.pageState.nowPlaying = opened;
 		expect(nowPlaying.open).toBe(false);
+	});
+
+	it('opens the playing song’s actions on a right-click of its artwork, and none from another library', async () => {
+		render(ActionMenu);
+		await open();
+		const art = page.getByRole('link', { name: 'Open album' });
+		await art.click({ button: 'right' });
+		await expect
+			.element(page.getByRole('menu', { name: 'Actions for “Brain Stew”' }))
+			.toBeVisible();
+		await userEvent.keyboard('{Escape}');
+
+		controls.libraryId = '99';
+		onTestFinished(() => {
+			controls.libraryId = '11';
+		});
+		const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+		art.element().dispatchEvent(asked);
+		expect(asked.defaultPrevented).toBe(false);
+		expect(document.querySelector('[role="menu"]')).toBeNull();
 	});
 
 	it('leaving goes back once', async () => {

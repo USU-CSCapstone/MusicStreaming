@@ -42,6 +42,16 @@
 		order.find((i) => i.textContent?.trim().toLowerCase().startsWith(prefix))?.focus();
 	}
 
+	/**
+	 * Keeps the browser's own menu off ours: Windows sends a `contextmenu` as the menu key lifts,
+	 * to the focus, which the menu the key opened has by then. A dialog or text field inside the
+	 * menu keeps the browser's menu (paste, spelling).
+	 */
+	function oncontextmenu(e: MouseEvent) {
+		if ((e.target as Element).closest('dialog, input, textarea, [contenteditable]')) return;
+		e.preventDefault();
+	}
+
 	function onkeydown(e: KeyboardEvent) {
 		// A dialog an item opened handles its own keys, typing included.
 		const dialog = (e.target as Element).closest('dialog');
@@ -70,7 +80,15 @@
 	}
 </script>
 
-<div bind:this={menu} class="menu" role="menu" tabindex="-1" aria-label={label} {onkeydown}>
+<div
+	bind:this={menu}
+	class="menu"
+	role="menu"
+	tabindex="-1"
+	aria-label={label}
+	{onkeydown}
+	{oncontextmenu}
+>
 	{@render children()}
 </div>
 

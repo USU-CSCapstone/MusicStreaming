@@ -744,6 +744,8 @@ test.describe('on a touch screen', () => {
 		await page.waitForTimeout(700);
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await expect(bar).toContainText('1 song selected');
+		// The hold selects here, and opens no menu.
+		await expect(page.getByRole('menu')).toBeHidden();
 
 		await row('Signal Remix').tap();
 		await expect(bar).toContainText('2 songs selected');

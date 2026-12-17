@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { contextMenu } from '$lib/actions/context-menu';
+	import { playingTarget } from '$lib/actions/playing';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { controls } from '$lib/controls.svelte';
 	import { fullText } from '$lib/full-text';
@@ -11,8 +13,9 @@
 
 	// The phone's player, docked above the tab bar: the artwork and title with the status line
 	// under it, the connectivity status, Play or Pause and Next, and a thin line of how far the song
-	// has played. A tap anywhere but its buttons opens the phone's player (`NowPlaying`). It shows
-	// while something plays, or while it has something to say: offline, or why a command failed.
+	// has played. A tap anywhere but its buttons opens the phone's player (`NowPlaying`), and a long
+	// press there opens the playing song's menu, as the player's ⋯ does. It shows while something
+	// plays, or while it has something to say: offline, or why a command failed.
 
 	const track = $derived(controls.track);
 	const played = $derived(
@@ -27,7 +30,13 @@
 >
 	<!-- Positioned, so it lies over the artwork and the title and takes a tap on them; only the
 	     buttons, positioned after it, lie over it. -->
-	<button type="button" class="open" aria-label="Expand" onclick={() => nowPlaying.show()}></button>
+	<button
+		type="button"
+		class="open"
+		aria-label="Expand"
+		onclick={() => nowPlaying.show()}
+		{@attach contextMenu(playingTarget)}
+	></button>
 	{#if track}
 		<span class="art"><Artwork image={track.album.image} seed={track.album.id} size={44} /></span>
 	{/if}

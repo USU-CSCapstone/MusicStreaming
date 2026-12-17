@@ -6,8 +6,11 @@ import type { Target } from './target';
 /** What a menu opens beside: the element that opened it, or a point such as a right-click's. */
 export type MenuAnchor = Element | { x: number; y: number };
 
-/** The menu that is open: whose actions, and beside what. */
-export type OpenMenu = { target: Target; at: MenuAnchor };
+/**
+ * The menu that is open: whose actions, and beside what; `held` when a finger held down opened
+ * it, whose lift must not dismiss it.
+ */
+export type OpenMenu = { target: Target; at: MenuAnchor; held?: boolean };
 
 class ActionMenuState {
 	// Raw: a target holds songs as they were given, which the menu reads and never changes.
@@ -18,9 +21,12 @@ class ActionMenuState {
 		return this.#current;
 	}
 
-	/** Opens `target`'s menu beside `at`, in place of any menu open. */
-	open(target: Target, at: MenuAnchor) {
-		this.#current = { target, at };
+	/**
+	 * Opens `target`'s menu beside `at`, in place of any menu open; `held` when a finger still
+	 * down opened it, as a long press does.
+	 */
+	open(target: Target, at: MenuAnchor, held = false) {
+		this.#current = { target, at, ...(held && { held }) };
 	}
 
 	close() {
