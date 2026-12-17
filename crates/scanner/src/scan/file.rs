@@ -1,22 +1,28 @@
 //! Stages 2 to 5 on one file (`design/scanning.md` §2).
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use jewelcase_core::{name_key, sort_key};
 
-use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
+use super::ScanContext;
+use super::bind::moved_from;
+use super::files::Files;
+use crate::audio_key::{AUDIO_KEY_VERSION, AudioKey};
 use crate::discover::{Candidate, Directory};
 use crate::identity::{self, Identity};
 use crate::problems::{self, Problem};
 use crate::scope::Scope;
 use crate::sidecar::{SidecarResolver, Sidecars};
-use crate::store::{IndexedFile, Rekey, TagsReread};
+use crate::store::{Batch, IndexedFile, Rekey, StoreError, TagsReread};
 use crate::tag_set::TagSet;
 use crate::tags::{self, TagTypes};
 use crate::track::{Artwork, ArtworkSource, SortKeys, TrackId, TrackRecord, filename_title};
 
-/// Per-file result of the pipeline (`design/scanning.md` §2). `Added` and `Updated` carry the
-/// record of a file read: one the index holds no track for, or one it does.
+/// Per-file result of the pipeline (`design/scanning.md` §2). `Added`, `Updated` and `Moved` carry
+/// the record of a file read: one the index holds no track for, one it holds at the file's path,
+/// or one whose file was elsewhere and is gone from there, which the record names with the file's
+/// new root and path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileOutcome {
     /// A file the index holds as it is, which the scan has nothing to write for.
@@ -27,6 +33,7 @@ pub enum FileOutcome {
     },
     Added(Box<TrackRecord>),
     Updated(Box<TrackRecord>),
+    Moved(Box<TrackRecord>),
     /// An unchanged file whose track was read with an older generation of tag types, read again
     /// for its tags alone.
     /// With the key made again in the same visit, when the track's was by an older recipe.
@@ -38,17 +45,50 @@ pub enum FileOutcome {
     Problem(Problem),
 }
 
-/// Runs `candidate`, one of `dir`'s files, through stages 2 to 5 with tag types `types`, given
-/// what the index holds at its path, `indexed`: what the scan does with it.
+/// What a file's visit needs from the scan around it: its context, the scope it walks, the tag
+/// types it reads, the tracks it has moved so far, and the batch it has not yet flushed.
+pub(super) struct Visit<'a> {
+    pub ctx: &'a ScanContext<'a>,
+    pub scope: &'a Scope,
+    pub types: &'a TagTypes,
+    pub moved: &'a HashMap<TrackId, PathBuf>,
+    pub pending: &'a Batch,
+}
+
+impl Visit<'_> {
+    /// Whether this scan has bound track `id` to a file already, so no other file may take it
+    /// (`design/identity.md` §1): moved it, or written it, updated or returned, in the batch in
+    /// hand. A track updated or returned in a batch already flushed needs no mark: the store holds
+    /// it as the file it was bound to has it, its key with it, so it is never gone, and the same
+    /// holds for a file the scan found unchanged. So what the scan keeps for this grows with its
+    /// moves alone, not with every file it changes.
+    pub fn taken(&self, id: TrackId) -> bool {
+        self.moved.contains_key(&id)
+            || self.pending.returned.contains(&id)
+            || self.pending.upserts.iter().any(|record| record.id == Some(id))
+    }
+
+    /// Whether the batch in hand marks track `id` missing. Only reconcile marks, and only a track
+    /// whose file, or a folder above it, a whole listing under a root that answers lacks, so the
+    /// store holds the track missing once the batch is flushed (`design/identity.md` §1). Costs a
+    /// pass over the marks in hand, no more than a batch holds.
+    pub fn marked(&self, id: TrackId) -> bool {
+        self.pending.missing.contains(&id)
+    }
+}
+
+/// Runs `candidate`, one of `dir`'s files, through stages 2 to 5 on `visit`, given what the index
+/// holds at its path, `indexed`: what the scan does with it. Fails only when the store does, asked
+/// which tracks hold the file's audio key.
 pub(super) fn process_file(
-    scope: &Scope,
+    visit: &Visit<'_>,
     dir: &Directory,
     candidate: &Candidate,
     indexed: Option<IndexedFile>,
-    types: &TagTypes,
     sidecars: &mut SidecarResolver,
     resolved: &mut Option<Sidecars>,
-) -> FileOutcome {
+) -> Result<FileOutcome, StoreError> {
+    let (types, files) = (visit.types, visit.ctx.files);
     // Stage 2: skip. Path, size, mtime and sidecar stamp unchanged means done without opening
     // the file or any sidecar. This check carries the incremental budget. A file read before the
     // newest tag type was added is opened for its tags alone; one coming back from missing is
@@ -59,7 +99,7 @@ pub(super) fn process_file(
         && ix.mtime_ms == candidate.mtime_ms
         && ix.sidecar_stamp == stamped.stamp
     {
-        return if ix.missing {
+        return Ok(if ix.missing {
             FileOutcome::Returned { track_id: ix.track_id }
         } else if ix.tags_generation < types.generation() {
             // The key is made in the same visit, once the tags read, so a failure of its own
@@ -71,15 +111,15 @@ pub(super) fn process_file(
                         tag_values: read.tags.tag_values,
                         tags_generation: types.generation(),
                     },
-                    rekey(ix, &candidate.path),
+                    rekey(files, ix, &candidate.path),
                 ),
                 Err(e) => FileOutcome::Problem(problems::from_read_error(&candidate.path, &e)),
             }
         } else if ix.audio_key_version < AUDIO_KEY_VERSION {
-            rekey(ix, &candidate.path).map_or(FileOutcome::Unchanged, FileOutcome::Rekeyed)
+            rekey(files, ix, &candidate.path).map_or(FileOutcome::Unchanged, FileOutcome::Rekeyed)
         } else {
             FileOutcome::Unchanged
-        };
+        });
     }
 
     // Stage 3: read headers. A known file that cannot be read keeps its track, as a problem.
@@ -87,16 +127,13 @@ pub(super) fn process_file(
         Ok(r) => r,
         Err(e) => {
             let problem = problems::from_read_error(&candidate.path, &e);
-            return FileOutcome::Problem(problem);
+            return Ok(FileOutcome::Problem(problem));
         }
     };
 
     // The audio key, from the same file the tags came from. A file that gives none, or cannot be
     // read for one, is bound by path alone, so it never fails the read.
-    let (key, key_version) = key_of(&candidate.path);
-
-    // Stage 4: identify.
-    let identity = identity::identify(indexed.as_ref());
+    let (key, key_version) = key_of(files, &candidate.path);
 
     // Stage 5: sidecars, once per directory. Embedded art wins over a
     // sidecar; sidecar lyrics apply only when the file has none.
@@ -120,7 +157,7 @@ pub(super) fn process_file(
 
     let record = TrackRecord {
         id: None,
-        root: scope.root.clone(),
+        root: visit.scope.root.clone(),
         path: candidate.path.clone(),
         size: candidate.size,
         mtime_ms: candidate.mtime_ms,
@@ -137,20 +174,27 @@ pub(super) fn process_file(
         audio_key_version: key_version,
     };
 
-    match identity {
+    // Stage 4: identify, by the audio key first and the path second (`design/identity.md` §1),
+    // once the record is made, whose tags and path break a tie between tracks it may have moved
+    // from.
+    let gone = moved_from(visit, dir, &record, indexed.as_ref())?;
+    Ok(match identity::identify(indexed.as_ref(), key, &gone) {
         Identity::New => FileOutcome::Added(Box::new(record)),
         Identity::Updated { track_id } => {
             FileOutcome::Updated(Box::new(TrackRecord { id: Some(track_id), ..record }))
         }
-    }
+        Identity::Moved { track_id } => {
+            FileOutcome::Moved(Box::new(TrackRecord { id: Some(track_id), ..record }))
+        }
+    })
 }
 
 /// The audio key of the file at `path` and the recipe version to store with it: the current one,
 /// even for a file that has no key, so it is not read again for one at every scan; but 0 when
-/// the file could not be read, so the next scan tries again. A read failure is logged by its
-/// kind alone, which names no host path.
-fn key_of(path: &Path) -> (Option<AudioKey>, u32) {
-    match audio_key(path) {
+/// the file could not be read, so the next scan tries again. Read through `files`. A read failure
+/// is logged by its kind alone, which names no host path.
+fn key_of(files: &dyn Files, path: &Path) -> (Option<AudioKey>, u32) {
+    match files.audio_key(path) {
         Ok(key) => (key, AUDIO_KEY_VERSION),
         Err(e) => {
             tracing::warn!(kind = ?e.kind(), "a file's audio key could not be read");
@@ -164,11 +208,11 @@ fn key_of(path: &Path) -> (Option<AudioKey>, u32) {
 /// current, or when the file cannot be read for one and the track already has version 0 and no
 /// key, so nothing is written over the same row at every scan. Otherwise a file that cannot be
 /// read has its key cleared and its version set to 0, so the next scan tries again.
-fn rekey(ix: &IndexedFile, path: &Path) -> Option<Rekey> {
+fn rekey(files: &dyn Files, ix: &IndexedFile, path: &Path) -> Option<Rekey> {
     if ix.audio_key_version >= AUDIO_KEY_VERSION {
         return None;
     }
-    let (audio_key, audio_key_version) = key_of(path);
+    let (audio_key, audio_key_version) = key_of(files, path);
     if audio_key_version == 0 && ix.audio_key.is_none() && ix.audio_key_version == 0 {
         return None;
     }
@@ -201,15 +245,16 @@ mod tests {
     use std::path::Path;
 
     use super::key_of;
+    use crate::scan::files::Disk;
 
     /// A file that cannot be opened for its key is stored at version 0, so it is tried again.
     #[test]
     fn a_key_read_error_stores_version_zero() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(key_of(&dir.path().join("gone.flac")), (None, 0));
+        assert_eq!(key_of(&Disk, &dir.path().join("gone.flac")), (None, 0));
         // A file the key has no recipe for is at the current version, so it is not reread.
         let file = dir.path().join("plain.flac");
         std::fs::write(&file, b"not audio").unwrap();
-        assert_eq!(key_of(Path::new(&file)), (None, crate::AUDIO_KEY_VERSION));
+        assert_eq!(key_of(&Disk, Path::new(&file)), (None, crate::AUDIO_KEY_VERSION));
     }
 }

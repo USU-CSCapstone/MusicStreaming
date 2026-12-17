@@ -2,13 +2,13 @@
 //!
 //! The pipeline scenarios run through the real scanner against a real [`Store`](crate::Store):
 //! the server's SQLite store runs every one through [`store_suite!`](crate::store_suite). Those
-//! that need the store slow, failing, or holding scans up wrap it in [`Hooked`]. The move
-//! scenarios are ignored until track identity across moves is decided (`design/general.md` §11).
+//! that need the store slow, failing, or holding scans up wrap it in [`Hooked`].
 //! [`BareStore`] serves tests that need a store but no index.
 
 mod albums;
 mod analysis;
 mod bare;
+mod casefold;
 mod events;
 mod fixtures;
 mod hooked;

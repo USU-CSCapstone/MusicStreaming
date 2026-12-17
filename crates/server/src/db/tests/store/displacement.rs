@@ -88,7 +88,7 @@ fn a_swap_applies_in_one_batch() {
     let upserts = vec![moved(&b, &a.path), moved(&a, &b.path)];
     let applied = store.apply(1, Batch { upserts, ..Batch::default() });
 
-    assert_eq!(applied.unwrap(), Applied { missing: 0, refused: Vec::new() });
+    assert_eq!(applied.unwrap(), Applied::default());
     let mut expected = vec![(a_id, b.path.clone(), false), (b_id, a.path.clone(), false)];
     expected.sort();
     assert_eq!(places(&store), expected);
@@ -115,7 +115,10 @@ fn a_displaced_track_is_missing_until_its_own_move() {
 
     let batch =
         Batch { upserts: vec![moved(&b, &a.path)], scan: Some(scan.clone()), ..Batch::default() };
-    assert_eq!(store.apply(1, batch).unwrap(), Applied { missing: 1, refused: Vec::new() });
+    assert_eq!(
+        store.apply(1, batch).unwrap(),
+        Applied { missing: vec![a_id], refused: Vec::new() }
+    );
     let mut expected = vec![(a_id, a.path.clone(), true), (b_id, a.path.clone(), false)];
     expected.sort();
     assert_eq!(places(&store), expected);
@@ -163,7 +166,7 @@ fn a_gone_id_is_not_recreated() {
     renamed.tags.artists = vec!["An artist nothing else credits".into()];
     let applied = store.apply(1, Batch { upserts: vec![renamed], ..Batch::default() });
 
-    assert_eq!(applied.unwrap(), Applied { missing: 0, refused: vec![a_id] });
+    assert_eq!(applied.unwrap(), Applied { missing: Vec::new(), refused: vec![a_id] });
     assert!(held.iter().all(|&(id, _, missing)| id != a_id && !missing), "{held:?}");
     assert_eq!(places(&store), held);
     assert_eq!(count(&store, made), entities);

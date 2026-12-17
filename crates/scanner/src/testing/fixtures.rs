@@ -17,7 +17,7 @@ use lofty::tag::{ItemKey, ItemValue, Tag, TagItem, TagType};
 use super::{InspectStore, InspectTrack};
 use crate::library::LibraryConfig;
 use crate::queue::Scanner;
-use crate::scan::{Scan, ScanContext, ScanId, ScanOptions, Trigger, run_scan};
+use crate::scan::{Disk, Files, Scan, ScanContext, ScanId, ScanOptions, Trigger, run_scan};
 use crate::scope::Scope;
 use crate::sidecar::{SidecarResolver, SidecarStamp};
 use crate::store::Store;
@@ -150,11 +150,18 @@ fn text_tag(items: &[(ItemKey, &str)]) -> Tag {
 }
 
 /// Write `n` small tagged WAVs to `root/artist/album`, named `01 - Track 1.wav` onwards and
-/// titled `Track 1` onwards.
+/// titled `Track 1` onwards. Each track's tone is its own, by artist, album and track number, so
+/// no two tracks, of one album or of two, share audio and so an audio key.
 pub fn make_album(root: &Path, artist: &str, album: &str, n: usize) {
     for i in 1..=n {
         let p = root.join(artist).join(album).join(format!("{i:02} - Track {i}.wav"));
-        write_small_wav(&p);
+        // FNV-1a over the three, each field ended by a byte no name holds, into 200..2200 Hz.
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let fields = [artist.as_bytes(), album.as_bytes(), &i.to_le_bytes()];
+        for byte in fields.iter().flat_map(|f| f.iter().chain(&[0xff])) {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+        write_sine_wav(&p, 200.0 + (hash % 2000) as f32, 0.1, 0.2);
         tag_wav(&p, &format!("Track {i}"), artist, album);
     }
 }
@@ -171,10 +178,21 @@ pub fn scan_once(
     trigger: Trigger,
     scopes: Vec<Scope>,
 ) -> Scan {
+    scan_through(store, lib, trigger, scopes, &Disk)
+}
+
+/// [`scan_once`], reaching files to key and test them through `files` (`crate::scan::Files`).
+pub(super) fn scan_through(
+    store: &dyn Store,
+    lib: &LibraryConfig,
+    trigger: Trigger,
+    scopes: Vec<Scope>,
+    files: &dyn Files,
+) -> Scan {
     let options = ScanOptions::default();
     let mut scan = store.create_scan(lib.id, trigger, &scopes).unwrap();
-    let ctx =
-        ScanContext { store, library: lib, shutdown: &AtomicBool::new(false), options: &options };
+    let shutdown = AtomicBool::new(false);
+    let ctx = ScanContext { store, library: lib, shutdown: &shutdown, options: &options, files };
     run_scan(&ctx, &mut scan);
     scan
 }
@@ -225,4 +243,28 @@ pub fn encode(wav: &Path, out: &Path, args: &[&str]) {
         .status()
         .expect("ffmpeg on PATH, which these tests need");
     assert!(status.success(), "ffmpeg failed encoding {}", out.display());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_key::audio_key;
+
+    #[test]
+    fn make_album_tracks_have_distinct_audio_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        make_album(tmp.path(), "A", "X", 3);
+        make_album(tmp.path(), "B", "Y", 3);
+        make_album(tmp.path(), "A", "Y", 3);
+        let mut keys = Vec::new();
+        for (artist, album) in [("A", "X"), ("B", "Y"), ("A", "Y")] {
+            for i in 1..=3 {
+                let p = tmp.path().join(artist).join(album).join(format!("{i:02} - Track {i}.wav"));
+                keys.push(audio_key(&p).unwrap().expect("a WAV has an audio key"));
+            }
+        }
+        for (i, key) in keys.iter().enumerate() {
+            assert!(!keys[..i].contains(key), "track {i} shares an audio key");
+        }
+    }
 }

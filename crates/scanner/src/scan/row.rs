@@ -44,9 +44,11 @@ pub struct ScanProgress {
     pub files_processed: i64,
     pub added: i64,
     pub updated: i64,
-    /// Always 0: a moved file is a missing track and a new one until track identity is built
+    /// Files bound to a track the index held at another path: moved or renamed, retagged or not
     /// (`design/scanning.md` §6).
     pub moved: i64,
+    /// Tracks the scan marked missing that a file of the same scan has not bound again since,
+    /// approximate after a resume (`design/scanning.md` §13).
     pub missing: i64,
     pub problems: i64,
     pub current_path: Option<PathBuf>,

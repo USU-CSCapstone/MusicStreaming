@@ -10,7 +10,7 @@ use std::time::Duration;
 use super::{Factory, Hooked, InspectStore, library, make_album, write_small_wav};
 use crate::library::LibraryConfig;
 use crate::scan::{
-    Cursor, Scan, ScanContext, ScanOptions, ScanProgress, ScanState, Trigger, run_scan,
+    Cursor, Disk, Scan, ScanContext, ScanOptions, ScanProgress, ScanState, Trigger, run_scan,
 };
 use crate::scope::Scope;
 use crate::store::{Batch, Store, StoreError};
@@ -31,30 +31,30 @@ pub use resume::*;
 
 /// The flag that shuts a scan down from inside it.
 #[derive(Default)]
-struct Stops {
-    shutdown: AtomicBool,
+pub(super) struct Stops {
+    pub(super) shutdown: AtomicBool,
 }
 
 /// A new manual scan of the library's one root, saved to `store`.
-fn new_scan(store: &dyn Store, lib: &LibraryConfig) -> Scan {
+pub(super) fn new_scan(store: &dyn Store, lib: &LibraryConfig) -> Scan {
     store.create_scan(lib.id, Trigger::Manual, &[Scope::root(&lib.roots[0])]).unwrap()
 }
 
 /// Batches of `batch_size` outcomes, never flushed on a timer.
-fn batches_of(batch_size: usize) -> ScanOptions {
+pub(super) fn batches_of(batch_size: usize) -> ScanOptions {
     ScanOptions { batch_size, batch_interval: Duration::MAX, ..Default::default() }
 }
 
 /// Runs `scan`, already saved to `store`, with `options`, shut down once `stops` says so, and
 /// returns the scopes whose root did not answer, which a retry may cure.
-fn run(
+pub(super) fn run(
     store: &dyn Store,
     lib: &LibraryConfig,
     scan: &mut Scan,
     options: &ScanOptions,
     stops: &Stops,
 ) -> Vec<Scope> {
-    let ctx = ScanContext { store, library: lib, shutdown: &stops.shutdown, options };
+    let ctx = ScanContext { store, library: lib, shutdown: &stops.shutdown, options, files: &Disk };
     run_scan(&ctx, scan)
 }
 

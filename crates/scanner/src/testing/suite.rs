@@ -99,17 +99,29 @@ macro_rules! store_suite {
             an_unchanged_file_is_reread_and_rekeyed_in_one_visit,
             queue_drains_and_broken_files_do_not_repeat,
             replaced_audio_raises_the_revision_and_a_retag_keeps_it,
+            move_keeps_identity,
+            move_and_retag_keeps_identity,
+            an_unavailable_root_is_not_a_move,
+            a_copy_costs_one_stat,
+            moved_copies_are_told_apart_by_their_tags,
+            identical_copies_follow_their_folders,
+            a_tied_copy_takes_the_lowest_id,
+            a_file_without_a_key_is_bound_by_path,
+            a_track_updated_in_place_is_not_moved_too,
+            a_returned_track_is_not_moved_too,
+            a_holder_behind_a_link_is_not_read,
+            an_old_audio_met_first_takes_its_track,
+            a_rename_chain_keeps_each_track,
+            a_chain_walked_from_its_new_name_keeps_each_track,
+            a_swap_keeps_each_track,
+            a_move_is_recognised_before_its_old_folder_is_walked,
+            a_rename_inside_a_folder_larger_than_a_batch_stays_present,
+            a_scan_counts_its_moves,
+            a_scan_stopped_mid_chain_resumes,
+            a_case_only_folder_rename_moves_its_tracks,
+            a_case_only_file_rename_moves_its_track,
+            a_copy_under_another_case_is_a_second_track,
         );
-        #[test]
-        #[ignore = "track identity across moves is open decision 3 (design/general.md §11)"]
-        fn move_keeps_identity() {
-            $crate::testing::move_keeps_identity($make);
-        }
-        #[test]
-        #[ignore = "track identity across moves is open decision 3 (design/general.md §11)"]
-        fn move_and_retag_keeps_identity() {
-            $crate::testing::move_and_retag_keeps_identity($make);
-        }
     };
     (@tests $make:expr; $($scenario:ident,)*) => {
         $(
