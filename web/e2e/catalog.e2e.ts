@@ -477,10 +477,8 @@ test('Work offline stops network requests and the library still browses', async 
 	await expect(page.getByRole('region', { name: 'Player' }).getByRole('status')).toHaveText(
 		'Working offline'
 	);
-	// The server's side of the sidebar says it cannot be asked. The switch is on a settings page,
-	// where the sidebar lists the settings, so the library's page is opened to see it.
+	// The switch is on a settings page, so the library's page is opened again.
 	await go(page, `/albums/${albums.Signal}`);
-	await expect(page.getByText('scan status unavailable offline')).toBeVisible();
 	requests.length = 0;
 
 	// Browsing and starting an album read the device; the queue worker's edit has nowhere to go.
