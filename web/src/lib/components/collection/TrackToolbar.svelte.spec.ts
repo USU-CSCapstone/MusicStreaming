@@ -97,7 +97,7 @@ it("holds the page's own buttons", async () => {
 		.toBeVisible();
 });
 
-it('stays in view as the list under it scrolls', async () => {
+it("scrolls away with the page, as every page's controls do", async () => {
 	const bar = render(TrackToolbar, {
 		libraryId: '1',
 		fields: ['title'],
@@ -110,9 +110,7 @@ it('stays in view as the list under it scrolls', async () => {
 
 	scrollTo(0, 2000);
 	await expect.poll(() => scrollY).toBeGreaterThan(1000);
-	const { top } = button('Sort').element().getBoundingClientRect();
-	expect(top).toBeGreaterThanOrEqual(0);
-	expect(top).toBeLessThan(40);
+	expect(button('Sort').element().getBoundingClientRect().bottom).toBeLessThan(0);
 });
 
 it('says what a choice did to a screen reader, down to the list being unsorted', async () => {

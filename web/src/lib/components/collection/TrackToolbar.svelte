@@ -55,9 +55,8 @@
 	}
 </script>
 
-<!-- Stays in view as the list scrolls, so changing the sort or a filter never means going back to
-     the top (`requirements/conventions.md` §4.1). -->
-<div class="sticky">
+<!-- At the top of the page, scrolling away with it as every page's controls do. -->
+<div class="bar">
 	<Toolbar>
 		<SortMenu options={sortOptions(fields)} sort={sortKeyed(sort)} onchoose={choose} />
 		{#if shown && onfilter}
@@ -69,19 +68,13 @@
 </div>
 
 <style>
-	.sticky {
-		position: sticky;
-		/* Flush with the top of what scrolls, as `TrackList`'s header is. */
-		top: calc(-1 * var(--page-top, 0px));
-		z-index: 3;
+	.bar {
 		margin-bottom: var(--space-3);
 		padding-block: var(--space-2);
-		background: var(--material-sticky);
-		backdrop-filter: var(--sticky-filter);
 	}
 
-	/* The bar's own gap below it is this wrapper's, so the background does not reach into it. */
-	.sticky > :global(.toolbar) {
+	/* The bar's own gap below it is this wrapper's. */
+	.bar > :global(.toolbar) {
 		margin-bottom: 0;
 	}
 
