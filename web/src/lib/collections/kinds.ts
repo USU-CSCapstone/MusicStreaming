@@ -28,6 +28,8 @@ export type CollectionSpec<T> = {
 	start: CollectionSort;
 	/** Whether the collection can be narrowed by tags. */
 	filters: boolean;
+	/** Whether its items carry tags, so that a tag type can be a column of its list. */
+	tagged: boolean;
 	list: (f: typeof fetch, lib: string, query: Query) => Promise<Page<T>>;
 	card: (item: T) => Card;
 	/** The kinds of change that make the list read again. */
@@ -54,6 +56,7 @@ const album: CollectionSpec<AlbumSummary> = {
 	],
 	start: START,
 	filters: true,
+	tagged: true,
 	list: listAlbums,
 	card: albumCard,
 	depends: DEPENDS.albums,
@@ -66,6 +69,7 @@ const artist: CollectionSpec<ArtistSummary> = {
 	sorts: [NAME, { key: 'dateAdded', label: 'Date added', first: 'desc' }],
 	start: START,
 	filters: true,
+	tagged: false,
 	list: listArtists,
 	card: artistCard,
 	depends: DEPENDS.artists,
@@ -82,6 +86,7 @@ const playlist: CollectionSpec<Playlist> = {
 	],
 	start: START,
 	filters: false,
+	tagged: false,
 	list: listPlaylists,
 	card: playlistCard,
 	depends: DEPENDS.playlists,
@@ -102,6 +107,7 @@ const tag: CollectionSpec<Tag> = {
 	sorts: [NAME, { key: 'trackCount', label: 'Songs', first: 'desc' }],
 	start: START,
 	filters: false,
+	tagged: false,
 	list: listTags,
 	card: tagCard,
 	depends: DEPENDS.tags,

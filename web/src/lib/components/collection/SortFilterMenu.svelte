@@ -1,7 +1,8 @@
 <script lang="ts">
-	// A song list's sorts and tag filters behind one button, for a list too narrow for its
-	// column headings (`requirements/conventions.md` §4.1): a menu under the button, or on a phone
-	// a sheet, of the sorts and each tag type, which opens that type's filter.
+	// A list's sorts and tag filters behind one button, for a list too narrow for its column
+	// headings, or one whose filters its columns cannot hold (`requirements/conventions.md` §4.1): a
+	// menu under the button, or on a phone a sheet, of the sorts and each tag type, which opens that
+	// type's filter. Without sorts it is the filters' alone.
 	import { page } from '$app/state';
 	import type { TagType } from '$lib/api/types';
 	import type { SortOption } from '$lib/collections/kinds';
@@ -25,6 +26,7 @@
 		onfilter
 	}: {
 		libraryId: string;
+		/** The sorts to offer, none where the list has its own control for them. */
 		options: readonly SortOption[];
 		/** The sort the list is in, `null` for its own order. */
 		sort: { key: string; order: SortOrder } | null;
@@ -41,6 +43,7 @@
 	let button = $state<HTMLButtonElement>();
 
 	const types = $derived(filter && onfilter ? (page.data.tagTypes ?? []) : []);
+	const name = $derived(options.length ? 'Sort and filter' : 'Filter');
 	const chosen = $derived(filter ? chosenTags(filter) : []);
 
 	$effect(() => {
@@ -67,17 +70,17 @@
 	aria-haspopup="menu"
 	class:active={chosen.length > 0}
 	aria-expanded={open}
-	aria-label="Sort and filter"
-	title="Sort and filter"
+	aria-label={chosen.length ? `${name}, filtered` : name}
+	title={name}
 	onclick={() => (open = !open)}
 >
 	<Icon name="filter" size={18} />
 </button>
 
 {#if open && button}
-	<Popover anchor={button} label="Sort and filter" onclose={() => (open = false)}>
-		{#snippet header()}<span aria-hidden="true">Sort and filter</span>{/snippet}
-		<Menu label="Sort and filter">
+	<Popover anchor={button} label={name} onclose={() => (open = false)}>
+		{#snippet header()}<span aria-hidden="true">{name}</span>{/snippet}
+		<Menu label={name}>
 			<SortItems {options} {sort} onchoose={sorted} />
 			{#if types.length}<hr class="rule" />{/if}
 			{#each types as type (type.key)}

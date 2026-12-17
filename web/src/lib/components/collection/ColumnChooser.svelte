@@ -12,28 +12,19 @@
 		options,
 		shown,
 		locked,
-		onchange
+		ontoggle
 	}: {
 		options: readonly ColumnOption[];
 		/** The columns showing: those chosen, and those that must. */
 		shown: readonly ColumnId[];
 		/** Why a column that must stay shown does, such as that a filter is on it. */
 		locked: ReadonlyMap<ColumnId, string>;
-		/** The columns now chosen, in the options' order. */
-		onchange: (columns: ColumnId[]) => void;
+		/** A column's item chosen: it is the table's to say what that does to the columns. */
+		ontoggle: (id: ColumnId) => void;
 	} = $props();
 
 	let open = $state(false);
 	let button = $state<HTMLButtonElement>();
-
-	function toggle(id: ColumnId) {
-		const on = shown.includes(id);
-		onchange(
-			options.flatMap((o) =>
-				o.id === id ? (on ? [] : [o.id]) : shown.includes(o.id) ? [o.id] : []
-			)
-		);
-	}
 </script>
 
 <button
@@ -58,7 +49,7 @@
 					kind="checkbox"
 					checked={shown.includes(option.id)}
 					disabled={locked.get(option.id)}
-					onselect={() => toggle(option.id)}
+					onselect={() => ontoggle(option.id)}
 				>
 					{option.label}
 				</MenuItem>

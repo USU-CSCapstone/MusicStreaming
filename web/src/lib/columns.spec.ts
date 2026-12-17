@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ALBUM_FIELDS, FIELDS, PLAYLIST_FIELDS } from './sorting';
-import { columnOptions, defaultColumns, rowGrid, shownColumns, tagColumn } from './columns';
+import {
+	collectionGrid,
+	columnOptions,
+	defaultColumns,
+	lockedColumns,
+	rowGrid,
+	shownColumns,
+	tagColumn
+} from './columns';
 
 const types = [
 	{ key: 'genre', tagCount: 3 },
@@ -66,5 +74,28 @@ describe('rowGrid', () => {
 	it('names tag columns by their place among the tag columns', () => {
 		const grid = rowGrid(shown(['tag:genre', 'tag:mood']), true);
 		expect(grid.head).toBe("'num thumb title t0 t1 heart more'");
+	});
+});
+
+describe('lockedColumns', () => {
+	it('locks each filtered type’s column and the sort’s, each with its reason', () => {
+		expect(lockedColumns(['genre'], 'year')).toEqual(
+			new Map([
+				['tag:genre', 'Filtered'],
+				['year', 'Sorted']
+			])
+		);
+		expect(lockedColumns([], undefined).size).toBe(0);
+	});
+});
+
+describe('collectionGrid', () => {
+	it('gives the artwork, the name, each column, and the download state their tracks', () => {
+		const shown = [
+			{ id: 'artist', label: 'Artist' },
+			{ id: 'tag:genre', label: 'Genre' }
+		];
+		expect(collectionGrid(shown)).toBe('44px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) auto');
+		expect(collectionGrid([])).toBe('44px minmax(0, 2fr) auto');
 	});
 });
