@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
 import '../../app.css';
@@ -57,20 +57,23 @@ it('draws the drop line, and drops, at the row the pointer is over in a later ch
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
 	rows[120].scrollIntoView({ block: 'center' });
 	await drawn();
-	const pointer = (type: string, y: number) =>
-		new PointerEvent(type, {
+	// A mouse drags with the browser's own drag events.
+	const data = new DataTransfer();
+	const drag = (type: string, y: number) =>
+		new DragEvent(type, {
 			bubbles: true,
-			button: 0,
-			pointerId: 1,
-			pointerType: 'mouse',
+			cancelable: true,
+			dataTransfer: data,
 			clientX: rows[118].getBoundingClientRect().left + 300,
 			clientY: y
 		});
 	const from = rows[118].getBoundingClientRect();
-	rows[118].dispatchEvent(pointer('pointerdown', from.top + from.height / 2));
+	rows[118].dispatchEvent(drag('dragstart', from.top + from.height / 2));
+	// The rows are marked once the browser has drawn its picture of them.
+	await new Promise((resolve) => setTimeout(resolve, 20));
 	// Into the upper half of row 120: the gap before it.
 	const target = rows[120].getBoundingClientRect();
-	rows[118].dispatchEvent(pointer('pointermove', target.top + 5));
+	rows[120].dispatchEvent(drag('dragover', target.top + 5));
 	await drawn();
 
 	const list = document.querySelector('ol')!.getBoundingClientRect();
@@ -78,6 +81,115 @@ it('draws the drop line, and drops, at the row the pointer is over in a later ch
 	expect(Math.abs(line.top + 1 - target.top)).toBeLessThan(2);
 	expect(line.top).toBeGreaterThan(list.top + 100 * 40);
 
-	rows[118].dispatchEvent(pointer('pointerup', target.top + 5));
+	rows[120].dispatchEvent(drag('drop', target.top + 5));
+	rows[118].dispatchEvent(drag('dragend', target.top + 5));
 	expect(onmove).toHaveBeenCalledWith([{ indexes: [118], to: 119 }]);
+});
+
+/** Sends a mouse's drag event of `type` at (`x`, `y`) to `target`, carrying `data`. */
+function dragAt(target: Element, type: string, x: number, y: number, data: DataTransfer) {
+	target.dispatchEvent(
+		new DragEvent(type, {
+			bubbles: true,
+			cancelable: true,
+			dataTransfer: data,
+			clientX: x,
+			clientY: y
+		})
+	);
+}
+
+it('leaves the rows where they are when a panel lying over the page takes the drop, or does not', async () => {
+	await page.viewport(850, 800);
+	const onmove = vi.fn();
+	// The page scrolls in its own container, which the panel below lies over.
+	const scroller = document.body.appendChild(document.createElement('div'));
+	Object.assign(scroller.style, { height: '800px', overflow: 'auto' });
+	onTestFinished(() => scroller.remove());
+	render(TrackList, { target: scroller, props: { tracks: many(6), editable: true, onmove } });
+	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
+	// A panel over the page's right side: its list takes what is dropped on it, as the queue does,
+	// and its header does not.
+	const aside = document.createElement('aside');
+	Object.assign(aside.style, {
+		position: 'fixed',
+		top: '0',
+		right: '0',
+		bottom: '0',
+		width: '360px'
+	});
+	aside.innerHTML =
+		'<h2 style="height:60px">Queue</h2><div class="list" style="height:300px"></div>';
+	const take = (e: Event) => e.preventDefault();
+	const list = aside.querySelector('.list')!;
+	list.addEventListener('dragover', take);
+	list.addEventListener('drop', take);
+	document.body.append(aside);
+	onTestFinished(() => aside.remove());
+	const header = aside.querySelector('h2')!;
+	const x = innerWidth - 100;
+	for (const [at, y] of [
+		[list, 100],
+		[header, 20]
+	] as const) {
+		const data = new DataTransfer();
+		const from = rows[0].getBoundingClientRect();
+		dragAt(rows[0], 'dragstart', from.left + 20, from.top + from.height / 2, data);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		dragAt(at, 'dragover', x, y, data);
+		await drawn();
+		expect(document.querySelector('.drop')).toBeNull();
+		dragAt(at, 'drop', x, y, data);
+		dragAt(rows[0], 'dragend', x, y, data);
+		expect(onmove).not.toHaveBeenCalled();
+	}
+});
+
+it("scrolls a mouse's drag near the end of what the page shows, not of what runs under a bar", async () => {
+	await page.viewport(1280, 800);
+	// A page that runs under a bar covering its last 200px.
+	const scroller = document.body.appendChild(document.createElement('div'));
+	Object.assign(scroller.style, {
+		height: '600px',
+		overflow: 'auto',
+		scrollPaddingBottom: '200px'
+	});
+	onTestFinished(() => scroller.remove());
+	render(TrackList, {
+		target: scroller,
+		props: { tracks: many(150), editable: true, onmove: vi.fn() }
+	});
+	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
+	const data = new DataTransfer();
+	const from = rows[0].getBoundingClientRect();
+	const x = from.left + 300;
+	dragAt(rows[0], 'dragstart', x, from.top + from.height / 2, data);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const shown = scroller.getBoundingClientRect().bottom - 200;
+	const over = document.elementFromPoint(x, shown - 10)!;
+	dragAt(over, 'dragover', x, shown - 10, data);
+	await expect.poll(() => scroller.scrollTop).toBeGreaterThan(0);
+	dragAt(rows[0], 'dragend', x, shown - 10, data);
+});
+
+it('lets go of the rows when a drag is given up, with no drop', async () => {
+	await page.viewport(1280, 800);
+	const onmove = vi.fn();
+	render(TrackList, { tracks: many(6), editable: true, onmove });
+	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
+	const data = new DataTransfer();
+	const from = rows[0].getBoundingClientRect();
+	const x = from.left + 300;
+	dragAt(rows[0], 'dragstart', x, from.top + from.height / 2, data);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const over = rows[4].getBoundingClientRect();
+	dragAt(rows[4], 'dragover', x, over.top + 5, data);
+	await drawn();
+	expect(document.querySelector('.drop'), 'the drag is under way').not.toBeNull();
+	// Escape, or a drop outside the window: the browser sends only the drag's end.
+	dragAt(rows[0], 'dragend', x, over.top + 5, data);
+	await drawn();
+	expect(onmove).not.toHaveBeenCalled();
+	expect(document.querySelectorAll('.track.dragged')).toHaveLength(0);
+	expect(document.querySelector('.drop')).toBeNull();
 });
