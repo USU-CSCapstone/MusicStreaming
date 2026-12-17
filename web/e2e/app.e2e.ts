@@ -206,6 +206,10 @@ test('setup is not offered once it is done', async ({ page }) => {
 test('logging out ends the session', async ({ page }) => {
 	await page.goto('/albums');
 	await page.getByRole('banner').getByRole('link', { name: 'Account: owner' }).click();
+	await page
+		.getByRole('navigation', { name: 'Settings' })
+		.getByRole('link', { name: 'Profile' })
+		.click();
 	await expect(
 		page.getByText('The admins of this server can see your listening data')
 	).toBeVisible();
@@ -242,6 +246,7 @@ test('the account is reachable on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/albums');
 	await page.getByRole('link', { name: 'Account: owner' }).click();
+	await page.getByRole('main').getByRole('link', { name: 'Profile' }).click();
 	await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
 });
 

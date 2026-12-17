@@ -39,7 +39,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 		if (request.url().includes('/api/v1/')) requests.push(request.url());
 	});
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await page.getByRole('switch', { name: 'Work offline' }).check();
 	await go(page, '/playlists');
 	requests.length = 0;
@@ -96,7 +96,7 @@ test('playlists made, renamed, added to and deleted offline reach the server onc
 	expect(requests).toEqual([]);
 	expect(await mine()).toEqual(['Old One (0)', 'Old Two (0)']);
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await page.getByRole('switch', { name: 'Work offline' }).uncheck();
 	await expect.poll(mine, { timeout: 30_000 }).toEqual(['Offline Mix 2 (1)', 'Old Two (0)']);
 

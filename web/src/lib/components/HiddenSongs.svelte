@@ -13,7 +13,9 @@
 	import { toast } from '$lib/toast.svelte';
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
-	import DetailHeader from './DetailHeader.svelte';
+	import SettingsButton from './settings/SettingsButton.svelte';
+	import SettingsPage from './settings/SettingsPage.svelte';
+	import SettingsTile from './settings/SettingsTile.svelte';
 
 	let { library, first, since }: { library: string; first: TrackPage; since: number } = $props();
 
@@ -39,63 +41,46 @@
 	}
 </script>
 
-<DetailHeader kind="Account" title="Hidden Songs" image={null} seed="hidden" icon="hide">
-	<span>{plural(total, 'song')}</span>
-</DetailHeader>
-
-{#if shown.length}
-	<ul>
-		{#each shown as track (track.id)}
-			<li>
-				<span class="art"
-					><Artwork image={track.album.image} seed={track.album.id} size={40} /></span
-				>
-				<span class="text">
-					<span class="title">{track.title}</span>
-					<span class="muted"><ArtistLinks artists={track.artists} /></span>
-				</span>
-				<span class="album muted">
-					{#if track.album}
-						<a href={resolve('/albums/[id]', { id: track.album.id })}
-							>{albumTitle(track.album.title)}</a
-						>
-					{/if}
-				</span>
-				<button type="button" aria-label="Unhide “{track.title}”" onclick={() => unhide(track)}>
-					Unhide
-				</button>
-			</li>
-		{/each}
-	</ul>
-	<div {@attach hidden.sentinel} aria-hidden="true"></div>
-{:else}
-	<p class="muted">
-		You haven't hidden any songs in this library. Hide a song from its ⋯ menu, and it's gone from
-		your library until you bring it back here.
-	</p>
-{/if}
+<SettingsPage title="Hidden songs" subtitle={plural(total, 'song')}>
+	{#if shown.length}
+		<SettingsTile as="ul">
+			{#each shown as track (track.id)}
+				<li>
+					<span class="art"
+						><Artwork image={track.album.image} seed={track.album.id} size={40} /></span
+					>
+					<span class="text">
+						<span class="title">{track.title}</span>
+						<span class="muted"><ArtistLinks artists={track.artists} /></span>
+					</span>
+					<span class="album muted">
+						{#if track.album}
+							<a href={resolve('/albums/[id]', { id: track.album.id })}
+								>{albumTitle(track.album.title)}</a
+							>
+						{/if}
+					</span>
+					<SettingsButton aria-label="Unhide “{track.title}”" onclick={() => unhide(track)}>
+						Unhide
+					</SettingsButton>
+				</li>
+			{/each}
+		</SettingsTile>
+		<div {@attach hidden.sentinel} aria-hidden="true"></div>
+	{:else}
+		<p class="muted">
+			You haven't hidden any songs in this library. Hide a song from its ⋯ menu, and it's gone from
+			your library until you bring it back here.
+		</p>
+	{/if}
+</SettingsPage>
 
 <style>
-	ul {
-		display: flex;
-		flex-direction: column;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
 	li {
 		display: grid;
 		grid-template-columns: 40px minmax(0, 3fr) minmax(0, 2fr) auto;
 		align-items: center;
 		gap: var(--space-3);
-		min-height: 56px;
-		padding: var(--space-1) var(--space-3);
-		border-radius: var(--radius-m);
-	}
-
-	li:hover {
-		background: var(--surface-hover);
 	}
 
 	.text {
@@ -115,26 +100,10 @@
 		color: inherit;
 	}
 
-	button {
-		height: 32px;
-		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-		color: var(--text);
-		font-weight: 500;
-		cursor: pointer;
-	}
-
-	button:hover {
-		background: var(--surface-2);
-	}
-
 	/* A phone has no room for the album: the title and artists take it. */
 	@media (max-width: 767px) {
 		li {
 			grid-template-columns: 40px minmax(0, 1fr) auto;
-			padding-inline: var(--space-2);
 		}
 
 		.album {

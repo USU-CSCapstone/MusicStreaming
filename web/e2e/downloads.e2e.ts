@@ -367,7 +367,7 @@ async function imageOf({ server }: Device, path: string, mosaic = false) {
  * service worker controls the page, and pins `id` of `kind` through the catalog's owner.
  */
 async function pin({ page, server }: Device, kind: string, id: string) {
-	await page.goto('/account');
+	await page.goto('/settings/offline');
 	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 	await ask(page, { type: 'pin', library: server.ids.library, kind, id });
@@ -582,7 +582,7 @@ test('with Liked Songs downloaded, a song liked offline is wanted before the ser
 
 	if (browserName === 'webkit') await server.restart();
 	else {
-		await go(page, '/account');
+		await go(page, '/settings/offline');
 		await page.getByRole('switch', { name: 'Work offline' }).uncheck();
 	}
 	await downloaded(page, 1);
@@ -1056,6 +1056,7 @@ for (const offline of [false, true]) {
 		// WebKit is kept online with the server stopped: a page it reloads offline never loads (A7).
 		if (offline && browserName === 'webkit') await halt(device);
 		else if (offline) await page.getByRole('switch', { name: 'Work offline' }).check();
+		await go(page, '/settings/profile');
 		await page.getByRole('button', { name: 'Log out', exact: true }).click();
 		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
 		// The form shows only once the wipe's reload has come: read the device after it.
@@ -1097,7 +1098,7 @@ test('a reset link opened on the device signed in as its own account is redeemed
 	await expect(page.getByText(/Sign out first to use this link\./)).toBeVisible();
 	await expect(page.getByLabel('New password again')).toHaveCount(0);
 
-	await page.goto('/account');
+	await page.goto('/settings/profile');
 	await page.goto(await resetLink(server, user));
 	const password = `e2e-${randomUUID()}`;
 	await page.getByLabel('New password', { exact: true }).fill(password);
@@ -1296,7 +1297,7 @@ test('an album’s state shows on its header, its rows and its card, follows its
 	await expect(page.getByRole('menuitem', { name: 'Remove download' })).toHaveCount(0);
 });
 
-test('an album’s pin is listed on the account page with its song count, and removing it there frees its files', async ({
+test('an album’s pin is listed on Offline and downloads with its song count, and removing it there frees its files', async ({
 	device
 }) => {
 	test.setTimeout(120_000);
@@ -1306,7 +1307,7 @@ test('an album’s pin is listed on the account page with its song count, and re
 	await downloaded(page, 3);
 	expect(await audioFiles(page)).toHaveLength(3);
 
-	await page.goto('/account');
+	await page.goto('/settings/offline');
 	const section = page.getByRole('region', { name: 'Downloads' });
 	const row = section.getByRole('listitem').filter({ hasText: 'Signal' });
 	await expect(row).toContainText('3 songs');
@@ -1337,7 +1338,7 @@ test('offline, a queue of mixed songs plays only the downloaded ones, in order, 
 	}
 	await downloaded(page, 2);
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await page.getByRole('switch', { name: 'Work offline' }).check();
 	await go(page, `/albums/${albums.Signal}`);
 	await expect(rowOf(page, 'Signal Part 2')).toContainText('Not on this device');

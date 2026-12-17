@@ -33,7 +33,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 	await search(page, 'signal');
 	await expect.poll(onServer).toEqual(['signal']);
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await page.getByRole('switch', { name: 'Work offline' }).check();
 	// Counted from here: an online read begun before may still ask the server.
 	const requests: string[] = [];
@@ -61,7 +61,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 	expect(requests).toEqual([]);
 	expect(await onServer()).toEqual(['signal']);
 
-	await go(page, '/account');
+	await go(page, '/settings/offline');
 	await page.getByRole('switch', { name: 'Work offline' }).uncheck();
 	await expect.poll(onServer, { timeout: 30_000 }).toEqual(['help', 'aurora', 'remix']);
 	// The server keeps each at the time it heard of it, the device at the time it was made, so the
