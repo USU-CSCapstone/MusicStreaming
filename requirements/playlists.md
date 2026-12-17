@@ -129,6 +129,7 @@ Beyond [`conventions.md`](conventions.md):
 - **It is always there.** A user has one from the start, empty until they like something, pinned among their playlists ([§7](#7-organization)). They can unpin it like any other.
 - **A like goes to the top**, so the newest is first, and unliking takes the track out. Adding a track to Liked Songs from anywhere ([§4](#4-editing)) likes it, and removing one unlikes it.
 - **Hiding a liked track unlikes it**, taking it out, and liking a hidden track unhides it ([`conventions.md` §8](conventions.md#8-hidden-tracks)).
+- **What happens to a like when another track takes this one over** is in [`scanning.md` §6.1](scanning.md#61-takeover).
 - **Each track is in it once.** A track is liked or it is not, so the duplicate warning of [§3](#3-contents) does not apply: liking a track already liked changes nothing.
 - **Its order is otherwise the user's.** They can rearrange it like any playlist, and a new like goes above their arrangement without disturbing it.
 - **Liking never conflicts.** A like or an unlike from any device applies whatever else changed the playlist meanwhile, since it says whether a track is liked, not where it sits; only rearranging is refused on a version the user was not looking at ([§5](#5-concurrent-edits)).

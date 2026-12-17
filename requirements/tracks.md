@@ -65,4 +65,5 @@ Resolution from disk follows [`scanning.md` §3.4](scanning.md#34-lyrics). Lyric
 
 - **Explicit content** flagged from tags, so clients can mark it visibly.
 - **Tags of every type** — genres, moods — preserved as multiple values ([`tags.md`](tags.md)).
-- **ISRC** and other tagged identifiers, stored primarily so plugins can match a track against external services reliably rather than guessing from a title string. Not shown as primary information to listeners.
+- **Tagged identifiers** (ISRC, MusicBrainz recording ID) are read from a file's tags and kept in one canonical spelling. A malformed value is not an identifier, so a barcode in the ISRC tag neither blocks nor pairs anything. They let plugins match a track against external services reliably rather than guessing from a title string, and let Jewelcase choose which of its own tracks to compare for duplicates and takeover. Not shown as primary information to listeners.
+- **No identifier joins or groups two tracks by itself.** None is one-to-one with a recording, so a join or a duplicate report needs evidence from the audio too ([`scanning.md` §6.1](scanning.md#61-takeover), [§9](scanning.md#9-duplicates)).

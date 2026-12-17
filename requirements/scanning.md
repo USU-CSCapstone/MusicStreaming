@@ -108,12 +108,42 @@ This is a hard requirement, not a best effort. Reorganizing a music collection i
 
 **Identity is independent of tags too.** Neither retagging nor moving creates a new track, in any combination.
 
+**A file is bound to its track by its audio content first.** Where it lives and what it is tagged are consulted only after, so a file moved, renamed and retagged in one go is still the same track. Binding by path or by tags would lose exactly the combined case, which is the one a real reorganization produces.
+
+### 6.1 Takeover
+
+**A present track takes over a missing track that is the same recording**, so the missing track's playlist places, likes, and history follow to it. Re-encoding a collection, or replacing a file with a better copy, is a normal thing to do, and it must not cost anyone their playlists.
+
+**The bar is one-sided: a missed match is acceptable, a wrong automatic join is not.** A missed match leaves a missing track and a new one, and the missing track's places stay with it until it is purged. A wrong join silently moves one track's places onto another.
+
+- **Tags alone never join automatically.** They only propose a pair for an admin to confirm.
+- **An automatic join needs the same audio, or the same recording as judged by the audio itself plus a second signal** (a shared identifier, or matching title and artists). Neither an identifier nor a title is one-to-one with a recording, so neither is enough alone.
+- **Only a track a completed scan has confirmed missing is taken over.** A scan still running may be about to find that file moved, and a join made first would be wrong. A takeover does not wait for the next scheduled scan: Jewelcase asks for the confirming scan itself.
+- **Each track is taken over once.** A missing track with several equally good candidates is not joined automatically.
+
+**Takeover is a per-library choice of two modes**: **automatic** (the default), where a join that meets the bar is made without asking, or **confirm**, where an admin confirms every one. Libraries differ in how much an admin wants to supervise, and a household that tags carefully may want to see each join.
+
+**A replacement joins at once; a copy already in the library waits.** A copy is a **replacement** when it arrived as the old file left, or when it is an exact copy made shortly before the original went away (within 7 days), which is what copying a folder to a new place and deleting the original a little later looks like. Otherwise it is a copy that was already in the library, and the user may simply have deleted one of two copies.
+
+- **An exact copy already in the library** is joined only once the old file has been missing 30 days, the same wait as the purge ([§8](#8-missing-files)). Until then an admin may accept the pair sooner.
+- **A copy matched only by the recording, not the exact audio, always waits for an admin.** Deleting one of two near-twins already in the library, such as a studio and a live take or a clean and an explicit version, is where a match by sound is most likely wrong and nobody is watching.
+
+**Likes and hides at a takeover.** The present track's own marks win.
+
+- **A like moves**, unless that user hid the present track, since a hidden track is never liked.
+- **A hide moves only onto a replacement.** A hide that followed onto a copy the user kept would hide the song they chose to keep.
+
+**Writes that arrive late still land.** An offline device may report plays, likes, or playlist additions naming the absorbed track after the join. They land on the surviving track, so no listening is lost because a file was upgraded meanwhile.
+
+**Every join is recorded, listed to admins, and can be undone.** Undo is open while the absorbed track's record lasts, and at least 7 days after the join; after that it is permanent. What users changed since is left alone. The absorbed track shows as unavailable ([`conventions.md` §6](conventions.md#6-availability)) until it is purged.
+
 ---
 
 ## 7. Change Handling
 
 - **Tags changed.** Updates in place, keeping identity, playlist memberships, and history. Grouping changes are applied faithfully — retagging an album moves those tracks, and albums or artists left with no tracks disappear.
-- **Audio replaced.** Re-read, technical properties updated.
+- **Audio replaced.** The same track with its new audio, technical properties updated, unless the new audio is that of a missing track, which makes the file a move ([§6](#6-track-identity)).
+- **A retag that changes a track's tag values costs no new analysis.** Retagging a title, album, numbers, or artists does not redo loudness or waveform, which are redone only when the audio changed. Retagging a large library must not mean decoding all of it again, which on a low-power server would be days of work for music that sounds the same. The costs: a change to something that is not one of the track's tag values, such as only the cover, genres, or ReplayGain tags, still costs a new analysis; and audio changed in place in the same interval as a tag change, in a way that leaves the sampled audio looking the same, keeps its old analysis until the analyzer is next upgraded.
 - **File moved or renamed.** Same track, new location ([§6](#6-track-identity)).
 - **Sidecar added, replaced, or removed.** Re-resolved per [§3](#3-sidecar-content), affecting every track that inherited from it.
 - **Root or exclude rules changed.** Newly included content indexed; newly excluded content treated as missing.
@@ -125,7 +155,7 @@ This is a hard requirement, not a best effort. Reorganizing a music collection i
 
 A track no longer on disk is **marked missing, not removed** — visible, clearly unavailable, unplayable.
 
-- **Retained indefinitely if referenced by any playlist.** If the file returns, the track reconnects with nothing lost.
+- **Retained indefinitely if referenced by any playlist.** If the file returns, the track reconnects with nothing lost, provided no copy took its place meanwhile. A copy of the track's audio already in the library takes its place instead only once it has been missing as long as the purge's 30 days, or sooner if an admin says so ([§6.1](#61-takeover)). A joined track whose file returns is present again as itself, but its playlist places, likes, and plays stay with the track that took it over unless an admin undoes the join. The trade: a copy taking over protects the places of a track that is not coming back, at the cost of a folder that stays away longer than the wait.
 - **Removed after 30 days** otherwise, once a scan started after those 30 days has completed and found it still missing. Playlist membership is the only reference that extends retention — a kept queue ([`queue.md` §6](queue.md#6-sessions)) expires on its own schedule and does not pin a track, and a copy downloaded to a device does not either ([`offline.md` §9](offline.md#9-download-lifecycle)).
 - **Admins can clean up immediately**, without waiting out the retention period.
 
@@ -140,8 +170,13 @@ Removing a track record must leave listening history readable and statistics unc
 
 **Every file is its own track.** A FLAC and an MP3 of one song are two tracks, both visible and playable.
 
-- Jewelcase **detects likely duplicates** — matching tags, matching content, one album under two paths — and reports them to admins.
-- The report is **informational only.** Jewelcase never deletes, merges, or hides anything on its own; which copy to keep is the owner's judgment.
+- Jewelcase **detects likely duplicates** and reports them to admins, in these kinds:
+  - **the same audio**, whatever the tags or name;
+  - **likely the same recording in another encoding**, say a FLAC and an MP3. "Likely" because it is judged by the audio itself, not by tags, and a match by sound can be wrong;
+  - **the same tags**;
+  - **one album in two places.**
+- **Candidates are chosen by shared identifiers or by matching titles and artists**, and a plain remaster counts as the same song for that. Comparing every track with every other cannot scale, so only tracks that look alike are compared. The cost is that a badly tagged duplicate with no shared identifier and a different title can go unreported.
+- The report is **informational only.** It never deletes, merges, or hides anything, and which copy to keep is the owner's judgment. The one join Jewelcase makes is a takeover of a missing track ([§6.1](#61-takeover)), never of two present ones.
 - Detection runs in the background and never delays scanning or playback.
 
 ---
