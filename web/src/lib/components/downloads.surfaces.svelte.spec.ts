@@ -149,7 +149,7 @@ it('shows Download disabled with the reason in the menu of a library the device 
 });
 
 it('opens the menu of a song row with the song as the entity', async () => {
-	render(TrackList, { tracks: rows });
+	render(TrackList, { list: 'songs', tracks: rows });
 	await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 	await download().click();
 	expect(pin).toHaveBeenLastCalledWith('track', '11', '2');

@@ -101,7 +101,10 @@ async function mixed(ids: [string, string, string, string]) {
 		[d, false]
 	] as const)
 		said[id] = status(id, held);
-	render(TrackList, { tracks: [track(a), track(b), track(c, 'missing'), track(d, 'missing')] });
+	render(TrackList, {
+		list: 'songs',
+		tracks: [track(a), track(b), track(c, 'missing'), track(d, 'missing')]
+	});
 	// Every answer is in once the held song the server lost no longer looks lost.
 	await expect.poll(() => row(c).className).not.toContain('missing');
 }
@@ -141,7 +144,7 @@ it('keeps playable a song the server lost whose file the device holds, and says 
 it('says a song the server lost is downloaded only while the device holds its file, pinned or not', async () => {
 	said.e1 = { ...status('e1', false), pinned: true, total: 0 };
 	said.f1 = status('f1', true);
-	render(TrackList, { tracks: [track('e1', 'missing'), track('f1', 'missing')] });
+	render(TrackList, { list: 'songs', tracks: [track('e1', 'missing'), track('f1', 'missing')] });
 	await expect.poll(() => row('f1').className).not.toContain('missing');
 
 	expect(words('f1')).toContain('Downloaded');
