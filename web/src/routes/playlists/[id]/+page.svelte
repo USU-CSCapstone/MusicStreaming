@@ -3,15 +3,15 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { collection, opened, playables } from '$lib/adding.svelte';
-	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import PlaylistDetailsDialog, {
 		type PlaylistDetails
 	} from '$lib/components/PlaylistDetailsDialog.svelte';
+	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList, { type RowMove } from '$lib/components/TrackList.svelte';
-	import { playlistArt } from '$lib/cards';
+	import { playlistArt, playlistCard } from '$lib/cards';
 	import { deleteWithUndo } from '$lib/deletions.svelte';
 	import {
 		currentFilter,
@@ -153,6 +153,10 @@
 		// Filtered, only the songs shown are checked and added to another playlist, matching the rows.
 		...(filtered && { refs: playables(shownTracks) })
 	});
+	/** Plays the songs shown, from the header's Play or the ⋯ menu's. */
+	const play = $derived(
+		shownTracks.length ? () => player.play(shownTracks, 0, context, from) : undefined
+	);
 	let editing = $state(false);
 
 	/** Sends only what changed; nothing changed is no edit. */
@@ -206,7 +210,7 @@
 	title={playlist.title}
 	{...playlistArt(playlist)}
 	seed={playlist.id}
-	onplay={shownTracks.length ? () => player.play(shownTracks, 0, context, from) : undefined}
+	onplay={play}
 >
 	{#if playlist.description}<span>{playlist.description}</span>{/if}
 	<span>{plural(playlist.trackCount, 'song')} · {formatLength(playlist.durationUs)}</span>
@@ -246,7 +250,16 @@
 			label={adding.label}
 		/>
 		{#if tracks.length}
-			<AddToPlaylistButton what={adding} pin={{ kind: 'playlist', id: playlist.id }} />
+			<MoreButton
+				target={{
+					kind: 'card',
+					card: playlistCard(playlist),
+					adding,
+					pin: { kind: 'playlist', id: playlist.id },
+					play
+				}}
+				variant="outlined"
+			/>
 		{/if}
 	{/snippet}
 </DetailHeader>
