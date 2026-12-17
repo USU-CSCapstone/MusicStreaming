@@ -135,6 +135,9 @@ describe('PlayerArt.svelte', () => {
 	it('marks its handle while the handle has focus, and always where there is no hover', async () => {
 		mount();
 		const mark = () => getComputedStyle(document.querySelector('.mark')!).opacity;
+		// An earlier test may leave the pointer over the artwork, which would show the mark already.
+		await userEvent.unhover(link());
+		await expect.poll(mark).toBe('0');
 		await userEvent.keyboard('{Shift}');
 		handle().element().focus();
 		await expect.poll(mark).toBe('1');
