@@ -16,7 +16,6 @@
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
 	import { songs } from '$lib/adding.svelte';
-	import { actionMenu } from '$lib/actions/menu.svelte';
 	import { contextMenu, contextMenuWithoutHold } from '$lib/actions/context-menu';
 	import { HOLD_MS, SLOP } from '$lib/long-press';
 	import { queueActions } from '$lib/actions/registry';
@@ -188,6 +187,30 @@
 	}
 
 	/**
+	 * Whether a click landed on `el`'s own scrollbar, beyond its client box, which is no click
+	 * elsewhere. An element that does not scroll, such as an inline link or an icon's shape, has none.
+	 */
+	function onScrollbar(e: MouseEvent, el: Element) {
+		if (el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth) return false;
+		const box = el.getBoundingClientRect();
+		const x = e.clientX - box.left - el.clientLeft;
+		const y = e.clientY - box.top - el.clientTop;
+		return x >= el.clientWidth || y >= el.clientHeight;
+	}
+
+	/**
+	 * A click anywhere but the list gives the selection up, except in a menu, dialog or popover,
+	 * which may be acting on it.
+	 */
+	function clickAway(e: MouseEvent) {
+		if (!selection.size || !listEl) return;
+		const at = e.target as Element;
+		if (listEl.contains(at) || at.closest('[popover], dialog, [role="menu"]')) return;
+		if (onScrollbar(e, at)) return;
+		clear();
+	}
+
+	/**
 	 * Alt+↑/↓: each selected row steps one place, as lines do in an editor, so a scattered
 	 * selection stays scattered. A row at the edge, or against one that cannot move, stays.
 	 */
@@ -265,7 +288,7 @@
 
 	/** Ready to drag row `i`, or the selection if it is in it, once the pointer moves. */
 	function arm(i: number, row: Element, id: number, at: { x: number; y: number }) {
-		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const indexes = rowIndexes(i);
 		drag = { indexes, native: false, ...at, started: false, gap: null, line: 0 };
 		dragFrom = at;
 		dragPointer = { row, id };
@@ -350,8 +373,9 @@
 		next.scrollIntoView({ block: 'nearest' });
 	}
 
-	function remove() {
-		onremove?.(selectedIndexes);
+	/** Takes rows `indexes` out of the list, as its menu's Remove or the Delete key asks. */
+	function removeRows(indexes: number[]) {
+		onremove?.(indexes);
 		clear();
 	}
 
@@ -470,7 +494,7 @@
 			focusedIn(e.target as Element)
 		) {
 			e.preventDefault();
-			remove();
+			removeRows(selectedIndexes);
 		} else if (
 			(e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
 			e.altKey &&
@@ -526,12 +550,12 @@
 		onplay?.(tracks[i]);
 	}
 
-	/** The selected rows, and their songs, in the list's order. */
+	/** The selected rows in the list's order. */
 	const selectedIndexes = $derived(selection.keys.sort((a, b) => a - b));
-	const selectedTracks = $derived(selectedIndexes.map((k) => tracks[k]));
 
-	/** Row `i`'s song, or the selection if the row is in it, as a drag or a ⋯ takes it. */
-	const rowTracks = (i: number) => (selection.has(i) ? selectedTracks : [tracks[i]]);
+	/** Row `i`, or the selection if the row is in it, as a drag, a ⋯ or a removal takes it. */
+	const rowIndexes = (i: number) => (selection.has(i) ? selectedIndexes : [i]);
+	const rowTracks = (i: number) => rowIndexes(i).map((k) => tracks[k]);
 
 	/**
 	 * What row `i`'s ⋯ and context menu act on: its song, which plays from here in the list, or the
@@ -539,8 +563,10 @@
 	 */
 	function rowTarget(i: number): Target {
 		const chosen = rowTracks(i);
-		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen };
-		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined);
+		const indexes = rowIndexes(i);
+		const remove = onremove && (() => removeRows(indexes));
+		if (chosen.length > 1) return { kind: 'tracks', tracks: chosen, remove };
+		return trackTarget(tracks[i], canPlay(tracks[i]) ? () => play(i) : undefined, remove);
 	}
 
 	/** What swiping a row by touch does, as its menu does: left queues its song next, right last. */
@@ -548,8 +574,6 @@
 		const queue = queueActions(trackTarget(track), { fetch, libraryId, path: page.url.pathname });
 		return { left: swipeOf(queue, 'queueNext'), right: swipeOf(queue, 'queueLast') };
 	}
-
-	let barButton = $state<HTMLButtonElement>();
 
 	/** The wait before a mouse's drag marks the rows it lifted, which the browser has drawn by then. */
 	let lifting: ReturnType<typeof setTimeout> | undefined;
@@ -563,7 +587,7 @@
 		lift(e, songs(rowTracks(i)), libraryId);
 		if (!movable) return;
 		if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove';
-		const indexes = selection.has(i) ? selectedIndexes : [i];
+		const indexes = rowIndexes(i);
 		const at = { x: e.clientX, y: e.clientY };
 		lifting = setTimeout(() => {
 			if (!selection.has(i)) {
@@ -640,7 +664,7 @@
 	}
 </script>
 
-<svelte:window {onkeydown} ondragover={dragOverPage} ondrop={dropOnPage} />
+<svelte:window {onkeydown} onclick={clickAway} ondragover={dragOverPage} ondrop={dropOnPage} />
 
 <!-- Song `i` of the list, after its disc's heading where it starts one. -->
 {#snippet row(track: TrackSummary, i: number)}
@@ -794,7 +818,6 @@
 		<span class="visually-hidden" aria-live="polite">{sorted}</span>
 		<ol
 			class="tracks"
-			class:selecting={selection.size > 0}
 			class:reorderable={editable && movable}
 			class:dragging={drag?.started}
 			bind:this={listEl}
@@ -831,39 +854,6 @@
 <span class="visually-hidden" aria-live="polite">
 	{moved || (selection.size ? `${plural(selection.size, 'song')} selected` : '')}
 </span>
-{#if selection.size > 0 && !drag?.started}
-	<!-- Floats over the bottom of the list as it scrolls, so the rows never jump. It steps
-	     aside during a drag, so as not to hide where the rows would land. -->
-	<div class="bar-anchor">
-		<div class="bar" role="toolbar" aria-label="Selected songs">
-			<span class="count"
-				>{selection.size.toLocaleString()}<span class="unit"
-					>{` ${selection.size === 1 ? 'song' : 'songs'}`}</span
-				> selected</span
-			>
-			<button
-				bind:this={barButton}
-				type="button"
-				class="bar-action"
-				aria-haspopup="menu"
-				aria-expanded={!!barButton && actionMenu.isOpenAt(barButton)}
-				aria-label="Add to queue or playlist"
-				onclick={() => actionMenu.toggle({ kind: 'tracks', tracks: selectedTracks }, barButton!)}
-			>
-				<Icon name="plus" size={16} />
-				<span>Add <span class="unit">to…</span></span>
-			</button>
-			{#if onremove}
-				<button type="button" class="bar-action" onclick={remove}>
-					<Icon name="trash" size={16} /> Remove
-				</button>
-			{/if}
-			<button type="button" class="bar-close" aria-label="Clear selection" onclick={clear}>
-				<Icon name="close" size={16} />
-			</button>
-		</div>
-	</div>
-{/if}
 
 <style>
 	.list {
@@ -1064,11 +1054,6 @@
 		background: var(--fill-hover);
 	}
 
-	/* Room under the last row for the selection bar, which never covers a row it can scroll off. */
-	.tracks.selecting {
-		padding-bottom: 64px;
-	}
-
 	/* A drag that starts on a row's link or artwork drags the row, not the link or the image. */
 	.track[draggable='true'] :global(:is(a, img)) {
 		-webkit-user-drag: none;
@@ -1126,64 +1111,6 @@
 			outline: 2px solid Highlight;
 			outline-offset: -2px;
 		}
-	}
-
-	.bar-anchor {
-		position: sticky;
-		bottom: var(--space-4);
-		height: 0;
-		z-index: 5;
-	}
-
-	.bar {
-		position: absolute;
-		bottom: 0;
-		left: 50%;
-		transform: translateX(-50%);
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-		border: 1px solid var(--line);
-		border-radius: 24px;
-		background: var(--content-solid);
-		box-shadow: var(--shadow);
-		white-space: nowrap;
-	}
-
-	.count {
-		min-width: 0;
-		margin-right: var(--space-2);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		font-weight: 500;
-	}
-
-	.bar button {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		height: 36px;
-		border: 0;
-		border-radius: 18px;
-		background: transparent;
-		color: var(--text);
-		cursor: pointer;
-	}
-
-	.bar-action {
-		padding: 0 var(--space-3);
-		font-weight: 500;
-	}
-
-	.bar .bar-close {
-		justify-content: center;
-		width: 36px;
-		color: var(--muted);
-	}
-
-	.bar button:hover {
-		background: var(--fill-hover);
 	}
 
 	.track.current .title,
@@ -1351,19 +1278,6 @@
 
 		.album .track .num {
 			display: grid;
-		}
-
-		/* The bar fits the screen: "3 selected", and Remove keeps its word but not its icon. */
-		.unit {
-			display: none;
-		}
-
-		.bar {
-			max-width: calc(100vw - 2 * var(--space-3));
-		}
-
-		.bar-action :global(svg) {
-			display: none;
 		}
 	}
 
