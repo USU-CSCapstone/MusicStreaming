@@ -49,6 +49,7 @@ const { prefs } = await import('$lib/prefs.svelte');
 const { default: AddToPlaylistMenu } = await import('./AddToPlaylistMenu.svelte');
 const { default: CollectionView } = await import('./CollectionView.svelte');
 const { default: TrackList } = await import('./TrackList.svelte');
+const { default: ActionMenu } = await import('./menu/ActionMenu.svelte');
 
 const track = (id: string, title: string): TrackSummary =>
 	({
@@ -148,6 +149,7 @@ it('shows Download disabled with the reason in the menu of a library the device 
 });
 
 it('opens the menu of a song row with the song as the entity', async () => {
+	render(ActionMenu);
 	render(TrackList, { tracks: rows });
 	await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 	await download().click();

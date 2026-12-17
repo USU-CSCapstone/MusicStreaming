@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import type { Server } from './server';
-import { createPlaylist, expect, test } from './test';
+import { createPlaylist, expect, onDevice, test } from './test';
 
 // Liking and hiding songs, and Liked Songs, against a real server (`requirements/playlists.md`
 // §11, `requirements/conventions.md` §8).
@@ -113,6 +113,8 @@ test('a hidden song leaves every list until it is unhidden from Hidden Songs', a
 
 test('an album added to Liked Songs leaves its hidden song hidden', async ({ page, server }) => {
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
+	// The device adds what its own copy of the album lists, so it must hold the library first.
+	await expect.poll(() => onDevice(page, server.ids.library), { timeout: 30_000 }).toBe(true);
 	await hide(page, server, 'Signal Part 2');
 
 	// The album as its page shows it, without the hidden song, which no like unhides.
