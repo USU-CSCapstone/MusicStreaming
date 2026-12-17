@@ -575,3 +575,106 @@ fn backfill_reads_by_its_index() {
         );
     }
 }
+
+// The backfill job (`design/identity.md` §5).
+
+/// Two passes of a library's backfill job at once do not both work: the second, started while
+/// the first is inside its guarded section, does nothing and reports idle. The first is held at
+/// its first check of `stop`, which comes after it took the guard, until the test has seen the
+/// second report, so nothing here waits on a clock.
+#[test]
+fn one_backfill_at_a_time() {
+    use crate::scanning::Backfill;
+    use std::sync::mpsc::channel;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 5);
+    age(&store, 1);
+    let backfill = Backfill::new(store.db().clone());
+
+    let (inside, entered) = channel();
+    let (release, released) = channel();
+    let released = std::sync::Mutex::new(released);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            let held = std::cell::Cell::new(false);
+            backfill.run_once(1, &|| {
+                if !held.replace(true) {
+                    inside.send(()).unwrap();
+                    released.lock().unwrap().recv().unwrap();
+                }
+                false
+            })
+        });
+        entered.recv().unwrap();
+
+        let second = backfill.run_once(1, &|| false);
+        assert!(second.idle());
+        assert_eq!(second.done, 0);
+        assert_eq!(keyed(&store, 1), 0, "the second pass keyed nothing");
+
+        release.send(()).unwrap();
+        let first = first.join().unwrap();
+        assert_eq!(first.done, 5);
+        assert!(!first.idle());
+    });
+    assert_eq!(keyed(&store, 1), 5);
+
+    // The guard is let go: a pass after both finds the library done, and idles.
+    assert!(backfill.run_once(1, &|| false).idle());
+}
+
+/// A pass does at most one pass's worth, and a pass that fails backs off rather than spinning.
+#[test]
+fn a_backfill_pass_is_one_bounded_chunk_and_a_failed_one_backs_off() {
+    use crate::scanning::{Backfill, PASS_LIMIT};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, PASS_LIMIT + 20);
+    age(&store, 1);
+    let backfill = Backfill::new(store.db().clone());
+
+    assert_eq!(backfill.run_once(1, &|| false).done, PASS_LIMIT);
+    assert_eq!(backfill.run_once(1, &|| false).done, 20);
+    assert!(backfill.run_once(1, &|| false).idle());
+
+    // A failing write backs the job off, and leaves the guard free for the next pass.
+    age(&store, 1);
+    store
+        .db()
+        .write_blocking(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER backfill_fails BEFORE UPDATE OF match_key_version ON tracks \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            )
+        })
+        .unwrap();
+    let failed = backfill.run_once(1, &|| false);
+    assert!(failed.backed_off && failed.idle());
+    store.db().write_blocking(|tx| tx.execute_batch("DROP TRIGGER backfill_fails")).unwrap();
+    assert_eq!(backfill.run_once(1, &|| false).done, PASS_LIMIT);
+}
+
+/// A server started over tracks from before identity existed keys them all, over several passes,
+/// with no scan or request to prompt it.
+#[test]
+fn a_started_server_backfills_old_tracks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 1_100);
+    age(&store, 1);
+
+    let ffmpeg = jewelcase_ffmpeg::Ffmpeg::new(jewelcase_ffmpeg::Config::default()).unwrap();
+    let scanning = crate::scanning::Scanning::start(store.db(), &ffmpeg).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    while keyed(&store, 1) < 1_100 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    scanning.stop();
+    assert_eq!(keyed(&store, 1), 1_100);
+}

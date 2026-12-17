@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use jewelcase_core::{MATCH_KEY_VERSION, canonical_identifier, match_keys};
-use jewelcase_scanner::Stop;
 use rusqlite::{Connection, Result, Transaction, params};
 
 use super::{Database, DbError, Json, now_ms};
@@ -137,14 +136,19 @@ pub(crate) fn next_unkeyed(conn: &Connection, library: i64, limit: usize) -> Res
 /// than it was) when it changed a track's identifier rows or keys, as [`refresh_track`] says, and
 /// not when it only brought versions up to date: that moves nothing the duplicate report reads.
 /// When nothing is left it costs one read, of the head of one index range, and takes no write
-/// transaction.
-#[cfg_attr(not(test), expect(dead_code, reason = "the backfill job (identity stack 10b) calls it"))]
-pub fn backfill(db: &Database, library: i64, limit: usize, stop: &Stop) -> Result<usize, DbError> {
+/// transaction. The background job calls [`backfill_until`] with a test of its pass's `Stop`, so
+/// a test can hold a pass inside; this form is what the tests of the backfill itself call.
+#[cfg(test)]
+pub fn backfill(
+    db: &Database,
+    library: i64,
+    limit: usize,
+    stop: &jewelcase_scanner::Stop,
+) -> Result<usize, DbError> {
     backfill_until(db, library, limit, &|| stop.asked())
 }
 
 /// [`backfill`], with `stopped` as its test for being asked to stop, checked before each chunk.
-#[cfg_attr(not(test), expect(dead_code, reason = "the backfill job (identity stack 10b) calls it"))]
 pub(crate) fn backfill_until(
     db: &Database,
     library: i64,

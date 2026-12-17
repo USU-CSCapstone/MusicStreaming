@@ -41,6 +41,49 @@ fn a_job_waits_only_when_idle() {
     drop(pool);
 }
 
+/// A pass that did something runs again at once, though a pass beside it, started while it was in
+/// flight and finding nothing to do, was idle and set the job's wait. Driven by hand, the
+/// sibling's wait is written before the busy pass ends, the order that matters.
+#[test]
+fn a_busy_pass_is_not_held_off_by_an_idle_sibling() {
+    use std::sync::mpsc::channel;
+
+    let passes = Arc::new(AtomicUsize::new(0));
+    let (entered, inside) = channel();
+    let (release, released) = channel::<()>();
+    let released = Mutex::new(released);
+    let entered = Mutex::new(entered);
+    let job = Job::new(1, LONG, {
+        let passes = passes.clone();
+        move |_| match passes.fetch_add(1, Ordering::SeqCst) {
+            0 => {
+                entered.lock().unwrap().send(()).unwrap();
+                released.lock().unwrap().recv().unwrap();
+                BUSY
+            }
+            _ => RunReport::default(),
+        }
+    });
+    let schedule = Schedule::new(vec![job], 2);
+    thread::scope(|scope| {
+        // Moved in, so a panic below drops it and lets the busy pass fail rather than hang.
+        let release = release;
+        let busy = scope.spawn(|| schedule.run_next(&Stop::never()));
+        inside.recv().unwrap();
+        // The sibling's pass runs to its end here, so its wait is written first.
+        assert_eq!(schedule.run_next(&Stop::never()), Some(Duration::ZERO));
+        assert_eq!(passes.load(Ordering::SeqCst), 2);
+        release.send(()).unwrap();
+        assert_eq!(busy.join().unwrap(), Some(Duration::ZERO));
+    });
+    assert_eq!(
+        schedule.run_next(&Stop::never()),
+        Some(Duration::ZERO),
+        "the job was not due at once"
+    );
+    assert_eq!(passes.load(Ordering::SeqCst), 3);
+}
+
 /// Two jobs of one library, both with work, take turns on one thread.
 #[test]
 fn jobs_with_work_take_turns_on_one_thread() {
