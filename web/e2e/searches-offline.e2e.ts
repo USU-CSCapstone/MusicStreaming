@@ -5,7 +5,7 @@ import { expect, fromDevice, go, onDevice, test } from './test';
 // each is a change the device makes at once and the server hears of when the device is online
 // again (`requirements/search.md` §6, `requirements/offline.md` §6).
 
-/** Searches for `query` in the search page's box and submits it, which keeps it, then empties the box. */
+/** Searches for `query` in the search box and submits it, which keeps it, then empties the box. */
 async function search(page: Page, query: string) {
 	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.fill('');
@@ -15,15 +15,13 @@ async function search(page: Page, query: string) {
 	await box.fill('');
 }
 
-/** The search palette, which offers the recent searches while its box is empty. */
-const palette = (page: Page) => page.getByRole('dialog', { name: 'Search' });
+/** The top bar's search box, which offers the recent searches while it is focused and empty. */
+const searchBox = (page: Page) => page.getByRole('searchbox', { name: 'Search the library' });
 
-/** Opens the palette from the top bar, and gives its box. */
-async function openPalette(page: Page) {
-	await page.getByRole('button', { name: 'Search the library' }).click();
-	const box = palette(page).getByRole('combobox', { name: 'Search the library' });
-	await expect(box).toBeFocused();
-	return box;
+/** Focuses the search box, empty, so it offers the recent searches. */
+async function offerRecent(page: Page) {
+	await searchBox(page).fill('');
+	await searchBox(page).focus();
 }
 
 test('searches kept, removed and cleared offline reach the server once back online', async ({
@@ -35,7 +33,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 		((await server.api(`/libraries/${library}/recent-searches`)).items as { query: string }[]).map(
 			(s) => s.query
 		);
-	const recent = palette(page).getByRole('region', { name: 'Recent searches' });
+	const recent = page.getByRole('region', { name: 'Recent searches' });
 	const offered = recent.locator('.query');
 
 	await page.goto('/search');
@@ -59,7 +57,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 
 	// Kept and offered at once, newest first, with the one kept online.
 	for (const query of ['remix', 'bonus', 'aurora']) await search(page, query);
-	await openPalette(page);
+	await offerRecent(page);
 	await expect(offered).toHaveText(['aurora', 'bonus', 'remix', 'signal']);
 
 	// One kept offline and the one kept online are removed.
@@ -68,18 +66,14 @@ test('searches kept, removed and cleared offline reach the server once back onli
 	}
 	await expect(offered).toHaveText(['aurora', 'remix']);
 
-	// The palette answers from the device, and opening what it found keeps the search there. The
+	// The device answers the search, and opening what it found keeps the search there. The
 	// device has let the removed ones go: what it offers after is read from it.
-	const box = palette(page).getByRole('combobox', { name: 'Search the library' });
-	await box.fill('hearth');
-	await expect(
-		palette(page)
-			.getByRole('option', { name: /^Hearth/ })
-			.first()
-	).toBeVisible();
-	await box.press('Enter');
+	await searchBox(page).pressSequentially('hearth');
+	const top = page.getByRole('region', { name: 'Top result' });
+	await expect(top.getByText('Album', { exact: true })).toBeVisible();
+	await top.getByRole('link', { name: 'Hearth' }).first().click();
 	await expect(page).toHaveURL(new RegExp(`/albums/${server.ids.albums.Hearth}$`));
-	await openPalette(page);
+	await offerRecent(page);
 	await expect(offered).toHaveText(['hearth', 'aurora', 'remix']);
 	await page.keyboard.press('Escape');
 
@@ -100,7 +94,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 
 	// Cleared offline, they are gone at once, and from the server once back online.
 	await page.getByRole('switch', { name: 'Work offline' }).check();
-	await openPalette(page);
+	await offerRecent(page);
 	await expect(offered).toHaveText(['hearth', 'aurora', 'remix']);
 	await recent.getByRole('button', { name: 'Clear all' }).click();
 	await expect(recent).toHaveCount(0);
@@ -108,7 +102,7 @@ test('searches kept, removed and cleared offline reach the server once back onli
 	await go(page, '/search');
 	await expect(page).toHaveURL(/\/search$/);
 	await search(page, 'mix');
-	await openPalette(page);
+	await offerRecent(page);
 	await expect(offered).toHaveText(['mix']);
 	await page.keyboard.press('Escape');
 	expect(await onServer()).toEqual(['hearth', 'aurora', 'remix']);
