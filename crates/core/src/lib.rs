@@ -7,6 +7,7 @@
 mod decimal;
 mod fold;
 mod format;
+mod identity;
 mod lock;
 pub mod playlist;
 mod queue;
@@ -16,6 +17,10 @@ mod waveform;
 
 pub use fold::{artists_key, name_key, tag_key};
 pub use format::Format;
+pub use identity::{
+    DURATION_TOLERANCE_MS, MATCH_KEY_VERSION, MatchKeys, canonical_identifier, durations_agree,
+    match_keys,
+};
 pub use lock::Recover;
 pub use queue::{
     Anchor, Edit, HISTORY_RUNS, ItemId, PlayRef, PlayRow, QueueCopy, QueueError, QueueState,
