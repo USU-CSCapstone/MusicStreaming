@@ -239,6 +239,9 @@
 		position: relative;
 		min-height: 0;
 		overflow-y: auto;
+		/* The bar covers the scrollport's foot: what scrolls into view (a focused row, a drag's
+		   edge) stops above it. */
+		scroll-padding-block-end: var(--under-player);
 		/* Its end clears the player bar and, where it reaches under the sidebar, the raised artwork. */
 		padding: var(--page-top) var(--space-6)
 			calc(var(--under-player) + max(var(--space-6), var(--art-room, 0px)));
@@ -297,6 +300,7 @@
 		position: relative;
 		z-index: var(--z-player);
 		backdrop-filter: var(--chrome-filter);
+		-webkit-backdrop-filter: var(--chrome-filter);
 	}
 
 	.tabs {
@@ -351,6 +355,7 @@
 			z-index: auto;
 			border-top: 1px solid var(--material-edge);
 			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
 		}
 
 		.tabs {

@@ -1,5 +1,5 @@
-import { page, userEvent } from 'vitest/browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
 import type { ImageRef } from '$lib/api/types';
@@ -27,6 +27,14 @@ beforeEach(async () => {
 	localStorage.clear();
 	shell.resizeArt(ART.start);
 });
+
+/** Makes `(hover: none)` match, as on a tablet. */
+async function withoutHover() {
+	await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
+	onTestFinished(async () => {
+		await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+	});
+}
 
 const link = () => page.getByRole('link', { name: 'Open album' });
 const handle = () => page.getByRole('separator', { name: 'Resize artwork' });
@@ -122,6 +130,28 @@ describe('PlayerArt.svelte', () => {
 		expect(getComputedStyle(mark()).opacity).toBe('0');
 		await link().hover();
 		await expect.poll(() => getComputedStyle(mark()).opacity).toBe('1');
+	});
+
+	it('marks its handle while the handle has focus, and always where there is no hover', async () => {
+		mount();
+		const mark = () => getComputedStyle(document.querySelector('.mark')!).opacity;
+		await userEvent.keyboard('{Shift}');
+		handle().element().focus();
+		await expect.poll(mark).toBe('1');
+		await userEvent.unhover(link());
+		(document.activeElement as HTMLElement).blur();
+		await expect.poll(mark).toBe('0');
+		await withoutHover();
+		await expect.poll(mark).toBe('1');
+	});
+
+	it("leaves the thumb's centre the album link where there is no hover", async () => {
+		await withoutHover();
+		shell.resizeArt(ART_THUMB);
+		mount();
+		const box = link().element().getBoundingClientRect();
+		const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+		expect(at?.closest('a')).toBe(link().element());
 	});
 
 	it('is one link to the album, raised or shrunk', async () => {
