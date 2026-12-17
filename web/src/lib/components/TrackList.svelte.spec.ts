@@ -206,7 +206,7 @@ describe('TrackList.svelte sort menu', () => {
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 
-	it('scrolls away with the list, as every page\'s controls do', async () => {
+	it("scrolls away with the list, as every page's controls do", async () => {
 		const many = Array.from({ length: 60 }, (_, k) => track(String(k + 1), `Song ${k + 1}`));
 		render(TrackList, { tracks: many, onsort: () => {} });
 		await expect.element(sortButton('Sort')).toBeVisible();
