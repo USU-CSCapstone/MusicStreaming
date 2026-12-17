@@ -253,6 +253,13 @@ export const listsKept = (page: Page) =>
 	});
 
 /** Goes to `path` inside the app as a link click does, so the page is not reloaded. */
+/**
+ * How long to wait for a signed-out page to reach the login page: it wipes the device's copy of the
+ * library first, starting a worker to do it, which on a loaded machine outlasts an assertion's
+ * usual 5 s.
+ */
+export const SIGNED_OUT = { timeout: 20_000 };
+
 export const go = (page: Page, path: string) =>
 	page.evaluate((path) => {
 		const link = document.createElement('a');

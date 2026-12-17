@@ -1,5 +1,15 @@
 import { type Server, setupOwner } from './server';
-import { createUser, expect, fromDevice, listsKept, login, onDevice, putList, test } from './test';
+import {
+	createUser,
+	expect,
+	fromDevice,
+	listsKept,
+	login,
+	onDevice,
+	putList,
+	SIGNED_OUT,
+	test
+} from './test';
 
 test.describe('on a server of its own, logged out', () => {
 	test.use({ loggedIn: false });
@@ -291,7 +301,7 @@ test('logging out ends the session', async ({ page }) => {
 		return route.fallback();
 	});
 	await page.getByRole('button', { name: 'Log out' }).click();
-	await expect(page).toHaveURL(/\/login$/);
+	await expect(page).toHaveURL(/\/login$/, SIGNED_OUT);
 	await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 	expect(await listsKept(page)).toEqual([]);
 	// What the app starts offline from goes with the session: the next person must not see it.
