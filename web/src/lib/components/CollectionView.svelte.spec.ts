@@ -50,3 +50,26 @@ for (const view of ['grid', 'list'] as const) {
 		expect(actionMenu.current?.target).toEqual({ kind: 'card', card: album });
 	});
 }
+
+const playlist = {
+	...album,
+	type: 'playlist',
+	id: '7',
+	title: 'Road Trip',
+	shape: 'stack'
+} as Card;
+
+for (const view of ['grid', 'list'] as const) {
+	it(`shows the outlines of a stacked ${view} card above its cover`, async () => {
+		prefs.view = view;
+		const { container } = render(CollectionView, { cards: [playlist] });
+		const art = container.querySelector('.art') as HTMLElement;
+		// Each shadow is `color x y blur spread`; one that shows above the cover reaches higher
+		// than it is spread inwards.
+		const outlines = getComputedStyle(art)
+			.boxShadow.split(/,\s*(?![^(]*\))/)
+			.map((shadow) => (shadow.match(/-?\d+(?:\.\d+)?px/g) ?? []).map(parseFloat))
+			.filter(([, y, , spread]) => y < 0 && -y > -spread);
+		expect(outlines.length).toBe(2);
+	});
+}

@@ -117,7 +117,7 @@
 	<section class="top" aria-label="Top result">
 		<div class="art">
 			{#if card}
-				<Artwork image={card.image} seed={card.id} size={120} icon={card.icon} round={card.round} />
+				<Artwork image={card.image} seed={card.id} size={120} icon={card.icon} shape={card.shape} />
 			{:else if track}
 				<Artwork image={track.album.image} seed={track.album.id} size={120} icon="song" />
 			{/if}

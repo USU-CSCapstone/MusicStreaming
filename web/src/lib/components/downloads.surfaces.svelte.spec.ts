@@ -79,7 +79,7 @@ const card = (type: Card['type'], id: string, title: string): Card => ({
 	subtitle: '',
 	image: null,
 	icon: type === 'artist' ? 'artist' : type === 'album' ? 'album' : 'playlist',
-	round: type === 'artist'
+	shape: type === 'artist' ? 'circle' : 'square'
 });
 
 const download = () => page.getByRole('menuitem', { name: /^Download/ });
