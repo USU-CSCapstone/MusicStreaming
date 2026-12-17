@@ -1,5 +1,5 @@
 import { type Server, setupOwner } from './server';
-import { createUser, expect, listsKept, login, putList, test } from './test';
+import { createUser, expect, fromDevice, listsKept, login, onDevice, putList, test } from './test';
 
 test.describe('on a server of its own, logged out', () => {
 	test.use({ loggedIn: false });
@@ -165,6 +165,72 @@ test('a search played from is offered again when the box is empty, and can be re
 	await recent.getByRole('button', { name: 'Remove “remix” from recent searches' }).click();
 	await expect(recent).toHaveCount(0);
 	await expect.poll(searches).toEqual([]);
+});
+
+test('a search run again from the list and left once it stood is removed under the ID it is kept with', async ({
+	page,
+	server
+}) => {
+	const searches = recentSearches(server);
+	await page.goto('/albums');
+	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	await box.pressSequentially('remix');
+	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
+	await expect.poll(async () => (await searches()).length).toBe(1);
+
+	await box.fill('');
+	const recent = page.getByRole('region', { name: 'Recent searches' });
+	await recent.getByRole('button', { name: 'remix', exact: true }).click();
+	await expect(page).toHaveURL(/\/search\?q=remix$/);
+	// Long enough to be kept again, under a new ID, as the box is emptied.
+	await page.waitForTimeout(2500);
+	await box.fill('');
+	await recent.getByRole('button', { name: 'Remove “remix” from recent searches' }).click();
+	await expect(recent).toHaveCount(0);
+	await expect.poll(searches).toEqual([]);
+});
+
+test('a search kept while the library is still downloading is offered once the device answers', async ({
+	page,
+	server
+}) => {
+	const { library } = server.ids;
+	const searches = recentSearches(server);
+	// The device's copy is made from the account's changes as they stood when it asked, which is
+	// held to before the search is kept: the copy takes over from the server without it, and gets
+	// it from the changes it asks for next, which come late.
+	let kept = false;
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	let asked = false;
+	await page.context().route('**/me/changes?*', async (route) => {
+		if (kept) {
+			await new Promise((resolve) => setTimeout(resolve, 4000));
+			return route.continue();
+		}
+		const response = await route.fetch();
+		asked = true;
+		await released;
+		await route.fulfill({ response });
+	});
+	await page.goto('/albums');
+	await expect.poll(() => asked, { timeout: 30_000 }).toBe(true);
+	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	await box.pressSequentially('remix');
+	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
+	await expect.poll(async () => (await searches()).length).toBe(1);
+	// Answered, it leaves the log the copy is finished from.
+	await page.waitForTimeout(500);
+	kept = true;
+	release();
+	await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
+	expect(await fromDevice(page, library, 'listRecentSearches')).toEqual({ items: [] });
+
+	await box.fill('');
+	const recent = page.getByRole('region', { name: 'Recent searches' });
+	await expect(recent.getByRole('button', { name: 'remix', exact: true })).toBeVisible({
+		timeout: 15_000
+	});
 });
 
 test('a search that found nothing is kept once the user leaves it', async ({ page, server }) => {
