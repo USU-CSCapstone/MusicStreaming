@@ -9,10 +9,12 @@ import type {
 	Playlist,
 	SearchResult,
 	Tag,
+	TagsByType,
 	TagType
 } from './api/types';
+import { type ColumnId, columnTagType } from './columns';
 import type { IconName } from './components/Icon.svelte';
-import { albumTitle, artistName, plural, releaseYear } from './format';
+import { albumTitle, artistName, formatDate, formatDuration, plural, releaseYear } from './format';
 import { tagTypeName } from './tags';
 
 /** How a kind's artwork is drawn: albums and songs square, artists round, playlists stacked, tags a hexagon. */
@@ -41,7 +43,20 @@ export type Card = {
 	artists?: ArtistRef[];
 	/** The stand-in's colour, where it is fixed rather than picked by the ID. */
 	hue?: number;
+	/** An album's tags by type, for a table's column of a tag type. */
+	tags?: TagsByType;
+	/** The text of a table's column, by the key of the sort it is, for those the kind has. */
+	cell?: (column: string) => string;
 };
+
+/** What a table's row shows in `column`: the text of a column of a sort or of a tag type. */
+export function cardCell(card: Card, column: ColumnId): string {
+	const type = columnTagType(column);
+	if (type === undefined) return card.cell?.(column) ?? '';
+	return (card.tags?.[type] ?? []).map((tag) => tag.name).join(', ');
+}
+
+const day = (iso: string | undefined) => (iso ? formatDate(iso) : '');
 
 /** The hue of Liked Songs' artwork, the accent's: always a heart, never a mosaic of its songs. */
 export const LIKED_HUE = 252;
@@ -70,7 +85,22 @@ export function albumCard(a: AlbumSummary): Card {
 		image: a.image,
 		icon: 'album',
 		shape: SHAPES.album,
-		artists: a.artists
+		artists: a.artists,
+		tags: a.tags,
+		cell: (column) => {
+			switch (column) {
+				case 'artist':
+					return artists;
+				case 'dateAdded':
+					return day(a.addedAt);
+				case 'releaseDate':
+					return a.releaseDate ?? '';
+				case 'duration':
+					return formatDuration(a.durationUs);
+				default:
+					return '';
+			}
+		}
 	};
 }
 
@@ -85,7 +115,8 @@ export function artistCard(a: ArtistSummary): Card {
 		subtitle: a.albumCount > 0 ? plural(a.albumCount, 'album') : plural(a.trackCount, 'song'),
 		image: a.image,
 		icon: 'artist',
-		shape: SHAPES.artist
+		shape: SHAPES.artist,
+		cell: (column) => (column === 'dateAdded' ? day(a.addedAt) : '')
 	};
 }
 
@@ -100,7 +131,8 @@ export function tagCard(t: Tag): Card {
 		subtitle: plural(t.trackCount, 'song'),
 		image: null,
 		icon: 'tag',
-		shape: SHAPES.tag
+		shape: SHAPES.tag,
+		cell: (column) => (column === 'trackCount' ? t.trackCount.toLocaleString() : '')
 	};
 }
 
@@ -114,7 +146,17 @@ export function playlistCard(p: Playlist): Card {
 		title: p.title,
 		subtitle: plural(p.trackCount, 'song'),
 		...playlistArt(p),
-		shape: SHAPES.playlist
+		shape: SHAPES.playlist,
+		cell: (column) => {
+			switch (column) {
+				case 'created':
+					return day(p.createdAt);
+				case 'modified':
+					return day(p.modifiedAt);
+				default:
+					return '';
+			}
+		}
 	};
 }
 
