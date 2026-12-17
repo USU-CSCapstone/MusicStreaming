@@ -12,7 +12,7 @@ mod by_ids;
 pub mod catalog;
 mod columns;
 pub mod feed;
-mod identifiers;
+pub mod identifiers;
 pub mod libraries;
 pub mod liked_songs;
 pub mod marks;

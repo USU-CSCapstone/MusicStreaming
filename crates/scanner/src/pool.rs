@@ -121,7 +121,8 @@ impl Schedule {
 
     /// Runs a pass, given `stop`, of the first job due whose library is running fewer than its
     /// share of passes, looking from the one after the job last taken, and returns a wait of
-    /// zero; or, when no such job is due, returns how long until one is. A pass that panics is
+    /// zero; or, when no such job is due, returns how long until one is. A pass that did something
+    /// leaves its job due now, whatever a pass beside it set. A pass that panics is
     /// logged, and its job waits as after an idle pass. Returns `None` when there are no jobs:
     /// while a thread is free, some library always runs fewer than its share.
     fn run_next(&self, stop: &Stop) -> Option<Duration> {
@@ -155,9 +156,9 @@ impl Schedule {
         };
         let mut due = self.due.lock().recover();
         *due.running.entry(*library).or_default() -= 1;
-        if idle_pass {
-            due.at[job] = Instant::now() + *idle;
-        }
+        // A pass that did something makes the job due at once, even if a pass running beside it
+        // reported idle and set a wait meanwhile: that pass found nothing because this one had it.
+        due.at[job] = if idle_pass { Instant::now() + *idle } else { Instant::now() };
         Some(Duration::ZERO)
     }
 }
