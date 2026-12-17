@@ -1,8 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { createRawSnippet, flushSync } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
+import { toast, toaster } from '$lib/toast.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 import '../../../app.css';
 
@@ -158,6 +159,26 @@ it("runs the page under the player bar to the window's foot, its end clear of th
 	expect(end).toBeLessThanOrEqual(bar.top);
 });
 
+it('keeps a row the keys step to clear of the bar the page runs under', async () => {
+	await page.viewport(1280, 800);
+	const rows = createRawSnippet(() => ({
+		render: () =>
+			`<div>${Array.from({ length: 60 }, (_, i) => `<button style="display:block;height:40px">Row ${i}</button>`).join('')}</div>`
+	}));
+	render(Shell, { children: rows });
+	const bar = document.querySelector('.player')!.getBoundingClientRect();
+	const buttons = [...document.querySelectorAll<HTMLElement>('main button')];
+	for (const button of buttons.slice(0, 30)) {
+		button.focus({ preventScroll: true });
+		button.scrollIntoView({ block: 'nearest' });
+	}
+	expect(buttons[29].getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.top);
+	buttons[29].blur();
+	buttons[0].focus();
+	for (let i = 0; i < 25; i++) await userEvent.tab();
+	expect(document.activeElement!.getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.top);
+});
+
 it("frosts the player bar the page runs under, but not the phone's mini-player", async () => {
 	await page.viewport(1280, 800);
 	render(Shell, { children });
@@ -180,4 +201,20 @@ it('has a top bar and a sidebar on a desktop and neither on a phone', async () =
 	expect(page.getByRole('banner').elements()).toHaveLength(0);
 	// Not hidden but absent, so its playlists are not read for a list no one can see.
 	expect(phone.container.querySelectorAll('.sidebar.chrome')).toHaveLength(0);
+});
+
+it("stands a toast above a desktop's player bar, and at a phone's page foot", async () => {
+	onTestFinished(() => toaster.dismiss());
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	toast('Removed 3 songs');
+	const el = () => document.querySelector('.toast')!;
+	await expect.element(page.getByText('Removed 3 songs')).toBeVisible();
+	const bar = document.querySelector('.player')!;
+	expect(el().getBoundingClientRect().bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top);
+	await page.viewport(390, 800);
+	await expect.poll(() => getComputedStyle(bar).backdropFilter).toBe('none');
+	// The phone's page ends above its player bar, so the toast stands near the page's own foot.
+	const main = document.querySelector('main')!.getBoundingClientRect();
+	expect(main.bottom - el().getBoundingClientRect().bottom).toBeLessThan(20);
 });

@@ -12,9 +12,8 @@
 	// bar, and from the thumb it is raised again. With no room for it in the bar it is the thumb,
 	// with nothing to resize. While it is dragged only the artwork follows the pointer; the cell it
 	// holds in the bar, and the clearance the sidebar and the page leave for it, change when the
-	// drag is over. The image is
-	// fetched at one size raised and one as a thumb, so resizing the window or the artwork does not
-	// fetch it again for every size it passes through.
+	// drag is over. The image is fetched at one size raised and one as a thumb, so resizing the
+	// window or the artwork does not fetch it again for every size it passes through.
 	let { album }: { album: { id: string; image: ImageRef | null } } = $props();
 
 	/** The size under the pointer while the corner is dragged, before it snaps. */
@@ -104,10 +103,15 @@
 			opacity: 1;
 		}
 
-		/* A thumb-sized grip. */
-		.frame :global(.resizer.corner) {
+		/* A thumb-sized grip on the raised artwork; the thumb's is small, leaving its centre the link. */
+		.slot.raised .frame :global(.resizer.corner) {
 			inline-size: 36px;
 			block-size: 36px;
+		}
+
+		.slot:not(.raised) .frame :global(.resizer.corner) {
+			inline-size: 20px;
+			block-size: 20px;
 		}
 	}
 

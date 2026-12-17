@@ -90,18 +90,26 @@ their own sections and do not change.
   `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap
   every material for a solid one. Text is 4.5:1 on every material in both themes. The old token
   names stay as aliases until the clean-up, so a component not yet restyled keeps working.
-- **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
-  mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
-  under them, and a blur there costs a frame on a low-power client. Real blur is for transient
-  overlays (menus, popovers, sheets, the palette, dialogs), where `--overlay-filter` is the one
-  switch. A panel that overlays the page on a narrow window is solid for the same reason. An
+- **Chrome floats; the player bar and overlays blur.** The sidebar, top bar, right panel, player
+  bar, tab bar and mini-player are rounded, 10px apart and translucent. On a desktop the page runs
+  under the player bar, so the bar is frosted (`--chrome-filter`; a recorded exception to the rule
+  against blurring scrolling content, dropped by reduced transparency, more contrast and forced
+  colours) and raised over the panels (`--z-player`), so what stands out of it, the volume slider
+  and the raised artwork, lies over a panel that overlays the page. The rest of the chrome has no
+  `backdrop-filter`: a blur there costs a frame on a low-power client. Real blur is otherwise for
+  transient overlays (menus, popovers, sheets, the palette, dialogs), where `--overlay-filter` is
+  the one switch. A panel that overlays the page on a narrow window is solid for the same reason. An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
   it off.
 - **The shell is a grid around `<main>`, which stays the one page scroller.** Artwork's lazy
-  decode, the track list's sticky head (`--page-top`), `Paged`'s sentinel and the e2e locators all
+  decode, `Paged`'s sentinel and the e2e locators all
   depend on it. `Shell` lays out the sidebar, the main column (top bar over the page), the right
-  panel and a full-width player bar. A panel is a grid column, so it pushes the page rather than
+  panel and a full-width player bar. On a desktop the page runs to the window's foot under the
+  player bar: `<main>`'s end clears the bar (`--under-player`, from the bar's measured height), that
+  same distance is its `scroll-padding`, so a row focused by the keys and a reorder drag's
+  auto-scroll stop above the bar, and toasts stand above it. A phone's page ends above its bar and
+  does none of this. A panel is a grid column, so it pushes the page rather than
   covering it; the track count is constant and `grid-template-columns` is set on the grid element
   itself. **A resize or a panel toggle relayouts the page at most once per gesture:** measured, a
   per-frame relayout costs 19 to 100 ms on a desktop and 130 to 950 ms on Pi-class hardware with a
