@@ -115,8 +115,11 @@
 	function clear() {
 		// Emptying the box leaves the search it held now, not once the page has followed, which
 		// may keep it under a new ID: the recent searches offered are read again for that change,
-		// and one read before it would name the old ID, which removes nothing.
+		// and the list read before it, which names the old ID and so would remove nothing, is not
+		// offered meanwhile.
+		const before = made;
 		settler.leave();
+		if (made !== before) recent = [];
 		text = '';
 		if (searching) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- a path this app was already on

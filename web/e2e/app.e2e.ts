@@ -182,6 +182,13 @@ test('a search run again from the list and left once it stood is removed under t
 	server
 }) => {
 	const searches = recentSearches(server);
+	// The library stays off the device, so the server answers the list, a moment late: long enough
+	// to press Remove on a list read before the search was kept again.
+	await page.context().route('**/me/changes?*', () => {});
+	await page.context().route('**/recent-searches*', async (route) => {
+		if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1000));
+		await route.fallback();
+	});
 	await page.goto('/albums');
 	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
 	await box.pressSequentially('remix');
