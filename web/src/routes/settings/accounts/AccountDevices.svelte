@@ -7,6 +7,7 @@
 	} from '$lib/api/client';
 	import type { AdminUser, Device } from '$lib/api/types';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
 
 	let { row }: { row: AdminUser } = $props();
 
@@ -64,18 +65,17 @@
 						{device.connected ? 'Connected' : 'Not connected'} · last seen {seen(device)}
 					</span>
 				</span>
-				<button
-					type="button"
+				<SettingsButton
 					aria-label="Sign out {device.name}"
 					disabled={busy !== null}
 					onclick={() => signOut(device)}
 				>
 					Sign out
-				</button>
+				</SettingsButton>
 			</li>
 		{/each}
 	</ul>
-	<button type="button" class="all" onclick={() => (confirming = true)}>Sign out all</button>
+	<SettingsButton onclick={() => (confirming = true)}>Sign out all</SettingsButton>
 {/if}
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -124,23 +124,6 @@
 
 	.small {
 		font-size: 13px;
-	}
-
-	button {
-		flex-shrink: 0;
-		min-height: 36px;
-		padding: 0 var(--space-4);
-		border: 0;
-		border-radius: 18px;
-		background: var(--surface-2);
-		color: inherit;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	button:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 
 	.error {

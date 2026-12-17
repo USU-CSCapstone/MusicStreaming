@@ -3,7 +3,7 @@ import { createUser, expect, login, test } from './test';
 
 /** The row of the account `username` on the Accounts page the page is on, after a search. */
 async function accountRow(page: Page, username: string) {
-	await page.goto('/admin/accounts');
+	await page.goto('/settings/accounts');
 	await page.getByRole('searchbox', { name: 'Search accounts' }).fill(username);
 	await page.getByRole('button', { name: 'Search' }).click();
 	const row = page.getByRole('listitem').filter({ hasText: username });
@@ -38,13 +38,15 @@ test('the owner makes an admin and removes them, hands ownership on, and the new
 
 		const admin = await context.newPage();
 		await login(admin, server.url, first.username, first.password);
-		await admin.goto('/admin/invites');
+		await admin.goto('/settings/invites');
 		await admin.getByRole('button', { name: 'Create invite' }).click();
 		await expect(admin.getByText('Share this link')).toBeVisible();
 
 		// An admin who is not the owner is told why the Audit log is not theirs.
-		await expect(admin.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
-		await admin.goto('/admin/audit');
+		await expect(
+			admin.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Audit log' })
+		).toHaveCount(0);
+		await admin.goto('/settings/audit');
 		await expect(admin.getByRole('heading', { name: 'Admins only' })).toBeVisible();
 		await expect(admin.getByText('Only the owner can read the audit log.')).toBeVisible();
 
@@ -52,7 +54,7 @@ test('the owner makes an admin and removes them, hands ownership on, and the new
 		row = await accountRow(owner, first.username);
 		await row.getByRole('button', { name: 'Remove admin' }).click();
 		await confirm(owner, 'Remove admin', server.password);
-		await owner.goto('/admin/invites');
+		await owner.goto('/settings/invites');
 		await expect(
 			owner.getByRole('listitem').filter({ hasText: `Made by ${first.username}` })
 		).toContainText('Revoked');
@@ -69,9 +71,12 @@ test('the owner makes an admin and removes them, hands ownership on, and the new
 		// The new owner reads everything the test did.
 		const next = await other.newPage();
 		await login(next, server.url, second.username, second.password);
-		await next.goto('/albums');
-		await next.getByRole('link', { name: 'Audit log' }).click();
-		await expect(next).toHaveURL(/\/admin\/audit$/);
+		await next.goto('/settings/profile');
+		await next
+			.getByRole('navigation', { name: 'Settings' })
+			.getByRole('link', { name: 'Audit log' })
+			.click();
+		await expect(next).toHaveURL(/\/settings\/audit$/);
 		for (const text of [
 			`${first.username} joined with an invite from owner`,
 			`${second.username} joined with an invite from owner`,
@@ -88,9 +93,10 @@ test('the owner makes an admin and removes them, hands ownership on, and the new
 		).toContainText(`owner handed ownership to ${second.username}`);
 
 		// The former owner is an admin now, with no Audit log.
-		await owner.goto('/albums');
-		await expect(owner.getByRole('link', { name: 'Accounts' })).toBeVisible();
-		await expect(owner.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
+		await owner.goto('/settings/profile');
+		const sections = owner.getByRole('navigation', { name: 'Settings' });
+		await expect(sections.getByRole('link', { name: 'Accounts' })).toBeVisible();
+		await expect(sections.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
 		await owner.goto('/settings');
 		await expect(owner.getByRole('main').getByRole('link', { name: 'Invites' })).toBeVisible();
 		await expect(owner.getByRole('main').getByRole('link', { name: 'Audit log' })).toHaveCount(0);

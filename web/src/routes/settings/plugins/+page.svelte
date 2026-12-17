@@ -19,9 +19,12 @@
 		type PluginRunResult
 	} from '$lib/api/plugins';
 	import Icon from '$lib/components/Icon.svelte';
-	import PageHeader from '$lib/components/PageHeader.svelte';
 	import PermissionDialog, { type Decision } from '$lib/components/PermissionDialog.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
+	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
+	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
+	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
+	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
 
 	let { data } = $props();
 
@@ -201,204 +204,201 @@
 	}
 </script>
 
-<svelte:head><title>Plugins · Jewelcase</title></svelte:head>
-
-<PageHeader
+<SettingsPage
 	title="Plugins"
 	subtitle="Add features to Jewelcase. Each plugin gets only the permissions you approve."
-/>
+>
+	<SettingsSection title="Add a plugin">
+		<SettingsTile>
+			<div class="add">
+				<label
+					class="drop"
+					class:dragging
+					ondragover={(e) => {
+						e.preventDefault();
+						dragging = true;
+					}}
+					ondragleave={() => (dragging = false)}
+					ondrop={(e) => {
+						e.preventDefault();
+						dragging = false;
+						pickFile(e.dataTransfer?.files);
+					}}
+				>
+					<Icon name="upload" size={22} />
+					<span><strong>Choose a plugin file</strong> or drop it here</span>
+					<span class="muted small">A <code>.wasm</code> file</span>
+					<input
+						bind:this={fileInput}
+						type="file"
+						accept=".wasm,application/wasm"
+						class="visually-hidden"
+						disabled={installing}
+						onchange={(e) => pickFile(e.currentTarget.files)}
+					/>
+				</label>
+				<form
+					class="url"
+					onsubmit={(e) => {
+						e.preventDefault();
+						if (url.trim()) void install(() => installPluginUrl(fetch, url.trim()));
+					}}
+				>
+					<input
+						type="url"
+						bind:value={url}
+						placeholder="Or paste a link to one"
+						aria-label="Plugin URL"
+						disabled={installing}
+					/>
+					<SettingsButton type="submit" disabled={installing || !url.trim()}>
+						{installing ? 'Installing…' : 'Install'}
+					</SettingsButton>
+				</form>
+				{#if installError}<p class="error" role="alert">{installError}</p>{/if}
+			</div>
+		</SettingsTile>
+	</SettingsSection>
 
-<section class="add" aria-labelledby="add-title">
-	<h2 id="add-title">Add a plugin</h2>
-	<label
-		class="drop"
-		class:dragging
-		ondragover={(e) => {
-			e.preventDefault();
-			dragging = true;
-		}}
-		ondragleave={() => (dragging = false)}
-		ondrop={(e) => {
-			e.preventDefault();
-			dragging = false;
-			pickFile(e.dataTransfer?.files);
-		}}
-	>
-		<Icon name="upload" size={22} />
-		<span><strong>Choose a plugin file</strong> or drop it here</span>
-		<span class="muted small">A <code>.wasm</code> file</span>
-		<input
-			bind:this={fileInput}
-			type="file"
-			accept=".wasm,application/wasm"
-			class="visually-hidden"
-			disabled={installing}
-			onchange={(e) => pickFile(e.currentTarget.files)}
-		/>
-	</label>
-	<form
-		class="url"
-		onsubmit={(e) => {
-			e.preventDefault();
-			if (url.trim()) void install(() => installPluginUrl(fetch, url.trim()));
-		}}
-	>
-		<input
-			type="url"
-			bind:value={url}
-			placeholder="Or paste a link to one"
-			aria-label="Plugin URL"
-			disabled={installing}
-		/>
-		<button type="submit" disabled={installing || !url.trim()}>
-			{installing ? 'Installing…' : 'Install'}
-		</button>
-	</form>
-	{#if installError}<p class="error" role="alert">{installError}</p>{/if}
-</section>
-
-<section aria-labelledby="installed-title">
-	<h2 id="installed-title">Installed</h2>
-	{#if plugins.length === 0}
-		<p class="empty muted">No plugins installed.</p>
-	{:else}
-		<ul class="plugins">
-			{#each plugins as p (p.id)}
-				<li class="card">
-					<div class="top">
-						<span class="icon"><Icon name="plugin" size={20} /></span>
+	<SettingsSection title="Installed">
+		{#if plugins.length === 0}
+			<p class="empty muted">No plugins installed.</p>
+		{:else}
+			<SettingsTile as="ul">
+				{#each plugins as p (p.id)}
+					<li class="plugin">
 						<div class="meta">
 							<h3>{p.name}</h3>
 							<p class="muted small">
 								Version {p.version}{#if p.author}&nbsp;· by {p.author}{/if}
 							</p>
 						</div>
-					</div>
-					{#if p.description}<p class="description">{p.description}</p>{/if}
+						{#if p.description}<p class="description">{p.description}</p>{/if}
 
-					{#each p.libraries as lib (lib.libraryId)}
-						<label class="switch" class:off={lib.missingRequired.length > 0}>
-							<input
-								type="checkbox"
-								role="switch"
-								checked={lib.enabled}
-								disabled={lib.missingRequired.length > 0}
-								onchange={(e) => toggle(p, lib.libraryId, e.currentTarget.checked)}
-							/>
-							Enabled in {libraryName(lib.libraryId)}
-						</label>
-						{#if lib.missingRequired.length || lib.disabledReason}
-							<p class="muted small note">
-								{#if lib.missingRequired.length}Needs {needs(lib.missingRequired)}.{/if}
-								{#if lib.disabledReason}{lib.disabledReason}{/if}
-							</p>
-						{/if}
-						{#if lib.lastRun}
-							<!-- How its last run went, by hook or Run now (`requirements/plugins.md` §11). -->
-							<p class="muted small note" class:failed={!lib.lastRun.ok}>
-								Last ran {new Date(lib.lastRun.at).toLocaleString()}: {lib.lastRun.summary}
-							</p>
-						{/if}
-					{/each}
-
-					{#if p.hostLimits.length}
-						<!-- Limits other plugins set for a service it reaches (`requirements/plugins.md` §7). -->
-						<div class="limits">
-							{#each p.hostLimits as l (l.host)}
-								<label class="switch">
-									<input
-										type="checkbox"
-										role="switch"
-										checked={l.exempt}
-										onchange={(e) => exempt(p, l.host, e.currentTarget.checked)}
-									/>
-									Exempt from {l.host}'s limit
-								</label>
+						{#each p.libraries as lib (lib.libraryId)}
+							<label class="switch" class:off={lib.missingRequired.length > 0}>
+								<input
+									type="checkbox"
+									role="switch"
+									checked={lib.enabled}
+									disabled={lib.missingRequired.length > 0}
+									onchange={(e) => toggle(p, lib.libraryId, e.currentTarget.checked)}
+								/>
+								Enabled in {libraryName(lib.libraryId)}
+							</label>
+							{#if lib.missingRequired.length || lib.disabledReason}
 								<p class="muted small note">
-									{pace(l.limit)} for every plugin, set by {setters(l.setBy)}.
-								</p>
-							{/each}
-							<p class="muted small note">
-								An exempt plugin's requests still count against this server if the service limits it
-								by address.
-							</p>
-						</div>
-					{/if}
-
-					{#if p.permissions.length}
-						<ul class="chips" aria-label="Permissions">
-							{#each chips(p) as c (c.key)}
-								<li class:granted={c.granted}>
-									<Icon name={c.granted ? 'check' : 'close'} size={12} />
-									{c.label}
-									<span class="visually-hidden">{c.granted ? 'granted' : 'not granted'}</span>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-
-					{#if rowError[p.id]}<p class="error" role="alert">{rowError[p.id]}</p>{/if}
-
-					{#if runs[p.id]?.result}
-						{@const r = runs[p.id].result!}
-						<div class="result" class:failed={!r.ok} role="status">
-							<p class="summary">
-								<Icon name={r.ok ? 'check' : 'warning'} size={16} />
-								{r.summary}
-							</p>
-							{#if r.saved > 0}
-								<p class="muted small">
-									{#if r.scannerRunning}
-										The server's scanner picks up the new files within a few seconds.
-									{:else}
-										They appear after the library's next scan.
-									{/if}
+									{#if lib.missingRequired.length}Needs {needs(lib.missingRequired)}.{/if}
+									{#if lib.disabledReason}{lib.disabledReason}{/if}
 								</p>
 							{/if}
-							{#if r.log.length}
-								<details>
-									<summary>Log ({r.log.length} lines)</summary>
-									<ul class="log">
-										{#each r.log as line, i (i)}<li>{line}</li>{/each}
-									</ul>
-								</details>
+							{#if lib.lastRun}
+								<!-- How its last run went, by hook or Run now (`requirements/plugins.md` §11). -->
+								<p class="muted small note" class:failed={!lib.lastRun.ok}>
+									Last ran {new Date(lib.lastRun.at).toLocaleString()}: {lib.lastRun.summary}
+								</p>
+							{/if}
+						{/each}
+
+						{#if p.hostLimits.length}
+							<!-- Limits other plugins set for a service it reaches (`requirements/plugins.md` §7). -->
+							<div class="limits">
+								{#each p.hostLimits as l (l.host)}
+									<label class="switch">
+										<input
+											type="checkbox"
+											role="switch"
+											checked={l.exempt}
+											onchange={(e) => exempt(p, l.host, e.currentTarget.checked)}
+										/>
+										Exempt from {l.host}'s limit
+									</label>
+									<p class="muted small note">
+										{pace(l.limit)} for every plugin, set by {setters(l.setBy)}.
+									</p>
+								{/each}
+								<p class="muted small note">
+									An exempt plugin's requests still count against this server if the service limits
+									it by address.
+								</p>
+							</div>
+						{/if}
+
+						{#if p.permissions.length}
+							<ul class="chips" aria-label="Permissions">
+								{#each chips(p) as c (c.key)}
+									<li class:granted={c.granted}>
+										<Icon name={c.granted ? 'check' : 'close'} size={12} />
+										{c.label}
+										<span class="visually-hidden">{c.granted ? 'granted' : 'not granted'}</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+
+						{#if rowError[p.id]}<p class="error" role="alert">{rowError[p.id]}</p>{/if}
+
+						{#if runs[p.id]?.result}
+							{@const r = runs[p.id].result!}
+							<div class="result" class:failed={!r.ok} role="status">
+								<p class="summary">
+									<Icon name={r.ok ? 'check' : 'warning'} size={16} />
+									{r.summary}
+								</p>
+								{#if r.saved > 0}
+									<p class="muted small">
+										{#if r.scannerRunning}
+											The server's scanner picks up the new files within a few seconds.
+										{:else}
+											They appear after the library's next scan.
+										{/if}
+									</p>
+								{/if}
+								{#if r.log.length}
+									<details>
+										<summary>Log ({r.log.length} lines)</summary>
+										<ul class="log">
+											{#each r.log as line, i (i)}<li>{line}</li>{/each}
+										</ul>
+									</details>
+								{/if}
+							</div>
+						{/if}
+
+						<div class="actions">
+							{#if p.libraries.some((l) => l.enabled)}
+								<SettingsButton disabled={runs[p.id]?.busy} onclick={() => run(p)}>
+									{runs[p.id]?.busy ? 'Running…' : 'Run now'}
+								</SettingsButton>
+							{/if}
+							<SettingsButton
+								onclick={() => {
+									dialogError = null;
+									dialog = { plugin: p, mode: 'edit' };
+								}}
+							>
+								Permissions…
+							</SettingsButton>
+							{#if p.hasSettings}
+								<SettingsButton onclick={() => (settingsFor = p)}>Settings…</SettingsButton>
+							{/if}
+							{#if confirming === p.id}
+								<span class="confirm">
+									Uninstall {p.name}?
+									<SettingsButton class="danger" onclick={() => remove(p)}>Uninstall</SettingsButton
+									>
+									<SettingsButton onclick={() => (confirming = null)}>Keep</SettingsButton>
+								</span>
+							{:else}
+								<SettingsButton onclick={() => (confirming = p.id)}>Uninstall</SettingsButton>
 							{/if}
 						</div>
-					{/if}
-
-					<div class="actions">
-						{#if p.libraries.some((l) => l.enabled)}
-							<button type="button" class="run" disabled={runs[p.id]?.busy} onclick={() => run(p)}>
-								{runs[p.id]?.busy ? 'Running…' : 'Run now'}
-							</button>
-						{/if}
-						<button
-							type="button"
-							onclick={() => {
-								dialogError = null;
-								dialog = { plugin: p, mode: 'edit' };
-							}}
-						>
-							Permissions…
-						</button>
-						{#if p.hasSettings}
-							<button type="button" onclick={() => (settingsFor = p)}>Settings…</button>
-						{/if}
-						{#if confirming === p.id}
-							<span class="confirm">
-								Uninstall {p.name}?
-								<button type="button" class="danger" onclick={() => remove(p)}>Uninstall</button>
-								<button type="button" onclick={() => (confirming = null)}>Keep</button>
-							</span>
-						{:else}
-							<button type="button" onclick={() => (confirming = p.id)}>Uninstall</button>
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+					</li>
+				{/each}
+			</SettingsTile>
+		{/if}
+	</SettingsSection>
+</SettingsPage>
 
 {#if settingsFor}
 	{@const id = settingsFor.id}
@@ -424,16 +424,6 @@
 {/if}
 
 <style>
-	section {
-		max-width: 760px;
-		margin-bottom: var(--space-6);
-	}
-
-	h2 {
-		font-size: 18px;
-		margin-bottom: var(--space-3);
-	}
-
 	.small {
 		font-size: 13px;
 	}
@@ -444,7 +434,7 @@
 		align-items: center;
 		gap: var(--space-1);
 		padding: var(--space-5);
-		border: 2px dashed var(--border);
+		border: 2px dashed var(--line);
 		border-radius: var(--radius-l);
 		color: var(--text-muted);
 		text-align: center;
@@ -462,10 +452,21 @@
 		background: var(--accent-soft);
 	}
 
+	.plugin {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+
+	.add {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+
 	.url {
 		display: flex;
 		gap: var(--space-2);
-		margin-top: var(--space-3);
 	}
 
 	.url input {
@@ -473,82 +474,15 @@
 		min-width: 0;
 		height: 36px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
 		background: var(--surface);
 		color: var(--text);
 		font: inherit;
 	}
 
-	button {
-		height: 34px;
-		padding: 0 var(--space-4);
-		border: 0;
-		border-radius: 17px;
-		background: var(--surface-2);
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	button:hover:not(:disabled) {
-		background: var(--surface-hover);
-	}
-
-	.url button {
-		background: var(--accent);
-		color: var(--accent-text);
-	}
-
-	button:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-
-	.danger {
-		background: #dc2626;
-		color: #fff;
-	}
-
-	.danger:hover:not(:disabled) {
-		background: #b91c1c;
-	}
-
-	.plugins {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-	}
-
-	.card {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		padding: var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-l);
-		background: var(--surface);
-	}
-
-	.top {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	.icon {
-		display: grid;
-		place-items: center;
-		width: 40px;
-		height: 40px;
-		border-radius: var(--radius-m);
-		background: var(--accent-soft);
-		color: var(--accent);
-	}
-
 	h3 {
+		margin: 0;
 		font-size: 16px;
 	}
 
@@ -614,16 +548,6 @@
 		text-decoration: none;
 	}
 
-	.run {
-		background: var(--accent);
-		color: var(--accent-text);
-	}
-
-	.run:hover:not(:disabled) {
-		background: var(--accent);
-		filter: brightness(1.08);
-	}
-
 	.result {
 		display: flex;
 		flex-direction: column;
@@ -681,6 +605,16 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);
+	}
+
+	.confirm :global(.danger) {
+		border-color: transparent;
+		background: #dc2626;
+		color: #fff;
+	}
+
+	.confirm :global(.danger:hover:not(:disabled)) {
+		background: #b91c1c;
 	}
 
 	.error {

@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { ApiError, adminSetUserLibraries } from '$lib/api/client';
 	import type { AdminUser, Library } from '$lib/api/types';
+	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
 
 	let {
 		row,
@@ -51,7 +52,9 @@
 			</label>
 		{/each}
 	</fieldset>
-	<button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save libraries'}</button>
+	<SettingsButton type="submit" disabled={saving}>
+		{saving ? 'Saving…' : 'Save libraries'}
+	</SettingsButton>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 </form>
 
@@ -86,22 +89,6 @@
 
 	p {
 		margin: 0;
-	}
-
-	button {
-		min-height: 36px;
-		padding: 0 var(--space-4);
-		border: 0;
-		border-radius: 18px;
-		background: var(--accent);
-		color: var(--accent-text);
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	button:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 
 	.error {

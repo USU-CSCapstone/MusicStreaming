@@ -35,7 +35,7 @@ test('someone invited to the library joins with the link and sees its albums, an
 	page,
 	stranger
 }) => {
-	await page.goto('/admin/invites');
+	await page.goto('/settings/invites');
 	await page.getByRole('group', { name: 'Libraries they can reach' }).getByRole('checkbox').check();
 	await page.getByRole('button', { name: 'Create invite' }).click();
 	const link = await page.getByText(/\/invite#/).textContent();
