@@ -34,10 +34,8 @@
 		onfilter: (filter: TagFilter) => void;
 	} = $props();
 
-	$effect(() => {
-		if (libraryId) knownTags.load(libraryId, chosenTags(filter));
-	});
-	// The type's chosen tags, in the order chosen: those read as of this type.
+	// The type's chosen tags, in the order chosen: those read as of this type, which the list that
+	// owns the filter loads.
 	const chosen = $derived(knownTags.ofType(libraryId, chosenTags(filter), type.key));
 </script>
 

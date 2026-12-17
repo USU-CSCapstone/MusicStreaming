@@ -108,7 +108,7 @@ afterEach(async () => {
 
 it('asks for about a screenful of 10,000 rows, and for the new rows as the list scrolls', async () => {
 	const tracks = Array.from({ length: 10_000 }, (_, i) => track(i + 1));
-	render(TrackList, { list: 'songs', tracks });
+	render(TrackList, { list: 'all', tracks });
 	await expect.poll(() => asked('track').length).toBeGreaterThan(0);
 	const first = asked('track').length;
 	expect(first).toBeLessThan(100);
@@ -150,7 +150,7 @@ it('asks for about a screenful of 10,000 rows, and for the new rows as the list 
 
 it('shows a row’s state once it is asked for', async () => {
 	said['2'] = downloaded('2');
-	render(TrackList, { list: 'songs', tracks: [track(1), track(2)] });
+	render(TrackList, { list: 'all', tracks: [track(1), track(2)] });
 	await expect.element(page.getByText('Downloaded')).toBeInTheDocument();
 	expect(page.getByText('Downloaded').elements()).toHaveLength(1);
 });
@@ -192,7 +192,7 @@ it('keeps the rows’ states, and asks nothing, when the rows are reordered', as
 	const tracks = Array.from({ length: 10 }, (_, i) => track(i + 1));
 	for (const { id } of tracks) said[id] = { ...downloaded(id), pinned: false, wanted: 0, done: 0 };
 	said['2'] = downloaded('2');
-	const view = render(TrackList, { list: 'songs', tracks });
+	const view = render(TrackList, { list: 'all', tracks });
 	await expect.element(page.getByText('Downloaded')).toBeInTheDocument();
 	const before = asks.length;
 

@@ -8,15 +8,10 @@ import { asBoolean, oneOf, stored } from './stored.svelte';
 export type CollectionView = 'grid' | 'list';
 /** What has a view of its own: each kind of collection, and the search results. */
 export type ViewKey = CollectionKind | 'search';
+/** A kind of song list, by the page it is on: all the songs, or an album's, artist's, playlist's, tag's or search's. */
+export type SongList = 'all' | 'album' | 'artist' | 'playlist' | 'tag' | 'search';
 /** What has columns of its own to choose: each kind of song list, and each kind of collection. */
-export type ColumnsKey =
-	| 'songs'
-	| 'album'
-	| 'artist'
-	| 'playlist'
-	| 'tag'
-	| 'search'
-	| `collection:${CollectionKind}`;
+export type ColumnsKey = `songs:${SongList}` | `collection:${CollectionKind}`;
 export const THEMES = ['system', 'dark', 'light'] as const;
 export type Theme = (typeof THEMES)[number];
 export const ACCENTS = ['violet', 'cyan', 'rose', 'amber'] as const;
