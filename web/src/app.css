@@ -11,7 +11,7 @@
 	   (the player bar); the overlay (menus, popovers, sheets, dialogs) is blurred; the scrim dims what
 	   a modal covers; the content is a faint tile. */
 	--material-base: light-dark(oklch(0.94 0.01 275), oklch(0.135 0.02 285));
-	--chrome-glass: light-dark(oklch(1 0 0 / 0.58), oklch(0.2 0.03 285 / 0.58));
+	--chrome-glass: light-dark(oklch(1 0 0 / 0.8), oklch(0.2 0.03 285 / 0.8));
 	--chrome-solid: light-dark(oklch(0.98 0.004 275), oklch(0.2 0.03 285));
 	--overlay-glass: light-dark(oklch(1 0 0 / 0.88), oklch(0.28 0.03 285 / 0.88));
 	--overlay-solid: light-dark(oklch(1 0 0), oklch(0.26 0.03 285));
@@ -21,7 +21,7 @@
 	--material-overlay: var(--overlay-glass);
 	--overlay-filter: blur(30px) saturate(170%);
 	/* The player bar's frost, over the page that scrolls under it. */
-	--chrome-filter: blur(30px) saturate(170%);
+	--chrome-filter: blur(50px) saturate(170%);
 	--material-scrim: light-dark(oklch(0.2 0.02 285 / 0.4), oklch(0 0 0 / 0.5));
 	--material-content: var(--content-glass);
 	--material-edge: var(--line);
