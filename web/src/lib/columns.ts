@@ -12,7 +12,8 @@ import { tagTypeName } from './tags';
  */
 export type ColumnId = string;
 
-export type ColumnOption = { id: ColumnId; label: string };
+/** A column the user can show, and for a tag type's column, the type. */
+export type ColumnOption = { id: ColumnId; label: string; tagType?: TagType };
 
 /** The column of tag type `key`. */
 export const tagColumn = (key: string): ColumnId => `tag:${key}`;
@@ -30,7 +31,8 @@ export function withTagColumns(
 		...columns,
 		...tagTypes.map((type) => ({
 			id: tagColumn(type.key),
-			label: tagTypeName(type.key, tagTypes)
+			label: tagTypeName(type.key, tagTypes),
+			tagType: type
 		}))
 	];
 }
@@ -109,7 +111,7 @@ export function rowGrid(shown: readonly ColumnOption[], artwork: boolean): RowGr
 	let tags = 0;
 	const middle = shown.filter((o) => o.id !== 'duration' && o.id !== 'artist');
 	const named = middle.map((o) => ({
-		area: columnTagType(o.id) === undefined ? o.id : tagArea(tags++),
+		area: o.tagType ? tagArea(tags++) : o.id,
 		width: WIDTHS[o.id] ?? 'minmax(0, 1.5fr)'
 	}));
 	const duration = shown.some((o) => o.id === 'duration');
@@ -134,11 +136,10 @@ export function rowGrid(shown: readonly ColumnOption[], artwork: boolean): RowGr
 
 /**
  * The grid of a wide row of a collection's list showing `shown`: the artwork, the name, each
- * column in its order, and the download state's fixed track, so no row's columns drift from the heading's.
+ * column in its order, and the download state's fixed track, so no row's columns drift from the
+ * heading's. The artwork's and the download state's widths are `app.css`'s card row tokens.
  */
 export function collectionGrid(shown: readonly ColumnOption[]): string {
-	const widths = shown.map((o) =>
-		columnTagType(o.id) === undefined ? 'minmax(0, 1fr)' : 'minmax(0, 1.5fr)'
-	);
-	return ['44px', 'minmax(0, 2fr)', ...widths, '20px'].join(' ');
+	const widths = shown.map((o) => (o.tagType ? 'minmax(0, 1.5fr)' : 'minmax(0, 1fr)'));
+	return ['var(--card-row-art)', 'minmax(0, 2fr)', ...widths, 'var(--card-row-held)'].join(' ');
 }

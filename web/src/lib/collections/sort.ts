@@ -10,7 +10,7 @@ export type { CollectionSort };
 /** The sort `params` hold, if `spec` offers it; otherwise the one it starts with. */
 export function readCollectionSort(
 	params: URLSearchParams,
-	spec: Pick<CollectionSpec<unknown>, 'sorts' | 'start'>
+	spec: Pick<CollectionSpec<never>, 'sorts' | 'start'>
 ): CollectionSort {
 	const sort = readSortParams(params, (key) => spec.sorts.some((option) => option.key === key));
 	return sort ?? spec.start;
@@ -21,7 +21,7 @@ export function readCollectionSort(
  * the order its option says.
  */
 export function chooseSort(
-	spec: Pick<CollectionSpec<unknown>, 'sorts'>,
+	spec: Pick<CollectionSpec<never>, 'sorts'>,
 	current: CollectionSort,
 	key: string
 ): CollectionSort {
@@ -36,11 +36,11 @@ export function chooseSort(
  */
 export function showCollectionSorted(
 	sort: CollectionSort,
-	spec: Pick<CollectionSpec<unknown>, 'start'>
+	spec: Pick<CollectionSpec<never>, 'start'>
 ): Promise<void> {
 	return showSortParams(isStart(sort, spec) ? null : sort);
 }
 
-function isStart(sort: CollectionSort, spec: Pick<CollectionSpec<unknown>, 'start'>): boolean {
+function isStart(sort: CollectionSort, spec: Pick<CollectionSpec<never>, 'start'>): boolean {
 	return sort.key === spec.start.key && sort.order === spec.start.order;
 }

@@ -2,7 +2,8 @@
 	// A list's sorts and tag filters behind one button, for a list too narrow for its column
 	// headings, or one whose filters its columns cannot hold (`requirements/conventions.md` §4.1): a
 	// menu under the button, or on a phone a sheet, of the sorts and each tag type, which opens that
-	// type's filter. Without sorts it is the filters' alone.
+	// type's filter. Without sorts it is the filters' alone, and without filters the sorts'. The list
+	// that owns the filter loads its chosen tags; this only reads them.
 	import { page } from '$app/state';
 	import type { TagType } from '$lib/api/types';
 	import type { SortOption } from '$lib/collections/kinds';
@@ -19,19 +20,20 @@
 
 	let {
 		libraryId,
-		options,
-		sort,
-		onchoose,
+		sorts,
 		filter,
 		onfilter
 	}: {
 		libraryId: string;
-		/** The sorts to offer, none where the list has its own control for them. */
-		options: readonly SortOption[];
-		/** The sort the list is in, `null` for its own order. */
-		sort: { key: string; order: SortOrder } | null;
-		/** A sort chosen; what that does to the sort is the list's to say. */
-		onchoose: (key: string) => void;
+		/**
+		 * The sorts to offer, the sort the list is in (`null` for its own order), and what a choice
+		 * does, which is the list's to say; none where the list has its own control for them.
+		 */
+		sorts?: {
+			options: readonly SortOption[];
+			sort: { key: string; order: SortOrder } | null;
+			onchoose: (key: string) => void;
+		};
 		/** The filter as it shows (`shownFilter`); without it and `onfilter`, there are no filters. */
 		filter?: TagFilter;
 		onfilter?: (filter: TagFilter) => void;
@@ -43,17 +45,14 @@
 	let button = $state<HTMLButtonElement>();
 
 	const types = $derived(filter && onfilter ? (page.data.tagTypes ?? []) : []);
-	const name = $derived(options.length ? 'Sort and filter' : 'Filter');
+	// Named for what it holds.
+	const name = $derived(!sorts ? 'Filter' : types.length ? 'Sort and filter' : 'Sort');
 	const chosen = $derived(filter ? chosenTags(filter) : []);
-
-	$effect(() => {
-		if (libraryId) knownTags.load(libraryId, chosen);
-	});
 
 	const countOf = (type: TagType) => knownTags.ofType(libraryId, chosen, type.key).length;
 
 	function sorted(key: string) {
-		onchoose(key);
+		sorts?.onchoose(key);
 		open = false;
 	}
 
@@ -74,15 +73,15 @@
 	title={name}
 	onclick={() => (open = !open)}
 >
-	<Icon name="filter" size={18} />
+	<Icon name={name === 'Sort' ? 'sort' : 'filter'} size={18} />
 </button>
 
 {#if open && button}
 	<Popover anchor={button} label={name} onclose={() => (open = false)}>
 		{#snippet header()}<span aria-hidden="true">{name}</span>{/snippet}
 		<Menu label={name}>
-			<SortItems {options} {sort} onchoose={sorted} />
-			{#if options.length && types.length}<hr class="rule" />{/if}
+			{#if sorts}<SortItems options={sorts.options} sort={sorts.sort} onchoose={sorted} />{/if}
+			{#if sorts && types.length}<hr class="rule" />{/if}
 			{#each types as type (type.key)}
 				{@const count = countOf(type)}
 				<MenuItem icon="filter" onselect={() => filterBy(type)}>

@@ -4,7 +4,7 @@
 
 import { SvelteMap } from 'svelte/reactivity';
 import { ApiError, getTag } from './api/client';
-import type { Tag } from './api/types';
+import type { Tag, TagsByType } from './api/types';
 
 /** A tag's name and type. */
 export type TagInfo = Pick<Tag, 'name' | 'type'>;
@@ -40,6 +40,23 @@ class KnownTags {
 					if (error instanceof ApiError && error.status === 404) this.#tags.set(key, null);
 					else this.#asked.delete(key);
 				});
+		}
+	}
+
+	/**
+	 * Records those of `ids` not known yet that `carried`, items' tags by type, hold: the items a
+	 * filter leaves carry its tags, so they name them even where a read of them failed.
+	 */
+	noteCarried(library: string, ids: readonly string[], carried: Iterable<TagsByType | undefined>) {
+		let unknown = ids.filter((id) => this.get(library, id) === undefined);
+		for (const tags of carried) {
+			if (unknown.length === 0) return;
+			for (const [type, refs] of Object.entries(tags ?? {})) {
+				for (const tag of refs.filter((ref) => unknown.includes(ref.id))) {
+					this.note(library, { ...tag, type });
+					unknown = unknown.filter((id) => id !== tag.id);
+				}
+			}
 		}
 	}
 

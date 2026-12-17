@@ -3,10 +3,8 @@
 	// for each column shown, a chooser of the columns at the header's end, and each row's own
 	// content laid out in them. A list too narrow for the columns keeps the plain rows, and its sorts
 	// and filters are the page's one button.
-	import type { TagType } from '$lib/api/types';
-	import type { Card } from '$lib/cards';
-	import type { SortOption } from '$lib/collections/kinds';
-	import { collectionGrid, columnTagType } from '$lib/columns';
+	import type { CollectionRow, SortOption } from '$lib/collections/kinds';
+	import { collectionGrid } from '$lib/columns';
 	import type { TableColumns } from '$lib/columns.svelte';
 	import type { TagFilter } from '$lib/filters';
 	import type { SortOrder } from '$lib/sorting';
@@ -17,29 +15,27 @@
 	import TagColumnHeading from './TagColumnHeading.svelte';
 
 	let {
-		cards,
+		rows,
 		columns,
-		sorts,
+		name,
 		sort,
 		onsort,
 		libraryId,
-		tagTypes,
 		filter,
 		onfilter,
 		sentinel,
 		empty,
 		onclear
 	}: {
-		cards: Card[];
+		rows: CollectionRow[];
 		columns: TableColumns;
-		/** The sorts the headings offer; the first is the name's, which always shows. */
-		sorts: readonly SortOption[];
+		/** The name's sort, whose heading always shows; each other column's heading sorts by it. */
+		name: SortOption;
 		/** The sort the list is in. */
 		sort: { key: string; order: SortOrder };
 		/** A heading chosen; what that does to the sort is the list's to say. */
 		onsort: (key: string) => void;
 		libraryId: string;
-		tagTypes: readonly TagType[];
 		/** The filter as it shows (`shownFilter`); where items carry tags, a tag column's heading filters by them. */
 		filter?: TagFilter;
 		onfilter?: (filter: TagFilter) => void;
@@ -50,8 +46,7 @@
 		onclear?: () => void;
 	} = $props();
 
-	const name = $derived(sorts[0]);
-	const sortOf = (key: string) => sorts.find((option) => option.key === key);
+	const shownIds = $derived(columns.shownIds);
 	const orderOf = (key: string) => (sort.key === key ? sort.order : null);
 </script>
 
@@ -61,11 +56,16 @@
 			<SortHeading label={name.label} order={orderOf(name.key)} onsort={() => onsort(name.key)} />
 		</span>
 		{#each columns.shown as column (column.id)}
-			{@const type = tagTypes.find((t) => t.key === columnTagType(column.id))}
 			<span class="heading">
-				{#if type}
-					<TagColumnHeading {libraryId} {type} {filter} {onfilter} />
-				{:else if sortOf(column.id)}
+				{#if column.tagType}
+					<TagColumnHeading
+						{libraryId}
+						type={column.tagType}
+						{filter}
+						{onfilter}
+						onopen={() => columns.hold(column.id)}
+					/>
+				{:else}
 					<SortHeading
 						label={column.label}
 						order={orderOf(column.id)}
@@ -83,12 +83,12 @@
 			/>
 		</span>
 	</div>
-	{#if cards.length === 0}
+	{#if rows.length === 0}
 		<EmptyNote text={empty} {onclear} />
 	{:else}
 		<ul>
-			{#each cards as card (card.id)}
-				<CardRow {card} columns={columns.shown} />
+			{#each rows as row (row.card.id)}
+				<CardRow card={row.card} cells={shownIds.map(row.cell)} beside={row.beside(shownIds)} />
 			{/each}
 		</ul>
 	{/if}
@@ -117,8 +117,8 @@
 			gap: var(--space-3);
 			align-items: center;
 			margin-bottom: var(--space-2);
-			padding: var(--space-2) calc(76px + var(--space-2) + var(--space-3)) var(--space-2)
-				var(--space-2);
+			padding: var(--space-2) calc(var(--card-row-end) + var(--space-2) + var(--space-3))
+				var(--space-2) var(--space-2);
 			border-bottom: 1px solid var(--line);
 			font-size: 13px;
 			color: var(--muted);
@@ -138,7 +138,7 @@
 			position: absolute;
 			right: var(--space-2);
 			display: grid;
-			width: 76px;
+			width: var(--card-row-end);
 			place-items: center;
 		}
 	}

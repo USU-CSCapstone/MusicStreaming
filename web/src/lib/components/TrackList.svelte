@@ -22,18 +22,11 @@
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
-	import {
-		columnOptions,
-		columnTagType,
-		defaultColumns,
-		lockedColumns,
-		rowGrid,
-		tagArea
-	} from '$lib/columns';
+	import { columnOptions, defaultColumns, lockedColumns, rowGrid, tagArea } from '$lib/columns';
 	import { filteredTypes, TableColumns } from '$lib/columns.svelte';
-	import { chosenTags, isFiltered, shownFilter, UNFILTERED, type TagFilter } from '$lib/filters';
+	import { chosenTags, isFiltered, UNFILTERED, type TagFilter } from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
-	import type { ColumnsKey } from '$lib/prefs.svelte';
+	import type { SongList } from '$lib/prefs.svelte';
 	import { Selection } from '$lib/selection.svelte';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
@@ -54,6 +47,7 @@
 	import LikeButton from './LikeButton.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import ColumnChooser from './collection/ColumnChooser.svelte';
+	import EmptyNote from './collection/EmptyNote.svelte';
 	import SortFilterMenu from './collection/SortFilterMenu.svelte';
 	import SortHeading from './collection/SortHeading.svelte';
 	import TagColumnHeading from './collection/TagColumnHeading.svelte';
@@ -91,7 +85,7 @@
 		 */
 		added?: readonly string[];
 		/** The kind of list this is, whose columns the device keeps as chosen. */
-		list: ColumnsKey;
+		list: SongList;
 		/** The order `tracks` are in, which the header marks. */
 		sort?: TrackSort;
 		/**
@@ -100,9 +94,9 @@
 		 */
 		onsort?: (sort: TrackSort) => void;
 		/**
-		 * The tag filter the list is narrowed by, as its controls show it (`shownFilter` is applied
-		 * here, so a tag just chosen counts before its load finishes). With `onfilter`, the tag columns'
-		 * headings and the narrow list's button filter by tags; without them, the list has no filters.
+		 * The tag filter the list is narrowed by, as its controls show it (`shownFilter`, so a tag just
+		 * chosen counts before its load finishes). With `onfilter`, the tag columns' headings and the
+		 * narrow list's button filter by tags; without them, the list has no filters.
 		 */
 		filter?: TagFilter;
 		onfilter?: (filter: TagFilter) => void;
@@ -136,8 +130,7 @@
 		detail?: Snippet<[number]>;
 	} = $props();
 
-	const shownTags = $derived(filter && shownFilter(filter));
-	const filtered = $derived(!!shownTags && isFiltered(shownTags));
+	const filtered = $derived(!!filter && isFiltered(filter));
 
 	// Filtered, rows are hidden between those shown, so a place among them is no place in the
 	// list's own order and none can move.
@@ -145,7 +138,16 @@
 
 	const libraryId = $derived(page.data.library?.id ?? '');
 	$effect(() => {
-		if (libraryId && shownTags) knownTags.load(libraryId, chosenTags(shownTags));
+		if (!libraryId || !filter) return;
+		// Read once here for every control that shows them, and named by the songs the filter left
+		// where a read fails.
+		const chosen = chosenTags(filter);
+		knownTags.load(libraryId, chosen);
+		knownTags.noteCarried(
+			libraryId,
+			chosen,
+			tracks.map((track) => track.tags)
+		);
 	});
 	/** What the device holds of each song, asked for the rows in view only. */
 	const held = $derived(states('track', libraryId));
@@ -549,10 +551,10 @@
 	const options = $derived(columnOptions(fields, tagTypes));
 	// A column with a filter on it, or that the list is sorted by, stays shown, so each has its heading.
 	const tableColumns = new TableColumns({
-		list: () => list,
+		list: () => `songs:${list}`,
 		options: () => options,
 		defaults: () => defaultColumns(fields),
-		locks: () => lockedColumns(filteredTypes(libraryId, shownTags, tagTypes), sort?.field)
+		locks: () => lockedColumns(filteredTypes(libraryId, filter, tagTypes), sort?.field)
 	});
 	const columns = $derived(tableColumns.shown);
 	const shownIds = $derived(tableColumns.shownIds);
@@ -560,11 +562,8 @@
 	/** The tag columns shown, each with the grid area it sits in. */
 	const tagColumns = $derived(
 		columns
-			.flatMap((o) => {
-				const type = tagTypes.find((t) => t.key === columnTagType(o.id));
-				return type ? [type] : [];
-			})
-			.map((type, n) => ({ type, area: tagArea(n) }))
+			.flatMap((o) => (o.tagType ? [{ id: o.id, type: o.tagType }] : []))
+			.map((column, n) => ({ ...column, area: tagArea(n) }))
 	);
 	const has = $derived({
 		artist: shownIds.includes('artist'),
@@ -843,14 +842,10 @@
 {/snippet}
 
 {#snippet emptyNote()}
-	<p class="empty muted">
-		{empty}
-		{#if filtered && onfilter}
-			<button type="button" class="clear" onclick={() => onfilter({ ...UNFILTERED })}>
-				Clear filters
-			</button>
-		{/if}
-	</p>
+	<EmptyNote
+		text={empty}
+		onclear={filtered && onfilter ? () => onfilter({ ...UNFILTERED }) : undefined}
+	/>
 {/snippet}
 
 <!-- A heading that sorts by `field`, when the list sorts. -->
@@ -890,10 +885,12 @@
 			<div class="narrow">
 				<SortFilterMenu
 					{libraryId}
-					options={sortOptions}
-					sort={sort && { key: sort.field, order: sort.order }}
-					onchoose={(key) => sortBy(key as SortField)}
-					filter={shownTags}
+					sorts={{
+						options: sortOptions,
+						sort: sort && { key: sort.field, order: sort.order },
+						onchoose: (key) => sortBy(key as SortField)
+					}}
+					{filter}
 					{onfilter}
 				/>
 			</div>
@@ -906,15 +903,21 @@
 				{#if has.artist}{@render sortHeading('artist')}{/if}
 			</span>
 			{#each columns as option (option.id)}
-				{#if option.id !== 'artist' && columnTagType(option.id) === undefined}
+				{#if option.id !== 'artist' && !option.tagType}
 					<span class="heading" class:end={option.id === 'duration'} style:grid-area={option.id}>
 						{@render sortHeading(option.id as SortField)}
 					</span>
 				{/if}
 			{/each}
-			{#each tagColumns as { type, area } (area)}
+			{#each tagColumns as { id, type, area } (area)}
 				<span class="heading" style:grid-area={area}>
-					<TagColumnHeading {libraryId} {type} filter={shownTags} {onfilter} />
+					<TagColumnHeading
+						{libraryId}
+						{type}
+						{filter}
+						{onfilter}
+						onopen={() => tableColumns.hold(id)}
+					/>
 				</span>
 			{/each}
 			<span class="heading chooser" style:grid-area="more">
@@ -1372,20 +1375,6 @@
 			animation: none;
 			height: 70%;
 		}
-	}
-
-	.empty {
-		padding: var(--space-6) 0;
-	}
-
-	.clear {
-		margin-left: var(--space-2);
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--accent);
-		font: inherit;
-		cursor: pointer;
 	}
 
 	@media (max-width: 767px) {

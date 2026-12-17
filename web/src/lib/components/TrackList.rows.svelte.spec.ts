@@ -38,7 +38,7 @@ it('skips rows off screen a chunk at a time, and draws a selected row inside the
 	// rows: about 100 ms for 2,000 on a desktop, against 5 ms in chunks. Checked by its style, since
 	// timing it differs by machine.
 	document.documentElement.style.setProperty('--accent-wash', 'rgb(1, 2, 3)');
-	render(TrackList, { list: 'songs', tracks: many(120), editable: true });
+	render(TrackList, { list: 'all', tracks: many(120), editable: true });
 	const chunks = [...document.querySelectorAll('.chunk')];
 	expect(chunks.map((chunk) => chunk.querySelectorAll('.track').length)).toEqual([50, 50, 20]);
 	await page.getByRole('button', { name: 'Song 2', exact: true }).click();
@@ -53,7 +53,7 @@ it('skips rows off screen a chunk at a time, and draws a selected row inside the
 it('draws the drop line, and drops, at the row the pointer is over in a later chunk', async () => {
 	await page.viewport(1280, 800);
 	const onmove = vi.fn();
-	render(TrackList, { list: 'songs', tracks: many(150), editable: true, onmove });
+	render(TrackList, { list: 'all', tracks: many(150), editable: true, onmove });
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
 	rows[120].scrollIntoView({ block: 'center' });
 	await drawn();
@@ -108,7 +108,7 @@ it('leaves the rows where they are when a panel lying over the page takes the dr
 	onTestFinished(() => scroller.remove());
 	render(TrackList, {
 		target: scroller,
-		props: { list: 'songs', tracks: many(6), editable: true, onmove }
+		props: { list: 'all', tracks: many(6), editable: true, onmove }
 	});
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
 	// A panel over the page's right side: its list takes what is dropped on it, as the queue does,
@@ -160,7 +160,7 @@ it("scrolls a mouse's drag near the end of what the page shows, not of what runs
 	onTestFinished(() => scroller.remove());
 	render(TrackList, {
 		target: scroller,
-		props: { list: 'songs', tracks: many(150), editable: true, onmove: vi.fn() }
+		props: { list: 'all', tracks: many(150), editable: true, onmove: vi.fn() }
 	});
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
 	const data = new DataTransfer();
@@ -178,7 +178,7 @@ it("scrolls a mouse's drag near the end of what the page shows, not of what runs
 it('lets go of the rows when a drag is given up, with no drop', async () => {
 	await page.viewport(1280, 800);
 	const onmove = vi.fn();
-	render(TrackList, { list: 'songs', tracks: many(6), editable: true, onmove });
+	render(TrackList, { list: 'all', tracks: many(6), editable: true, onmove });
 	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
 	const data = new DataTransfer();
 	const from = rows[0].getBoundingClientRect();
