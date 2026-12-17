@@ -21,6 +21,22 @@ const ART_COLLAPSE_BELOW = 72;
 
 const clamp = (px: number, { min, max }: Range) => Math.min(max, Math.max(min, Math.round(px)));
 
+/** A size that collapses to `collapsed` when dragged under `below`, and otherwise stays within `range`. */
+type Collapsible = { collapsed: number; below: number; range: Range };
+const SIDEBAR_SNAP: Collapsible = { collapsed: RAIL, below: RAIL_BELOW, range: SIDEBAR };
+const ART_SNAP: Collapsible = { collapsed: ART_THUMB, below: ART_COLLAPSE_BELOW, range: ART };
+
+/** The size a drag to `px` takes: collapsed below the threshold, else within the range. */
+const snap = ({ collapsed, below, range }: Collapsible, px: number) =>
+	px < below ? collapsed : clamp(px, range);
+
+/** The size a key step of `delta` px leads to, stepping across the gap between collapsed and the least size. */
+function step({ collapsed, range }: Collapsible, px: number, delta: number): number {
+	if (px === collapsed && delta > 0) return range.min;
+	if (px === range.min && delta < 0) return collapsed;
+	return px + delta;
+}
+
 /** Reads a stored size, clamped, so a value written by another version cannot break the layout. */
 const sizeOf = (range: Range) => (raw: unknown) =>
 	typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, range) : undefined;
@@ -60,13 +76,11 @@ export const shell = {
 	},
 	/** The width a key step of `delta` px leads to: from the narrowest sidebar to the rail and back. */
 	stepSidebar(px: number, delta: number): number {
-		if (px === RAIL && delta > 0) return SIDEBAR.min;
-		if (px === SIDEBAR.min && delta < 0) return RAIL;
-		return px + delta;
+		return step(SIDEBAR_SNAP, px, delta);
 	},
 	/** The width a sidebar dragged to `px` takes: below 130px the rail, else within its limits. */
 	snapSidebar(px: number): number {
-		return px < RAIL_BELOW ? RAIL : clamp(px, SIDEBAR);
+		return snap(SIDEBAR_SNAP, px);
 	},
 	/** Sets the sidebar's width, snapped as a drag's preview is. */
 	resizeSidebar(px: number) {
@@ -140,13 +154,11 @@ export const shell = {
 	},
 	/** The size the artwork dragged to `px` takes: below 72px the thumb in the bar, else within its limits. */
 	snapArt(px: number): number {
-		return px < ART_COLLAPSE_BELOW ? ART_THUMB : clamp(px, ART);
+		return snap(ART_SNAP, px);
 	},
 	/** The size a key step of `delta` px leads to: from the least raised size to the thumb and back. */
 	stepArt(px: number, delta: number): number {
-		if (px === ART_THUMB && delta > 0) return ART.min;
-		if (px === ART.min && delta < 0) return ART_THUMB;
-		return px + delta;
+		return step(ART_SNAP, px, delta);
 	},
 	/** Sets the artwork as a drag to `px` leaves it: collapsed into the bar, keeping its size, or raised at the size. */
 	resizeArt(px: number) {
