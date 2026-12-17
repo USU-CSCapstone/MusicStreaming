@@ -1,3 +1,11 @@
+<script module lang="ts">
+	/** The least the Seek and the title keep: the widths that depend on the artwork's size, found by no measure. */
+	export const SEEK_MIN = 120;
+	export const META_MIN = 40;
+	/** The title's width the raised artwork leaves it; with the thumb the title may shrink to `META_MIN`. */
+	export const META_ROOM = 120;
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { connectivity } from '$lib/connectivity.svelte';
@@ -7,7 +15,7 @@
 	import { playback } from '$lib/playback.svelte';
 	import { player } from '$lib/player.svelte';
 	import { realtime } from '$lib/realtime.svelte';
-	import { shell } from '$lib/shell.svelte';
+	import { ART_THUMB, PLAYER_HEIGHT, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Artwork from '../Artwork.svelte';
@@ -16,6 +24,7 @@
 	import Waveform from '../Waveform.svelte';
 	import Modes from './Modes.svelte';
 	import OfflineBadge from './OfflineBadge.svelte';
+	import PlayerArt from './PlayerArt.svelte';
 	import PlayerStatus from './PlayerStatus.svelte';
 	import Transport from './Transport.svelte';
 
@@ -44,6 +53,49 @@
 			controls.setVolume(unmuted[device] || 1);
 		}
 	}
+
+	// The widths the bar's cells ask for, measured where they are drawn. None of them depends on
+	// the artwork's size (the options and the transport take their own width, the times a fixed
+	// one), so the limit worked out from them never changes them in turn.
+	let bar = $state<HTMLElement>();
+	let now = $state<HTMLElement>();
+	let centre = $state<HTMLElement>();
+	let barRect = $state<DOMRectReadOnly>();
+	let transportRect = $state<DOMRectReadOnly>();
+	let timeRect = $state<DOMRectReadOnly>();
+	let optionsRect = $state<DOMRectReadOnly>();
+	let likeRect = $state<DOMRectReadOnly>();
+
+	const px = (rect: DOMRectReadOnly | undefined) => Math.ceil(rect?.width ?? 0);
+	const gap = (el: HTMLElement) => parseFloat(getComputedStyle(el).columnGap) || 0;
+
+	/**
+	 * The width the artwork and the title share: what is left of the bar once the other cells have
+	 * what they ask for (the Seek at `SEEK_MIN`, the transport, the times, the right cell, the Like
+	 * and the gaps); null until the bar is measured.
+	 */
+	const shared = $derived.by(() => {
+		if (!bar || !now || !centre || !barRect) return null;
+		const times = px(timeRect);
+		const centreItems = times > 0 ? 4 : 2;
+		const centreMin = px(transportRect) + SEEK_MIN + 2 * times + (centreItems - 1) * gap(centre);
+		const like = library ? px(likeRect) : 0;
+		const nowGaps = gap(now) * (like > 0 ? 2 : 1);
+		return px(barRect) - 2 * gap(bar) - centreMin - px(optionsRect) - nowGaps - like;
+	});
+
+	/** The title's floor: `META_ROOM` beside the raised artwork; beside the thumb, what is left of `shared`. */
+	const metaFloor = $derived.by(() => {
+		if (shared === null || shell.artRaised) return META_ROOM;
+		return Math.min(META_ROOM, Math.max(META_MIN, Math.floor(shared - ART_THUMB)));
+	});
+
+	// The widest the raised artwork can be leaves the title `META_ROOM`. Nothing measured depends
+	// on the artwork or the title, so setting these cannot change what they come from.
+	$effect(() => {
+		shell.limitArt(shared === null ? null : Math.floor(shared - META_ROOM));
+	});
+	$effect(() => () => shell.limitArt(null));
 </script>
 
 <!-- Shown on a phone while offline, or while saying why a command failed, even with nothing
@@ -52,26 +104,43 @@
 	class="bar"
 	class:idle={!track && !remote && !connectivity.label && !playback.error}
 	aria-label="Player"
+	style:--player-height="{PLAYER_HEIGHT}px"
+	style:--meta-min="{metaFloor}px"
+	style:--seek-min="{SEEK_MIN}px"
+	bind:this={bar}
+	bind:contentRect={barRect}
 >
-	<div class="now">
+	<div class="now" bind:this={now}>
 		{#if track}
-			<a class="art" href={resolve('/albums/[id]', { id: track.album.id })} aria-label="Open album">
-				<Artwork image={track.album.image} seed={track.album.id} size={48} />
-			</a>
+			{#if viewport.phone}
+				<a
+					class="art"
+					href={resolve('/albums/[id]', { id: track.album.id })}
+					aria-label="Open album"
+				>
+					<Artwork image={track.album.image} seed={track.album.id} size={48} />
+				</a>
+			{:else}
+				<PlayerArt album={track.album} />
+			{/if}
 			<div class="meta">
 				<span class="title" {@attach fullText}>{track.title}</span>
 				<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
 				<PlayerStatus />
 			</div>
-			{#if library}<span class="like"><LikeButton {library} {track} /></span>{/if}
+			{#if library}<span class="like" bind:contentRect={likeRect}
+					><LikeButton {library} {track} /></span
+				>{/if}
 		{:else}
 			<PlayerStatus />
 		{/if}
 	</div>
 
-	<div class="centre">
-		<span class="transport"><Transport /></span>
-		<span class="time muted tabular">{formatDuration(controls.position * 1e6)}</span>
+	<div class="centre" bind:this={centre}>
+		<span class="transport" bind:contentRect={transportRect}><Transport /></span>
+		<span class="time muted tabular" bind:contentRect={timeRect}
+			>{formatDuration(controls.position * 1e6)}</span
+		>
 		<div class="wave">
 			<Waveform
 				height={viewport.phone ? 20 : 32}
@@ -85,7 +154,7 @@
 		<span class="time muted tabular">{formatDuration(controls.duration * 1e6)}</span>
 	</div>
 
-	<div class="options">
+	<div class="options" bind:contentRect={optionsRect}>
 		<OfflineBadge />
 		<span class="modes"><Modes /></span>
 		<button
@@ -149,15 +218,16 @@
 
 <style>
 	/* The side cells share what the centre leaves, so the centre stays centred unless one side
-	   needs more than half of it; the centre takes the width it wants first, and its waveform gives
-	   way when there is less. */
+	   needs more than half of it; the centre takes the width it wants first. The raised artwork
+	   is drawn small enough (`shell.artDrawn`) that the centre keeps a Seek of `SEEK_MIN`, and the
+	   right cell, which takes its own width, what it holds. */
 	.bar {
 		container: player-bar / inline-size;
 		display: grid;
 		grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
 		align-items: center;
 		gap: var(--space-4);
-		height: 64px;
+		height: var(--player-height);
 		padding: 0 var(--space-2);
 	}
 
@@ -180,7 +250,7 @@
 		flex: 1 1 auto;
 		display: flex;
 		flex-direction: column;
-		min-width: 120px;
+		min-width: var(--meta-min);
 	}
 
 	.title {
@@ -209,7 +279,7 @@
 	.wave {
 		flex: 0 1 440px;
 		width: 440px;
-		min-width: 0;
+		min-width: var(--seek-min);
 	}
 
 	.time {
@@ -222,7 +292,7 @@
 	.options {
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
+		justify-self: end;
 		gap: 2px;
 	}
 

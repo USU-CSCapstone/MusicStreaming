@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from './test-mouse';
 import Resizer from './components/shell/Resizer.svelte';
-import { PANEL, RAIL, SIDEBAR } from './shell.svelte';
+import { ART, ART_THUMB, PANEL, RAIL, SIDEBAR } from './shell.svelte';
 import type { shell as Shell } from './shell.svelte';
 
 afterEach(() => localStorage.clear());
@@ -88,7 +88,7 @@ describe('sizes', () => {
 		shell.resizeSidebar(150);
 		expect(shell.sidebarWidth).toBe(190);
 		shell.resizePanel(9000);
-		shell.resizeArt(0);
+		shell.resizeArt(72);
 		expect([shell.panelWidth, shell.artSize]).toEqual([600, 96]);
 	});
 
@@ -111,7 +111,7 @@ describe('sizes', () => {
 		shell.resizeSidebar(300);
 		shell.resizePanel(450);
 		shell.resizeArt(200);
-		shell.setArtExpanded(false);
+		shell.resizeArt(ART_THUMB);
 		shell.setPlaylistsOpen(false);
 
 		const reloaded = await load();
@@ -215,3 +215,71 @@ function expected(width: number) {
 	if (width < 900) return 'narrow';
 	return width < 1100 ? 'medium' : 'wide';
 }
+
+describe('the artwork\u2019s size', () => {
+	it('collapses into the bar below 72px, keeping the size, and is raised again from there', async () => {
+		const shell = await load();
+		shell.resizeArt(200);
+
+		shell.resizeArt(71);
+		expect([shell.artExpanded, shell.artSize, shell.artRaised]).toEqual([false, 200, false]);
+		expect(shell.snapArt(72)).toBe(ART.min);
+		expect([shell.snapArt(48), shell.snapArt(9000)]).toEqual([ART_THUMB, ART.max]);
+
+		shell.resizeArt(80);
+		expect([shell.artExpanded, shell.artSize]).toEqual([true, ART.min]);
+	});
+
+	it('steps from the least raised size to the thumb and back', async () => {
+		const shell = await load();
+		expect([shell.stepArt(ART.min, -16), shell.stepArt(ART_THUMB, 16)]).toEqual([
+			ART_THUMB,
+			ART.min
+		]);
+		expect(shell.stepArt(200, -16)).toBe(184);
+	});
+});
+
+describe('the raised artwork', () => {
+	it('clears the bar by what stands above it, and nothing when shrunk or on a phone', async () => {
+		const shell = await load();
+		shell.resizeArt(340);
+		expect(shell.artOverhang).toBe(340 - 56);
+
+		shell.resizeArt(200);
+		expect(shell.artOverhang).toBe(200 - 56);
+
+		shell.resizeArt(ART_THUMB);
+		expect(shell.artOverhang).toBe(0);
+
+		shell.resizeArt(200);
+		await page.viewport(390, 800);
+		expect(shell.artOverhang).toBe(0);
+		await page.viewport(1280, 800);
+	});
+
+	it('is drawn at the kept size limited by the bar, which the limit does not overwrite', async () => {
+		const shell = await load();
+		shell.resizeArt(340);
+		expect([shell.artDrawn, shell.artMax]).toEqual([340, 340]);
+
+		shell.limitArt(155);
+		expect([shell.artDrawn, shell.artMax]).toEqual([155, 155]);
+		expect(shell.artOverhang).toBe(155 - 56);
+		expect(shell.artSize).toBe(340);
+
+		// Below the least size there is no room for it: the thumb, with the choice and size kept.
+		shell.limitArt(ART.min - 1);
+		expect([shell.artRaised, shell.artDrawn, shell.artOverhang]).toEqual([false, 48, 0]);
+		expect([shell.artExpanded, shell.artSize]).toEqual([true, 340]);
+		shell.limitArt(ART.min);
+		expect([shell.artRaised, shell.artDrawn]).toEqual([true, ART.min]);
+
+		shell.limitArt(2000);
+		expect([shell.artDrawn, shell.artMax]).toEqual([340, ART.max]);
+
+		shell.limitArt(155);
+		shell.limitArt(null);
+		expect([shell.artDrawn, shell.artMax]).toEqual([340, ART.max]);
+	});
+});
