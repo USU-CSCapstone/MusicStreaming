@@ -58,7 +58,10 @@ const stale = vi.hoisted(() => ({
 		() => () => {}
 	)
 }));
-vi.mock('$lib/stale-account', () => stale);
+vi.mock('$lib/stale-account', async (original) => ({
+	...(await original<typeof import('$lib/stale-account')>()),
+	...stale
+}));
 vi.mock('$lib/queue/client.svelte', () => ({ queue }));
 vi.mock('$lib/player.svelte', () => ({ player }));
 const told = vi.hoisted(() => vi.fn(async () => {}));

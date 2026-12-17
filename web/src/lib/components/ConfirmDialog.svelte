@@ -35,13 +35,20 @@
 		return () => dialog.close();
 	});
 
+	// Closed here, before the caller removes it, so that the browser hands focus back to whatever
+	// had it when the dialog opened: once the element is gone it no longer can.
+	function close() {
+		dialog.close();
+		onclose();
+	}
+
 	async function confirm(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
 		error = null;
 		try {
 			await action(typed);
-			onclose();
+			close();
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Something went wrong. Try again.';
 		} finally {
@@ -55,7 +62,7 @@
 	aria-labelledby={titleId}
 	oncancel={(e) => {
 		e.preventDefault();
-		if (!busy) onclose();
+		if (!busy) close();
 	}}
 >
 	<form onsubmit={confirm}>
@@ -75,7 +82,7 @@
 		{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="actions">
-			<button type="button" class="cancel" disabled={busy} onclick={onclose}>Cancel</button>
+			<button type="button" class="cancel" disabled={busy} onclick={close}>Cancel</button>
 			<button type="submit" class:danger disabled={busy}>{confirmLabel}</button>
 		</div>
 	</form>

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { loggingOut } from '$lib/log-out.svelte';
 	import { activeSection, groupsFor } from '$lib/settings/sections';
+	import Icon from '../Icon.svelte';
 	import NavLink from '../shell/NavLink.svelte';
 
 	// The settings' sections for the signed-in role, in place of the library's navigation. As part
@@ -26,6 +28,16 @@
 			</ul>
 		</section>
 	{/each}
+	<button
+		type="button"
+		class:rail
+		title={rail ? 'Log out' : undefined}
+		onclick={() => loggingOut.start(page.data.me?.id)}
+		disabled={loggingOut.busy}
+	>
+		<Icon name="logout" size={18} />
+		<span class:visually-hidden={rail}>Log out</span>
+	</button>
 </nav>
 
 <style>
@@ -47,6 +59,42 @@
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
+	}
+
+	button {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		height: 36px;
+		margin-top: auto;
+		padding: 0 var(--space-3);
+		border: 0;
+		border-radius: var(--radius-m);
+		background: transparent;
+		color: var(--text-muted);
+		font: inherit;
+		font-weight: 500;
+		cursor: pointer;
+	}
+
+	button.rail {
+		justify-content: center;
+		padding: 0;
+	}
+
+	button:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	button:hover:not(:disabled) {
+		background: var(--surface-hover);
+		color: var(--text);
+	}
+
+	button:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
 	ul {

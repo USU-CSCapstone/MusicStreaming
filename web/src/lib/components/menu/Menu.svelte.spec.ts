@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
 import type { ComponentProps } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import '../../../app.css';
@@ -109,6 +109,28 @@ describe('Menu.svelte items', () => {
 		await expect.element(link).toHaveAttribute('href', '/dates');
 		expect(link.element().tagName).toBe('A');
 		expect(item('menuitem', 'Apple').element().tagName).toBe('BUTTON');
+	});
+
+	it('draw a checkbox as the shared switch track, with no input of its own', async () => {
+		await cdp().send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'forced-colors', value: 'active' }]
+		});
+		onTestFinished(
+			async () => void (await cdp().send('Emulation.setEmulatedMedia', { features: [] }))
+		);
+		await open();
+		const cherry = item('menuitemcheckbox', 'Cherry').element();
+		expect(cherry.querySelector('input')).toBeNull();
+		const track = cherry.querySelector('[aria-hidden="true"]')!;
+		const system = (colour: string) => {
+			const probe = document.body.appendChild(document.createElement('div'));
+			probe.style.background = colour;
+			const resolved = getComputedStyle(probe).backgroundColor;
+			probe.remove();
+			return resolved;
+		};
+		expect(getComputedStyle(track).width).toBe('40px');
+		expect(getComputedStyle(track, '::after').backgroundColor).toBe(system('HighlightText'));
 	});
 
 	it('has no link to follow when a link is disabled', async () => {
