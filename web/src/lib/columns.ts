@@ -134,11 +134,11 @@ export function rowGrid(shown: readonly ColumnOption[], artwork: boolean): RowGr
 
 /**
  * The grid of a wide row of a collection's list showing `shown`: the artwork, the name, each
- * column in its order, and the download state, which takes what it needs.
+ * column in its order, and the download state's fixed track, so no row's columns drift from the heading's.
  */
 export function collectionGrid(shown: readonly ColumnOption[]): string {
 	const widths = shown.map((o) =>
 		columnTagType(o.id) === undefined ? 'minmax(0, 1fr)' : 'minmax(0, 1.5fr)'
 	);
-	return ['44px', 'minmax(0, 2fr)', ...widths, 'auto'].join(' ');
+	return ['44px', 'minmax(0, 2fr)', ...widths, '20px'].join(' ');
 }

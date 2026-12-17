@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import type { TagType } from '$lib/api/types';
 	import type { SortOption } from '$lib/collections/kinds';
-	import { type TagFilter, chosenTags } from '$lib/filters';
+	import { type TagFilter, chosenTags, UNFILTERED } from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
 	import type { SortOrder } from '$lib/sorting';
 	import { tagTypeName } from '$lib/tags';
@@ -82,7 +82,7 @@
 		{#snippet header()}<span aria-hidden="true">{name}</span>{/snippet}
 		<Menu label={name}>
 			<SortItems {options} {sort} onchoose={sorted} />
-			{#if types.length}<hr class="rule" />{/if}
+			{#if options.length && types.length}<hr class="rule" />{/if}
 			{#each types as type (type.key)}
 				{@const count = countOf(type)}
 				<MenuItem icon="filter" onselect={() => filterBy(type)}>
@@ -90,6 +90,17 @@
 					{#if count}<span class="count muted">{count} chosen</span>{/if}
 				</MenuItem>
 			{/each}
+			{#if chosen.length && onfilter}
+				<hr class="rule" />
+				<MenuItem
+					onselect={() => {
+						open = false;
+						onfilter({ ...UNFILTERED });
+					}}
+				>
+					Clear filters
+				</MenuItem>
+			{/if}
 		</Menu>
 	</Popover>
 {/if}

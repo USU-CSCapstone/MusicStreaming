@@ -16,7 +16,8 @@
 
 	/**
 	 * A card as a row: a link to its page with its download state, and Play and ⋯ at its end. Given
-	 * `columns`, a list wide enough lays them out after its name, as a table's row.
+	 * `columns`, a list wide enough lays them out after its name, as a table's row, and its second
+	 * line leaves out what they show.
 	 */
 	let { card, columns = [] }: { card: Card; columns?: readonly ColumnOption[] } = $props();
 
@@ -24,6 +25,7 @@
 	const id = $derived(card.id);
 	const libraryId = $derived(page.data.library?.id ?? '');
 	// A tag is no download, so it has no state to show.
+	const beside = $derived(card.subtitleBeside?.(columns.map((column) => column.id)));
 	const held = $derived(card.type === 'tag' ? undefined : states(card.type, libraryId));
 </script>
 
@@ -52,7 +54,13 @@
 		</span>
 		<span class="text">
 			<span class="title" {@attach fullText}>{card.title}</span>
-			<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
+			{#if beside === undefined || beside === card.subtitle}
+				<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
+			{:else}
+				<!-- A list too narrow for the columns hides them, and so keeps the whole subtitle. -->
+				<span class="subtitle plain muted" {@attach fullText}>{card.subtitle}</span>
+				<span class="subtitle beside muted" {@attach fullText}>{beside}</span>
+			{/if}
 		</span>
 		{#each columns as column (column.id)}
 			<span class="cell muted" {@attach fullText}>{cardCell(card, column.id)}</span>
@@ -147,7 +155,8 @@
 		}
 	}
 
-	.cell {
+	.cell,
+	.beside {
 		display: none;
 	}
 
@@ -158,6 +167,14 @@
 			display: grid;
 			grid-template-columns: var(--cols);
 			padding-right: calc(76px + var(--space-2) + var(--space-3));
+		}
+
+		.plain {
+			display: none;
+		}
+
+		.beside {
+			display: block;
 		}
 
 		.cell {

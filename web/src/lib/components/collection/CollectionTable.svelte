@@ -11,6 +11,7 @@
 	import type { TagFilter } from '$lib/filters';
 	import type { SortOrder } from '$lib/sorting';
 	import CardRow from './CardRow.svelte';
+	import EmptyNote from './EmptyNote.svelte';
 	import ColumnChooser from './ColumnChooser.svelte';
 	import SortHeading from './SortHeading.svelte';
 	import TagColumnHeading from './TagColumnHeading.svelte';
@@ -26,7 +27,8 @@
 		filter,
 		onfilter,
 		sentinel,
-		empty
+		empty,
+		onclear
 	}: {
 		cards: Card[];
 		columns: TableColumns;
@@ -44,6 +46,8 @@
 		/** Attached after the last row, to load more as it comes into view. */
 		sentinel?: (el: Element) => () => void;
 		empty: string;
+		/** Where a filter leaves nothing, what clears it. */
+		onclear?: () => void;
 	} = $props();
 
 	const name = $derived(sorts[0]);
@@ -80,7 +84,7 @@
 		</span>
 	</div>
 	{#if cards.length === 0}
-		<p class="empty muted">{empty}</p>
+		<EmptyNote text={empty} {onclear} />
 	{:else}
 		<ul>
 			{#each cards as card (card.id)}
@@ -102,10 +106,6 @@
 
 	.head {
 		display: none;
-	}
-
-	.empty {
-		padding: var(--space-6) 0;
 	}
 
 	/* Over the list's own width, not the window's, which the sidebar and the padding share. */

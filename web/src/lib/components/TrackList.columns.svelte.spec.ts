@@ -159,7 +159,7 @@ describe('TrackList.svelte column chooser', () => {
 		expect(prefs.columnsOf('songs')).toEqual(['album', 'year']);
 	});
 
-	it("sorts by artist from the title's heading, as the Sort pill did", async () => {
+	it("sorts by artist from the title's heading", async () => {
 		const onsort = vi.fn<(sort: TrackSort) => void>();
 		render(TrackList, { list: 'songs', tracks, onsort });
 

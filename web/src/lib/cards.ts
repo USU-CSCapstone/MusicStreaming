@@ -47,6 +47,8 @@ export type Card = {
 	tags?: TagsByType;
 	/** The text of a table's column, by the key of the sort it is, for those the kind has. */
 	cell?: (column: string) => string;
+	/** The subtitle of a table's row, which leaves out what the columns `shown` already show. */
+	subtitleBeside?: (shown: readonly string[]) => string;
 };
 
 /** What a table's row shows in `column`: the text of a column of a sort or of a tag type. */
@@ -87,6 +89,10 @@ export function albumCard(a: AlbumSummary): Card {
 		shape: SHAPES.album,
 		artists: a.artists,
 		tags: a.tags,
+		subtitleBeside: (shown) =>
+			[shown.includes('artist') ? '' : artists, shown.includes('releaseDate') ? '' : year]
+				.filter(Boolean)
+				.join(' · '),
 		cell: (column) => {
 			switch (column) {
 				case 'artist':
@@ -132,6 +138,7 @@ export function tagCard(t: Tag): Card {
 		image: null,
 		icon: 'tag',
 		shape: SHAPES.tag,
+		subtitleBeside: (shown) => (shown.includes('trackCount') ? '' : plural(t.trackCount, 'song')),
 		cell: (column) => (column === 'trackCount' ? t.trackCount.toLocaleString() : '')
 	};
 }
