@@ -54,6 +54,12 @@
 	--space-5: 24px;
 	--space-6: 32px;
 
+	/* A card's row (`CardRow`): its artwork, its download state's track, and the room of the Play
+	   and ⋯ buttons over its end, which a collection table's headings keep to as its rows do. */
+	--card-row-art: 44px;
+	--card-row-held: 20px;
+	--card-row-end: 76px;
+
 	--z-chrome: 6;
 	--z-now-playing: 8;
 	--z-panel: 10;

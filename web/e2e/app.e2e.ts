@@ -100,14 +100,14 @@ test('grid and list view switch and are remembered', async ({ page }) => {
 	await expect(page.locator('.grid')).toBeVisible();
 
 	await page.getByRole('button', { name: 'List view' }).click();
-	await expect(page.locator('.list')).toBeVisible();
+	await expect(page.locator('.table')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
 
 	await page.reload();
-	await expect(page.locator('.list')).toBeVisible();
+	await expect(page.locator('.table')).toBeVisible();
 
 	await page.goto('/artists');
 	await expect(page.locator('.grid')).toBeVisible();

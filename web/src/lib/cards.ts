@@ -43,6 +43,10 @@ export type Card = {
 	hue?: number;
 };
 
+/** An album's credited artists, by name. */
+export const albumArtists = (a: AlbumSummary) =>
+	a.artists.map((x) => artistName(x.name)).join(', ');
+
 /** The hue of Liked Songs' artwork, the accent's: always a heart, never a mosaic of its songs. */
 export const LIKED_HUE = 252;
 
@@ -58,15 +62,13 @@ export function playlistArt(p: Playlist): { image: ImageRef | null; icon: IconNa
 
 /** The card for an album, with its song count for queueing and dragging. */
 export function albumCard(a: AlbumSummary): Card {
-	const artists = a.artists.map((x) => artistName(x.name)).join(', ');
-	const year = releaseYear(a.releaseDate);
 	return {
 		type: 'album',
 		count: a.trackCount,
 		id: a.id,
 		href: resolve('/albums/[id]', { id: a.id }),
 		title: albumTitle(a.title),
-		subtitle: [artists, year].filter(Boolean).join(' · '),
+		subtitle: [albumArtists(a), releaseYear(a.releaseDate)].filter(Boolean).join(' · '),
 		image: a.image,
 		icon: 'album',
 		shape: SHAPES.album,
