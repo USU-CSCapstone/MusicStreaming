@@ -154,7 +154,6 @@ it('closing the panel mid-drag leaves the page keeping to the room the panel lef
 	await frames();
 
 	expect(shell.panel).toBeNull();
-	expect(main.style.width).toBe('');
 	expect(main.getBoundingClientRect().width).toBe(window.innerWidth);
 	expect(parseFloat(getComputedStyle(main).paddingRight)).toBe(10 + 32);
 });

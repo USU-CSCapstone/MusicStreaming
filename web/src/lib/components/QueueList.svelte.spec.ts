@@ -811,6 +811,21 @@ describe('QueueList dragging out', () => {
 		expect(ghost()).toBeNull();
 	});
 
+	it('draws the ghost in the top layer, over a bar the panel’s own stacking context sits under', async () => {
+		const panel = mountInPanel();
+		panel.style.zIndex = '6';
+		const bar = document.createElement('div');
+		bar.style.cssText = 'position: fixed; inset: auto 0 0 0; height: 200px; z-index: 12';
+		document.body.append(bar);
+		onTestFinished(() => bar.remove());
+		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
+		const release = dragThrough('k.1', [inList(3), { x: 100, y: window.innerHeight - 50 }]);
+		await expect.poll(() => ghost()).not.toBeNull();
+		expect(ghost()!.matches(':popover-open')).toBe(true);
+		release();
+		await expect.poll(() => ghost()).toBeNull();
+	});
+
 	it('moves a song brought back inside, the ghost saying so again', async () => {
 		const panel = mountInPanel();
 		await expect.element(list().getByRole('button', { name: 'Song 2', exact: true })).toBeVisible();
