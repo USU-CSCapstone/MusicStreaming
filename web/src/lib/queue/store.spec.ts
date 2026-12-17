@@ -470,6 +470,21 @@ const problem = (status: number, code: string) =>
 /** Lets the store's requests and retries finish. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+/**
+ * Says the database is wiped, as a logout in another tab does. Settles once the store has heard
+ * it: the message comes in a task of its own, late on a slow machine, and the store's channel,
+ * older than the one listening here, is told first.
+ */
+async function wiped() {
+	const wipe = new BroadcastChannel('jewelcase-outbox-7');
+	const listening = new BroadcastChannel('jewelcase-outbox-7');
+	const heard = new Promise((resolve) => (listening.onmessage = resolve));
+	wipe.postMessage('wipe');
+	await heard;
+	wipe.close();
+	listening.close();
+}
+
 /** The device's catalog, which queue mutations do not touch. */
 const noDevice: Device = {
 	apply: async () => {},
@@ -2595,10 +2610,7 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 		await settle();
 		expect(puts).toEqual(['queue', 'queue']);
 
-		const wipe = new BroadcastChannel('jewelcase-outbox-7');
-		wipe.postMessage('wipe');
-		wipe.close();
-		await settle();
+		await wiped();
 		one.store.message(server.apply(next));
 		await one.store.save();
 		expect(puts).toEqual(['queue', 'queue']);
@@ -2823,10 +2835,7 @@ describe('QueueStore kept for the next time the app opens, its changes in the lo
 		one.store.edit(queueManual('m1'));
 		await settle();
 
-		const wipe = new BroadcastChannel('jewelcase-outbox-7');
-		wipe.postMessage('wipe');
-		wipe.close();
-		await settle();
+		await wiped();
 		await connect(one);
 		one.store.edit(next);
 		await settle();
