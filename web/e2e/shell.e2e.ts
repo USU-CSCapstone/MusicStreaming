@@ -70,7 +70,7 @@ test('the player’s controls share a row', async ({ page, server }) => {
 	await main(page).getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page).getByText('Signal Part 1')).toBeVisible();
 	// The raised artwork stands above the row; it is the thumb that shares it.
-	await player(page).getByRole('button', { name: 'Shrink artwork' }).click();
+	await player(page).getByRole('separator', { name: 'Resize artwork' }).press('Home');
 	const bar = (await player(page).boundingBox())!;
 
 	const controls = [
@@ -100,11 +100,11 @@ test('the player links to what is playing', async ({ page, server }) => {
 	await player(page).getByRole('link', { name: 'Aurora Lane' }).click();
 	await expect(page).toHaveURL(new RegExp(`/artists/${server.ids.artists['Aurora Lane']}$`));
 
-	await player(page).getByRole('button', { name: 'Shrink artwork' }).click();
+	await player(page).getByRole('separator', { name: 'Resize artwork' }).press('Home');
 	await player(page).getByRole('link', { name: 'Open album' }).click();
 	await expect(page).toHaveURL(new RegExp(`/albums/${server.ids.albums.Signal}$`));
 
-	await player(page).getByRole('button', { name: 'Enlarge artwork' }).click();
+	await player(page).getByRole('separator', { name: 'Resize artwork' }).press('ArrowUp');
 	await player(page).getByRole('link', { name: 'Aurora Lane' }).click();
 	await player(page).getByRole('link', { name: 'Open album' }).click();
 	await expect(page).toHaveURL(new RegExp(`/albums/${server.ids.albums.Signal}$`));

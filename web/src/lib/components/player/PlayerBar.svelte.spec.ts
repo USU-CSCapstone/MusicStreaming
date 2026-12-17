@@ -60,7 +60,6 @@ beforeEach(() => {
 	fake.controls.setVolume.mockClear();
 	localStorage.clear();
 	shell.resizeArt(ART.start);
-	shell.setArtExpanded(true);
 });
 
 describe('PlayerBar.svelte', () => {
@@ -247,8 +246,9 @@ describe('PlayerBar.svelte', () => {
 		);
 
 		it('keeps the title its room beside a thumb the user chose, at 800px', async () => {
-			shell.setArtExpanded(false);
 			await drawn(800 - 22);
+			shell.resizeArt(ART_THUMB);
+			expect(shell.artRaised).toBe(false);
 			await expect.poll(() => width('.meta')).toBeGreaterThanOrEqual(119);
 		});
 
@@ -304,12 +304,6 @@ describe('PlayerBar.svelte', () => {
 			const link = page.getByRole('link', { name: 'Open album' });
 			expect(link.element().getBoundingClientRect().width).toBe(ART_THUMB);
 			await expect
-				.element(page.getByRole('button', { name: 'Shrink artwork' }))
-				.not.toBeInTheDocument();
-			await expect
-				.element(page.getByRole('button', { name: 'Enlarge artwork' }))
-				.not.toBeInTheDocument();
-			await expect
 				.element(page.getByRole('separator', { name: 'Resize artwork' }))
 				.not.toBeInTheDocument();
 			expect([shell.artExpanded, shell.artSize]).toEqual([true, ART.max]);
@@ -335,12 +329,12 @@ describe('PlayerBar.svelte', () => {
 		});
 	});
 
-	it('shows no artwork to shrink on a phone', async () => {
+	it('offers no artwork to resize on a phone', async () => {
 		await page.viewport(390, 800);
 		render(PlayerBar);
 		await expect.element(page.getByRole('link', { name: 'Open album' })).toBeInTheDocument();
 		await expect
-			.element(page.getByRole('button', { name: 'Shrink artwork' }))
+			.element(page.getByRole('separator', { name: 'Resize artwork' }))
 			.not.toBeInTheDocument();
 	});
 

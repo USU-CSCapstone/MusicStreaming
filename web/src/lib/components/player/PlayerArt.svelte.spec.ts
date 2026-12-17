@@ -26,7 +26,6 @@ beforeEach(async () => {
 	shell.limitArt(null);
 	localStorage.clear();
 	shell.resizeArt(ART.start);
-	shell.setArtExpanded(true);
 });
 
 const link = () => page.getByRole('link', { name: 'Open album' });
@@ -52,7 +51,7 @@ describe('PlayerArt.svelte', () => {
 		await expect.poll(() => link().element().getBoundingClientRect().width).toBe(ART.max);
 		expect(new Set(asked), 'raised, one size whatever is drawn').toEqual(new Set([ART.max]));
 
-		await page.getByRole('button', { name: 'Shrink artwork' }).click({ force: true });
+		shell.resizeArt(ART_THUMB);
 		await expect.poll(() => link().element().getBoundingClientRect().width).toBe(ART_THUMB);
 		expect(new Set(asked), 'and one more as the thumb').toEqual(new Set([ART.max, ART_THUMB]));
 	});
@@ -69,25 +68,66 @@ describe('PlayerArt.svelte', () => {
 		expect(slot.width).toBe(ART.start);
 	});
 
-	it('shrinks to the thumb and enlarges again, and keeps which it was', async () => {
+	it('has no toggle buttons', async () => {
 		mount();
-		await page.getByRole('button', { name: 'Shrink artwork' }).click();
+		await expect.element(page.getByRole('button', { name: /artwork/ })).not.toBeInTheDocument();
+	});
 
-		expect(link().element().getBoundingClientRect().width).toBe(ART_THUMB);
+	it('collapses into the bar when dragged small, and is raised again from the thumb', async () => {
+		mount();
+		let box = handle().element().getBoundingClientRect();
+		await mouse('mousePressed', box.x + 11, box.y + 11);
+		await mouse('mouseMoved', box.x - 120, box.y + 120);
+		expect(link().element().getBoundingClientRect().width, 'the preview').toBe(ART_THUMB);
+		await mouse('mouseReleased', box.x - 120, box.y + 120);
+
 		expect(shell.artExpanded).toBe(false);
+		expect(shell.artSize).toBe(ART.start);
 		expect(localStorage.getItem('jewelcase.shell.artExpanded')).toBe('false');
-		await expect.element(handle()).not.toBeInTheDocument();
+		await expect.element(handle()).toBeInTheDocument();
 
-		await page.getByRole('button', { name: 'Enlarge artwork' }).click();
+		box = handle().element().getBoundingClientRect();
+		await mouse('mousePressed', box.x + 11, box.y + 11);
+		await mouse('mouseMoved', box.x + 61, box.y - 39);
+		expect(link().element().getBoundingClientRect().width, 'raised in the preview').toBe(
+			ART_THUMB + 50
+		);
+		expect(link().element().closest('.slot')!.getBoundingClientRect().width).toBe(ART_THUMB);
+		await mouse('mouseReleased', box.x + 61, box.y - 39);
 
-		expect(link().element().getBoundingClientRect().width).toBe(ART.start);
-		expect(localStorage.getItem('jewelcase.shell.artExpanded')).toBe('true');
+		expect(shell.artExpanded).toBe(true);
+		expect(shell.artSize).toBe(ART_THUMB + 50);
+	});
+
+	it('steps to the thumb and back by its keys', async () => {
+		mount();
+		shell.resizeArt(ART.min);
+		await expect.element(handle()).toHaveAttribute('aria-valuenow', String(ART.min));
+		handle().element().focus();
+
+		await userEvent.keyboard('{ArrowDown}');
+		expect([shell.artExpanded, shell.artSize]).toEqual([false, ART.min]);
+		await expect.element(handle()).toHaveAttribute('aria-valuenow', String(ART_THUMB));
+		await userEvent.keyboard('{ArrowUp}');
+		expect(shell.artExpanded).toBe(true);
+		await userEvent.keyboard('{Home}');
+		expect(shell.artExpanded).toBe(false);
+		await userEvent.keyboard('{End}');
+		expect([shell.artExpanded, shell.artSize]).toEqual([true, ART.max]);
+	});
+
+	it('marks its handle in the corner on hover', async () => {
+		mount();
+		const mark = () => document.querySelector('.mark')!;
+		expect(getComputedStyle(mark()).opacity).toBe('0');
+		await link().hover();
+		await expect.poll(() => getComputedStyle(mark()).opacity).toBe('1');
 	});
 
 	it('is one link to the album, raised or shrunk', async () => {
 		mount();
 		await expect.element(link()).toHaveAttribute('href', expect.stringMatching(/\/albums\/31$/));
-		await page.getByRole('button', { name: 'Shrink artwork' }).click();
+		shell.resizeArt(ART_THUMB);
 
 		await expect.element(link()).toHaveAttribute('href', expect.stringMatching(/\/albums\/31$/));
 		expect(page.getByRole('link', { name: 'Open album' }).elements()).toHaveLength(1);
@@ -129,8 +169,6 @@ describe('PlayerArt.svelte', () => {
 		expect(shell.artSize).toBe(ART.start + 16);
 		await expect.element(handle()).toHaveAttribute('aria-valuenow', String(ART.start + 16));
 
-		await userEvent.keyboard('{Home}');
-		expect(shell.artSize).toBe(ART.min);
 		await userEvent.keyboard('{End}');
 		expect(shell.artSize).toBe(ART.max);
 	});
