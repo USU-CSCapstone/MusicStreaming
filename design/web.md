@@ -126,12 +126,12 @@ their own sections and do not change.
   of their own above the page (`--z-chrome`, `--z-player`; the player bar is raised over the panels,
   so what stands out of it, the volume slider and the raised artwork, lies over a panel that overlays
   the page). The panel's frost is a layer behind its
-  content, not a filter on the panel, so the drag ghosts inside it stay positioned by the window.
+  content, not a filter on the panel, so the drag ghosts inside it stay positioned by the window (the queue's ghost is in the top layer, over the bars).
   The top bar, tab bar and phone's mini-player, with no page under them, and a panel that overlays
   the page on a narrow window (solid) are not. Real blur is also for the transient overlays one
   passes through (menus, popovers, sheets, the shortcuts help), where `--overlay-filter` is the
   one switch; the dialogs that hold a form or a decision are solid
-  (`--overlay-solid`, above). A panel that overlays the page on a narrow window is solid for the same reason. An
+  (`--overlay-solid`, above). An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
   it off. The phone's player, solid over the app, has a layer of its own behind it (outside its
@@ -149,7 +149,7 @@ their own sections and do not change.
   and toasts stand above it. A phone's page ends above its mini-player and does none of this. A panel is still a grid column (the track count is constant
   and `grid-template-columns` is set on the grid element itself), but only the room reads it, so it
   narrows the content rather than the page. The sidebar's and panel's boxes take the pointer, not
-  the empty foot under the rail. A sideways row (`Shelf`, the one horizontal scroller) bleeds to
+  the empty foot under the rail. A sideways row (`Shelf`, the one row that bleeds) bleeds to
   the window's edges with negative margins of `--bleed-start` and `--bleed-end` (the rooms and the
   page's 32px padding, set on `<main>`; 0 on a phone) and pads its track and its `scroll-padding`
   by the same, so its first tile lines up with the page, its last scrolls fully clear of the

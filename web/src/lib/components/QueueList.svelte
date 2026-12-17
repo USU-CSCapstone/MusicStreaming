@@ -8,6 +8,11 @@
 	export function forgetShown() {
 		shown = new Map();
 	}
+
+	/** Puts the ghost in the top layer, over the chrome whatever stacking context the list sits in. */
+	function raised(node: HTMLElement) {
+		node.showPopover();
+	}
 </script>
 
 <script lang="ts">
@@ -890,6 +895,8 @@
 	<div
 		class="ghost"
 		class:out={ghost.out}
+		popover="manual"
+		use:raised
 		style:left="{ghost.x + 14}px"
 		style:top="{ghost.y + 14}px"
 		aria-hidden="true"
@@ -1170,9 +1177,13 @@
 		color: var(--accent);
 	}
 
+	/* In the top layer, so the panel's stacking context does not hold it under the bars. */
 	.ghost {
 		position: fixed;
-		z-index: 30;
+		inset: auto;
+		margin: 0;
+		border: 0;
+		overflow: visible;
 		padding: var(--space-1) var(--space-3);
 		border-radius: var(--radius-m);
 		background: var(--accent);
