@@ -1,6 +1,7 @@
 <script lang="ts">
-	// One tag type's part of a list's filter: its tags, and whether an item must carry all of them
-	// or any, which puts them in the filter's `all` or `any` (`requirements/tags.md` §7).
+	// One tag type's part of a list's filter, as the popover that lists its tags, and whether an
+	// item must carry all of them or any, which puts them in the filter's `all` or `any`
+	// (`requirements/tags.md` §7).
 	import { page } from '$app/state';
 	import type { TagType } from '$lib/api/types';
 	import {
@@ -16,11 +17,16 @@
 	import TagPicker from '../TagPicker.svelte';
 
 	let {
+		anchor,
+		onclose,
 		libraryId,
 		type,
 		filter,
 		onfilter
 	}: {
+		/** What the popover sits beside. */
+		anchor: Element;
+		onclose: () => void;
 		libraryId: string;
 		type: TagType;
 		/** The filter as it shows, the one chosen while its load has not finished (`shownFilter`). */
@@ -32,12 +38,12 @@
 		if (libraryId) knownTags.load(libraryId, chosenTags(filter));
 	});
 	// The type's chosen tags, in the order chosen: those read as of this type.
-	const chosen = $derived(
-		chosenTags(filter).filter((id) => knownTags.get(libraryId, id)?.type === type.key)
-	);
+	const chosen = $derived(knownTags.ofType(libraryId, chosenTags(filter), type.key));
 </script>
 
 <TagPicker
+	{anchor}
+	{onclose}
 	{libraryId}
 	{type}
 	label={tagTypeName(type.key, page.data.tagTypes)}

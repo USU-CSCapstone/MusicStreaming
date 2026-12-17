@@ -61,6 +61,24 @@ describe('prefs', () => {
 		expect([prefs.viewOf('album'), prefs.viewOf('artist')]).toEqual(['grid', 'list']);
 	});
 
+	it("keeps each song list's columns to itself, none chosen until it is", async () => {
+		const prefs = await load();
+		prefs.setColumns('songs', ['album', 'tag:genre']);
+
+		expect([prefs.columnsOf('songs'), prefs.columnsOf('playlist')]).toEqual([
+			['album', 'tag:genre'],
+			undefined
+		]);
+		expect((await load()).columnsOf('songs')).toEqual(['album', 'tag:genre']);
+	});
+
+	it('reads the columns of a list that are not all text as none chosen', async () => {
+		localStorage.setItem('jewelcase.columns', '{"songs":["album",7],"album":["year"]}');
+		const prefs = await load();
+
+		expect([prefs.columnsOf('songs'), prefs.columnsOf('album')]).toEqual([undefined, ['year']]);
+	});
+
 	it('an unknown accent reads as violet', async () => {
 		localStorage.setItem('jewelcase.accent', '"chartreuse"');
 

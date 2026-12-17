@@ -200,6 +200,10 @@
 		forward: [['path', { d: 'M9 6l6 6-6 6' }]],
 		sort: [['path', { d: 'M7 5v14M4 16l3 3 3-3M14 7h6M14 12h4.5M14 17h3' }]],
 		filter: [['path', { d: 'M4 5h16l-6 7.5V19l-4 2v-8.5L4 5Z' }]],
+		columns: [
+			['rect', { x: 3, y: 5, width: 18, height: 14, rx: 2 }],
+			['path', { d: 'M9 5v14M15 5v14' }]
+		],
 		link: [
 			[
 				'path',

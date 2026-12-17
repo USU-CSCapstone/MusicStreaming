@@ -20,6 +20,11 @@ class KnownTags {
 		return this.#tags.get(`${library}/${id}`);
 	}
 
+	/** Those of `ids` that are tags of type `type` in `library`, in their order; tags not read yet are left out. */
+	ofType(library: string, ids: readonly string[], type: string): string[] {
+		return ids.filter((id) => this.get(library, id)?.type === type);
+	}
+
 	/**
 	 * Reads each of `ids` not read yet. It changes state as they arrive, so call it from an effect,
 	 * never while deriving. A failure other than the tag being gone is tried again next time.
