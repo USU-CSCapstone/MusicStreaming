@@ -4,11 +4,12 @@
 use std::collections::{BTreeMap, HashSet};
 
 use jewelcase_core::artists_key;
-use jewelcase_scanner::{Lyrics, TagsReread, TrackRecord};
-use rusqlite::{Result, Transaction, params};
+use jewelcase_scanner::{Lyrics, TagsReread, TrackId, TrackRecord};
+use rusqlite::{OptionalExtension, Result, Transaction, params};
 
 use super::entities::{find_or_create_album, find_or_create_artist, find_or_create_tag};
-use super::roots::Roots;
+use super::roots::{Roots, relative};
+use super::tracks::track_changed;
 use crate::db::Json;
 use crate::db::catalog::Touched;
 use crate::db::feed::{self, Entity, Op};
@@ -25,12 +26,26 @@ struct Credits<'a> {
     album_id: i64,
 }
 
+/// What became of one upsert ([`upsert_track`]).
+pub enum Upserted {
+    /// Written, after marking missing the other present track that held its file, if there was
+    /// one.
+    Written { displaced: Option<TrackId> },
+    /// Not written, and logged: under a root the library doesn't have, or naming another
+    /// library's track.
+    Skipped,
+    /// Not written: it names this track, which no longer exists.
+    Gone(TrackId),
+}
+
 /// Writes `rec` as a track of `lib`, with its credits, tags of every type, lyrics, and the art, artist image
 /// and biography it resolved, records it in the feed at `now`, and adds the albums, artists and
 /// tags it pointed at before and after to `touched`, which take their art and biographies from
-/// their tracks as they are recomputed. A track whose file's size or mtime changed loses its
+/// their tracks as they are recomputed. Any other present track whose file is at its path is
+/// displaced first ([`displace`]). A track whose file's size or mtime changed loses its
 /// loudness, peak and waveform and goes back to analyzer version 0, which queues it for analysis
-/// again: neither says whether the audio or only the tags changed. A record under a root `lib`
+/// again: neither says whether the audio or only the tags changed. A record naming a track that
+/// no longer exists writes nothing, so its ID is not made again. A record under a root `lib`
 /// doesn't have, or one naming another library's track, is logged and skipped.
 pub fn upsert_track(
     roots: &Roots,
@@ -39,16 +54,28 @@ pub fn upsert_track(
     rec: &TrackRecord,
     now: i64,
     touched: &mut Touched,
-) -> Result<()> {
+) -> Result<Upserted> {
     let Some(root_id) = roots.root_by_path(lib, &rec.root) else {
         tracing::warn!(path = %rec.path.display(), "track under an unknown root; skipped");
-        return Ok(());
+        return Ok(Upserted::Skipped);
     };
     // Whatever it pointed at before may now be orphaned.
     let before = match rec.id {
         Some(id) => touched.track(tx, lib, id)?,
         None => None,
     };
+    // Every track has an album, so a named track with none here is gone or another library's.
+    // One that is gone stays gone: writing it would make its ID again.
+    if let Some(id) = rec.id
+        && before.is_none()
+        && !exists(tx, id)?
+    {
+        tracing::warn!(track = id, path = %rec.path.display(), "track no longer exists; refused");
+        return Ok(Upserted::Gone(id));
+    }
+    // Another library's track is skipped below, so it displaces nothing.
+    let ours = rec.id.is_none() || before.is_some();
+    let displaced = if ours { displace(tx, lib, root_id, rec, now, touched)? } else { None };
     let credits = credits(tx, lib, rec, now)?;
     // A track moved onto another album takes its playlists' artwork with it.
     if let Some(id) = rec.id
@@ -63,11 +90,48 @@ pub fn upsert_track(
 
     let Some(id) = write_row(tx, lib, root_id, rec, &credits, now)? else {
         tracing::error!(path = %rec.path.display(), "track of another library; skipped");
-        return Ok(());
+        return Ok(Upserted::Skipped);
     };
     replace_links(tx, lib, id, &credits, &rec.tags.tag_values, touched)?;
     replace_lyrics(tx, lib, id, rec.lyrics())?;
-    feed::record(tx, lib, Entity::Track, id, Op::Upsert, now)
+    feed::record(tx, lib, Entity::Track, id, Op::Upsert, now)?;
+    Ok(Upserted::Written { displaced })
+}
+
+/// Whether a track `id` exists, in any library.
+fn exists(tx: &Transaction<'_>, id: TrackId) -> Result<bool> {
+    let found = tx
+        .prepare_cached("SELECT 1 FROM tracks WHERE id = ?1")?
+        .query_row([id], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
+}
+
+/// Marks missing at `now` the present track of `lib`, other than `rec`'s own, whose file is at
+/// `rec`'s path under root `root_id`, so `rec` can take the path (`design/identity.md` §1), with
+/// the feed entry and recount a missing mark gets. Returns it, if there was one: one present
+/// track at most holds a path (`tracks_present_file`).
+fn displace(
+    tx: &Transaction<'_>,
+    lib: i64,
+    root_id: i64,
+    rec: &TrackRecord,
+    now: i64,
+    touched: &mut Touched,
+) -> Result<Option<TrackId>> {
+    let displaced: Option<TrackId> = tx
+        .prepare_cached(
+            "UPDATE tracks SET missing_since = ?5 \
+             WHERE root_id = ?2 AND path = ?3 AND missing_since IS NULL \
+             AND library_id = ?1 AND id IS NOT ?4 \
+             RETURNING id",
+        )?
+        .query_row(params![lib, root_id, relative(&rec.root, &rec.path), rec.id, now], |r| r.get(0))
+        .optional()?;
+    if let Some(id) = displaced {
+        track_changed(tx, lib, id, now, touched)?;
+    }
+    Ok(displaced)
 }
 
 /// Finds or makes the artists `rec` credits, then its album artists as the scanner resolves them,

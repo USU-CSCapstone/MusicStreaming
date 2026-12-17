@@ -92,7 +92,11 @@ impl Store for SqliteStore {
         Ok(folders::indexed_in(self, library, dir)?)
     }
 
-    fn apply(&self, library: LibraryId, batch: Batch) -> Result<i64, StoreError> {
+    fn with_key(&self, library: LibraryId, key: AudioKey) -> Result<Vec<KeyedTrack>, StoreError> {
+        Ok(tracks::with_key(self, library, key)?)
+    }
+
+    fn apply(&self, library: LibraryId, batch: Batch) -> Result<Applied, StoreError> {
         Ok(tracks::apply(self, library, batch)?)
     }
 

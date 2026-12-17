@@ -126,7 +126,7 @@ fn library_totals_equal_a_track_scan() {
 
     // Everything on root b goes missing except one track, and stays counted.
     let missing = [4, 5, 10, 14].map(|i| id_at(&store, &track(&b, i, "").path)).to_vec();
-    assert_eq!(store.apply(1, Batch { missing, ..Batch::default() }).unwrap(), 4);
+    assert_eq!(store.apply(1, Batch { missing, ..Batch::default() }).unwrap().missing, 4);
     assert_totals_match_tracks(&store, "tracks going missing");
 
     // Two come back, one is retagged into the compilation while missing, and one stays missing.
