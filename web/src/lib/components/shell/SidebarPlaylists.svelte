@@ -86,7 +86,7 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class:rail>
+<section aria-labelledby={headingId} class:rail class:open={shell.playlistsOpen}>
 	<div class="head">
 		<h2 id={headingId} class:visually-hidden={rail}>Your playlists</h2>
 		<button
@@ -163,10 +163,14 @@
 {/if}
 
 <style>
-	/* Never shrinks under what follows it: the sidebar scrolls instead. */
 	section {
 		display: flex;
 		flex-direction: column;
+	}
+
+	/* A shown list never shrinks under this floor: the sidebar scrolls instead. A hidden one leaves
+	   only the heading, so the rail, as tall as its content, ends below its buttons. */
+	section.open {
 		min-height: 160px;
 	}
 
