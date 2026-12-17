@@ -13,7 +13,8 @@ import {
 	listsKept,
 	login,
 	putList,
-	test
+	test,
+	fromHeaderMenu
 } from './test';
 
 // The device catalog against real servers. Offline is the server stopped, which is what an outage
@@ -247,7 +248,7 @@ test('starting an album offline queues all its tracks', async ({ device }) => {
 	// The album is kept on the device, since a song it holds no copy of is passed over offline.
 	await page.goto(`/albums/${albums.Signal}`);
 	await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-	await page.locator('main').getByRole('button', { name: 'Download' }).click();
+	await fromHeaderMenu(page, 'Download');
 	await downloaded(page, titles.length);
 
 	await server.halt();

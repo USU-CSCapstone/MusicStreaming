@@ -31,14 +31,16 @@ export type ActionId =
 	| 'moveToTop'
 	| 'removeFromQueue'
 	| 'removeFromHistory'
-	| 'requeue';
+	| 'requeue'
+	| 'editDetails'
+	| 'deletePlaylist';
 
 export type Action = {
 	/** Which action it is; one target can offer several of the same id, such as Go to artist. */
 	id: ActionId;
 	label: string;
 	icon: IconName;
-	group: 'play' | 'queue' | 'mark' | 'keep' | 'go' | 'playlist';
+	group: 'play' | 'queue' | 'mark' | 'keep' | 'go' | 'playlist' | 'manage';
 	/** What it does when chosen; none for one that is a link, a download or a step of its own. */
 	run?: () => void | Promise<void>;
 	/** Why it cannot be chosen, when it cannot. */
@@ -93,14 +95,18 @@ function collectionActions(
 	const download_ = pin ? [download(pin)] : [];
 	if (target.kind === 'tracks') return [...queueActions(target, ctx), addToPlaylist(adding)];
 	if (target.kind === 'view') return [...queueActions(target, ctx), ...download_];
-	const { card } = target;
+	const { card, own = [] } = target;
+	// An empty playlist has nothing to play, queue, download or add; only the page's own actions.
+	// A filtered one showing no songs still has them, as the rows may yet show.
+	if (own.length && card.count === 0) return own;
 	return [
 		playAction(target.play ?? (() => void playCard(card, ctx))),
 		...queueActions(target, ctx),
 		...download_,
 		...goToArtists(card.artists ?? [], ctx),
 		copyLink(card.href),
-		...(adding.refs.length ? [addToPlaylist(adding)] : [])
+		...(adding.refs.length ? [addToPlaylist(adding)] : []),
+		...own
 	];
 }
 
@@ -270,4 +276,22 @@ const addToPlaylist = (playlists: Adding): Action => ({
 	icon: 'playlist',
 	group: 'playlist',
 	playlists
+});
+
+/** A playlist's Edit details, which opens its page's dialog. */
+export const editDetails = (run: () => void): Action => ({
+	id: 'editDetails',
+	label: 'Edit details',
+	icon: 'edit',
+	group: 'manage',
+	run
+});
+
+/** Deletes a playlist, as its page does it: at once with Undo, or once confirmed. */
+export const deletePlaylist = (run: () => void): Action => ({
+	id: 'deletePlaylist',
+	label: 'Delete playlist',
+	icon: 'trash',
+	group: 'manage',
+	run
 });
