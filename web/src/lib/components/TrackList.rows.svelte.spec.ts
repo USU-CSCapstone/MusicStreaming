@@ -145,6 +145,33 @@ it('leaves the rows where they are when a panel lying over the page takes the dr
 	}
 });
 
+it("scrolls a mouse's drag near the end of what the page shows, not of what runs under a bar", async () => {
+	await page.viewport(1280, 800);
+	// A page that runs under a bar covering its last 200px.
+	const scroller = document.body.appendChild(document.createElement('div'));
+	Object.assign(scroller.style, {
+		height: '600px',
+		overflow: 'auto',
+		scrollPaddingBottom: '200px'
+	});
+	onTestFinished(() => scroller.remove());
+	render(TrackList, {
+		target: scroller,
+		props: { tracks: many(150), editable: true, onmove: vi.fn() }
+	});
+	const rows = [...document.querySelectorAll<HTMLElement>('.track')];
+	const data = new DataTransfer();
+	const from = rows[0].getBoundingClientRect();
+	const x = from.left + 300;
+	dragAt(rows[0], 'dragstart', x, from.top + from.height / 2, data);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const shown = scroller.getBoundingClientRect().bottom - 200;
+	const over = document.elementFromPoint(x, shown - 10)!;
+	dragAt(over, 'dragover', x, shown - 10, data);
+	await expect.poll(() => scroller.scrollTop).toBeGreaterThan(0);
+	dragAt(rows[0], 'dragend', x, shown - 10, data);
+});
+
 it('lets go of the rows when a drag is given up, with no drop', async () => {
 	await page.viewport(1280, 800);
 	const onmove = vi.fn();
