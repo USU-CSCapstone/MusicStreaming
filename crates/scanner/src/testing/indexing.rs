@@ -8,8 +8,9 @@ use jewelcase_core::Format;
 
 use super::{
     Factory, InspectStore, InspectTrack, ItemKey, PNG, library, live, make_album, scan_library,
-    tag_wav, tag_wav_with, tag_wav_with_field, write_small_wav,
+    tag_wav, tag_wav_with, tag_wav_with_field, write_sine_wav, write_small_wav,
 };
+use crate::audio_key::{AUDIO_KEY_VERSION, audio_key};
 use crate::scan::ScanState;
 use crate::track::TrackId;
 
@@ -222,4 +223,28 @@ pub fn excludes_are_never_indexed<S: InspectStore>(make: Factory<S>) {
     let scan = scan_library(&store, &lib);
     assert_eq!(scan.progress.files_seen, 1);
     assert_eq!(live(&store, &lib).len(), 1);
+}
+
+/// A scan stores each file's audio key, as [`audio_key`] gives it, with the version of the recipe
+/// that made it.
+pub fn a_scan_stores_each_files_audio_key<S: InspectStore>(make: Factory<S>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    fs::create_dir_all(&root).unwrap();
+    write_sine_wav(&root.join("a.wav"), 440.0, 0.5, 1.0);
+    write_sine_wav(&root.join("b.wav"), 660.0, 0.5, 1.0);
+
+    let lib = library(&root);
+    let store = make(&lib);
+    scan_library(&store, &lib);
+
+    let tracks = live(&store, &lib);
+    assert_eq!(tracks.len(), 2);
+    for track in &tracks {
+        let key = audio_key(&track.path).unwrap();
+        assert!(key.is_some(), "a WAV has a key");
+        assert_eq!(track.audio_key, key, "{}", track.path.display());
+        assert_eq!(track.audio_key_version, AUDIO_KEY_VERSION);
+    }
+    assert_ne!(tracks[0].audio_key, tracks[1].audio_key, "different audio, different keys");
 }

@@ -15,7 +15,7 @@ use crate::db::{Json, new_id};
 /// The track columns a scan sets, both when it inserts the row and when it updates it. Each binds
 /// by name, as `:column`. The insert also sets `id`, `library_id` and `added_at`, which an update
 /// keeps.
-const COLUMNS: [&str; 39] = [
+const COLUMNS: [&str; 41] = [
     "album_id",
     "album_artist_ids",
     "album_title",
@@ -55,18 +55,55 @@ const COLUMNS: [&str; 39] = [
     "biography_id",
     "sidecar_stamp",
     "tags_generation",
+    "audio_key",
+    "audio_key_version",
+];
+
+/// The columns whose values come from the file's own tags, a subset of [`COLUMNS`]: a change in
+/// one of them, with the audio key the same, is a retag (`design/identity.md` §1). It leaves out
+/// what a tag change does not make: paths, stamps, images and sidecars, the codec's own figures,
+/// `lyrics_kind`, which a sidecar can change, and `tags_generation`. The album and artists a
+/// track belongs to are derived, so `album_artist_ids` and `album_id` are out, and `album_title`
+/// and the file's own sort keys, which carry the same tags, are in. Only a change in tags that
+/// reach none of these (genres and other tag types, ReplayGain, a cover) does not make a retag.
+const TAG_COLUMNS: [&str; 17] = [
+    "album_title",
+    "title",
+    "sort_key",
+    "file_artist_sort_key",
+    "file_album_artist_sort_key",
+    "file_album_sort_key",
+    "disc_number",
+    "track_number",
+    "track_total",
+    "disc_total",
+    "release_date",
+    "explicit",
+    "compilation",
+    "release_type",
+    "labels",
+    "isrc",
+    "identifiers",
 ];
 
 /// Inserts track `:id` with [`COLUMNS`], or updates it with them when it is a track of
 /// `:library_id`, returning its id and analyzer version. Either way the track copies the sort
 /// keys of its album and of `:artist_id`, its first artist, and the copies then follow changes
 /// to those keys (`design/database.md` §3). An update whose file size or mtime changed clears the
-/// analysis but keeps its audio hash, which the next analysis compares with, and raises the audio
+/// analysis unless it is a retag of the same audio ([`TAG_COLUMNS`]), but keeps its audio hash, which the next analysis compares with, and raises the audio
 /// revision when there is no hash to compare with.
 /// Unqualified column names on the right of the update's `=` are the row's values before it.
 static UPSERT: LazyLock<String> = LazyLock::new(|| {
     let columns = COLUMNS.join(", ");
     let values = COLUMNS.map(|c| format!(":{c}")).join(", ");
+    let retagged = TAG_COLUMNS.map(|c| format!("{c} IS NOT excluded.{c}")).join(" OR ");
+    // The analysis stays when the file's size and mtime are as they were, or when the audio is
+    // the same, was measured (it has a hash) and a tag value changed: a retag.
+    let keep = format!(
+        "(file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
+         OR audio_key IS NOT NULL AND audio_key IS excluded.audio_key \
+         AND audio_hash IS NOT NULL AND ({retagged}))"
+    );
     let updates = COLUMNS.map(|c| format!("{c} = excluded.{c}")).join(", ");
     format!(
         "INSERT INTO tracks (id, library_id, added_at, album_sort_key, artist_sort_key, {columns}) \
@@ -74,12 +111,9 @@ static UPSERT: LazyLock<String> = LazyLock::new(|| {
                  (SELECT sort_key FROM artists WHERE id = :artist_id), {values}) \
          ON CONFLICT (id) DO UPDATE SET \
          album_sort_key = excluded.album_sort_key, artist_sort_key = excluded.artist_sort_key, \
-         analyzer_version = CASE WHEN file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
-         THEN analyzer_version ELSE 0 END, \
-         loudness_lufs = CASE WHEN file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
-         THEN loudness_lufs END, \
-         peak_dbtp = CASE WHEN file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
-         THEN peak_dbtp END, \
+         analyzer_version = CASE WHEN {keep} THEN analyzer_version ELSE 0 END, \
+         loudness_lufs = CASE WHEN {keep} THEN loudness_lufs END, \
+         peak_dbtp = CASE WHEN {keep} THEN peak_dbtp END, \
          audio_rev = CASE WHEN file_size IS excluded.file_size AND file_mtime IS excluded.file_mtime \
          OR audio_hash IS NOT NULL THEN audio_rev ELSE audio_rev + 1 END, \
          {updates} \
@@ -158,6 +192,8 @@ pub(super) fn write_row(
         (":biography_id", &sidecars.biography_id),
         (":sidecar_stamp", &rec.sidecar_stamp),
         (":tags_generation", &rec.tags_generation),
+        (":audio_key", &rec.audio_key.as_ref().map(|k| k.as_bytes().as_slice())),
+        (":audio_key_version", &rec.audio_key_version),
     ];
     // rusqlite rejects a name the statement lacks and leaves an unbound one NULL, so with one
     // entry per placeholder, distinct names mean every placeholder is bound.

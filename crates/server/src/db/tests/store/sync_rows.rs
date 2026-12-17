@@ -46,6 +46,8 @@ const SERVER_ONLY: &[(&str, &[&str])] = &[
             "analyzer_version",
             "artist_image_id",
             "audio_hash",
+            "audio_key",
+            "audio_key_version",
             "biography_id",
             "compilation",
             "file_album_artist_sort_key",

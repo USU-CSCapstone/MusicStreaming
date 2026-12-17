@@ -156,6 +156,8 @@ fn record(
         sidecar_stamp: stamp,
         sort,
         tags_generation: TagTypes::built_in().generation(),
+        audio_key: None,
+        audio_key_version: 0,
     }
 }
 

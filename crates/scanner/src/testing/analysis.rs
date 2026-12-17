@@ -114,7 +114,9 @@ pub fn replaced_audio_raises_the_revision_and_a_retag_keeps_it<S: InspectStore +
     let same: Vec<bool> = before.iter().zip(&after).map(|(b, a)| b == a).collect();
     assert_eq!(same, [true, false, true, false, true, true], "{names:?}");
     assert_eq!(scan_library(store.as_ref(), &lib).progress.updated, 6);
-    assert_eq!(analyzer.run_once(lib.id, 10, &Stop::never()).done, 6);
+    // The three with the audio they had (the retag, the remux, the trailing tag) keep their
+    // analysis, as a retag does; the others are analysed again.
+    assert_eq!(analyzer.run_once(lib.id, 10, &Stop::never()).done, 3);
     let revisions: Vec<i64> = store.inspect_tracks(lib.id).iter().map(|t| t.audio_rev).collect();
     assert_eq!(revisions, [0, 1, 0, 1, 0, 0], "{names:?}");
 }

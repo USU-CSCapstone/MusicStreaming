@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use jewelcase_core::Format;
 
+use crate::audio_key::AudioKey;
 use crate::library::LibraryId;
 use crate::problems::Problem;
 use crate::scan::Scan;
@@ -12,7 +13,7 @@ use crate::store::{AnalysisStore, PlaceholderStore, Store};
 use crate::track::TrackId;
 
 /// A store-agnostic view of one indexed track, for assertions.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InspectTrack {
     pub id: TrackId,
     pub path: PathBuf,
@@ -35,8 +36,20 @@ pub struct InspectTrack {
     pub analyzed: bool,
     /// Whether its analysis measured a loudness.
     pub measured: bool,
+    /// Its measured loudness in LUFS and true peak in dBTP, when it has them.
+    pub loudness: Option<f64>,
+    pub peak: Option<f64>,
+    /// Whether it has a waveform.
+    pub has_waveform: bool,
+    /// Its album's loudness, when the album has one.
+    pub album_loudness: Option<f64>,
+    /// How many times its extras (lyrics, waveform) changed.
+    pub extras_rev: i64,
     /// How many times its audio was found or assumed replaced.
     pub audio_rev: i64,
+    /// Its stored audio key, if it has one, and the recipe version that made it.
+    pub audio_key: Option<AudioKey>,
+    pub audio_key_version: u32,
     /// Its tags by type, each as the file spells it, in that order.
     pub tags: BTreeMap<String, Vec<String>>,
 }
@@ -60,6 +73,8 @@ pub trait InspectStore: Store + AnalysisStore + PlaceholderStore {
     /// Marks every track of `library` read before any tag type, as a release adding a type finds
     /// them ([`crate::TagTypes::generation`]).
     fn age_tag_reads(&self, library: LibraryId);
+    /// Marks every track of `library` as read before audio keys were stored: no key, version 0.
+    fn age_audio_keys(&self, library: LibraryId);
     /// Adds a type with key `key`, read from the custom field `field`, raising the generation of
     /// tag types, as a plugin granted it does ([`Store::tag_types`]).
     fn add_tag_type(&self, key: &str, field: &str);

@@ -91,3 +91,58 @@ fn the_read_seeks_the_file_index_and_sorts_nothing() {
         );
     }
 }
+
+/// A store whose library 1 holds, at `a.flac`, one track per entry of `rows`, numbered from 1 in
+/// order, each present (`None`) or gone missing at the time given.
+fn rows_at_one_path(rows: &[Option<i64>]) -> (PathBuf, SqliteStore, tempfile::TempDir) {
+    let (dir, db) = testing::open();
+    let root = dir.path().join("music");
+    let (made, rows) = (root.clone(), rows.to_vec());
+    db.write_blocking(move |tx| {
+        library(tx, 1, "Music", made)?;
+        Album::new(1, 1).insert(tx)?;
+        for (id, missing_since) in (1..).zip(rows) {
+            Track { path: "a.flac".into(), missing_since, ..Track::new(id, 1, 1) }.insert(tx)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    (root, SqliteStore::new(db).unwrap(), dir)
+}
+
+/// A file with a present and a missing row at its path is the present row, whichever the index
+/// lists first, and with only missing rows it is the one that went missing last.
+#[test]
+fn a_missing_row_sharing_a_path_is_not_the_files_row() {
+    let id_of = |rows: &[Option<i64>]| {
+        let (root, store, _dir) = rows_at_one_path(rows);
+        let folder = indexed_in(&store, 1, &root).unwrap();
+        assert_eq!(folder.files.len(), 1);
+        let file = &folder.files["a.flac"];
+        (file.track_id, file.missing)
+    };
+    assert_eq!(id_of(&[Some(5), None]), (2, false));
+    assert_eq!(id_of(&[None, Some(5)]), (1, false));
+    assert_eq!(id_of(&[Some(5), Some(9)]), (2, true));
+    assert_eq!(id_of(&[Some(9), Some(5)]), (1, true));
+    assert_eq!(id_of(&[Some(5), Some(9), None, Some(7)]), (3, false));
+}
+
+/// The database refuses a second present row at a path, and takes a missing one beside it.
+#[test]
+fn one_present_track_per_path() {
+    let (root, store, _dir) = rows_at_one_path(&[None, Some(5)]);
+    drop(root);
+    let insert = |id: i64, missing_since: Option<i64>| {
+        store.db().write_blocking(move |tx| {
+            Track { path: "a.flac".into(), missing_since, ..Track::new(id, 1, 1) }.insert(tx)
+        })
+    };
+    assert!(insert(3, None).is_err(), "a second present row at the path");
+    insert(4, Some(6)).unwrap();
+    // A missing row coming back where a present one is would be the same refusal.
+    let back = store.db().write_blocking(|tx| {
+        tx.execute("UPDATE tracks SET missing_since = NULL WHERE id = 2", []).map(drop)
+    });
+    assert!(back.is_err());
+}

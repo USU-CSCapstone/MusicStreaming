@@ -11,7 +11,7 @@ use crate::db::catalog::{self, Touched};
 use crate::db::feed::{self, Entity, Op};
 use crate::db::{DbError, now_ms};
 
-/// Writes `batch` in one transaction: its tracks, tags read again, returned files, tracks gone, problems, the
+/// Writes `batch` in one transaction: its tracks, tags read again, keys made again, returned files, tracks gone, problems, the
 /// derived data they touch, and the scan row it carries, with the row's missing count raised by
 /// the tracks the batch marked missing that were not already. Returns that number.
 pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<i64, DbError> {
@@ -24,6 +24,20 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<i64, DbError
         }
         for reread in &batch.rereads {
             reread_tags(tx, lib, reread, now, &mut touched)?;
+        }
+        for rekey in &batch.rekeys {
+            // Only the key and its version: the file is as it was, so nothing else changes and
+            // nothing is announced. A track of another library matches no row.
+            tx.prepare_cached(
+                "UPDATE tracks SET audio_key = ?3, audio_key_version = ?4 \
+                 WHERE id = ?1 AND library_id = ?2",
+            )?
+            .execute(params![
+                rekey.track_id,
+                lib,
+                rekey.audio_key.as_ref().map(|k| k.as_bytes().as_slice()),
+                rekey.audio_key_version
+            ])?;
         }
         let mut marked = 0;
         for &id in &batch.missing {

@@ -309,10 +309,15 @@ fn process_directory(
                 batch.cleared.push(candidate.path.clone());
                 batch.upserts.push(*record);
             }
-            FileOutcome::Reread(reread) => {
+            FileOutcome::Reread(reread, rekey) => {
                 scan.progress.files_processed += 1;
                 batch.cleared_unread.push(candidate.path.clone());
                 batch.rereads.push(reread);
+                batch.rekeys.extend(rekey);
+            }
+            FileOutcome::Rekeyed(rekey) => {
+                scan.progress.files_processed += 1;
+                batch.rekeys.push(rekey);
             }
             FileOutcome::Problem(problem) => {
                 scan.progress.files_processed += 1;

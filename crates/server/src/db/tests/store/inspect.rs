@@ -42,7 +42,9 @@ impl InspectStore for SqliteStore {
                  (SELECT image_id FROM albums a WHERE a.id = t.album_id) IS NOT NULL, \
                  EXISTS (SELECT 1 FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id \
                          WHERE ta.track_id = t.id AND ar.biography IS NOT NULL), \
-                 t.lyrics_kind <> 'none', t.audio_rev \
+                 t.lyrics_kind <> 'none', t.audio_rev, t.audio_key, t.audio_key_version, t.loudness_lufs, t.peak_dbtp, \
+                 EXISTS (SELECT 1 FROM track_waveforms w WHERE w.track_id = t.id), \
+                 (SELECT loudness_lufs FROM albums a WHERE a.id = t.album_id), t.extras_rev \
                  FROM tracks t WHERE t.library_id = ?1 ORDER BY t.path",
             )
             .unwrap();
@@ -67,6 +69,13 @@ impl InspectStore for SqliteStore {
                     r.get::<_, bool>(15)?,
                     r.get::<_, bool>(16)?,
                     r.get::<_, i64>(17)?,
+                    r.get::<_, Option<[u8; 16]>>(18)?,
+                    r.get::<_, u32>(19)?,
+                    r.get::<_, Option<f64>>(20)?,
+                    r.get::<_, Option<f64>>(21)?,
+                    r.get::<_, bool>(22)?,
+                    r.get::<_, Option<f64>>(23)?,
+                    r.get::<_, i64>(24)?,
                 ))
             })
             .unwrap();
@@ -91,6 +100,13 @@ impl InspectStore for SqliteStore {
                 bio,
                 lyr,
                 audio_rev,
+                audio_key,
+                audio_key_version,
+                loudness,
+                peak,
+                has_waveform,
+                album_loudness,
+                extras_rev,
             ) = row.unwrap();
             let artists: Vec<String> = {
                 let mut s = conn
@@ -154,7 +170,14 @@ impl InspectStore for SqliteStore {
                 sample_rate: if rate == 0 { None } else { Some(u32::try_from(rate).unwrap()) },
                 analyzed,
                 measured,
+                loudness,
+                peak,
+                has_waveform,
+                album_loudness,
+                extras_rev,
                 audio_rev,
+                audio_key: audio_key.map(AudioKey::from_bytes),
+                audio_key_version,
                 tags,
             });
         }
@@ -209,6 +232,18 @@ impl InspectStore for SqliteStore {
         self.db()
             .write_blocking(move |tx| {
                 tx.execute("UPDATE tracks SET tags_generation = 0 WHERE library_id = ?1", [lib])
+            })
+            .unwrap();
+    }
+
+    fn age_audio_keys(&self, lib: LibraryId) {
+        self.db()
+            .write_blocking(move |tx| {
+                tx.execute(
+                    "UPDATE tracks SET audio_key = NULL, audio_key_version = 0 \
+                     WHERE library_id = ?1",
+                    [lib],
+                )
             })
             .unwrap();
     }
