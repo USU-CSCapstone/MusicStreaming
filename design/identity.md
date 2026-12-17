@@ -43,15 +43,15 @@ Matching a library to external services, and merging results across plugins, is 
 
 | Container | Region |
 |---|---|
-| MPEG, ADTS | from the first frame sync within a bounded window after any ID3v2 tags, to the start of ID3v1, APE or Lyrics3 at the tail |
+| MPEG, ADTS | from the first frame sync within a bounded window after any ID3v2 tags, to the start of ID3v1, APE, Lyrics3 or an appended ID3v2 tag at the tail |
 | FLAC | the frames after the metadata blocks |
-| MP4 | the `mdat` payload |
+| MP4 | the `mdat` payload; a fragmented file (one with `moof`, `sidx` or more than one `mdat`) has no key |
 | WAV, AIFF | the `data` chunk, `SSND` |
 | Ogg | from the first page after the header packets end (3 for Vorbis, 2 for Opus) to the end of the file |
 
-- Ogg: the length counts whole pages; the sample is page payloads only, from the first page at or after the sample offset whose CRC checks, so renumbered pages change nothing (retagging rewrites page headers). For Opus the hash also takes the identification header packet (`OpusHead`): it holds the output gain a decoder applies, so a gain rewrite changes what is heard and must change the key.
+- Ogg: the length counts whole pages; the sample is page payloads only, from the first page at or after the sample offset whose CRC checks, taken within 96 KiB of the offset (that first page is read whole to check its CRC, even where it ends past them), so renumbered pages change nothing (retagging rewrites page headers). The header walk reads page headers only, of at most 4,096 pages: a comment header of 16 to 32 MB at the 4 to 8 KiB pages taggers write, so a cover of several MB keeps the key. For Opus the hash also takes the identification header packet (`OpusHead`): it holds the output gain a decoder applies, so a gain rewrite changes what is heard and must change the key.
 - All arithmetic on sizes read from a file is checked. A file whose region cannot be located has no key (`None`): it is bound by path as today and never matched by content.
-- A read costs at most the sample plus 32 KiB plus fixed-size header reads.
+- A read costs at most 32 KiB of header reads (chunk, atom, block, ID3v2 and tail tag headers, STREAMINFO, `OpusHead`), which stop there: a walk that would read more gives no key. Beyond those, a file other than Ogg reads the 64 KiB sample and, for MPEG and ADTS, a 32 KiB window in which the first frame is looked for: 128 KiB in all. An Ogg file reads the headers of at most 4,096 pages (282 bytes each, about 1.1 MB) and a sample span of the 64 KiB sample, a 32 KiB window and one more page of at most 65,307 bytes: about 1.3 MB in all.
 
 **Candidates and "gone".** For a file's key the store returns every track of the same library holding that key (`Store::with_key`), each with its root, path, size, mtime, missing mark and tie-break tags. The scanner, which owns file access, calls a candidate **gone** when:
 

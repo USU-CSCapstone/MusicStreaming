@@ -103,6 +103,43 @@ pub fn tag_wav_with_art(path: &Path, items: &[(ItemKey, &str)], art: &[u8]) {
     tag.save_to_path(path, WriteOptions::default()).unwrap();
 }
 
+/// Retag the file at `path` as a tagger would, in its format's own tag scheme: `title` as its
+/// title, and `cover` as its front cover when given, replacing the tag of that scheme it had.
+pub fn retag(path: &Path, title: &str, cover: Option<&[u8]>) {
+    let scheme = lofty::read_from_path(path).unwrap().primary_tag_type();
+    let mut tag = Tag::new(scheme);
+    tag.insert_text(ItemKey::TrackTitle, title.into());
+    if let Some(art) = cover {
+        let picture = Picture::unchecked(art.to_vec()).pic_type(PictureType::CoverFront);
+        tag.push_picture(picture.mime_type(MimeType::Png).build());
+    }
+    tag.save_to_path(path, WriteOptions::default()).unwrap();
+}
+
+/// Remove every tag lofty finds in the file at `path`.
+pub fn strip_tags(path: &Path) {
+    let schemes: Vec<TagType> =
+        lofty::read_from_path(path).unwrap().tags().iter().map(Tag::tag_type).collect();
+    for scheme in schemes {
+        // lofty's `remove_from_path` opens the file read-only, and so fails to write it.
+        let mut file = fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
+        scheme.remove_from(&mut file, WriteOptions::default()).unwrap();
+    }
+}
+
+/// `len` bytes that do not compress, to stand in for an embedded cover.
+pub fn noise(len: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
 /// An ID3v2 tag holding the text `items`.
 fn text_tag(items: &[(ItemKey, &str)]) -> Tag {
     let mut tag = Tag::new(TagType::Id3v2);
