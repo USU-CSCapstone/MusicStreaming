@@ -206,31 +206,17 @@ describe('TrackList.svelte playing', () => {
 
 	afterEach(() => vi.restoreAllMocks());
 
-	it.each([false, true])(
-		'plays once for a title click and once for Enter (editable: %s)',
-		async (editable) => {
-			const play = vi.spyOn(player, 'play').mockImplementation(() => {});
-			const list = render(TrackList, { tracks, editable });
-			const title = (name: string) => page.getByRole('button', { name, exact: true });
-			if (!editable) {
-				await title('Signal Part 2').click();
-				expect(play).toHaveBeenCalledTimes(1);
-				expect(play.mock.calls[0][1]).toBe(1);
-				play.mockClear();
-			}
-			(title('Signal Part 1').element() as HTMLElement).focus();
-			await userEvent.keyboard('{Enter}');
-			expect(play).toHaveBeenCalledTimes(1);
-			expect(play.mock.calls[0][1]).toBe(0);
-			list.unmount();
-		}
-	);
-
-	it('plays once for a double-click on a title', async () => {
+	it('plays from a row on Enter on its title, a double click, or its Play button, once each', async () => {
 		const play = vi.spyOn(player, 'play').mockImplementation(() => {});
 		render(TrackList, { tracks });
-		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).dblClick();
-		expect(play).toHaveBeenCalledTimes(1);
+		const title = (name: string) => page.getByRole('button', { name, exact: true });
+		(title('Signal Part 1').element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await title('Signal Part 2').dblClick();
+		await title('Signal Part 2').hover();
+		await page.getByRole('button', { name: 'Play Signal Part 2' }).click();
+		await page.getByRole('button', { name: 'Play Signal Part 2' }).dblClick();
+		expect(play.mock.calls.map((call) => call[1])).toEqual([0, 1, 1, 1]);
 	});
 
 	it('plays the list from a row’s menu, starting at that row', async () => {
@@ -248,7 +234,7 @@ describe('TrackList.svelte playing', () => {
 
 	it('gives a row inside a selection the selection’s menu, and one alone its own', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks, editable: true });
+		render(TrackList, { tracks });
 		const title = (name: string) => page.getByRole('button', { name, exact: true });
 		const more = (name: string) => page.getByRole('button', { name: `Actions for ${name}` });
 		await title('Signal Part 1').click();
@@ -295,7 +281,7 @@ describe('TrackList.svelte playing', () => {
 
 	it('opens the selection bar’s menu, and closes it when pressed again', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks, editable: true });
+		render(TrackList, { tracks });
 		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 		const add = page.getByRole('button', { name: 'Add to queue or playlist' });
 		await expect.element(add).toHaveAttribute('aria-expanded', 'false');
@@ -306,15 +292,119 @@ describe('TrackList.svelte playing', () => {
 		await expect.element(add).toHaveAttribute('aria-expanded', 'false');
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
+});
 
-	it('selects on a pointer click on an editable title, without playing', async () => {
+describe('TrackList.svelte selecting', () => {
+	const three = [...tracks, track('3', 'Signal Remix')];
+	/** The titles of the rows selected. */
+	const selected = () =>
+		[...document.querySelectorAll('.track.selected .title')].map((t) => t.textContent?.trim());
+	const row = (name: string) => page.getByRole('button', { name, exact: true });
+	const bar = () => page.getByRole('toolbar', { name: 'Selected songs' });
+
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
+	});
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it.each([false, true])(
+		'selects with a click, Ctrl or Cmd and Shift, and plays nothing (editable: %s)',
+		async (editable) => {
+			const play = vi.spyOn(player, 'play').mockImplementation(() => {});
+			const list = render(TrackList, { tracks: three, editable });
+			await row('Signal Part 1').click();
+			expect(selected()).toEqual(['Signal Part 1']);
+			await row('Signal Remix').click({ modifiers: ['Shift'] });
+			expect(selected()).toEqual(['Signal Part 1', 'Signal Part 2', 'Signal Remix']);
+			await row('Signal Part 2').click({ modifiers: ['Control'] });
+			expect(selected()).toEqual(['Signal Part 1', 'Signal Remix']);
+			await row('Signal Part 2').click();
+			expect(selected()).toEqual(['Signal Part 2']);
+			await expect.element(bar()).toHaveTextContent('1 song selected');
+			expect(play).not.toHaveBeenCalled();
+			list.unmount();
+		}
+	);
+
+	it('selects with Space and extends with Shift+Space, in a list that is not editable', async () => {
+		render(TrackList, { tracks: three });
+		(row('Signal Part 1').element() as HTMLElement).focus();
+		await userEvent.keyboard(' ');
+		expect(selected()).toEqual(['Signal Part 1']);
+		(row('Signal Remix').element() as HTMLElement).focus();
+		await userEvent.keyboard('{Shift>} {/Shift}');
+		expect(selected()).toEqual(['Signal Part 1', 'Signal Part 2', 'Signal Remix']);
+	});
+
+	it('keeps the selection and the anchor when rows are added at the end', async () => {
+		const list = render(TrackList, { tracks });
+		await row('Signal Part 1').click();
+		await list.rerender({ tracks: [...tracks, track('3', 'Signal Remix')] });
+		await row('Signal Remix').click({ modifiers: ['Shift'] });
+		await expect.element(bar()).toHaveTextContent('3 songs selected');
+	});
+
+	it('lets go of the selection when the rows under it change', async () => {
+		const list = render(TrackList, { tracks: three });
+		// A re-sort: the same rows, in a new order.
+		await row('Signal Part 1').click();
+		await list.rerender({ tracks: [three[1], three[0], three[2]] });
+		await expect.element(bar()).not.toBeInTheDocument();
+		await list.rerender({ tracks: three });
+		await row('Signal Part 2').click();
+		await list.rerender({ tracks: [three[2], three[1]] });
+		await expect.element(bar()).not.toBeInTheDocument();
+		await row('Signal Part 2').click();
+		await list.rerender({ tracks: [three[1]] });
+		await expect.element(bar()).not.toBeInTheDocument();
+	});
+
+	it('leaves the selection alone for a click on a button in the row', async () => {
+		vi.spyOn(player, 'play').mockImplementation(() => {});
+		render(ActionMenu);
+		render(TrackList, { tracks: three });
+		await row('Signal Part 1').click();
+		await row('Signal Part 2').hover();
+		await page.getByRole('button', { name: 'Play Signal Part 2' }).click();
+		await page.getByRole('button', { name: 'Actions for Signal Remix' }).click();
+		expect(selected()).toEqual(['Signal Part 1']);
+	});
+
+	it('selects all with Ctrl+A and lets go with Escape, with no Remove where rows are not removed', async () => {
+		render(TrackList, { tracks: three });
+		await row('Signal Part 1').click();
+		await userEvent.keyboard('{Control>}a{/Control}');
+		await expect.element(bar()).toHaveTextContent('3 songs selected');
+		await expect.element(bar().getByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(bar()).not.toBeInTheDocument();
+		expect(selected()).toEqual([]);
+	});
+
+	it('selects all with Ctrl+A in the list focus is in, of two', async () => {
+		render(TrackList, { tracks: three });
+		render(TrackList, { tracks });
+		const second = row('Signal Part 1').nth(1).element() as HTMLElement;
+		second.focus();
+		await userEvent.keyboard('{Control>}a{/Control}');
+		await expect.element(bar()).toHaveTextContent('2 songs selected');
+	});
+
+	it('plays from a tap on touch, until something is selected', async () => {
 		const play = vi.spyOn(player, 'play').mockImplementation(() => {});
-		render(TrackList, { tracks, editable: true });
-		const title = page.getByRole('button', { name: 'Signal Part 2', exact: true });
-		await title.click();
-		expect(play).not.toHaveBeenCalled();
-		await expect
-			.element(page.getByRole('listitem').filter({ hasText: 'Signal Part 2' }))
-			.toHaveClass(/selected/);
+		render(TrackList, { tracks: three });
+		const tap = (name: string) =>
+			row(name)
+				.element()
+				.dispatchEvent(
+					new PointerEvent('click', { bubbles: true, pointerType: 'touch', detail: 1 })
+				);
+		tap('Signal Part 2');
+		expect(play.mock.calls.map((call) => call[1])).toEqual([1]);
+		await row('Signal Part 1').click();
+		tap('Signal Remix');
+		await expect.poll(selected).toEqual(['Signal Part 1', 'Signal Remix']);
+		expect(play).toHaveBeenCalledOnce();
 	});
 });
