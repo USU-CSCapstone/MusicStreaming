@@ -2855,6 +2855,8 @@ export interface components {
             added: number;
             /** @description Tracks updated. */
             updated: number;
+            /** @description Files bound to an existing track at a new path: moved or renamed. */
+            moved: number;
             /** @description Tracks whose files are now missing. */
             missing: number;
             /** @description Files and folders it had trouble with. */

@@ -33,6 +33,7 @@ pub struct Scan {
     files_processed: i64,
     added: i64,
     updated: i64,
+    moved: i64,
     missing: i64,
     problems: i64,
     /// Whether it covers every root of the library, whole: what a press of Scan now answers with
@@ -56,7 +57,7 @@ pub struct Scans {
 /// would fail the whole statement as malformed JSON, and so hide every row, not only its own.
 /// The column itself is always a JSON array (`0001_libraries.sql`).
 const SELECT: &str = "SELECT id, trigger, state, started_at, finished_at, files_seen, \
-     files_processed, added, updated, missing, problems, current_path, \
+     files_processed, added, updated, moved, missing, problems, current_path, \
      NOT EXISTS (SELECT 1 FROM library_roots r \
                  WHERE r.library_id = scans.library_id AND r.removed_at IS NULL \
                  AND NOT EXISTS (SELECT 1 FROM json_each(scans.scopes) s \
@@ -145,9 +146,10 @@ fn scan(row: &Row) -> rusqlite::Result<Scan> {
         files_processed: row.get(6)?,
         added: row.get(7)?,
         updated: row.get(8)?,
-        missing: row.get(9)?,
-        problems: row.get(10)?,
-        current_folder: row.get(11)?,
-        whole_library: row.get(12)?,
+        moved: row.get(9)?,
+        missing: row.get(10)?,
+        problems: row.get(11)?,
+        current_folder: row.get(12)?,
+        whole_library: row.get(13)?,
     })
 }

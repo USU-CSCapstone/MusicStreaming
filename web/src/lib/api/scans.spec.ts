@@ -22,6 +22,7 @@ function scan(id: string, state: Scan['state'], finishedAt: string | null = null
 		filesProcessed: 0,
 		added: 0,
 		updated: 0,
+		moved: 0,
 		missing: 0,
 		problems: 0,
 		wholeLibrary: true,
@@ -134,6 +135,15 @@ describe('findings', () => {
 		const found = { ...finished, added: 3, missing: 2, problems: 1 };
 		expect(findings(found)).toBe('3 added · 2 missing · 1 problem');
 		expect(findings({ ...finished, updated: 1, problems: 4 })).toBe('1 updated · 4 problems');
+	});
+
+	it('counts files moved to a new path, between updated and missing', () => {
+		const found = { ...finished, added: 3, updated: 1, moved: 500, missing: 2 };
+		expect(findings(found)).toBe('3 added · 1 updated · 500 moved · 2 missing');
+	});
+
+	it('is not empty for a scan that only moved files', () => {
+		expect(findings({ ...finished, moved: 1200 })).toBe('1,200 moved');
 	});
 
 	it('is empty when nothing changed', () => {

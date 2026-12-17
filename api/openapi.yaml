@@ -4062,7 +4062,7 @@ components:
         One scan of a library and its progress (`requirements/scanning.md` §5). Counts are as
         files are met, so they grow while it runs, and may run slightly high after a scan resumes
         from a restart.
-      required: [id, trigger, state, startedAt, finishedAt, filesSeen, filesProcessed, added, updated, missing, problems, wholeLibrary, currentFolder]
+      required: [id, trigger, state, startedAt, finishedAt, filesSeen, filesProcessed, added, updated, moved, missing, problems, wholeLibrary, currentFolder]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         trigger:
@@ -4084,6 +4084,7 @@ components:
         filesProcessed: { type: integer }
         added: { type: integer, description: Tracks added. }
         updated: { type: integer, description: Tracks updated. }
+        moved: { type: integer, description: "Files bound to an existing track at a new path: moved or renamed." }
         missing: { type: integer, description: Tracks whose files are now missing. }
         problems: { type: integer, description: Files and folders it had trouble with. }
         wholeLibrary:

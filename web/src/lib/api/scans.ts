@@ -55,6 +55,7 @@ export function withPressed(scans: Scan[]): Scan[] {
 		filesProcessed: 0,
 		added: 0,
 		updated: 0,
+		moved: 0,
 		missing: 0,
 		problems: 0,
 		wholeLibrary: true,
@@ -69,11 +70,12 @@ export function progress(scan: Scan): string {
 	return `Read ${scan.filesProcessed.toLocaleString()} of ${plural(scan.filesSeen, 'file')} found so far`;
 }
 
-/** What a scan found, by what changed: "3 added · 2 missing · 1 problem". Empty when nothing did. */
+/** What a scan found, by what changed: "3 added · 500 moved · 2 missing · 1 problem". Empty when nothing did. */
 export function findings(scan: Scan): string {
 	const parts: [number, string][] = [
 		[scan.added, 'added'],
 		[scan.updated, 'updated'],
+		[scan.moved, 'moved'],
 		[scan.missing, 'missing']
 	];
 	const changed = parts.filter(([n]) => n > 0).map(([n, what]) => `${n.toLocaleString()} ${what}`);
