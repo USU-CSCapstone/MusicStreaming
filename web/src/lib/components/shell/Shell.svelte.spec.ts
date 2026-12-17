@@ -147,6 +147,17 @@ it('a window too narrow to push the page has the panel lie over it, solid', asyn
 	expect(style.backgroundColor).not.toMatch(/\/|transparent/);
 });
 
+it("runs the page under the player bar to the window's foot, its end clear of the bar", async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	const main = document.querySelector('main')!;
+	const bar = document.querySelector('.player')!.getBoundingClientRect();
+	await expect.poll(() => main.getBoundingClientRect().bottom).toBe(window.innerHeight);
+	const end =
+		main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom);
+	expect(end).toBeLessThanOrEqual(bar.top);
+});
+
 it('has a top bar and a sidebar on a desktop and neither on a phone', async () => {
 	await page.viewport(1280, 800);
 	const desktop = render(Shell, { children });
