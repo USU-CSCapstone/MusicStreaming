@@ -91,7 +91,7 @@ test('a genre filter narrows the albums from the Filter button, and clears from 
 	await expect(page.getByRole('button', { name: /^Filter by genre/ })).toHaveCount(0);
 });
 
-test('a filter that leaves nothing says so, and a type’s tags clear from the Filter button', async ({
+test('a filter that leaves nothing says so, and Clear filters brings the list back', async ({
 	page,
 	server
 }) => {
@@ -99,12 +99,9 @@ test('a filter that leaves nothing says so, and a type’s tags clear from the F
 	await page.goto(`/albums?tagAll=${Folk},${Calm}`);
 	await expect(page.getByText('No albums match those tags.')).toBeVisible();
 
-	await page.getByRole('button', { name: /^Filter/ }).click();
-	await page.getByRole('menuitem', { name: 'Genre' }).click();
-	await page.getByRole('button', { name: 'Clear', exact: true }).click();
-	await page.keyboard.press('Escape');
-	// Folk is a genre, which that picker cleared; Calm is a mood, which is left.
-	await expect(titles(page)).toHaveText(['Signal']);
+	await page.getByRole('button', { name: 'Clear filters' }).click();
+	await expect(page).not.toHaveURL(/tag(All|Any)=/);
+	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
 });
 
 test('the list of albums is a table: its headings sort, and its chooser adds the genre column', async ({
