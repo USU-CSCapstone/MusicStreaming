@@ -56,11 +56,11 @@ and commit the result.
 | `src/lib/queue.ts`         | What a start from a view sends (`PlayFrom`), and when Previous restarts rather than steps back                                                          |
 | `src/lib/sorting.ts`       | What each track list sorts by, and each sort's name in the API (`listTracks`' names, and `addedToPlaylist`) |
 | `src/lib/columns.ts`       | The columns a table can show (its sort fields but Title or Name, a column per tag type), what it shows by default, which stay shown whatever was chosen (`lockedColumns`), and the grid of a row showing them |
-| `src/lib/columns.svelte.ts` | `TableColumns`: the columns a table shows, from the choice the device keeps per kind of list (`prefs.columnsOf`) or the defaults, and those that stay shown (a filtered tag type's, the sorted one); its `toggle` keeps the choice without them. `TrackList` and `CollectionPage` each give it their options and locks |
+| `src/lib/columns.svelte.ts` | `TableColumns`: the columns a table shows, from the choice the device keeps per kind of list (`prefs.columnsOf`) or the defaults, and those that stay shown (a filtered tag type's, the sorted one); its `toggle` keeps the choice without them, and keeps a chosen column no option names on this load (a tag type not read); `hold` keeps a column shown while its heading's filter is open, so unchoosing the tag that locked it leaves the filter open. `TrackList` and `CollectionPage` each give it their options and locks |
 | `src/lib/track-sort.ts`    | Sorting a list the page holds by the core's comparator through `core-wasm`, the order the server reproduces for a recipe (`design/general.md` §3). Only the pages that sort locally import it, so no other page waits for the core; they and the queue worker download the one WebAssembly file between them (`design/general.md` §7.1) |
 | `src/lib/sort-params.ts`   | The one reader and writer of the `?sort=&order=` URL form (`readSortParams`, `writeSortParams`, `showSortParams`, which replaces the history entry); `sort-url.ts` (track lists, `TrackSort`) and `collections/sort.ts` (collections, `CollectionSort`) each speak it in their own terms, and Home's link to the newest albums is written with it |
 | `src/lib/collections/`     | What a collection page is made of: `kinds.ts` (`COLLECTIONS`, one description per kind), `sort.ts` (its sort in the URL, the start sort leaving none) and `load.ts` (`loadCollection`, the first rows in the URL's sort and filter, and `pagedCollection`, the list that grows from them) |
-| `src/lib/components/collection/` | `CollectionPage`: a collection's header and its cards or list, from the data `loadCollection` returns; a page may add buttons to its header (Playlists' New playlist); the toolbar under it holds, in Cards, the quick Sort and a Filter button, and in List the one Sort and filter button where the table is too narrow (and, for artists, a Filter button), then the view toggle. A song list has no toolbar: its sorts and filters are in its table (*Song lists* below). The pieces: `Toolbar`, `SortMenu` (over `SortItems`, the sorts as menu radios), `FilterPicker` (one tag type's filter as a popover, over `TagPicker`), `CollectionTable` (a collection's list as a table), `SortHeading`, `ColumnChooser` and `TagColumnHeading` (a table's sorting heading, column choice and tag column's heading, which `TrackList` uses too), `SortFilterMenu` (one button for the sorts and filters, or the filters alone), `CardTile`, `CardRow` and `CardPlay` (a card as a tile or a row, with its Play), `Section` (a titled part of a page with a view toggle) and `Shelf` (a row of cards that scrolls sideways) |
+| `src/lib/components/collection/` | `CollectionPage`: a collection's header and its cards or list, from the data `loadCollection` returns; a page may add buttons to its header (Playlists' New playlist); the toolbar under it holds, in Cards, the quick Sort and a Filter button, and in List the one Sort and filter button where the table is too narrow (and, for artists, a Filter button), then the view toggle. A song list has no toolbar: its sorts and filters are in its table (*Song lists* below). The pieces: `SortMenu` (over `SortItems`, the sorts as menu radios), `FilterPicker` (one tag type's filter as a popover, over `TagPicker`), `CollectionTable` (a collection's list as a table), `SortHeading`, `ColumnChooser` and `TagColumnHeading` (a table's sorting heading, column choice and tag column's heading, which `TrackList` uses too), `SortFilterMenu` (one button for the sorts and filters, named for what it holds: Sort, Filter, or Sort and filter), `CardTile`, `CardRow` and `CardPlay` (a card as a tile or a row, with its Play), `Section` (a titled part of a page with a view toggle) and `Shelf` (a row of cards that scrolls sideways) |
 | `src/lib/components/`      | Shared pieces, by what they draw: pages (`PageHeader`, `DetailHeader`, `CollectionView`, `HiddenSongs`, `KeptQueues`), songs (`TrackList`, `SwipeRow`, `ArtistLinks`, `TagLinks`, `LikeButton`, `PlayButton`, `UnavailableBadge`, `DownloadButton`, `DownloadState`), cards and art (`Artwork`, `Icon`, `ViewToggle`), search (`SearchBox`, `SearchScope`, `SearchTabs`, `TopResult`, `LyricMatches`), the queue and lyrics (`Panel`, `QueuePanel`, `QueueBody`, `QueueList`, `QueueTabs`, `LyricsPanel`, `LyricsBody`, `DeviceList`, `Waveform`), tags and playlists (`TagPicker`, `AddingToPlaylist`, `PlaylistDetailsDialog`), dialogs and notices (`ConfirmDialog`, `PermissionDialog`, `SettingsDialog`, `ShortcutsDialog`, `LogOutDialog`, `Toast`, `CopyLink`, `AuthForm`), `Avatar`, an account's disc, and `SwitchTrack`, the one drawing of a switch (*Interface* below) |
 | `src/lib/components/shell/` | The frame: `Shell`, `Sidebar`, `LibraryNav`, `NavLink`, `SidebarPlaylists`, `PlaylistList`, `TopBar`, `TabBar`, `AccountMenu`, `Resizer` and `Ambient` |
 | `src/lib/components/player/` | `PlayerBar`, `MiniPlayer`, `NowPlaying` (the phone's player), `PlayerArt`, `PlayerStatus`, `OfflineBadge`, `Transport`, `Modes`, `Devices` and `PlayingMore` |
@@ -128,7 +128,8 @@ their own sections and do not change.
   of their own above the page (`--z-chrome`, `--z-player`; the player bar is raised over the panels,
   so what stands out of it, the volume slider and the raised artwork, lies over a panel that overlays
   the page). The panel's frost is a layer behind its
-  content, not a filter on the panel, so the drag ghosts inside it stay positioned by the window (the queue's ghost is in the top layer, over the bars).
+  content, not a filter on the panel, so the drag ghosts inside it stay positioned by the window. Both
+  drag ghosts, the queue's and a song list's, are in the top layer (`raised` in `dragging.ts`), over the bars.
   The top bar, tab bar and phone's mini-player, with no page under them, and a panel that overlays
   the page on a narrow window (solid) are not. Real blur is also for the transient overlays one
   passes through (menus, popovers, sheets, the shortcuts help), where `--overlay-filter` is the
@@ -313,7 +314,8 @@ their own sections and do not change.
   from a popover closes it unless it is inside it; `Popover` consumes Escape, so the page's Space
   and Escape handlers do not also act. Every accessible name the tests rely on is kept.
 - **Collections are data.** `COLLECTIONS[kind]` describes albums, artists, playlists and tags: the
-  noun, the sorts the API has, the default sort, whether tag filters apply, the list call and the
+  noun, the sorts the API has (each but Name with the text its table column shows), the default
+  sort, whether tag filters apply, its items' tags where they carry them, the list call and the
   card. `/albums`, `/artists`, `/playlists` and `/tags` are a load and `CollectionPage`: a title
   and count, then a toolbar and the cards or the table (*Collection lists* below). A song list (Songs and an album's, an artist's, a tag's, a playlist's and a search's songs) has
   no toolbar or pills: its column headings sort (ascending, descending, the list's own order), the
@@ -330,14 +332,21 @@ their own sections and do not change.
   filters, and the Cards/List toggle. List is a table (`CollectionTable`): a header whose headings
   sort (`chooseSort`, so a second click reverses; a collection is always in some sort), Name always
   shown, the kind's other sorts as columns and, for albums, which carry `tags`, one per tag type, and
-  the chooser at the end, kept per kind (`collection:album` etc. in `jewelcase.columns`). A row is
-  `CardRow` with its `columns` laid out after the name in `--cols` (`collectionGrid`); its cells are
-  `cardCell`, text only, from the card's `cell` and `tags`, so a row costs one span per shown column.
+  the chooser at the end, kept per kind (`collection:album` etc. in `jewelcase.columns`; a song list's
+  is `songs:all`, `songs:album` etc.). A row is `CardRow` with its cells laid out after the name in
+  `--cols` (`collectionGrid`, whose artwork, download state and end widths are `app.css`'s
+  `--card-row-*` tokens); each item's row (`collectionRows`: its card, a cell's text from its sort's
+  `cell` or its tags, and its second line less what the columns show) is made once and kept while
+  the item is, so a page added to the list draws only its own rows. A release date shows as a year,
+  as in song lists.
   The default columns are every sort but Name. A tag type with tags chosen, and the sorted column,
-  stay shown as in song lists. The page wraps toolbar and list in one container (`collection`), so
+  stay shown as in song lists. The list that owns a filter (`CollectionPage`, `TrackList`) reads its
+  chosen tags once (`knownTags.load`), and names any whose read failed from the items it left
+  (`knownTags.noteCarried`); the headings, menus and pickers only read them. The page wraps toolbar and list in one container (`collection`), so
   the list's own width decides: from about 600px the headings show; narrower, the plain rows stay and
-  one Sort and filter button holds the sorts and filters; artists, whose items carry no tags and so
-  have no tag column, keep a Filter button in the toolbar beside the table.
+  one Sort and filter button holds the sorts and filters (Sort where the kind has no filters);
+  artists, whose items carry no tags and so have no tag column, keep a Filter button in the toolbar
+  beside the table.
 - **Song lists.** A row shows the title over its artists, which link to them, and, from about 600px
   of list width, the chosen columns after it, in a grid `rowGrid` (`columns.ts`) lays out into custom
   properties on the list (a narrower list keeps its fixed row: no columns and no headings). The columns
@@ -352,8 +361,8 @@ their own sections and do not change.
   disabled with the reason, while it filters, and so does the column the list is sorted by, so its
   heading always steps the sort (`lockedColumns`, `TableColumns`). Where the list is too narrow for headings, one icon button
   at the end of the line above it (`SortFilterMenu`, a sheet on a phone) holds the sorts and a choice
-  for each tag type that opens its filter. A filter that leaves no songs keeps the headings and offers
-  Clear filters. A click on an empty part of a row
+  for each tag type that opens its filter, and Clear filters while a filter is on; a list with no
+  filters names it Sort. A filter that leaves no songs keeps the headings and offers Clear filters. A click on an empty part of a row
   selects it, Shift and Ctrl or Cmd extend and toggle the selection (`Selection`, in every list),
   and the row's Play button and links act instead. Space on a title selects it too, in every list,
   Ctrl or Cmd+A selects the rows loaded so far, ↑/↓ on a title move focus to the row above or below

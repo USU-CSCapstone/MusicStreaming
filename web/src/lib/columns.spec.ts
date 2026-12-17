@@ -23,8 +23,8 @@ describe('columnOptions', () => {
 			{ id: 'year', label: 'Year' },
 			{ id: 'added', label: 'Date added' },
 			{ id: 'duration', label: 'Duration' },
-			{ id: 'tag:genre', label: 'Genre' },
-			{ id: 'tag:mood', label: 'Mood' }
+			{ id: 'tag:genre', label: 'Genre', tagType: types[0] },
+			{ id: 'tag:mood', label: 'Mood', tagType: types[1] }
 		]);
 		expect(columnOptions(ALBUM_FIELDS, []).map((o) => o.id)).toEqual(['artist', 'duration']);
 	});
@@ -93,9 +93,11 @@ describe('collectionGrid', () => {
 	it('gives the artwork, the name, each column, and the download state their tracks', () => {
 		const shown = [
 			{ id: 'artist', label: 'Artist' },
-			{ id: 'tag:genre', label: 'Genre' }
+			{ id: 'tag:genre', label: 'Genre', tagType: types[0] }
 		];
-		expect(collectionGrid(shown)).toBe('44px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) 20px');
-		expect(collectionGrid([])).toBe('44px minmax(0, 2fr) 20px');
+		expect(collectionGrid(shown)).toBe(
+			'var(--card-row-art) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) var(--card-row-held)'
+		);
+		expect(collectionGrid([])).toBe('var(--card-row-art) minmax(0, 2fr) var(--card-row-held)');
 	});
 });

@@ -35,13 +35,20 @@ export class TableColumns {
 	readonly #source: ColumnSource;
 	/** What the user chose, which never holds a column shown only because it is locked. */
 	readonly #chosen: readonly ColumnId[];
-	/** The columns showing: those chosen, and those that must. */
+	/** The column whose heading's filter is open, which stays shown until it closes. */
+	#held = $state<ColumnId | null>(null);
+	/** The columns showing: those chosen, those that must, and the one held. */
 	readonly shown: ColumnOption[];
 
 	constructor(source: ColumnSource) {
 		this.#source = source;
 		this.#chosen = $derived(prefs.columnsOf(source.list()) ?? source.defaults());
-		this.shown = $derived(shownColumns(source.options(), this.#chosen, source.locks()));
+		this.shown = $derived.by(() => {
+			const locks = source.locks();
+			return shownColumns(source.options(), this.#chosen, {
+				has: (id) => locks.has(id) || id === this.#held
+			});
+		});
 	}
 
 	/** Every column the table can show. */
@@ -58,13 +65,24 @@ export class TableColumns {
 		return this.#source.locks();
 	}
 
-	/** Shows column `id` if it is not chosen, and otherwise hides it, and keeps that. */
+	/**
+	 * Shows column `id` if it is not chosen, and otherwise hides it, and keeps that. A chosen
+	 * column with no option now, such as a tag type not read on this load, stays chosen.
+	 */
 	toggle(id: ColumnId) {
 		const chosen = this.#chosen;
-		const next = this.#source
-			.options()
-			.filter((o) => (o.id === id ? !chosen.includes(id) : chosen.includes(o.id)))
-			.map((o) => o.id);
+		const next = chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id];
 		prefs.setColumns(this.#source.list(), next);
+	}
+
+	/**
+	 * Keeps column `id` shown while its heading's filter is open, so unchoosing the last tag that
+	 * locked it leaves the filter open; gives what lets it go.
+	 */
+	hold(id: ColumnId): () => void {
+		this.#held = id;
+		return () => {
+			if (this.#held === id) this.#held = null;
+		};
 	}
 }

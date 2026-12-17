@@ -3,8 +3,7 @@
 	import { contextMenu } from '$lib/actions/context-menu';
 	import { cardTarget } from '$lib/actions/target';
 	import { cardAdding } from '$lib/adding.svelte';
-	import { type Card, cardCell } from '$lib/cards';
-	import type { ColumnOption } from '$lib/columns';
+	import type { Card } from '$lib/cards';
 	import { canDrag, drop, lift } from '$lib/dragging';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
@@ -16,16 +15,19 @@
 
 	/**
 	 * A card as a row: a link to its page with its download state, and Play and ⋯ at its end. Given
-	 * `columns`, a list wide enough lays them out after its name, as a table's row, and its second
-	 * line leaves out what they show.
+	 * `cells`, a list wide enough lays them out after its name, as a table's row, and shows `beside`
+	 * as its second line, which leaves out what they show.
 	 */
-	let { card, columns = [] }: { card: Card; columns?: readonly ColumnOption[] } = $props();
+	let {
+		card,
+		cells = [],
+		beside
+	}: { card: Card; cells?: readonly string[]; beside?: string } = $props();
 
 	// Held apart from the card, so the same card given again as a new object asks for nothing.
 	const id = $derived(card.id);
 	const libraryId = $derived(page.data.library?.id ?? '');
 	// A tag is no download, so it has no state to show.
-	const beside = $derived(card.subtitleBeside?.(columns.map((column) => column.id)));
 	const held = $derived(card.type === 'tag' ? undefined : states(card.type, libraryId));
 </script>
 
@@ -62,8 +64,8 @@
 				<span class="subtitle beside muted" {@attach fullText}>{beside}</span>
 			{/if}
 		</span>
-		{#each columns as column (column.id)}
-			<span class="cell muted" {@attach fullText}>{cardCell(card, column.id)}</span>
+		{#each cells as cell, i (i)}
+			<span class="cell muted" {@attach fullText}>{cell}</span>
 		{/each}
 		<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 	</a>
@@ -95,7 +97,7 @@
 	}
 
 	.thumb {
-		width: 44px;
+		width: var(--card-row-art);
 	}
 
 	.text {
@@ -122,7 +124,7 @@
 	.held {
 		display: flex;
 		margin-left: auto;
-		margin-right: 76px;
+		margin-right: var(--card-row-end);
 	}
 
 	.held:empty {
@@ -166,7 +168,7 @@
 		.row {
 			display: grid;
 			grid-template-columns: var(--cols);
-			padding-right: calc(76px + var(--space-2) + var(--space-3));
+			padding-right: calc(var(--card-row-end) + var(--space-2) + var(--space-3));
 		}
 
 		.plain {

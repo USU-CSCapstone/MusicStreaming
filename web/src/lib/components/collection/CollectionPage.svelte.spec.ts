@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { AlbumSummary, Playlist } from '$lib/api/types';
 
@@ -29,12 +29,22 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 }));
 vi.mock('$lib/api/client', async (original) => ({
 	...(await original<typeof import('$lib/api/client')>()),
-	listPlaylists: vi.fn(async () => ({ items: [], nextCursor: null, total: 0 }))
+	listPlaylists: vi.fn(async () => ({ items: [], nextCursor: null, total: 0 })),
+	getTag: vi.fn(async (_f: unknown, _lib: string, id: string) => ({
+		id,
+		type: 'genre',
+		name: 'Rock',
+		trackCount: 1,
+		albumCount: 1,
+		artistCount: 1
+	})),
+	listTags: vi.fn(async () => ({ items: [], nextCursor: null, total: 0 }))
 }));
 
 const { goto } = await import('$app/navigation');
 const { prefs } = await import('$lib/prefs.svelte');
-const { listPlaylists } = await import('$lib/api/client');
+const { getTag, listPlaylists, listTags } = await import('$lib/api/client');
+const { readFilter } = await import('$lib/filters');
 const { pagedCollection } = await import('$lib/collections/load');
 const { deleted } = await import('$lib/deletions.svelte');
 const { default: CollectionPage } = await import('./CollectionPage.svelte');
@@ -140,6 +150,22 @@ it('sorts by what the menu chooses, flipping the sort it is in', async () => {
 	);
 });
 
+it('scrolls its sort, filter and view controls away with the page', async () => {
+	render(CollectionPage, { data });
+	// Rows never drawn take no room, so the list is made long enough to scroll.
+	const rest = document.createElement('div');
+	rest.style.height = '4000px';
+	document.querySelector('.collection')!.append(rest);
+	onTestFinished(() => rest.remove());
+	const toolbar = page.getByRole('toolbar', { name: 'Sort and filter' });
+	await expect.element(toolbar).toBeVisible();
+
+	scrollTo(0, 2000);
+	await expect.poll(() => scrollY).toBeGreaterThan(1000);
+	expect(toolbar.element().getBoundingClientRect().bottom).toBeLessThan(0);
+	scrollTo(0, 0);
+});
+
 it('has no tag filters on a kind that is not filtered, and a Filter button on one that is', async () => {
 	const view = render(CollectionPage, { data });
 	await expect.element(page.getByRole('toolbar', { name: 'Sort and filter' })).toBeVisible();
@@ -201,30 +227,40 @@ describe('CollectionPage.svelte table', () => {
 
 	it("leaves out of a row's second line what its columns show, and shows it again without them", async () => {
 		prefs.setColumns('collection:album', ['artist', 'releaseDate']);
-		const view = render(CollectionPage, withAlbum());
-		expect(view.container.querySelectorAll('.subtitle.beside')[0]?.textContent).toBe('');
+		render(CollectionPage, withAlbum());
+		await expect.element(page.getByRole('link', { name: /Signal/ })).toBeVisible();
+		await expect.element(page.getByText('Aurora Lane · 2023')).not.toBeVisible();
 
 		prefs.setColumns('collection:album', ['releaseDate']);
-		await expect
-			.poll(() => view.container.querySelector('.subtitle.beside')?.textContent)
-			.toBe('Aurora Lane');
+		await expect.element(page.getByText('Aurora Lane', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('Aurora Lane · 2023')).not.toBeVisible();
 	});
 
 	it("opens a Filter button's menu on the tag types, not a separator, and clears the filters from it", async () => {
-		render(CollectionPage, {
+		prefs.setView('album', 'grid');
+		const props = { data: { ...albums, query: {} } };
+		const view = render(CollectionPage, props);
+		await page.getByRole('button', { name: 'Filter', exact: true }).click();
+		await expect.element(page.getByRole('menuitem', { name: 'Genre' })).toBeVisible();
+		// Nothing to clear while no filter is on.
+		await expect
+			.element(page.getByRole('menuitem', { name: 'Clear filters' }))
+			.not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+
+		await view.rerender({
 			data: { ...albums, filter: { all: ['30'], any: [] }, query: { tagAll: '30' } }
 		});
-		prefs.setView('album', 'grid');
 		await page.getByRole('button', { name: 'Filter, filtered' }).click();
-
 		await expect.element(page.getByRole('menuitem', { name: 'Genre' })).toBeVisible();
 		expect(document.querySelector('[role="menu"] > hr:first-child')).toBeNull();
 		await page.getByRole('menuitem', { name: 'Clear filters' }).click();
 
 		expect(vi.mocked(goto).mock.calls[0][0]).toEqual(new URL('https://jewelcase.test/'));
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 
-	it('clears every tag filter in one step, from the note of a list it leaves empty and from the menu', async () => {
+	it('clears every tag filter in one step from the note of a list it leaves empty', async () => {
 		const filtered = { filter: { all: ['30', '31'], any: [] } };
 		render(CollectionPage, { data: { ...albums, ...filtered, query: { tagAll: '30,31' } } });
 		await expect.element(page.getByText('No albums match those tags.')).toBeVisible();
@@ -232,6 +268,71 @@ describe('CollectionPage.svelte table', () => {
 		await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
 
 		expect(vi.mocked(goto).mock.calls[0][0]).toEqual(new URL('https://jewelcase.test/'));
+	});
+
+	it('offers no way to clear a filter that is not on, where the list is empty', async () => {
+		render(CollectionPage, { data: albums });
+		await expect.element(page.getByText(/^No albums yet/)).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Clear filters' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('heads the column of a filter, read here, though no column chosen or row names it', async () => {
+		render(CollectionPage, {
+			data: { ...albums, filter: { all: ['30'], any: [] }, query: { tagAll: '30' } }
+		});
+		await expect.element(page.getByText('No albums match those tags.')).toBeVisible();
+		await expect
+			.element(head.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
+			.toBeVisible();
+	});
+
+	it('heads the column of a filter whose tags could not be read, from the albums it left', async () => {
+		vi.mocked(getTag).mockRejectedValueOnce(new Error('Unavailable'));
+		const jazz = { ...album, id: '32', tags: { genre: [{ id: '40', name: 'Jazz' }] } };
+		render(
+			CollectionPage,
+			withAlbum({
+				filter: { all: ['40'], any: [] },
+				query: { tagAll: '40' },
+				first: { items: [jazz], nextCursor: null, total: 1 }
+			})
+		);
+		await expect
+			.element(head.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
+			.toBeVisible();
+	});
+
+	it('keeps a column shown only by its filter, and its filter open, as its last tag is unchosen', async () => {
+		vi.mocked(listTags).mockResolvedValue({
+			items: [
+				{ id: '30', type: 'genre', name: 'Rock', trackCount: 2, albumCount: 1, artistCount: 1 },
+				{ id: '31', type: 'genre', name: 'Jazz', trackCount: 1, albumCount: 1, artistCount: 1 }
+			],
+			nextCursor: null,
+			total: 2
+		});
+		const props = withAlbum({ filter: { all: ['30'], any: [] }, query: { tagAll: '30' } });
+		const view = render(CollectionPage, props);
+		// The page loads again in the filter chosen.
+		vi.mocked(goto).mockImplementation(async (url) => {
+			const filter = readFilter(new URL(url).searchParams);
+			await view.rerender({ data: { ...props.data, filter } });
+		});
+		onTestFinished(() => {
+			vi.mocked(goto).mockImplementation(async () => {});
+			vi.mocked(listTags).mockResolvedValue({ items: [], nextCursor: null, total: 0 });
+		});
+
+		await head.getByRole('button', { name: 'Filter by genre, 1 chosen' }).click();
+		await page.getByRole('checkbox', { name: /Rock/ }).click();
+
+		await expect.element(page.getByRole('checkbox', { name: /Jazz/ })).toBeVisible();
+		await page.getByRole('checkbox', { name: /Jazz/ }).click();
+		await expect
+			.element(head.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
+			.toBeVisible();
 	});
 
 	it('sorts from a heading, starting each in the order its sort gives', async () => {
@@ -285,13 +386,17 @@ describe('CollectionPage.svelte table', () => {
 		prefs.setView('artist', 'grid');
 	});
 
-	it('is a single Sort and filter button where the list is narrow', async () => {
+	it('is a single Sort and filter button where the list is narrow, or Sort where it has no filters', async () => {
 		await page.viewport(500, 800);
-		render(CollectionPage, withAlbum());
+		const view = render(CollectionPage, withAlbum());
 
 		await expect.element(head).not.toBeInTheDocument();
 		await expect
 			.element(page.getByRole('button', { name: 'Sort and filter', exact: true }))
 			.toBeVisible();
+
+		prefs.setView('playlist', 'list');
+		await view.rerender({ data });
+		await expect.element(page.getByRole('button', { name: 'Sort', exact: true })).toBeVisible();
 	});
 });

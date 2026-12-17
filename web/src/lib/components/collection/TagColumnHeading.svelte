@@ -2,6 +2,8 @@
 	// The heading of a table's column of one tag type's tags. The server has no sort by tags, so it
 	// is no sort: it carries a button that opens the type's tags to filter by, and while tags of the
 	// type are chosen it shows the button in the accent with how many (`requirements/tags.md` §7).
+	// The list that owns the filter loads its chosen tags; this only reads them.
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import type { TagType } from '$lib/api/types';
 	import { type TagFilter, chosenTags } from '$lib/filters';
@@ -14,13 +16,16 @@
 		libraryId,
 		type,
 		filter,
-		onfilter
+		onfilter,
+		onopen
 	}: {
 		libraryId: string;
 		type: TagType;
 		/** The filter as it shows (`shownFilter`); without it and `onfilter`, the heading only labels. */
 		filter?: TagFilter;
 		onfilter?: (filter: TagFilter) => void;
+		/** Called as its filter opens; what it gives back is called as the filter closes. */
+		onopen?: () => () => void;
 	} = $props();
 
 	let open = $state(false);
@@ -30,8 +35,9 @@
 	const chosen = $derived(filter ? chosenTags(filter) : []);
 	const count = $derived(knownTags.ofType(libraryId, chosen, type.key).length);
 
+	// Told once per opening, not again as the table gives a new `onopen`.
 	$effect(() => {
-		if (libraryId) knownTags.load(libraryId, chosen);
+		if (open) return untrack(() => onopen?.());
 	});
 </script>
 

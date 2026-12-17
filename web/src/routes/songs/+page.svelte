@@ -6,7 +6,7 @@
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
-	import { isFiltered, showFiltered } from '$lib/filters';
+	import { isFiltered, shownFilter, showFiltered } from '$lib/filters';
 	import { plural } from '$lib/format';
 	import { Paged } from '$lib/paged.svelte';
 	import { shownStatus } from '$lib/downloads/shown.svelte';
@@ -69,12 +69,12 @@
 	{/snippet}
 </PageHeader>
 <TrackList
-	list="songs"
+	list="all"
 	tracks={marks.unhidden(data.lib, tracks.items)}
 	sentinel={tracks.sentinel}
 	sort={data.sort}
 	onsort={showSorted}
-	filter={data.filter}
+	filter={shownFilter(data.filter)}
 	onfilter={showFiltered}
 	{context}
 	{from}

@@ -63,20 +63,23 @@ describe('prefs', () => {
 
 	it("keeps each song list's columns to itself, none chosen until it is", async () => {
 		const prefs = await load();
-		prefs.setColumns('songs', ['album', 'tag:genre']);
+		prefs.setColumns('songs:all', ['album', 'tag:genre']);
 
-		expect([prefs.columnsOf('songs'), prefs.columnsOf('playlist')]).toEqual([
+		expect([prefs.columnsOf('songs:all'), prefs.columnsOf('songs:playlist')]).toEqual([
 			['album', 'tag:genre'],
 			undefined
 		]);
-		expect((await load()).columnsOf('songs')).toEqual(['album', 'tag:genre']);
+		expect((await load()).columnsOf('songs:all')).toEqual(['album', 'tag:genre']);
 	});
 
 	it('reads the columns of a list that are not all text as none chosen', async () => {
-		localStorage.setItem('jewelcase.columns', '{"songs":["album",7],"album":["year"]}');
+		localStorage.setItem('jewelcase.columns', '{"songs:all":["album",7],"songs:album":["year"]}');
 		const prefs = await load();
 
-		expect([prefs.columnsOf('songs'), prefs.columnsOf('album')]).toEqual([undefined, ['year']]);
+		expect([prefs.columnsOf('songs:all'), prefs.columnsOf('songs:album')]).toEqual([
+			undefined,
+			['year']
+		]);
 	});
 
 	it('an unknown accent reads as violet', async () => {
