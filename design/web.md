@@ -79,8 +79,7 @@ interface binds to (`player`, `controls`, `queue`, `playback`, `connectivity`) a
 their own sections and do not change.
 
 - **Tokens, not a library.** `app.css` holds the materials (`--material-base`, `-chrome`,
-  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-sticky` with `--sticky-filter`, clear
-  and blurred so a bar stuck over the page shows the ambient layer, `-edge`), the scrollbars' thumb
+  `-overlay` with `--overlay-filter`, `-scrim`, `-content`, `-edge`), the scrollbars' thumb
   (`--scrollbar`, `-hover`; thin, rounded, on a clear track with no arrows, and none on a row that
   scrolls sideways), the text, muted and line
   colours, the accents, radii, a z-index scale and the focus ring, in OKLCH. Each token is
