@@ -152,6 +152,68 @@ describe('NowPlaying.svelte', () => {
 		expect(document.querySelector('[role="menu"]')).toBeNull();
 	});
 
+	describe('Escape', () => {
+		/** Spies on `history.back`, which the browser's Back would answer with a `popstate`. */
+		const spyBack = () =>
+			vi
+				.spyOn(history, 'back')
+				.mockImplementation(() => dispatchEvent(new PopStateEvent('popstate')));
+
+		it('closes the player as Back does, leaving no entry', async () => {
+			await open();
+			const back = spyBack();
+			await userEvent.keyboard('{Escape}');
+			expect(back).toHaveBeenCalledOnce();
+			expect(fake.navigation.pushState).not.toHaveBeenCalled();
+			expect(fake.navigation.goto).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'a dialog over it',
+				() => {
+					const over = document.body.appendChild(document.createElement('dialog'));
+					over.show();
+					over.appendChild(document.createElement('button')).focus();
+					return () => over.remove();
+				}
+			],
+			[
+				'a popover over it',
+				() => {
+					const over = document.body.appendChild(document.createElement('div'));
+					over.popover = 'manual';
+					over.showPopover();
+					over.appendChild(document.createElement('button')).focus();
+					return () => over.remove();
+				}
+			],
+			[
+				'a text field',
+				() => {
+					const field = document.body.appendChild(document.createElement('input'));
+					field.focus();
+					return () => field.remove();
+				}
+			],
+			[
+				'a drag the queue cancelled with the same key',
+				() => {
+					const cancel = (e: KeyboardEvent) => e.key === 'Escape' && e.preventDefault();
+					addEventListener('keydown', cancel, true);
+					return () => removeEventListener('keydown', cancel, true);
+				}
+			]
+		])('stays open where it is %s', async (_, put) => {
+			await open();
+			const back = spyBack();
+			const remove = put();
+			await userEvent.keyboard('{Escape}');
+			remove();
+			expect(back).not.toHaveBeenCalled();
+		});
+	});
+
 	it('leaving goes back once', async () => {
 		await open();
 		// The browser moves back to the entry before the player's, as Back does.

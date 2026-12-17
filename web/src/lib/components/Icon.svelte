@@ -239,6 +239,10 @@
 		],
 		library: [['path', { d: 'M5 4v16M10 4v16M15.5 5l4 14' }]],
 		resize: [['path', { d: 'M9 4v16M4 9l-1 3 1 3M20 9l1 3-1 3' }]],
+		keyboard: [
+			['rect', { x: 3, y: 6, width: 18, height: 12, rx: 2 }],
+			['path', { d: 'M7 10h.01M11 10h.01M15 10h.01M7 14h10' }]
+		],
 		info: [
 			['circle', { cx: 12, cy: 12, r: 9 }],
 			['path', { d: 'M12 11v6M12 7.5h.01' }]

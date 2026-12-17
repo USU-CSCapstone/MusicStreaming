@@ -8,6 +8,8 @@ import { toast, toaster } from '$lib/toast.svelte';
 import { nowPlaying } from '$lib/now-playing.svelte';
 import { player } from '$lib/player.svelte';
 import { loggingOut } from '$lib/log-out.svelte';
+import { palette } from '$lib/search/palette.svelte';
+import { shortcuts } from '$lib/shortcuts.svelte';
 import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 import type { TrackSummary } from '$lib/api/types';
 import '../../../app.css';
@@ -43,6 +45,28 @@ afterEach(async () => {
 	shell.close();
 	shell.resizePanel(PANEL.start);
 	shell.resizeSidebar(SIDEBAR.start);
+});
+
+it.each([
+	['/', '/'],
+	['Ctrl+K', '{Control>}k{/Control}'],
+	['Cmd+K', '{Meta>}k{/Meta}']
+])('%s on the page opens the search palette', async (_, keys) => {
+	render(Shell, { children });
+	onTestFinished(() => palette.hide());
+	(document.activeElement as HTMLElement | null)?.blur();
+	await userEvent.keyboard(keys);
+	await expect.element(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+});
+
+it('? on the page opens the keyboard shortcuts', async () => {
+	render(Shell, { children });
+	onTestFinished(() => {
+		shortcuts.help = false;
+	});
+	(document.activeElement as HTMLElement | null)?.blur();
+	await userEvent.keyboard('?');
+	await expect.element(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
 });
 
 it('the page reflows when the drag ends', async () => {

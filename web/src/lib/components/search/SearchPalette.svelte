@@ -43,8 +43,6 @@
 	const OTHERS = 6;
 	/** How many lyric matches are shown. */
 	const LYRICS = 2;
-	/** Where "/" is typed rather than opening search. */
-	const FIELD = 'input, textarea, select, [contenteditable]';
 	/** What each kind of card is called, but a tag, which is called by its type. */
 	const KINDS = { album: 'Album', artist: 'Artist', playlist: 'Playlist', tag: 'Tag' };
 
@@ -268,18 +266,6 @@
 		}
 	}
 
-	/** "/" and Ctrl or Cmd+K open the palette; "/" typed in a field is typed. */
-	function openOnKey(e: KeyboardEvent) {
-		if (e.defaultPrevented || palette.open) return;
-		const command = e.ctrlKey || e.metaKey;
-		const k = e.key.toLowerCase() === 'k' && command && !e.altKey && !e.shiftKey;
-		const inField = e.target instanceof Element && e.target.closest(FIELD);
-		const slash = e.key === '/' && !command && !e.altKey && !inField;
-		if (!k && !slash) return;
-		e.preventDefault();
-		palette.show();
-	}
-
 	/** Picking a recent search runs it again here. */
 	function pick(query: string) {
 		quick.query = query;
@@ -297,8 +283,6 @@
 			.filter(Boolean)
 			.join(' · ');
 </script>
-
-<svelte:window onkeydown={openOnKey} />
 
 <!-- Keys typed here are the palette's: none reaches the page's handlers below it, which would
      play or pause on Space or clear a list's selection on Escape. A press on the backdrop, which
@@ -328,6 +312,7 @@
 			role="combobox"
 			aria-label="Search the library"
 			aria-autocomplete="list"
+			aria-keyshortcuts="Shift+Enter Alt+Enter"
 			aria-expanded={options.length > 0}
 			aria-controls={options.length ? listId : undefined}
 			aria-activedescendant={options[active]?.id}
