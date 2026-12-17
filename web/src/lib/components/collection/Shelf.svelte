@@ -61,8 +61,12 @@
 		display: flex;
 		/* Each tile's own padding is the space between them, as in the grid. */
 		gap: 0;
-		margin: 0;
-		padding: 0;
+		/* The row runs to the window's edges, under the sidebar and the panel, and pads its track by
+		   what the page keeps clear of them: its first tile lines up with the page, its last
+		   scrolls fully into view, and focus and snapping bring a tile out from under them. */
+		margin: 0 calc(-1 * var(--bleed-end, 0px)) 0 calc(-1 * var(--bleed-start, 0px));
+		padding: 0 var(--bleed-end, 0px) 0 var(--bleed-start, 0px);
+		scroll-padding-inline: var(--bleed-start, 0px) var(--bleed-end, 0px);
 		overflow-x: auto;
 		/* Sideways rows show no scrollbar; they scroll by wheel, trackpad, touch and Tab. */
 		scrollbar-width: none;

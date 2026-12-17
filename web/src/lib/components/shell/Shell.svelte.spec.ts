@@ -71,14 +71,20 @@ it('? on the page opens the keyboard shortcuts', async () => {
 	await expect.element(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
 });
 
+/** The page's inner width: what its content lays out in, which its padding (the rooms) sets. */
+function observeContent(main: Element) {
+	const widths: number[] = [];
+	new ResizeObserver(([entry]) => widths.push(entry.contentBoxSize[0].inlineSize)).observe(main);
+	return widths;
+}
+
 it('the page reflows when the drag ends', async () => {
 	await page.viewport(1280, 800);
 	render(Shell, { children });
 	shell.open('queue');
 	flushSync();
 	const main = page.getByRole('main').element();
-	const widths: number[] = [];
-	new ResizeObserver(([entry]) => widths.push(entry.borderBoxSize[0].inlineSize)).observe(main);
+	const widths = observeContent(main);
 	await frames();
 	const before = widths.splice(0);
 
@@ -104,8 +110,7 @@ it('the page reflows when the sidebar’s drag ends, and the sidebar becomes the
 	await page.viewport(1280, 800);
 	render(Shell, { children });
 	const main = page.getByRole('main').element();
-	const widths: number[] = [];
-	new ResizeObserver(([entry]) => widths.push(entry.borderBoxSize[0].inlineSize)).observe(main);
+	const widths = observeContent(main);
 	await frames();
 	const before = widths.splice(0).at(-1)!;
 	const sidebar = document.querySelector('.sidebar')!;
@@ -129,7 +134,7 @@ it('the page reflows when the sidebar’s drag ends, and the sidebar becomes the
 	expect(widths).toEqual([before + SIDEBAR.start - RAIL]);
 });
 
-it('closing the panel mid-drag leaves the page filling its cell', async () => {
+it('closing the panel mid-drag leaves the page keeping to the room the panel left', async () => {
 	await page.viewport(1280, 800);
 	render(Shell, { children });
 	shell.open('queue');
@@ -149,10 +154,8 @@ it('closing the panel mid-drag leaves the page filling its cell', async () => {
 	await frames();
 
 	expect(shell.panel).toBeNull();
-	expect(main.style.width).toBe('');
-	expect(main.getBoundingClientRect().width).toBe(
-		main.parentElement!.getBoundingClientRect().width
-	);
+	expect(main.getBoundingClientRect().width).toBe(window.innerWidth);
+	expect(parseFloat(getComputedStyle(main).paddingRight)).toBe(10 + 32);
 });
 
 it('the panel appears in place under reduced motion', async () => {
@@ -226,6 +229,64 @@ it("frosts the player bar the page runs under, but not the phone's mini-player",
 	expect(getComputedStyle(bar).backdropFilter).toContain('blur');
 	await page.viewport(390, 800);
 	await expect.poll(() => getComputedStyle(bar).backdropFilter).toBe('none');
+});
+
+it('runs the page under the sidebar and the open panel, its content keeping to the room between', async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	const main = document.querySelector('main')!;
+	const sidebar = document.querySelector('.sidebar')!.getBoundingClientRect();
+	const room = () => {
+		const style = getComputedStyle(main);
+		const box = main.getBoundingClientRect();
+		return [
+			box.left + parseFloat(style.paddingLeft) - 32,
+			box.right - parseFloat(style.paddingRight) + 32
+		];
+	};
+	expect(main.getBoundingClientRect().left).toBe(0);
+	expect(main.getBoundingClientRect().width).toBe(window.innerWidth);
+	expect(room()[0]).toBe(sidebar.right + 10);
+	expect(room()[1]).toBe(window.innerWidth - 10);
+
+	shell.open('queue');
+	flushSync();
+	await Promise.all(document.getAnimations().map((a) => a.finished));
+	const panel = document.querySelector('.panel')!.getBoundingClientRect();
+	expect(main.getBoundingClientRect().width).toBe(window.innerWidth);
+	expect(room()[1]).toBe(panel.left - 10 + 0);
+	// The page's own scrollbar would lie under the panel.
+	expect(getComputedStyle(main).scrollbarWidth).toBe('none');
+});
+
+it("frosts the sidebar and the panel the page runs under, over the page, and not an overlaid panel's", async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	shell.open('queue');
+	flushSync();
+	const sidebar = document.querySelector('.sidebar')!;
+	const panel = document.querySelector('.panel')!;
+	expect(getComputedStyle(sidebar).backdropFilter).toContain('blur');
+	expect(getComputedStyle(panel, '::before').backdropFilter).toContain('blur');
+	const z = (el: Element) => Number(getComputedStyle(el.closest('.side, .panel')!).zIndex);
+	expect(z(sidebar)).toBeGreaterThan(
+		Number(getComputedStyle(document.querySelector('main')!).zIndex) || 0
+	);
+	await page.viewport(850, 800);
+	await expect.poll(() => getComputedStyle(panel, '::before').display).toBe('none');
+});
+
+it('has the sidebar over the page, but not the empty foot under the rail', async () => {
+	await page.viewport(1280, 800);
+	render(Shell, { children });
+	const sidebar = document.querySelector('.sidebar')!.getBoundingClientRect();
+	const inside = document.elementFromPoint(sidebar.x + 20, sidebar.y + 20)!;
+	expect(inside.closest('.sidebar'), inside.outerHTML.slice(0, 200)).not.toBeNull();
+	shell.resizeSidebar(RAIL);
+	await frames();
+	const rail = document.querySelector('.sidebar')!.getBoundingClientRect();
+	const foot = document.elementFromPoint(rail.x + 20, rail.bottom + 40)!;
+	expect(foot.closest('main')).not.toBeNull();
 });
 
 it('has a top bar and a sidebar on a desktop and neither on a phone', async () => {
