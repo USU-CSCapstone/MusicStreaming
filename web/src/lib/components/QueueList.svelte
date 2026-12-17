@@ -8,11 +8,6 @@
 	export function forgetShown() {
 		shown = new Map();
 	}
-
-	/** Puts the ghost in the top layer, over the chrome whatever stacking context the list sits in. */
-	function raised(node: HTMLElement) {
-		node.showPopover();
-	}
 </script>
 
 <script lang="ts">
@@ -23,7 +18,7 @@
 	import { contextMenu } from '$lib/actions/context-menu';
 	import { queuedActions } from '$lib/actions/registry';
 	import type { Target } from '$lib/actions/target';
-	import { carried, drop, edgeStep } from '$lib/dragging';
+	import { carried, drop, edgeStep, raised } from '$lib/dragging';
 	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
