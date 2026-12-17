@@ -54,7 +54,7 @@
 	h2 {
 		margin: var(--space-3) 0 var(--space-1);
 		padding: 0 var(--space-3);
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-weight: 600;
 		letter-spacing: 0.04em;
@@ -71,7 +71,7 @@
 		border: 0;
 		border-radius: var(--radius-m);
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		font: inherit;
 		font-weight: 500;
 		cursor: pointer;
@@ -88,7 +88,7 @@
 	}
 
 	button:hover:not(:disabled) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { ROLE_LABELS } from '$lib/account';
 	import { changeMyPassword } from '$lib/api/client';
-	import type { User } from '$lib/api/types';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
@@ -10,7 +10,6 @@
 	import { loggingOut } from '$lib/log-out.svelte';
 
 	const me = $derived(page.data.me);
-	const roles: Record<User['role'], string> = { owner: 'Owner', admin: 'Admin', user: 'User' };
 
 	let currentPassword = $state('');
 	let newPassword = $state('');
@@ -48,7 +47,7 @@
 	{#if me}
 		<SettingsSection title="You">
 			<SettingsTile>
-				<SettingsRow name={me.displayName} hint="{me.username} · {roles[me.role]}">
+				<SettingsRow name={me.displayName} hint="{me.username} · {ROLE_LABELS[me.role]}">
 					<SettingsButton onclick={() => loggingOut.start(me?.id)} disabled={loggingOut.busy}>
 						{loggingOut.busy ? 'Logging out…' : 'Log out'}
 					</SettingsButton>
@@ -131,7 +130,7 @@
 		padding: 0 var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}

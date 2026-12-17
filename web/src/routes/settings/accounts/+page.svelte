@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ROLE_LABELS } from '$lib/account';
 	import { AdminList } from '$lib/admin-list.svelte';
 	import {
 		ApiError,
@@ -13,6 +14,7 @@
 		transferOwnership
 	} from '$lib/api/client';
 	import type { AdminUser } from '$lib/api/types';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import SettingsButton from '$lib/components/settings/SettingsButton.svelte';
@@ -30,7 +32,6 @@
 	);
 
 	const RANK = { user: 0, admin: 1, owner: 2 };
-	const ROLES = { owner: 'Owner', admin: 'Admin', user: 'User' };
 
 	/** Whether the viewer may act on `row`: only on an account they outrank, as the server decides. */
 	const outranks = (row: AdminUser) => !!data.me && RANK[data.me.role] > RANK[row.role];
@@ -240,13 +241,13 @@
 									bind:group={selected}
 								/>
 							{/if}
-							<span class="avatar" aria-hidden="true">{row.displayName.charAt(0)}</span>
+							<Avatar name={row.displayName} size={36} tone="quiet" />
 							<div class="who">
 								<strong>{row.displayName}</strong>
 								<span class="muted small">{row.username}</span>
 							</div>
 							<p class="tags small">
-								<span>{ROLES[row.role]}</span>
+								<span>{ROLE_LABELS[row.role]}</span>
 								{#if row.status === 'suspended'}<span class="flag">Suspended</span>{/if}
 								{#if row.resetPending}<span class="flag">Reset pending</span>{/if}
 							</p>
@@ -439,7 +440,7 @@
 		padding: 0 var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}
@@ -452,7 +453,7 @@
 		padding: 0 14px;
 		border-radius: 17px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;
@@ -484,18 +485,6 @@
 		height: 20px;
 	}
 
-	.avatar {
-		display: grid;
-		place-items: center;
-		flex: none;
-		width: 36px;
-		height: 36px;
-		border-radius: 50%;
-		background: var(--surface-hover);
-		font-weight: 700;
-		text-transform: uppercase;
-	}
-
 	.who {
 		flex: 1;
 		display: flex;
@@ -516,13 +505,13 @@
 		height: 36px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 	}
 
 	.panels :global(button[aria-expanded='true']) {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 	}
 

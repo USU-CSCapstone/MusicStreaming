@@ -61,21 +61,21 @@
 		align-items: center;
 		min-height: 36px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 18px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font-weight: 500;
 		text-decoration: none;
 	}
 
 	a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	a.active {
 		border-color: transparent;
 		background: var(--text);
-		color: var(--bg);
+		color: var(--material-base);
 	}
 </style>

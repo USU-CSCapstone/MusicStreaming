@@ -26,6 +26,18 @@ it('is a switch that reports its state', async () => {
 	expect(changes).toEqual([true, false]);
 });
 
+it('is dimmed and cannot be changed when disabled', async () => {
+	const changes: boolean[] = [];
+	render(Switch, { disabled: true, onchange: (on: boolean) => changes.push(on) });
+	const toggle = view.getByRole('switch');
+
+	await expect.element(toggle).toBeDisabled();
+	await toggle.click({ force: true });
+	await expect.element(toggle).not.toBeChecked();
+	expect(changes).toEqual([]);
+	expect(getComputedStyle(toggle.element().parentElement!).opacity).toBe('0.5');
+});
+
 it('draws its on state in the accent, apart from its off state', async () => {
 	render(Switch, { checked: false });
 	const off = view.getByRole('switch').element();

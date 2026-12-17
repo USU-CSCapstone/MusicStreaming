@@ -7,8 +7,9 @@
 	import { COLLECTIONS } from '$lib/collections/kinds';
 	import { deleted } from '$lib/deletions.svelte';
 	import { plural } from '$lib/format';
+	import { writeSortParams } from '$lib/sort-params';
 	import { DEPENDS, Live } from '$lib/live.svelte';
-	import { tagTypeName } from '$lib/tags';
+	import { tagTypeHref, tagTypeName } from '$lib/tags';
 	import Artwork from '$lib/components/Artwork.svelte';
 	import Shelf from '$lib/components/collection/Shelf.svelte';
 	import KeptShelf from '$lib/components/home/KeptShelf.svelte';
@@ -34,6 +35,11 @@
 	const quick = $derived(shown.value.playlists.filter((p) => !deleted.has(p.id)));
 	const library = $derived(page.data.library);
 	const tagTypes = $derived(page.data.tagTypes ?? []);
+	// "Show all" for Recently added: every album, newest first.
+	const newest = writeSortParams(new URL(resolve('/albums'), page.url), {
+		key: 'dateAdded',
+		order: 'desc'
+	});
 	const typeName = $derived(data.tagType ? tagTypeName(data.tagType, tagTypes) : '');
 
 	/** What the hour of the day is greeted with. */
@@ -75,7 +81,7 @@
 	<Shelf
 		title="Recently added"
 		cards={shown.value.albums.map(albumCard)}
-		more="{resolve('/albums')}?sort=dateAdded&order=desc"
+		more={newest.pathname + newest.search}
 	/>
 {:else}
 	<p class="empty muted">{COLLECTIONS.album.empty}</p>
@@ -85,7 +91,7 @@
 	<Shelf
 		title="Browse by {typeName.toLowerCase()}"
 		cards={shown.value.tags.map(tagCard)}
-		more="{resolve('/tags')}?{new URLSearchParams({ type: data.tagType })}"
+		more={tagTypeHref(data.tagType)}
 	/>
 {/if}
 
@@ -112,7 +118,7 @@
 	}
 
 	.quick a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.quick :global(.art) {

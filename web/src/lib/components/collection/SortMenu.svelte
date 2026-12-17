@@ -76,9 +76,9 @@
 		gap: var(--space-1);
 		height: 32px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 16px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font-size: 13px;
 		font-weight: 500;
@@ -87,7 +87,7 @@
 
 	.trigger:hover,
 	.trigger[aria-expanded='true'] {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.label {

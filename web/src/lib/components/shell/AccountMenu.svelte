@@ -4,17 +4,17 @@
 	// shell's dialog, which outlives the menu.
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { ROLE_LABELS } from '$lib/account';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { loggingOut } from '$lib/log-out.svelte';
 	import { shortcuts } from '$lib/shortcuts.svelte';
+	import Avatar from '../Avatar.svelte';
 	import Menu from '../menu/Menu.svelte';
 	import MenuItem from '../menu/MenuItem.svelte';
 	import Popover from '../menu/Popover.svelte';
 
 	const me = $derived(page.data.me);
-	const roles = { owner: 'Owner of this server', admin: 'Admin', user: 'User' };
-	// Avatars are not served yet (`hasAvatar`), so every account shows its initial.
-	const initial = $derived(me?.displayName.trim().charAt(0).toUpperCase() ?? '');
+	const roles = { ...ROLE_LABELS, owner: 'Owner of this server' };
 
 	let button = $state<HTMLButtonElement>();
 	let open = $state(false);
@@ -35,7 +35,7 @@
 		aria-expanded={open}
 		onclick={() => (open = !open)}
 	>
-		<span aria-hidden="true">{initial}</span>
+		<Avatar name={me.displayName} size={38} />
 	</button>
 	{#if open && button}
 		{#snippet who()}
@@ -79,15 +79,11 @@
 <style>
 	.avatar {
 		display: grid;
-		place-items: center;
-		width: 38px;
-		height: 38px;
+		padding: 0;
 		border: 0;
 		border-radius: 50%;
-		background: var(--accent);
-		color: var(--on-accent);
+		background: transparent;
 		font: inherit;
-		font-weight: 700;
 		cursor: pointer;
 	}
 

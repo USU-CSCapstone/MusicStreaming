@@ -78,7 +78,6 @@ const queueIds = ['queueNext', 'queueLast', 'placeInQueue'];
 const viewTarget = (pin?: { kind: 'library'; id: string }) =>
 	({
 		kind: 'view',
-		label: 'all songs',
 		adding: view('all songs', 5, { type: 'library' } as never),
 		pin
 	}) as const;

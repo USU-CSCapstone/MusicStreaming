@@ -4,6 +4,7 @@
 	import { containerOf, scopeParams } from '$lib/search-scope';
 	import { inSection, librarySections } from '$lib/sections';
 	import { inSettings } from '$lib/settings/sections';
+	import Avatar from '../Avatar.svelte';
 	import Icon from '../Icon.svelte';
 
 	// The phone's four tabs: Home, Search, Library and the account's page. Search from a
@@ -12,8 +13,6 @@
 	// that opened Albums from it still sees where it is.
 	const route = $derived(page.route.id);
 	const me = $derived(page.data.me);
-	// Avatars are not served yet (`hasAvatar`), so every account shows its initial.
-	const initial = $derived(me?.displayName.trim().charAt(0).toUpperCase() ?? '');
 
 	const searchHref = $derived.by(() => {
 		const scope = scopeParams(containerOf(route, page.params), false);
@@ -49,7 +48,7 @@
 			aria-label="Account: {me.displayName}"
 			aria-current={accountActive ? 'page' : undefined}
 		>
-			<span class="avatar" aria-hidden="true">{initial}</span>
+			<span class="ring"><Avatar name={me.displayName} size={28} /></span>
 		</a>
 	{/if}
 </nav>
@@ -72,7 +71,7 @@
 		gap: 3px;
 		min-width: 0;
 		height: 60px;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 11px;
 		font-weight: 500;
 	}
@@ -88,28 +87,13 @@
 	}
 
 	/* The avatar has no label to colour: a ring marks it, which forced colours keep. */
-	a.active .avatar {
+	.ring {
+		display: grid;
+		border-radius: 50%;
+	}
+
+	a.active .ring {
 		outline: 2px solid var(--text);
 		outline-offset: 2px;
-	}
-
-	.avatar {
-		display: grid;
-		place-items: center;
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-		background: var(--accent);
-		color: var(--on-accent);
-		font-size: 13px;
-		font-weight: 700;
-	}
-
-	/* Forced colours give every tab the one link colour: the current label is underlined. */
-	@media (forced-colors: active) {
-		a.active span:not(.avatar) {
-			text-decoration: underline;
-			text-underline-offset: 3px;
-		}
 	}
 </style>

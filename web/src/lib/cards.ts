@@ -8,13 +8,23 @@ import type {
 	ImageRef,
 	Playlist,
 	SearchResult,
-	Tag
+	Tag,
+	TagType
 } from './api/types';
 import type { IconName } from './components/Icon.svelte';
 import { albumTitle, artistName, plural, releaseYear } from './format';
+import { tagTypeName } from './tags';
 
 /** How a kind's artwork is drawn: albums and songs square, artists round, playlists stacked, tags a hexagon. */
 export type Shape = 'square' | 'circle' | 'stack' | 'hex';
+
+/** The shape each kind of card is drawn in, and its page's artwork too. */
+export const SHAPES: Record<Card['type'], Shape> = {
+	album: 'square',
+	artist: 'circle',
+	playlist: 'stack',
+	tag: 'hex'
+};
 
 export type Card = {
 	/** What it is, and how many songs it holds, for queueing and dragging it. */
@@ -59,7 +69,7 @@ export function albumCard(a: AlbumSummary): Card {
 		subtitle: [artists, year].filter(Boolean).join(' · '),
 		image: a.image,
 		icon: 'album',
-		shape: 'square',
+		shape: SHAPES.album,
 		artists: a.artists
 	};
 }
@@ -75,7 +85,7 @@ export function artistCard(a: ArtistSummary): Card {
 		subtitle: a.albumCount > 0 ? plural(a.albumCount, 'album') : plural(a.trackCount, 'song'),
 		image: a.image,
 		icon: 'artist',
-		shape: 'circle'
+		shape: SHAPES.artist
 	};
 }
 
@@ -90,7 +100,7 @@ export function tagCard(t: Tag): Card {
 		subtitle: plural(t.trackCount, 'song'),
 		image: null,
 		icon: 'tag',
-		shape: 'hex'
+		shape: SHAPES.tag
 	};
 }
 
@@ -104,7 +114,7 @@ export function playlistCard(p: Playlist): Card {
 		title: p.title,
 		subtitle: plural(p.trackCount, 'song'),
 		...playlistArt(p),
-		shape: 'stack'
+		shape: SHAPES.playlist
 	};
 }
 
@@ -115,4 +125,21 @@ export function resultCard(r: SearchResult): Card | null {
 	if (r.playlist) return playlistCard(r.playlist);
 	if (r.tag) return tagCard(r.tag);
 	return null;
+}
+
+const KINDS: Record<Card['type'], string> = {
+	album: 'Album',
+	artist: 'Artist',
+	playlist: 'Playlist',
+	tag: 'Tag'
+};
+
+/**
+ * What a search's result is called where it is named: its tag's type, or its card's kind; null
+ * for a song or lyrics, which have no card.
+ */
+export function resultKind(r: SearchResult, tagTypes: readonly TagType[]): string | null {
+	if (r.tag) return tagTypeName(r.tag.type, tagTypes);
+	const card = resultCard(r);
+	return card ? KINDS[card.type] : null;
 }

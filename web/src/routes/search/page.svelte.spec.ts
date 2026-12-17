@@ -147,6 +147,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+it('has one level-1 heading, Search', async () => {
+	render(Search, { data: all(undefined, [match]) } as never);
+	await expect.element(page.getByRole('heading', { level: 1 })).toHaveTextContent('Search');
+});
+
 it('says some lyrics were not searched where the lyric matches are, when the answer says partial', async () => {
 	render(Search, { data: all('partial', [match]) } as never);
 	await expect.element(page.getByText(partial)).toBeVisible();
