@@ -6,9 +6,9 @@
 	color-scheme: light dark;
 
 	/* Materials: what a surface is made of. The base is opaque and lies under everything; the
-	   chrome (sidebar, bars, panels) is a tint, blurred only where the page scrolls under it
-	   (the player bar); the overlay (menus, popovers, sheets, dialogs) is blurred; the scrim dims what
-	   a modal covers; the content is a faint tile. */
+	   chrome (sidebar, bars, panels) is a tint, blurred where the page scrolls under it (the
+	   sidebar, the panels and the player bar); the overlay (menus, popovers, sheets, dialogs) is
+	   blurred; the scrim dims what a modal covers; the content is a faint tile. */
 	--material-base: light-dark(oklch(0.94 0.01 275), oklch(0.135 0.02 285));
 	--chrome-glass: light-dark(oklch(1 0 0 / 0.8), oklch(0.2 0.03 285 / 0.8));
 	--chrome-solid: light-dark(oklch(0.98 0.004 275), oklch(0.2 0.03 285));
@@ -19,7 +19,7 @@
 	--material-chrome: var(--chrome-glass);
 	--material-overlay: var(--overlay-glass);
 	--overlay-filter: blur(30px) saturate(170%);
-	/* The player bar's frost, over the page that scrolls under it. */
+	/* The frost of the sidebar, the panels and the player bar, over the page that scrolls under them. */
 	--chrome-filter: blur(50px) saturate(170%);
 	--material-scrim: light-dark(oklch(0.2 0.02 285 / 0.4), oklch(0 0 0 / 0.5));
 	--material-content: var(--content-glass);

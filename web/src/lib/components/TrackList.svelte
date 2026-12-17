@@ -11,7 +11,7 @@
 	import { marks } from '$lib/marks.svelte';
 	import { fullText } from '$lib/full-text';
 	import { albumTitle, formatDate, formatDuration, plural } from '$lib/format';
-	import { canDrag, drop, lift } from '$lib/dragging';
+	import { canDrag, drop, lift, raised } from '$lib/dragging';
 	import { scrollParent } from '$lib/scroll-parent';
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
@@ -841,7 +841,14 @@
 		{#if tracks.length === 0}{@render emptyNote()}{/if}
 	</div>
 	{#if drag?.started && !drag.native}
-		<div class="ghost" style:left="{drag.x + 14}px" style:top="{drag.y + 14}px" aria-hidden="true">
+		<div
+			class="ghost"
+			popover="manual"
+			use:raised
+			style:left="{drag.x + 14}px"
+			style:top="{drag.y + 14}px"
+			aria-hidden="true"
+		>
 			{plural(drag.indexes.length, 'song')}
 		</div>
 	{/if}
@@ -1089,9 +1096,13 @@
 		pointer-events: none;
 	}
 
+	/* In the top layer, so it is drawn over the frosted chrome the page scrolls under. */
 	.ghost {
 		position: fixed;
-		z-index: 30;
+		inset: auto;
+		margin: 0;
+		border: 0;
+		overflow: visible;
 		padding: var(--space-1) var(--space-3);
 		border-radius: var(--radius-m);
 		background: var(--accent);

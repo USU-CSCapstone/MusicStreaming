@@ -9,6 +9,14 @@ import { shell } from './shell.svelte';
 /** What is being dragged from a browse view, and its library, while a drag is under way. */
 export const carried: { what: Adding | null; libraryId: string } = { what: null, libraryId: '' };
 
+/**
+ * Puts a drag's ghost (a `popover="manual"` element) in the top layer, over the chrome whatever
+ * stacking context its list sits in.
+ */
+export function raised(node: HTMLElement) {
+	node.showPopover();
+}
+
 /** Whether the main pointer is a mouse, so rows and cards can be dragged. */
 export const canDrag = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
 

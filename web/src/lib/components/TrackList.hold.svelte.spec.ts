@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import { page } from 'vitest/browser';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
 import { HOLD_MS, SLOP } from '$lib/long-press';
@@ -98,4 +98,35 @@ it('leaves a row a finger moved off before a hold’s time unselected, as scroll
 	await tick();
 	expect(row.closest('li')!.classList.contains('selected')).toBe(false);
 	expect(addToQueue).not.toHaveBeenCalled();
+});
+
+it('draws a held row’s drag ghost beside the finger, over a bar the list’s stacking context sits under', async () => {
+	const host = document.querySelector<HTMLElement>('.list')!.parentElement!;
+	host.style.cssText = 'position: relative; z-index: 6';
+	const bar = document.createElement('div');
+	bar.style.cssText = 'position: fixed; inset: auto 0 0 0; height: 200px; z-index: 12';
+	document.body.append(bar);
+	onTestFinished(() => bar.remove());
+	const row = document.querySelector('li .row')!;
+	const box = row.getBoundingClientRect();
+	const at = (x: number, y: number) =>
+		({
+			clientX: x,
+			clientY: y,
+			pointerId: 1,
+			pointerType: 'touch',
+			isPrimary: true,
+			button: 0,
+			bubbles: true
+		}) as const;
+	row.dispatchEvent(new PointerEvent('pointerdown', at(box.x + 60, box.y + 10)));
+	vi.advanceTimersByTime(HOLD_MS);
+	row.dispatchEvent(new PointerEvent('pointermove', at(100, window.innerHeight - 50)));
+	await tick();
+	const ghost = document.querySelector<HTMLElement>('.ghost')!;
+	const drawn = ghost.getBoundingClientRect();
+	expect([drawn.left, drawn.top]).toEqual([100 + 14, window.innerHeight - 50 + 14]);
+	ghost.style.pointerEvents = 'auto';
+	expect(document.elementFromPoint(drawn.left + 2, drawn.top + 2)).toBe(ghost);
+	row.dispatchEvent(new PointerEvent('pointercancel', at(100, window.innerHeight - 50)));
 });
