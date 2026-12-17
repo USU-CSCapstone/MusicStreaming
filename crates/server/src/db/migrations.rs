@@ -518,7 +518,8 @@ mod tests {
         migrate(&mut conn, MIGRATIONS).unwrap();
 
         assert_eq!(every_row(&conn, &old_tables), rows, "every row is kept");
-        let added = ["admin_actions", "invite_libraries", "invites"].map(String::from);
+        let added =
+            ["admin_actions", "identifiers", "invite_libraries", "invites"].map(String::from);
         let after: Vec<_> =
             references(&conn).into_iter().filter(|(child, ..)| !added.contains(child)).collect();
         assert_eq!(after, referring, "every reference to users still names it");

@@ -55,6 +55,7 @@ mod fails_loudly;
 mod failures;
 mod groups;
 mod growth;
+mod identifiers;
 mod inspect;
 mod isolation;
 mod labels;
