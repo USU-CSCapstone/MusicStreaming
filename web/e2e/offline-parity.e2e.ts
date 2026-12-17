@@ -112,9 +112,10 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect.poll(active).not.toBe(signal);
 	await expect.poll(keptIds).toEqual([signal]);
 	await expect.poll(() => read.has(signal), { timeout: 15_000 }).toBe(true);
-	await go(page, '/account');
+	// Read on a library page: on a settings page the settings' sections take the sidebar's place.
 	await expect(sidebar.getByRole('link', { name: 'Plugins' })).toBeVisible();
 	const links = await destinations.allInnerTexts();
+	await go(page, '/account');
 	// What the toasts say, kept, as they come and go.
 	await page.evaluate(() => {
 		const seen: string[] = [];
