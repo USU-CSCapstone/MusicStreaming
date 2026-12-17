@@ -132,6 +132,18 @@ test('everything offline.md says works offline works with Work offline on and th
 	await go(page, '/albums');
 	await expect(page.getByRole('link', { name: /Signal/ }).first()).toBeVisible();
 	await expect(page.getByRole('link', { name: /Hearth/ }).first()).toBeVisible();
+	// A sort in the URL orders them from the device as the server would.
+	const albumTitles = page.getByRole('main').locator('.grid .title, .list .title');
+	await go(page, '/albums?sort=name&order=desc');
+	await expect(albumTitles).toHaveText(['Signal', 'Hearth']);
+	await go(page, '/albums?sort=name&order=asc');
+	await expect(albumTitles).toHaveText(['Hearth', 'Signal']);
+	await go(page, '/albums?sort=dateAdded&order=asc');
+	await expect(page).toHaveURL(/sort=dateAdded&order=asc/);
+	await expect(albumTitles).toHaveCount(2);
+	const oldest = await albumTitles.allTextContents();
+	await go(page, '/albums?sort=dateAdded&order=desc');
+	await expect(albumTitles).toHaveText([...oldest].reverse());
 	await go(page, '/songs');
 	await expect(songs).toHaveCount(4);
 	await page.getByRole('button', { name: 'Filter by genre' }).click();
