@@ -1,5 +1,5 @@
-import { cdp, page, userEvent } from 'vitest/browser';
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { mouse } from '$lib/test-mouse';
 import type { ImageRef } from '$lib/api/types';
@@ -28,11 +28,22 @@ beforeEach(async () => {
 	shell.resizeArt(ART.start);
 });
 
-/** Makes `(hover: none)` match, as on a tablet. */
-async function withoutHover() {
-	await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
-	onTestFinished(async () => {
-		await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+// The files run after this one in the same browser page must still have a mouse's hover.
+afterAll(() => {
+	expect(matchMedia('(hover: hover) and (pointer: fine)').matches).toBe(true);
+});
+
+/**
+ * Applies the page's `(hover: none)` styles, as on a tablet. Not by CDP touch emulation: once set,
+ * even back to off, it leaves the browser page with no hover for every file run in it after this.
+ */
+function withoutHover() {
+	const rules = [...document.styleSheets]
+		.flatMap((sheet) => [...sheet.cssRules])
+		.filter((rule) => rule instanceof CSSMediaRule && rule.media.mediaText === '(hover: none)');
+	for (const rule of rules) (rule as CSSMediaRule).media.mediaText = 'all';
+	onTestFinished(() => {
+		for (const rule of rules) (rule as CSSMediaRule).media.mediaText = '(hover: none)';
 	});
 }
 
@@ -144,12 +155,12 @@ describe('PlayerArt.svelte', () => {
 		await userEvent.unhover(link());
 		(document.activeElement as HTMLElement).blur();
 		await expect.poll(mark).toBe('0');
-		await withoutHover();
+		withoutHover();
 		await expect.poll(mark).toBe('1');
 	});
 
 	it("leaves the thumb's centre the album link where there is no hover", async () => {
-		await withoutHover();
+		withoutHover();
 		shell.resizeArt(ART_THUMB);
 		mount();
 		const box = link().element().getBoundingClientRect();
