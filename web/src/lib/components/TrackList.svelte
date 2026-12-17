@@ -7,10 +7,10 @@
 	import { type Snippet, tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { PlayContext, TrackSummary } from '$lib/api/types';
+	import type { PlayContext, TagType, TrackSummary } from '$lib/api/types';
 	import { marks } from '$lib/marks.svelte';
 	import { fullText } from '$lib/full-text';
-	import { albumTitle, formatDate, formatDuration, plural } from '$lib/format';
+	import { albumTitle, formatDate, formatDuration, plural, releaseYear } from '$lib/format';
 	import { canDrag, drop, lift, raised } from '$lib/dragging';
 	import { scrollParent } from '$lib/scroll-parent';
 	import { player } from '$lib/player.svelte';
@@ -22,6 +22,19 @@
 	import { trackTarget, type Target } from '$lib/actions/target';
 	import { applyOps } from '$lib/playlist-ops';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
+	import {
+		columnOptions,
+		columnTagType,
+		defaultColumns,
+		rowGrid,
+		shownColumns,
+		tagArea,
+		tagColumn,
+		type ColumnId
+	} from '$lib/columns';
+	import { chosenTags, isFiltered, shownFilter, UNFILTERED, type TagFilter } from '$lib/filters';
+	import { knownTags } from '$lib/known-tags.svelte';
+	import { prefs, type ColumnsKey } from '$lib/prefs.svelte';
 	import { Selection } from '$lib/selection.svelte';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
@@ -41,6 +54,9 @@
 	import Icon from './Icon.svelte';
 	import LikeButton from './LikeButton.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
+	import ColumnChooser from './collection/ColumnChooser.svelte';
+	import SortFilterMenu from './collection/SortFilterMenu.svelte';
+	import TagColumnHeading from './collection/TagColumnHeading.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
 	import SwipeRow, { type SwipeAction, swipeOf } from './SwipeRow.svelte';
 
@@ -48,8 +64,11 @@
 		tracks,
 		variant = 'default',
 		added,
+		list,
 		sort = null,
 		onsort,
+		filter,
+		onfilter,
 		sentinel,
 		empty = 'No songs.',
 		context = { type: 'library' },
@@ -58,7 +77,6 @@
 		editable = false,
 		onremove,
 		onmove,
-		filtered = false,
 		detail
 	}: {
 		tracks: TrackSummary[];
@@ -72,6 +90,8 @@
 		 * playlists have one (`requirements/playlists.md` §10).
 		 */
 		added?: readonly string[];
+		/** The kind of list this is, whose columns the device keeps as chosen. */
+		list: ColumnsKey;
 		/** The order `tracks` are in, which the header marks. */
 		sort?: TrackSort;
 		/**
@@ -79,6 +99,13 @@
 		 * (`requirements/conventions.md` §4.1). Without it the headings only label the columns.
 		 */
 		onsort?: (sort: TrackSort) => void;
+		/**
+		 * The tag filter the list is narrowed by, as its controls show it (`shownFilter` is applied
+		 * here, so a tag just chosen counts before its load finishes). With `onfilter`, the tag columns'
+		 * headings and the narrow list's button filter by tags; without them, the list has no filters.
+		 */
+		filter?: TagFilter;
+		onfilter?: (filter: TagFilter) => void;
 		sentinel?: (el: Element) => () => void;
 		empty?: string;
 		/** Where the tracks are from, which each play records. */
@@ -103,22 +130,23 @@
 		 */
 		onmove?: (moves: RowMove[]) => void;
 		/**
-		 * Whether a tag filter narrows the rows, as its controls show it (one just chosen counts before
-		 * its load finishes). The filter itself belongs to the `TrackToolbar` above the list.
-		 */
-		filtered?: boolean;
-		/**
 		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
 		 * search found it by.
 		 */
 		detail?: Snippet<[number]>;
 	} = $props();
 
+	const shownTags = $derived(filter && shownFilter(filter));
+	const filtered = $derived(!!shownTags && isFiltered(shownTags));
+
 	// Filtered, rows are hidden between those shown, so a place among them is no place in the
 	// list's own order and none can move.
 	const movable = $derived(onmove !== undefined && sort === null && !filtered);
 
 	const libraryId = $derived(page.data.library?.id ?? '');
+	$effect(() => {
+		if (libraryId && shownTags) knownTags.load(libraryId, chosenTags(shownTags));
+	});
 	/** What the device holds of each song, asked for the rows in view only. */
 	const held = $derived(states('track', libraryId));
 
@@ -514,11 +542,46 @@
 		isAlbum && sort === null && new Set(tracks.map((t) => t.discNumber)).size > 1
 	);
 
-	/** The columns that have a heading, each of which it sorts by; the toolbar sorts by the rest. */
-	const COLUMNS: readonly SortField[] = ['title', 'album', 'added', 'duration'];
-	const columns: readonly SortField[] = $derived(
-		(isAlbum ? ALBUM_FIELDS : added ? PLAYLIST_FIELDS : FIELDS).filter((f) => COLUMNS.includes(f))
+	const fields: readonly SortField[] = $derived(
+		isAlbum ? ALBUM_FIELDS : added ? PLAYLIST_FIELDS : FIELDS
 	);
+	const tagTypes: readonly TagType[] = $derived(page.data.tagTypes ?? []);
+	const options = $derived(columnOptions(fields, tagTypes));
+	// A tag column with a filter on it stays shown, so the filter has its heading.
+	const locked = $derived(
+		new Map<ColumnId, string>(
+			tagTypes.flatMap((type) =>
+				knownTags.ofType(libraryId, shownTags ? chosenTags(shownTags) : [], type.key).length
+					? [[tagColumn(type.key), 'Filtered']]
+					: []
+			)
+		)
+	);
+	const columns = $derived(
+		shownColumns(options, prefs.columnsOf(list) ?? defaultColumns(fields), new Set(locked.keys()))
+	);
+	const shownIds = $derived(columns.map((o) => o.id));
+	const grid = $derived(rowGrid(columns, !isAlbum));
+	/** The tag columns shown, each with the grid area it sits in. */
+	const tagColumns = $derived(
+		columns
+			.flatMap((o) => {
+				const type = tagTypes.find((t) => t.key === columnTagType(o.id));
+				return type ? [type] : [];
+			})
+			.map((type, n) => ({ type, area: tagArea(n) }))
+	);
+	const has = $derived({
+		artist: shownIds.includes('artist'),
+		album: !isAlbum && shownIds.includes('album'),
+		year: shownIds.includes('year'),
+		added: !!added && shownIds.includes('added')
+	});
+	/** The sorts as the narrow list's menu lists them: a choice steps its field, so each starts ascending. */
+	const sortOptions = $derived(
+		fields.map((field) => ({ key: field, label: labels[field], first: 'asc' as const }))
+	);
+
 	/** What the last click on a heading did, for screen readers. */
 	let sorted = $state('');
 
@@ -752,7 +815,7 @@
 				<span class="artist-col muted" {@attach fullText}
 					><ArtistLinks artists={track.artists} /></span
 				>
-				{#if !isAlbum}
+				{#if has.album}
 					<span class="album-col muted" {@attach fullText}>
 						<span class="clip"
 							><a href={resolve('/albums/[id]', { id: track.album.id })}
@@ -761,9 +824,22 @@
 						>
 					</span>
 				{/if}
-				{#if added}
+				{#if has.year}
+					<span class="year muted tabular">{releaseYear(track.releaseDate) ?? ''}</span>
+				{/if}
+				{#if has.added && added}
 					<span class="added muted tabular">{added[i] ? formatDate(added[i]) : ''}</span>
 				{/if}
+				{#each tagColumns as { type, area } (area)}
+					<span class="tag-col muted" style:grid-area={area} {@attach fullText}>
+						<span class="clip">
+							{#each track.tags[type.key] ?? [] as tag, k (tag.id)}
+								{#if k > 0}<span class="sep">, </span>{/if}
+								<a href={resolve('/tags/[id]', { id: tag.id })}>{tag.name}</a>
+							{/each}
+						</span>
+					</span>
+				{/each}
 				<span class="like" class:on={marks.liked(libraryId, track)}>
 					<LikeButton library={libraryId} {track} />
 				</span>
@@ -779,41 +855,90 @@
 {#snippet emptyNote()}
 	<p class="empty muted">
 		{empty}
+		{#if filtered && onfilter}
+			<button type="button" class="clear" onclick={() => onfilter({ ...UNFILTERED })}>
+				Clear filters
+			</button>
+		{/if}
 	</p>
 {/snippet}
 
-<!-- A filter that leaves no songs keeps the headings and says so, beneath the toolbar that clears it. -->
+<!-- A heading that sorts by `field`, when the list sorts. -->
+{#snippet sortHeading(field: SortField)}
+	{@const order = sort?.field === field ? sort.order : null}
+	{#if onsort}
+		<button
+			type="button"
+			class="sort"
+			class:active={order}
+			aria-label={sortLabel(field)}
+			title="Sort by {labels[field].toLowerCase()}"
+			onclick={() => sortBy(field)}
+		>
+			{#if field === 'duration'}<Icon name="clock" size={15} />{:else}{labels[field]}{/if}
+			{#if order}<Icon name={order === 'asc' ? 'up' : 'down'} size={13} />{/if}
+		</button>
+	{:else if field === 'duration'}
+		<span role="img" aria-label="Duration"><Icon name="clock" size={15} /></span>
+	{:else}
+		{labels[field]}
+	{/if}
+{/snippet}
+
+<!-- A filter that leaves no songs keeps the headings and says so, with the way to clear it. -->
 {#if tracks.length === 0 && !filtered}
 	{@render emptyNote()}
 {:else}
 	<!-- The list's own width, not the window's, decides its columns: the sidebar and the
 	     page's padding take some of the window. -->
-	<div class="list" class:album={isAlbum} class:dated={added}>
-		<!-- Where every column has its heading; narrower lists sort from the toolbar above. -->
-		<div class="row head" role="group" aria-label="Sort songs">
+	<div
+		class="list"
+		class:album={isAlbum}
+		class:bare={!has.artist}
+		style:--cols={grid.columns}
+		style:--areas={grid.areas}
+		style:--head={grid.head}
+	>
+		<!-- Where the list is too narrow for its headings, the sorts and filters are this button's. -->
+		{#if onsort}
+			<div class="narrow">
+				<SortFilterMenu
+					{libraryId}
+					options={sortOptions}
+					sort={sort && { key: sort.field, order: sort.order }}
+					onchoose={(key) => sortBy(key as SortField)}
+					filter={shownTags}
+					{onfilter}
+				/>
+			</div>
+		{/if}
+		<!-- Where every column has its heading; the title's holds the artists' too. -->
+		<div class="row head" role="group" aria-label="Song columns">
 			<span class="heading" style:grid-area="num" aria-hidden="true">#</span>
-			{#each columns as field (field)}
-				{@const order = sort?.field === field ? sort.order : null}
-				<span class="heading" class:end={field === 'duration'} style:grid-area={field}>
-					{#if onsort}
-						<button
-							type="button"
-							class="sort"
-							class:active={order}
-							aria-label={sortLabel(field)}
-							title="Sort by {labels[field].toLowerCase()}"
-							onclick={() => sortBy(field)}
-						>
-							{#if field === 'duration'}<Icon name="clock" size={15} />{:else}{labels[field]}{/if}
-							{#if order}<Icon name={order === 'asc' ? 'up' : 'down'} size={13} />{/if}
-						</button>
-					{:else if field === 'duration'}
-						<span role="img" aria-label="Duration"><Icon name="clock" size={15} /></span>
-					{:else}
-						{labels[field]}
-					{/if}
+			<span class="heading titles" style:grid-area="title">
+				{@render sortHeading('title')}
+				{#if has.artist}{@render sortHeading('artist')}{/if}
+			</span>
+			{#each columns as option (option.id)}
+				{#if option.id !== 'artist' && columnTagType(option.id) === undefined}
+					<span class="heading" class:end={option.id === 'duration'} style:grid-area={option.id}>
+						{@render sortHeading(option.id as SortField)}
+					</span>
+				{/if}
+			{/each}
+			{#each tagColumns as { type, area } (area)}
+				<span class="heading" style:grid-area={area}>
+					<TagColumnHeading {libraryId} {type} filter={shownTags} {onfilter} />
 				</span>
 			{/each}
+			<span class="heading chooser" style:grid-area="more">
+				<ColumnChooser
+					{options}
+					shown={shownIds}
+					{locked}
+					onchange={(columns) => prefs.setColumns(list, columns)}
+				/>
+			</span>
 		</div>
 		<span class="visually-hidden" aria-live="polite">{sorted}</span>
 		<ol
@@ -929,7 +1054,15 @@
 		padding-block-end: var(--space-1);
 	}
 
-	/* Only where every column has its heading; narrower lists sort from the toolbar. */
+	/* Where the list is too narrow for its headings, the sorts and filters are one button's, at the
+	   end of the line above it. */
+	.narrow {
+		display: flex;
+		justify-content: flex-end;
+		margin-bottom: var(--space-1);
+	}
+
+	/* Only where every column has its heading; narrower lists sort from the button above. */
 	.head {
 		display: none;
 		margin-bottom: var(--space-2);
@@ -946,6 +1079,14 @@
 
 	.heading.end {
 		justify-content: flex-end;
+	}
+
+	.heading.titles {
+		gap: var(--space-4);
+	}
+
+	.heading.chooser {
+		justify-content: center;
 	}
 
 	.sort {
@@ -995,6 +1136,10 @@
 		grid-area: album;
 	}
 
+	.year {
+		grid-area: year;
+	}
+
 	.added {
 		grid-area: added;
 	}
@@ -1031,7 +1176,10 @@
 		grid-area: more;
 	}
 
-	.added {
+	/* Shown, as columns of their own, where the list is wide. */
+	.year,
+	.added,
+	.tag-col {
 		display: none;
 	}
 
@@ -1200,6 +1348,7 @@
 		display: none;
 	}
 
+	.year,
 	.added {
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1267,6 +1416,16 @@
 		padding: var(--space-6) 0;
 	}
 
+	.clear {
+		margin-left: var(--space-2);
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--accent);
+		font: inherit;
+		cursor: pointer;
+	}
+
 	@media (max-width: 767px) {
 		.row {
 			grid-template-columns: 40px minmax(0, 1fr) 32px 48px 36px;
@@ -1292,42 +1451,31 @@
 		}
 	}
 
-	/* Where the list has room for the album, the album gets its column, and the headings show.
-	   Last, so it wins over the phone layout above where a phone's list is that wide. */
+	/* Where the list has room for the columns, they are the ones chosen (`rowGrid`), and the headings
+	   show. Last, so it wins over the phone layout above where a phone's list is that wide. */
 	@container tracks (min-width: 600px) {
-		.row {
-			grid-template-columns: 32px 40px minmax(0, 3fr) minmax(0, 2fr) 32px 56px 36px;
-			grid-template-areas:
-				'num thumb title album heart duration more'
-				'num thumb artist album heart duration more';
+		.list .row {
+			grid-template-columns: var(--cols);
+			grid-template-areas: var(--areas);
 			padding-inline: var(--space-3);
 		}
 
-		.dated .row {
-			grid-template-columns: 32px 40px minmax(0, 3fr) minmax(0, 2fr) 104px 32px 56px 36px;
-			grid-template-areas:
-				'num thumb title album added heart duration more'
-				'num thumb artist album added heart duration more';
-		}
-
-		.album .row {
-			grid-template-columns: 32px minmax(0, 1fr) 32px 56px 36px;
-			grid-template-areas:
-				'num title heart duration more'
-				'num artist heart duration more';
-		}
-
-		.row.head {
+		.list .row.head {
 			display: grid;
-			grid-template-areas: 'num thumb title album heart duration more';
+			grid-template-areas: var(--head);
 		}
 
-		.dated .row.head {
-			grid-template-areas: 'num thumb title album added heart duration more';
+		.narrow {
+			display: none;
 		}
 
-		.album .row.head {
-			grid-template-areas: 'num title heart duration more';
+		/* Without the artists, the title fills its row's height. */
+		.bare .title-col {
+			align-self: center;
+		}
+
+		.bare .artist-col {
+			display: none;
 		}
 
 		.track .num {
@@ -1342,8 +1490,16 @@
 			min-width: 0;
 		}
 
+		.year,
 		.added {
 			display: block;
+		}
+
+		.tag-col {
+			display: flex;
+			align-items: center;
+			align-self: stretch;
+			min-width: 0;
 		}
 	}
 </style>

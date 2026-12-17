@@ -10,9 +10,9 @@ const SIGNAL = ['Signal Part 1', 'Signal Part 2', 'Signal Remix'];
 const titles = (page: Page) => page.locator('.track .title');
 /** The column heading button named `name`. */
 const heading = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-/** The toolbar's sort menu, named for the sort it shows. */
-const tool = (page: Page, name: string) =>
-	page.getByRole('toolbar', { name: 'Sort and filter' }).getByRole('button', { name, exact: true });
+/** The one button for sorting and filtering, where the headings do not fit. */
+const narrowButton = (page: Page) =>
+	page.getByRole('button', { name: 'Sort and filter', exact: true });
 /** The sort menu's choice `name`. */
 const choice = (page: Page, name: string) =>
 	page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) });
@@ -99,8 +99,7 @@ test.describe('a playlist', () => {
 		const ids = server.ids.tracks;
 		// The songs added together follow the track ID, which the server picked at random.
 		const byId = SIGNAL.toSorted((a, b) => (BigInt(ids[a]) < BigInt(ids[b]) ? -1 : 1));
-		await tool(page, 'Sort').click();
-		await choice(page, 'Date added').click();
+		await heading(page, 'Date added').click();
 		await expect(titles(page)).toHaveText([...byId, 'Signal Part 1']);
 		await heading(page, 'Date added, sorted ascending').click();
 		// Newest first, the ties reversed (design/general.md §3).
@@ -116,11 +115,9 @@ test('an album sorts as one run, and plays as shown', async ({ page, server }) =
 	await expect(heading(page, 'Album')).toHaveCount(0);
 	await expect(heading(page, 'Year')).toHaveCount(0);
 
-	// The toolbar and the headings step one sort.
-	await tool(page, 'Sort').click();
-	await choice(page, 'Title').click();
+	await heading(page, 'Title').click();
 	await heading(page, 'Title, sorted ascending').click();
-	await expect(tool(page, 'Sort, by title descending')).toBeVisible();
+	await expect(heading(page, 'Title, sorted descending')).toBeVisible();
 	await expect(titles(page)).toHaveText(['Signal Remix', 'Signal Part 2', 'Signal Part 1']);
 	await expect(page.getByText('Disc 2')).toHaveCount(0);
 	await page.locator('main').getByRole('button', { name: 'Play', exact: true }).click();
@@ -147,11 +144,7 @@ test('search results sort without searching again', async ({ page }) => {
 	expect(matched.toSorted()).toEqual(SIGNAL);
 	await expect(titles(page)).toHaveText(matched);
 
-	// All lists the songs below its other sections: scroll to the toolbar first, or the click's own
-	// scrolling closes the menu it opens.
-	await tool(page, 'Sort').scrollIntoViewIfNeeded();
-	await tool(page, 'Sort').click();
-	await choice(page, 'Title').click();
+	await heading(page, 'Title').click();
 	await heading(page, 'Title, sorted ascending').click();
 	await expect(page).toHaveURL(/\?q=signal&sort=title&order=desc$/);
 	await expect(titles(page)).toHaveText(['Signal Remix', 'Signal Part 2', 'Signal Part 1']);
@@ -166,9 +159,7 @@ test.describe('songs, which the server sorts', () => {
 		await page.setViewportSize({ width: 1280, height: 700 });
 	});
 
-	test('the library opens newest first, and the headings and the toolbar step one sort', async ({
-		page
-	}) => {
+	test('the library opens newest first, and the headings step one sort', async ({ page }) => {
 		await page.goto('/songs');
 		const newest = ['Kindling', 'Signal Remix', 'Signal Part 2', 'Signal Part 1'];
 		await expect(titles(page)).toHaveText(newest);
@@ -177,8 +168,7 @@ test.describe('songs, which the server sorts', () => {
 		await heading(page, 'Title').click();
 		await expect(page).toHaveURL(/\?sort=title&order=asc$/);
 		await expect(titles(page)).toHaveText(['Kindling', ...SIGNAL]);
-		await tool(page, 'Sort, by title ascending').click();
-		await choice(page, 'Title').click();
+		await heading(page, 'Title, sorted ascending').click();
 		await expect(page).toHaveURL(/\?sort=title&order=desc$/);
 		await expect(titles(page)).toHaveText([
 			'Signal Remix',
@@ -201,7 +191,7 @@ test.describe('songs, which the server sorts', () => {
 		await expect(titles(page)).toHaveText(newest);
 	});
 
-	test('a phone sorts and filters with the same toolbar', async ({ page, server }) => {
+	test('a phone sorts and filters from one button', async ({ page, server }) => {
 		await page.setViewportSize({ width: 390, height: 700 });
 		await page.goto('/songs');
 		await expect(titles(page)).toHaveText([
@@ -210,16 +200,17 @@ test.describe('songs, which the server sorts', () => {
 			'Signal Part 2',
 			'Signal Part 1'
 		]);
-		// The headings do not fit, so the toolbar is the only way to sort.
+		// The headings do not fit, so the button is the only way to sort.
 		await expect(heading(page, 'Title')).toBeHidden();
 
-		await tool(page, 'Sort').click();
+		await narrowButton(page).click();
 		await choice(page, 'Title').click();
 		await expect(page).toHaveURL(/\?sort=title&order=asc$/);
 		await expect(titles(page)).toHaveText(['Kindling', ...SIGNAL]);
-		await expect(tool(page, 'Sort, by title ascending')).toBeFocused();
+		await expect(narrowButton(page)).toBeFocused();
 
-		await tool(page, 'Genre').click();
+		await narrowButton(page).click();
+		await page.getByRole('menuitem', { name: 'Genre' }).click();
 		const sheet = page.getByRole('group', { name: 'Genre filter' });
 		await sheet.getByRole('checkbox', { name: /Ambient/ }).check();
 		await sheet.getByRole('button', { name: 'Close genre filter' }).click();
@@ -227,7 +218,6 @@ test.describe('songs, which the server sorts', () => {
 			new RegExp(`sort=title&order=asc.*tagAny=${server.ids.tags.Ambient}`)
 		);
 		await expect(titles(page)).toHaveText(['Signal Part 1', 'Signal Part 2']);
-		await expect(tool(page, 'Remove Ambient')).toBeVisible();
 	});
 
 	test("an artist's songs sort without loading the rest of the page again", async ({

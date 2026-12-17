@@ -24,7 +24,7 @@
 	const tracks = $derived(matches.map((match) => match.track));
 </script>
 
-<TrackList {tracks} {context} {sentinel} {onplay}>
+<TrackList list="search" {tracks} {context} {sentinel} {onplay}>
 	{#snippet detail(i: number)}
 		{@const match = matches[i]}
 		<div class="lines">

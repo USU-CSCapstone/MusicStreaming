@@ -32,7 +32,7 @@ vi.mock('$lib/api/client', async (actual) => ({
 	}
 }));
 
-const { default: TagPicker } = await import('./TagPicker.svelte');
+const { default: TagPicker } = await import('./TagPicker.fixture.svelte');
 
 /**
  * The genre picker, or with `key` another type's, with `chosen` chosen and
@@ -41,6 +41,7 @@ const { default: TagPicker } = await import('./TagPicker.svelte');
 function show(chosen: string[] = [], match: TagMatch | null = 'any', key = 'genre') {
 	const did: unknown[] = [];
 	render(TagPicker, {
+		name: key === 'genre' ? 'Genre' : 'Mood',
 		libraryId: '1',
 		type: { key, tagCount: 3 },
 		label: key === 'genre' ? 'Genre' : 'Mood',
@@ -62,8 +63,6 @@ describe('TagPicker.svelte', () => {
 		await trigger.click();
 		// It opens on its search, so typing finds a tag at once.
 		await expect.element(page.getByRole('searchbox', { name: 'Find a genre' })).toHaveFocus();
-		// A group, not a menu: the button says only whether it is open.
-		await expect.element(trigger).not.toHaveAttribute('aria-haspopup');
 		const genres = page.getByRole('list', { name: 'Genres' }).getByRole('checkbox');
 		await expect.element(genres.nth(0)).toHaveAccessibleName(/Rock/);
 		await expect.element(genres.nth(2)).toHaveAccessibleName(/Hip-Hop/);
@@ -75,10 +74,9 @@ describe('TagPicker.svelte', () => {
 		await expect.element(page.getByText('No genre matches “jazz”.')).toBeVisible();
 	});
 
-	it('says how many are chosen, and offers all or any once two are', async () => {
+	it('offers all or any only once two are chosen', async () => {
 		show(['30']);
-		await expect.element(page.getByRole('button', { name: 'Genre, 1 chosen' })).toBeVisible();
-		await page.getByRole('button', { name: /^Genre/ }).click();
+		await trigger.click();
 		await expect.element(page.getByRole('radiogroup')).not.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Clear' })).toBeVisible();
 	});

@@ -2,11 +2,14 @@
 // that follow the person once the API has them (`requirements/users.md` §6.1).
 
 import type { CollectionKind } from './collections/kinds';
+import type { ColumnId } from './columns';
 import { asBoolean, oneOf, stored } from './stored.svelte';
 
 export type CollectionView = 'grid' | 'list';
 /** What has a view of its own: each kind of collection, and the search results. */
 export type ViewKey = CollectionKind | 'search';
+/** What has columns of its own to choose: each kind of song list. */
+export type ColumnsKey = 'songs' | 'album' | 'artist' | 'playlist' | 'tag' | 'search';
 export const THEMES = ['system', 'dark', 'light'] as const;
 export type Theme = (typeof THEMES)[number];
 export const ACCENTS = ['violet', 'cyan', 'rose', 'amber'] as const;
@@ -20,8 +23,19 @@ function asViews(raw: unknown): Partial<Record<ViewKey, CollectionView>> | undef
 	);
 }
 
+/** The columns stored by list: those that are lists of text, and nothing for anything unreadable. */
+function asColumns(raw: unknown): Partial<Record<ColumnsKey, ColumnId[]>> | undefined {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+	return Object.fromEntries(
+		Object.entries(raw).filter(
+			([, ids]) => Array.isArray(ids) && ids.every((id) => typeof id === 'string')
+		)
+	);
+}
+
 class Prefs {
 	#views = stored<Partial<Record<ViewKey, CollectionView>>>('jewelcase.views', {}, asViews);
+	#columns = stored<Partial<Record<ColumnsKey, ColumnId[]>>>('jewelcase.columns', {}, asColumns);
 	#theme = stored<Theme>('jewelcase.theme', 'system', oneOf(THEMES));
 	#accent = stored<Accent>('jewelcase.accent', 'violet', oneOf(ACCENTS));
 	#ambient = stored('jewelcase.ambient', true, asBoolean);
@@ -34,6 +48,15 @@ class Prefs {
 
 	setView(kind: ViewKey, view: CollectionView) {
 		this.#views.value = { ...this.#views.value, [kind]: view };
+	}
+
+	/** The columns chosen for `list`, `undefined` until it has a choice: each list keeps its own. */
+	columnsOf(list: ColumnsKey): readonly ColumnId[] | undefined {
+		return this.#columns.value[list];
+	}
+
+	setColumns(list: ColumnsKey, columns: readonly ColumnId[]) {
+		this.#columns.value = { ...this.#columns.value, [list]: [...columns] };
 	}
 
 	/** Whether the app follows the system's light or dark scheme, or is always one of them. */
