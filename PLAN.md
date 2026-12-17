@@ -96,9 +96,9 @@ Built: device listing, an authenticated WebSocket with heartbeats, live device l
 - Replace path-keyed identity with identity that follows content and survives moves and retags. Do this before playlists, history, and downloads start to depend on track IDs.
 
 **Open questions:**
-1. **What identity reads from a file.** Hashing whole files is ruled out at scale. The candidates are audio-region sampling, tag-independent fingerprints, inode plus size, and MusicBrainz IDs ([`design/general.md` §11](design/general.md#11-open-decisions) #3).
-2. How audio replacement is told apart from a new track.
-3. How existing path-keyed IDs migrate without breaking play history, playlists, likes, or hidden tracks. Until then a moved or renamed file loses its place in every playlist, Liked Songs included, and comes back unhidden: the entry stays on the track left missing at the old path, which the playlist keeps, so the migration can carry it to the file's new track.
+1. ~~**What identity reads from a file.**~~ **Decided:** an audio key computed from the audio region alone, never the whole file ([`design/identity.md` §1](design/identity.md#1-local-identity-scanner), [`design/general.md` §11](design/general.md#11-open-decisions) #3).
+2. ~~How audio replacement is told apart from a new track.~~ **Decided:** the same path with a different key is replaced audio, unless the audio is a gone track's, which is a move ([`design/identity.md` §1](design/identity.md#1-local-identity-scanner)).
+3. ~~How existing path-keyed IDs migrate without breaking play history, playlists, likes, or hidden tracks.~~ **Decided:** existing tracks are rekeyed on the next scan. Tracks already missing before keys existed can be joined by takeover, which waits for an admin when only tags match, and playlist entries left on missing tracks then follow ([`design/identity.md` §2](design/identity.md#2-fingerprints-duplicates-takeover)). Until it is built, a moved or renamed file loses its place in every playlist, Liked Songs included, and comes back unhidden.
 
 **End goal:** Moving, renaming, or retagging files keeps every track's identity, history, and playlist membership. [`scanning.md` §6–7](requirements/scanning.md#6-track-identity) and [`tracks.md` §1](requirements/tracks.md#1-identity) are met.
 
@@ -115,7 +115,7 @@ Built: device listing, an authenticated WebSocket with heartbeats, live device l
 1. The format for exporting a user's data ([`users.md` §9](requirements/users.md#9-account-lifecycle)).
 2. ~~The default invite expiry, and the reset link's lifetime.~~ **Decided:** invites expire in 7 days by default (the admin may choose 1–30); reset links last 24 hours ([`users.md` §2.2, §3](requirements/users.md#22-invites)).
 3. ~~How `session_revoked` reaches a device.~~ **Decided:** as Stage 3 #1.
-4. How duplicates are stored and detected: matching tags, matching content, or the same album under two paths ([`scanning.md` §9](requirements/scanning.md#9-duplicates)).
+4. ~~How duplicates are stored and detected: matching tags, matching content, or the same album under two paths ([`scanning.md` §9](requirements/scanning.md#9-duplicates)).~~ **Decided:** a background job writes a report of four kinds, by audio key, fingerprint, tags and album folders ([`design/identity.md` §2](design/identity.md#2-fingerprints-duplicates-takeover)).
 5. The default interval for scheduled scans.
 6. ~~What the admin UI tells users about admin visibility, and where it says it.~~ **Decided, built:** the Account page tells each user that admins can see their listening data and cannot sign in as them or change any of it ([`users.md` §8](requirements/users.md#8-admin-capabilities--visibility)).
 
@@ -223,7 +223,7 @@ Stage 10 is two plans. The first makes the catalog, search and queue building wo
 
 **Open questions:**
 1. **How plugin UI is described**, so both clients can render it natively ([`design/general.md` §11](design/general.md#11-open-decisions) #4).
-2. **External identity.** The direction is identifiers that plugins compute on import, matched by the core. Storing them needs a deliberate amendment to [`general.md` §3.2](requirements/general.md#32-the-scanner-is-the-only-ingestion-path). It also needs guardrails: weak identifiers never chain, and durations are sanity-checked.
+2. **External identity.** The direction is identifiers that plugins compute on import, matched by the core. Storing them needs a deliberate amendment to [`general.md` §3.2](requirements/general.md#32-the-scanner-is-the-only-ingestion-path). It also needs guardrails: weak identifiers never chain, and durations are sanity-checked. Matching to external services is deferred to its own plan, which builds on the local identifiers and match keys of [`design/identity.md` §3](design/identity.md#3-identifiers-and-match-keys).
 3. Storing the external entities users interact with, given that [`plugins.md` §10.1](requirements/plugins.md#101-it-is-not-library-content) says nothing is stored.
 4. Whether users must opt in, or at least be told, before their searches go to an external source (`design/exports.md` §5).
 5. How long a plugin's section or search may take before it is dropped. [`performance.md`](requirements/performance.md) no longer sets numbers, so decide where this limit lives.

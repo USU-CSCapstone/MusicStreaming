@@ -45,3 +45,4 @@ What it costs and what it commits us to.
 | [0007](0007-wasm-bindgen-for-core-wasm.md) | wasm-bindgen for the core's WebAssembly bindings | 2026-11-01 | Proposed |
 | [0008](0008-sqlite-device-catalog.md) | The device catalog is SQLite, with its SQL shared through `crates/catalog` | 2026-11-06 | Proposed |
 | [0009](0009-encrypted-opfs-downloads.md) | Downloads are encrypted files in the origin-private file system | 2026-12-01 | Proposed |
+| [0010](0010-track-identity.md) | Track identity follows audio: an audio key binds files, a fingerprint judges recordings | 2026-12-07 | Proposed |
