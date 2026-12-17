@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { createRawSnippet } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import type { Card } from '$lib/cards';
@@ -97,4 +97,33 @@ it('draws only its children when it has no cards', async () => {
 	expect(page.getByRole('region', { name: 'Mine' }).getByRole('listitem').elements()).toHaveLength(
 		1
 	);
+});
+
+it('bleeds to the page’s edges, and scrolls its last tile out from under what the page runs under', async () => {
+	const body = document.body.style;
+	body.setProperty('--bleed-start', '120px');
+	body.setProperty('--bleed-end', '300px');
+	onTestFinished(() => {
+		body.removeProperty('--bleed-start');
+		body.removeProperty('--bleed-end');
+	});
+	await page.viewport(900, 600);
+	render(Shelf, {
+		title: 'Recent',
+		cards: Array.from({ length: 12 }, (_, i) => ({ ...cards[0], id: `${i}`, title: `Album ${i}` }))
+	});
+	const list = page.getByRole('region', { name: 'Recent' }).getByRole('list').element();
+	const style = getComputedStyle(list);
+	expect(style.scrollPaddingLeft).toBe('120px');
+	expect(style.scrollPaddingRight).toBe('300px');
+
+	// The first tile starts where the page's content does.
+	const edge = list.getBoundingClientRect();
+	const first = list.querySelector('li')!.getBoundingClientRect();
+	expect(first.left - edge.left).toBe(120);
+
+	// The last scrolls to the end of the visible area, not under the panel.
+	list.scrollLeft = list.scrollWidth;
+	const last = list.querySelector('li:last-child')!.getBoundingClientRect();
+	expect(last.right).toBe(list.getBoundingClientRect().right - 300);
 });

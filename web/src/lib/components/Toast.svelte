@@ -45,7 +45,8 @@
 	.region {
 		position: absolute;
 		/* Above the player bar the page runs under (`Shell`). */
-		inset: auto 0 calc(var(--under-player, 0px) + var(--space-4));
+		inset: auto var(--room-end, 0px) calc(var(--under-player, 0px) + var(--space-4))
+			var(--room-start, 0px);
 		z-index: var(--z-toast);
 		display: grid;
 		justify-items: center;
