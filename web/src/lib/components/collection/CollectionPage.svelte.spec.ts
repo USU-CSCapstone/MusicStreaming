@@ -1,7 +1,7 @@
-import { page } from 'vitest/browser';
-import { afterEach, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import type { Playlist } from '$lib/api/types';
+import type { AlbumSummary, Playlist } from '$lib/api/types';
 
 vi.mock('$app/state', () => ({
 	page: {
@@ -62,6 +62,17 @@ const data = {
 		total: 2
 	}
 };
+
+const album = {
+	id: '31',
+	title: 'Signal',
+	artists: [{ id: '21', name: 'Aurora Lane' }],
+	releaseDate: '2023-05-01',
+	durationUs: 2_000_000,
+	trackCount: 1,
+	image: null,
+	tags: { genre: [{ id: '30', name: 'Rock' }] }
+} as unknown as AlbumSummary;
 
 const albums = {
 	...data,
@@ -129,13 +140,14 @@ it('sorts by what the menu chooses, flipping the sort it is in', async () => {
 	);
 });
 
-it('has no tag filters on a kind that is not filtered, and some on one that is', async () => {
+it('has no tag filters on a kind that is not filtered, and a Filter button on one that is', async () => {
 	const view = render(CollectionPage, { data });
 	await expect.element(page.getByRole('toolbar', { name: 'Sort and filter' })).toBeVisible();
-	await expect.element(page.getByRole('button', { name: 'Genre' })).not.toBeInTheDocument();
+	await expect.element(page.getByRole('button', { name: 'Filter' })).not.toBeInTheDocument();
 
 	await view.rerender({ data: albums });
-	await expect.element(page.getByRole('button', { name: 'Genre', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Filter', exact: true }).click();
+	await expect.element(page.getByRole('menuitem', { name: 'Genre' })).toBeVisible();
 });
 
 it('lists each kind in the view chosen for it', async () => {
@@ -143,8 +155,104 @@ it('lists each kind in the view chosen for it', async () => {
 	const view = render(CollectionPage, { data });
 	const listed = page.getByRole('button', { name: 'List view' });
 	await expect.element(listed).toHaveAttribute('aria-pressed', 'true');
-	expect(view.container.querySelector('.list')).not.toBeNull();
+	expect(view.container.querySelector('.table')).not.toBeNull();
 
 	await view.rerender({ data: albums });
 	await expect.element(listed).toHaveAttribute('aria-pressed', 'false');
+});
+
+describe('CollectionPage.svelte table', () => {
+	const head = page.getByRole('group', { name: 'Columns' });
+	const columns = page.getByRole('button', { name: 'Columns', exact: true });
+
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
+		prefs.setView('album', 'list');
+		prefs.setColumns('collection:album', ['artist']);
+		vi.mocked(goto).mockClear();
+	});
+
+	afterEach(() => prefs.setView('album', 'grid'));
+
+	const withAlbum = (more = {}) => ({
+		data: {
+			...albums,
+			first: { items: [album], nextCursor: null, total: 1 },
+			...more
+		}
+	});
+
+	it('heads the name and the chosen columns with sorts, and lays each row out in them', async () => {
+		render(CollectionPage, withAlbum());
+
+		await expect
+			.element(head.getByRole('button', { name: 'Name, sorted ascending' }))
+			.toBeVisible();
+		await expect.element(head.getByRole('button', { name: 'Artist', exact: true })).toBeVisible();
+		await expect
+			.element(head.getByRole('button', { name: 'Release date', exact: true }))
+			.not.toBeInTheDocument();
+		await expect.element(page.getByText('Aurora Lane').nth(1)).toBeVisible();
+	});
+
+	it('sorts from a heading, starting each in the order its sort gives', async () => {
+		render(CollectionPage, withAlbum());
+		await columns.click();
+		await page.getByRole('menuitemcheckbox', { name: 'Release date' }).click();
+		await userEvent.keyboard('{Escape}');
+
+		await head.getByRole('button', { name: 'Release date', exact: true }).click();
+
+		expect(vi.mocked(goto).mock.calls[0][0]).toEqual(
+			new URL('https://jewelcase.test/?sort=releaseDate&order=desc')
+		);
+	});
+
+	it('keeps the column of the sort shown, and says why in the chooser', async () => {
+		render(CollectionPage, withAlbum({ sort: { key: 'duration', order: 'asc' } }));
+
+		await expect
+			.element(head.getByRole('button', { name: 'Duration, sorted ascending' }))
+			.toBeVisible();
+		await columns.click();
+		const duration = page.getByRole('menuitemcheckbox', { name: 'Duration' });
+		await expect.element(duration).toHaveAttribute('aria-disabled', 'true');
+		await expect.element(duration).toHaveTextContent('Sorted');
+		expect(prefs.columnsOf('collection:album')).toEqual(['artist']);
+	});
+
+	it("offers a column for each tag type of albums, which carry tags, and shows an album's", async () => {
+		render(CollectionPage, withAlbum());
+		await columns.click();
+		await page.getByRole('menuitemcheckbox', { name: 'Genre' }).click();
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(head.getByText('Genre', { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('link', { name: /Signal/ })).toHaveTextContent('Rock');
+		expect(prefs.columnsOf('collection:album')).toEqual(['artist', 'tag:genre']);
+	});
+
+	it('offers no tag column for artists, which carry none, but a Filter button', async () => {
+		prefs.setView('artist', 'list');
+		render(CollectionPage, {
+			data: { ...albums, kind: 'artist' as const, query: {}, first: albums.first }
+		});
+		await columns.click();
+
+		await expect
+			.element(page.getByRole('menuitemcheckbox', { name: 'Genre' }))
+			.not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+		prefs.setView('artist', 'grid');
+	});
+
+	it('is a single Sort and filter button where the list is narrow', async () => {
+		await page.viewport(500, 800);
+		render(CollectionPage, withAlbum());
+
+		await expect.element(head).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: 'Sort and filter', exact: true }))
+			.toBeVisible();
+	});
 });

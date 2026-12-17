@@ -3,7 +3,8 @@
 	import { contextMenu } from '$lib/actions/context-menu';
 	import { cardTarget } from '$lib/actions/target';
 	import { cardAdding } from '$lib/adding.svelte';
-	import type { Card } from '$lib/cards';
+	import { type Card, cardCell } from '$lib/cards';
+	import type { ColumnOption } from '$lib/columns';
 	import { canDrag, drop, lift } from '$lib/dragging';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
@@ -13,8 +14,11 @@
 	import MoreButton from '../menu/MoreButton.svelte';
 	import CardPlay from './CardPlay.svelte';
 
-	/** A card as a row: a link to its page with its download state, and Play and ⋯ at its end. */
-	let { card }: { card: Card } = $props();
+	/**
+	 * A card as a row: a link to its page with its download state, and Play and ⋯ at its end. Given
+	 * `columns`, a list wide enough lays them out after its name, as a table's row.
+	 */
+	let { card, columns = [] }: { card: Card; columns?: readonly ColumnOption[] } = $props();
 
 	// Held apart from the card, so the same card given again as a new object asks for nothing.
 	const id = $derived(card.id);
@@ -50,6 +54,9 @@
 			<span class="title" {@attach fullText}>{card.title}</span>
 			<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
 		</span>
+		{#each columns as column (column.id)}
+			<span class="cell muted" {@attach fullText}>{cardCell(card, column.id)}</span>
+		{/each}
 		<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 	</a>
 	<span class="end">
@@ -137,6 +144,36 @@
 	@media (hover: none) {
 		.reveal {
 			display: none;
+		}
+	}
+
+	.cell {
+		display: none;
+	}
+
+	/* The table's columns, which `CollectionTable` lays out in `--cols`; the buttons at the row's end
+	   keep their room. */
+	@container collection (min-width: 600px) {
+		.row {
+			display: grid;
+			grid-template-columns: var(--cols);
+			padding-right: calc(76px + var(--space-2) + var(--space-3));
+		}
+
+		.cell {
+			display: block;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.held {
+			display: flex;
+			margin: 0;
+		}
+
+		.held:empty {
+			display: flex;
 		}
 	}
 </style>

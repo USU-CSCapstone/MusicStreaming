@@ -4,7 +4,7 @@ import { expect, test } from './test';
 // The library has two albums, Signal and Hearth, and three genres.
 
 /** The titles of the cards or rows the collection lists, in order. */
-const titles = (page: Page) => page.getByRole('main').locator('.grid .title, .list .title');
+const titles = (page: Page) => page.getByRole('main').locator('.grid .title, .table .title');
 
 test('a sort in the URL orders the albums, and the same one back to front reverses them', async ({
 	page
@@ -32,7 +32,7 @@ test('Genres lists cards and a list, and says how many', async ({ page }) => {
 	await expect(titles(page)).toHaveText(['Ambient', 'Electronic', 'Folk']);
 
 	await page.getByRole('button', { name: 'List view' }).click();
-	await expect(page.locator('.list')).toBeVisible();
+	await expect(page.locator('.table')).toBeVisible();
 	await expect(titles(page)).toHaveText(['Ambient', 'Electronic', 'Folk']);
 
 	await page.getByRole('button', { name: 'Grid view' }).click();
@@ -66,7 +66,7 @@ test('choosing a sort puts it in the URL, and choosing it again flips the order'
 	).toBeFocused();
 });
 
-test('a genre filter narrows the albums, and its chip takes it out again', async ({
+test('a genre filter narrows the albums from the Filter button, and clears from the column it shows', async ({
 	page,
 	server
 }) => {
@@ -74,18 +74,24 @@ test('a genre filter narrows the albums, and its chip takes it out again', async
 	await page.goto('/albums');
 	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
 
-	await page.getByRole('button', { name: 'Genre', exact: true }).click();
+	await page.getByRole('button', { name: 'Filter', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Genre' }).click();
 	await page.getByRole('checkbox', { name: /Folk/ }).check();
 	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL(new RegExp(`tagAny=${Folk}`));
 	await expect(titles(page)).toHaveText(['Hearth']);
 
-	await page.getByRole('button', { name: 'Remove Folk' }).click();
+	// The list shows the filter on its Genre column, though the column was never chosen.
+	await page.getByRole('button', { name: 'List view' }).click();
+	await page.getByRole('button', { name: 'Filter by genre, 1 chosen' }).click();
+	await page.getByRole('button', { name: 'Clear', exact: true }).click();
+	await page.keyboard.press('Escape');
 	await expect(page).not.toHaveURL(/tagAny=/);
 	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
+	await expect(page.getByRole('button', { name: /^Filter by genre/ })).toHaveCount(0);
 });
 
-test('a filter that leaves nothing says so, and Clear filters brings the list back', async ({
+test('a filter that leaves nothing says so, and a type’s tags clear from the Filter button', async ({
 	page,
 	server
 }) => {
@@ -93,8 +99,47 @@ test('a filter that leaves nothing says so, and Clear filters brings the list ba
 	await page.goto(`/albums?tagAll=${Folk},${Calm}`);
 	await expect(page.getByText('No albums match those tags.')).toBeVisible();
 
-	await page.getByRole('button', { name: 'Clear filters' }).click();
-	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
+	await page.getByRole('button', { name: /^Filter/ }).click();
+	await page.getByRole('menuitem', { name: 'Genre' }).click();
+	await page.getByRole('button', { name: 'Clear', exact: true }).click();
+	await page.keyboard.press('Escape');
+	// Folk is a genre, which that picker cleared; Calm is a mood, which is left.
+	await expect(titles(page)).toHaveText(['Signal']);
+});
+
+test('the list of albums is a table: its headings sort, and its chooser adds the genre column', async ({
+	page
+}) => {
+	await page.goto('/albums');
+	await page.getByRole('button', { name: 'List view' }).click();
+	const head = page.getByRole('group', { name: 'Columns' });
+	await expect(head.getByRole('button', { name: 'Name, sorted ascending' })).toBeVisible();
+
+	await head.getByRole('button', { name: 'Release date', exact: true }).click();
+	await expect(page).toHaveURL(/\?sort=releaseDate&order=desc$/);
+	await expect(head.getByRole('button', { name: 'Release date, sorted descending' })).toBeVisible();
+
+	await head.getByRole('button', { name: 'Columns', exact: true }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Genre' }).click();
+	await page.keyboard.press('Escape');
+	await expect(head.getByText('Genre', { exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Hearth/ })).toContainText('Folk');
+});
+
+test('a narrow list has one button for the sorts and the filters, and the artists keep theirs', async ({
+	page
+}) => {
+	await page.goto('/albums');
+	await page.getByRole('button', { name: 'List view' }).click();
+	await page.setViewportSize({ width: 390, height: 800 });
+	await expect(page.getByRole('group', { name: 'Columns' })).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Sort and filter', exact: true })).toBeVisible();
+
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/artists');
+	await page.getByRole('button', { name: 'List view' }).click();
+	await expect(page.getByRole('group', { name: 'Columns' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
 });
 
 test('tags have a sort and a view, and no tag filters', async ({ page }) => {
@@ -102,6 +147,7 @@ test('tags have a sort and a view, and no tag filters', async ({ page }) => {
 	await expect(page.getByRole('toolbar', { name: 'Sort and filter' })).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Sort, by name/ })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Genre', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
 });
 
 test('a card’s Play plays it from its first song, and the rest of the tile opens it', async ({
@@ -122,7 +168,7 @@ test('a card’s Play plays it from its first song, and the rest of the tile ope
 test('a row has Play and ⋯, which a tile does not', async ({ page }) => {
 	await page.goto('/albums');
 	await page.getByRole('button', { name: 'List view' }).click();
-	const row = page.getByRole('main').locator('.list li', { hasText: 'Signal' });
+	const row = page.getByRole('main').locator('.table li', { hasText: 'Signal' });
 	await row.hover();
 	await expect(row.getByRole('button', { name: 'Play Signal' })).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Actions for “Signal”' })).toBeVisible();

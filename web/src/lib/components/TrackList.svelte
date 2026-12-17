@@ -26,15 +26,14 @@
 		columnOptions,
 		columnTagType,
 		defaultColumns,
+		lockedColumns,
 		rowGrid,
-		shownColumns,
-		tagArea,
-		tagColumn,
-		type ColumnId
+		tagArea
 	} from '$lib/columns';
+	import { filteredTypes, TableColumns } from '$lib/columns.svelte';
 	import { chosenTags, isFiltered, shownFilter, UNFILTERED, type TagFilter } from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
-	import { prefs, type ColumnsKey } from '$lib/prefs.svelte';
+	import type { ColumnsKey } from '$lib/prefs.svelte';
 	import { Selection } from '$lib/selection.svelte';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
@@ -56,6 +55,7 @@
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import ColumnChooser from './collection/ColumnChooser.svelte';
 	import SortFilterMenu from './collection/SortFilterMenu.svelte';
+	import SortHeading from './collection/SortHeading.svelte';
 	import TagColumnHeading from './collection/TagColumnHeading.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
 	import SwipeRow, { type SwipeAction, swipeOf } from './SwipeRow.svelte';
@@ -547,20 +547,15 @@
 	);
 	const tagTypes: readonly TagType[] = $derived(page.data.tagTypes ?? []);
 	const options = $derived(columnOptions(fields, tagTypes));
-	// A tag column with a filter on it stays shown, so the filter has its heading.
-	const locked = $derived(
-		new Map<ColumnId, string>(
-			tagTypes.flatMap((type) =>
-				knownTags.ofType(libraryId, shownTags ? chosenTags(shownTags) : [], type.key).length
-					? [[tagColumn(type.key), 'Filtered']]
-					: []
-			)
-		)
-	);
-	const columns = $derived(
-		shownColumns(options, prefs.columnsOf(list) ?? defaultColumns(fields), new Set(locked.keys()))
-	);
-	const shownIds = $derived(columns.map((o) => o.id));
+	// A column with a filter on it, or that the list is sorted by, stays shown, so each has its heading.
+	const tableColumns = new TableColumns({
+		list: () => list,
+		options: () => options,
+		defaults: () => defaultColumns(fields),
+		locks: () => lockedColumns(filteredTypes(libraryId, shownTags, tagTypes), sort?.field)
+	});
+	const columns = $derived(tableColumns.shown);
+	const shownIds = $derived(tableColumns.shownIds);
 	const grid = $derived(rowGrid(columns, !isAlbum));
 	/** The tag columns shown, each with the grid area it sits in. */
 	const tagColumns = $derived(
@@ -575,6 +570,7 @@
 		artist: shownIds.includes('artist'),
 		album: !isAlbum && shownIds.includes('album'),
 		year: shownIds.includes('year'),
+		duration: shownIds.includes('duration'),
 		added: !!added && shownIds.includes('added')
 	});
 	/** The sorts as the narrow list's menu lists them: a choice steps its field, so each starts ascending. */
@@ -589,12 +585,6 @@
 		const next = nextSort(sort, field);
 		onsort?.(next);
 		sorted = sortSaid(next);
-	}
-
-	/** A heading's name says how the list is sorted by it, if it is. */
-	function sortLabel(field: SortField): string {
-		if (sort?.field !== field) return labels[field];
-		return `${labels[field]}, sorted ${sort.order === 'asc' ? 'ascending' : 'descending'}`;
 	}
 
 	/**
@@ -867,17 +857,12 @@
 {#snippet sortHeading(field: SortField)}
 	{@const order = sort?.field === field ? sort.order : null}
 	{#if onsort}
-		<button
-			type="button"
-			class="sort"
-			class:active={order}
-			aria-label={sortLabel(field)}
-			title="Sort by {labels[field].toLowerCase()}"
-			onclick={() => sortBy(field)}
-		>
-			{#if field === 'duration'}<Icon name="clock" size={15} />{:else}{labels[field]}{/if}
-			{#if order}<Icon name={order === 'asc' ? 'up' : 'down'} size={13} />{/if}
-		</button>
+		<SortHeading
+			label={labels[field]}
+			{order}
+			icon={field === 'duration' ? { name: 'clock', size: 15 } : undefined}
+			onsort={() => sortBy(field)}
+		/>
 	{:else if field === 'duration'}
 		<span role="img" aria-label="Duration"><Icon name="clock" size={15} /></span>
 	{:else}
@@ -895,6 +880,7 @@
 		class="list"
 		class:album={isAlbum}
 		class:bare={!has.artist}
+		class:no-duration={!has.duration}
 		style:--cols={grid.columns}
 		style:--areas={grid.areas}
 		style:--head={grid.head}
@@ -935,8 +921,8 @@
 				<ColumnChooser
 					{options}
 					shown={shownIds}
-					{locked}
-					onchange={(columns) => prefs.setColumns(list, columns)}
+					locked={tableColumns.locked}
+					ontoggle={(id) => tableColumns.toggle(id)}
 				/>
 			</span>
 		</div>
@@ -1087,30 +1073,6 @@
 
 	.heading.chooser {
 		justify-content: center;
-	}
-
-	.sort {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		min-width: 0;
-		padding: 0;
-		border: 0;
-		border-radius: 4px;
-		background: none;
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
-	}
-
-	.sort:hover,
-	.sort.active {
-		color: var(--text);
-	}
-
-	.sort:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
 	}
 
 	.num {
@@ -1475,6 +1437,10 @@
 		}
 
 		.bare .artist-col {
+			display: none;
+		}
+
+		.no-duration .duration {
 			display: none;
 		}
 

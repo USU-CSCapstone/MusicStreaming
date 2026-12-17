@@ -113,6 +113,52 @@ describe('TrackList.svelte column chooser', () => {
 		await expect.element(page.getByText('Aurora Lane').first()).not.toBeVisible();
 	});
 
+	it('hides the duration cells when Duration is unchecked', async () => {
+		render(TrackList, { list: 'songs', tracks, onsort: () => {} });
+		await expect.element(page.getByText('0:02').first()).toBeVisible();
+
+		await columns.click();
+		await choice('Duration').click();
+
+		await expect.element(page.getByText('0:02').first()).not.toBeVisible();
+	});
+
+	it('keeps the column of the sort shown, whatever was chosen, with the heading that steps it', async () => {
+		render(TrackList, {
+			list: 'songs',
+			tracks,
+			sort: { field: 'year', order: 'asc' },
+			onsort: () => {}
+		});
+
+		await expect.element(heading('Year, sorted ascending')).toBeVisible();
+		await columns.click();
+		const year = choice('Year');
+		await expect.element(year).toBeChecked();
+		await expect.element(year).toHaveAttribute('aria-disabled', 'true');
+		await expect.element(year).toHaveTextContent('Sorted');
+		expect(prefs.columnsOf('songs')).toEqual(['artist', 'album', 'duration']);
+	});
+
+	it('does not keep a column as chosen that shows only because it is locked', async () => {
+		prefs.setColumns('songs', ['album']);
+		render(TrackList, {
+			list: 'songs',
+			tracks,
+			onsort: () => {},
+			filter: { all: [], any: ['30'] },
+			onfilter: () => {}
+		});
+		await expect
+			.element(page.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
+			.toBeVisible();
+
+		await columns.click();
+		await choice('Year').click();
+
+		expect(prefs.columnsOf('songs')).toEqual(['album', 'year']);
+	});
+
 	it("sorts by artist from the title's heading, as the Sort pill did", async () => {
 		const onsort = vi.fn<(sort: TrackSort) => void>();
 		render(TrackList, { list: 'songs', tracks, onsort });
@@ -168,6 +214,24 @@ describe('TrackList.svelte tag columns', () => {
 		await expect.element(choice('Mood')).not.toHaveAttribute('aria-disabled');
 	});
 
+	it("counts only the tags of the heading's own type", async () => {
+		prefs.setColumns('songs', ['tag:genre', 'tag:mood']);
+		render(TrackList, {
+			list: 'songs',
+			tracks,
+			onsort: () => {},
+			filter: { all: [], any: ['30'] },
+			onfilter: () => {}
+		});
+
+		await expect
+			.element(page.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Filter by mood', exact: true }))
+			.toBeVisible();
+	});
+
 	it('has no filter button on a list that has no filters', async () => {
 		prefs.setColumns('songs', ['tag:genre']);
 		render(TrackList, { list: 'songs', tracks, onsort: () => {} });
@@ -219,6 +283,20 @@ describe('TrackList.svelte narrow', () => {
 		await expect.element(page.getByRole('group', { name: 'Genre filter' })).not.toBeInTheDocument();
 	});
 
+	it('says a filter is on, for a screen reader', async () => {
+		render(TrackList, {
+			list: 'songs',
+			tracks,
+			onsort: () => {},
+			filter: { all: [], any: ['30'] },
+			onfilter: () => {}
+		});
+
+		await expect
+			.element(page.getByRole('button', { name: 'Sort and filter, filtered', exact: true }))
+			.toBeVisible();
+	});
+
 	it('is not there where the list is wide', async () => {
 		await page.viewport(1280, 800);
 		render(TrackList, {
@@ -250,5 +328,21 @@ describe('TrackList.svelte filtered to nothing', () => {
 		await expect.element(heading('Title')).toBeVisible();
 		await page.getByRole('button', { name: 'Clear filters' }).click();
 		expect(onfilter).toHaveBeenCalledWith({ all: [], any: [] });
+	});
+
+	it('offers no way to clear a filter that is not on', async () => {
+		render(TrackList, {
+			list: 'songs',
+			tracks: [],
+			empty: 'No songs.',
+			filter: none,
+			onfilter: () => {},
+			onsort: () => {}
+		});
+
+		await expect.element(page.getByText('No songs.')).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Clear filters' }))
+			.not.toBeInTheDocument();
 	});
 });

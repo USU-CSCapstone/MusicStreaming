@@ -6,8 +6,11 @@ import type { TagType } from './api/types';
 import { FIELD_LABELS, type SortField } from './sorting';
 import { tagTypeName } from './tags';
 
-/** A column the user can show: a sort field other than Title, or a tag type's column. */
-export type ColumnId = Exclude<SortField, 'title'> | `tag:${string}`;
+/**
+ * A column the user can show: the key of a sort other than the name's, or a tag type's column
+ * (`tagColumn`).
+ */
+export type ColumnId = string;
 
 export type ColumnOption = { id: ColumnId; label: string };
 
@@ -18,20 +21,45 @@ export const tagColumn = (key: string): ColumnId => `tag:${key}`;
 export const columnTagType = (id: ColumnId): string | undefined =>
 	id.startsWith('tag:') ? id.slice(4) : undefined;
 
-/** What a list can show: its sort fields but Title, then a column for each tag type. */
-export function columnOptions(
-	fields: readonly SortField[],
+/** `columns`, then a column for each of `tagTypes`. */
+export function withTagColumns(
+	columns: readonly ColumnOption[],
 	tagTypes: readonly TagType[]
 ): ColumnOption[] {
 	return [
-		...fields.flatMap((field) =>
-			field === 'title' ? [] : [{ id: field, label: FIELD_LABELS[field] }]
-		),
+		...columns,
 		...tagTypes.map((type) => ({
 			id: tagColumn(type.key),
 			label: tagTypeName(type.key, tagTypes)
 		}))
 	];
+}
+
+/** What a song list can show: its sort fields but Title, then a column for each tag type. */
+export function columnOptions(
+	fields: readonly SortField[],
+	tagTypes: readonly TagType[]
+): ColumnOption[] {
+	return withTagColumns(
+		fields.flatMap((field) =>
+			field === 'title' ? [] : [{ id: field, label: FIELD_LABELS[field] }]
+		),
+		tagTypes
+	);
+}
+
+/**
+ * The columns that stay shown whatever was chosen, and why: those of the tag types `filtered`,
+ * so the filter has its heading, and the sort's, so the list shows how it is sorted and the
+ * heading steps it back to unsorted (`requirements/conventions.md` §4.1).
+ */
+export function lockedColumns(
+	filtered: readonly string[],
+	sorted: ColumnId | undefined
+): Map<ColumnId, string> {
+	const locked = new Map<ColumnId, string>(filtered.map((key) => [tagColumn(key), 'Filtered']));
+	if (sorted !== undefined) locked.set(sorted, 'Sorted');
+	return locked;
 }
 
 /** What a list shows until the user chooses: every column it showed before they were chosen. */
@@ -47,7 +75,7 @@ export function defaultColumns(fields: readonly SortField[]): ColumnId[] {
 export function shownColumns(
 	options: readonly ColumnOption[],
 	chosen: readonly ColumnId[],
-	locked: ReadonlySet<ColumnId>
+	locked: { has(id: ColumnId): boolean }
 ): ColumnOption[] {
 	return options.filter((option) => chosen.includes(option.id) || locked.has(option.id));
 }
@@ -102,4 +130,15 @@ export function rowGrid(shown: readonly ColumnOption[], artwork: boolean): RowGr
 		areas: `'${line('title')}' '${line(artists ? 'artist' : 'title')}'`,
 		head: `'${line('title')}'`
 	};
+}
+
+/**
+ * The grid of a wide row of a collection's list showing `shown`: the artwork, the name, each
+ * column in its order, and the download state, which takes what it needs.
+ */
+export function collectionGrid(shown: readonly ColumnOption[]): string {
+	const widths = shown.map((o) =>
+		columnTagType(o.id) === undefined ? 'minmax(0, 1fr)' : 'minmax(0, 1.5fr)'
+	);
+	return ['44px', 'minmax(0, 2fr)', ...widths, 'auto'].join(' ');
 }
