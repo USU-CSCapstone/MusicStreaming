@@ -4,7 +4,9 @@
 use jewelcase_core::MATCH_KEY_VERSION;
 use jewelcase_scanner::*;
 
-use super::{libraries, make, record, scalar};
+use std::time::Duration;
+
+use super::{count, libraries, make, record, scalar};
 use crate::db::store::SqliteStore;
 
 /// The track `rec` names when stored, with an ISRC and a recording ID as tagged.
@@ -251,4 +253,325 @@ fn a_batch_stamps_only_its_own_library() {
     apply(&store, 2, record(&tmp.path().join("other"), 0));
     assert!(stamp(&store, 2) > 0);
     assert_eq!(stamp(&store, 1), 0);
+}
+
+// The backfill (`design/identity.md` §3).
+
+/// `n` tracks in library `lib`, each with an ISRC and a recording ID of its own, written as a scan
+/// does.
+fn seed(store: &SqliteStore, lib: LibraryId, root: &std::path::Path, n: usize) {
+    for start in (0..n).step_by(250) {
+        let upserts = (start..n.min(start + 250))
+            .map(|i| {
+                let isrc = format!("USABC{i:07}");
+                let recording = format!("3a1b2c3d-0000-4abc-8def-{i:012}");
+                tagged(record(root, i), Some(&isrc), Some(&recording))
+            })
+            .collect();
+        store.apply(lib, Batch { upserts, ..Batch::default() }).unwrap();
+    }
+}
+
+/// Library `lib`'s tracks as a database from before identity existed holds them: no rows, no
+/// keys, version 0, and the report not due.
+fn age(store: &SqliteStore, lib: LibraryId) {
+    store
+        .db()
+        .write_blocking(move |tx| {
+            tx.execute("DELETE FROM identifiers WHERE library_id = ?1", [lib])?;
+            tx.execute(
+                "UPDATE tracks SET match_key = NULL, match_key_first = NULL, match_key_version = 0 \
+                 WHERE library_id = ?1",
+                [lib],
+            )?;
+            tx.execute("UPDATE libraries SET identity_changed_at = 0 WHERE id = ?1", [lib])
+        })
+        .unwrap();
+}
+
+/// A backfill of library `lib` that is never asked to stop.
+fn backfill(store: &SqliteStore, lib: LibraryId, limit: usize) -> usize {
+    crate::db::identifiers::backfill(store.db(), lib, limit, &Stop::never()).unwrap()
+}
+
+/// The tracks of library `lib` at the current match-key version.
+fn keyed(store: &SqliteStore, lib: LibraryId) -> i64 {
+    store
+        .db()
+        .read_blocking(move |conn| {
+            conn.query_row(
+                "SELECT count(*) FROM tracks WHERE library_id = ?1 AND match_key_version = ?2",
+                rusqlite::params![lib, MATCH_KEY_VERSION],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+}
+
+/// Logs into `chunk_log` the tracks at the current version each time a transaction stamps a
+/// library, which each chunk that changed a track does once, and into `version_log` each track
+/// moved to it.
+fn log_chunks(store: &SqliteStore) {
+    store
+        .db()
+        .write_blocking(|tx| {
+            tx.execute_batch(&format!(
+                "CREATE TABLE chunk_log (done INTEGER); CREATE TABLE version_log (track INTEGER); \
+                 CREATE TRIGGER log_chunk AFTER UPDATE OF identity_changed_at ON libraries BEGIN \
+                   INSERT INTO chunk_log SELECT count(*) FROM tracks \
+                     WHERE match_key_version = {MATCH_KEY_VERSION}; END; \
+                 CREATE TRIGGER log_version AFTER UPDATE OF match_key_version ON tracks BEGIN \
+                   INSERT INTO version_log VALUES (new.id); END;"
+            ))
+        })
+        .unwrap();
+}
+
+/// The tracks at the current version at each stamp that [`log_chunks`] logged, in order.
+fn chunk_log(store: &SqliteStore) -> Vec<i64> {
+    store
+        .db()
+        .read_blocking(|conn| {
+            conn.prepare("SELECT done FROM chunk_log ORDER BY rowid")?
+                .query_map([], |r| r.get(0))?
+                .collect()
+        })
+        .unwrap()
+}
+
+#[test]
+fn old_tracks_are_backfilled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 3);
+    // Track 1 went missing before identity existed: a file may yet take over from it, so it is
+    // keyed too.
+    let gone = scalar::<TrackId>(&store, "SELECT id FROM tracks WHERE title = 'Track 1'").unwrap();
+    store.apply(1, Batch { missing: vec![gone], ..Batch::default() }).unwrap();
+    let expected = rows(&store, 1);
+    assert_eq!(expected.len(), 6);
+    age(&store, 1);
+    assert!(rows(&store, 1).is_empty());
+    assert_eq!(keyed(&store, 1), 0);
+
+    assert_eq!(backfill(&store, 1, 100), 3);
+    assert_eq!(rows(&store, 1), expected);
+    assert_eq!(keyed(&store, 1), 3);
+    assert_eq!(
+        scalar::<String>(&store, "SELECT match_key FROM tracks WHERE title = 'Track 0'").unwrap(),
+        "track0 artist0"
+    );
+    assert_eq!(
+        scalar::<String>(
+            &store,
+            "SELECT match_key FROM tracks WHERE title = 'Track 1' AND missing_since IS NOT NULL"
+        )
+        .unwrap(),
+        "track1 artist0"
+    );
+    assert_eq!(backfill(&store, 1, 100), 0);
+
+    // Chunks of at most 500 tracks, each its own transaction, observed as the tracks at the
+    // current version when each chunk stamped the library: a limit of 700 ends the second chunk
+    // at 200.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 1_100);
+    age(&store, 1);
+    log_chunks(&store);
+    assert_eq!(backfill(&store, 1, 700), 700);
+    assert_eq!(backfill(&store, 1, 10_000), 400);
+    assert_eq!(chunk_log(&store), [500, 700, 1_100]);
+    assert_eq!(rows(&store, 1).len(), 2_200);
+}
+
+#[test]
+fn an_idle_backfill_pass_is_cheap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    add_second_library(&store, tmp.path());
+    let other = tmp.path().join("other");
+    seed(&store, 1, &root, 2_000);
+    seed(&store, 2, &other, 5);
+    age(&store, 2);
+
+    // Library 1 is finished: its pass reads the head of one index range and writes nothing, and
+    // library 2's old tracks, another library's, are not its to refresh.
+    let stamped = stamp(&store, 1);
+    assert_eq!(backfill(&store, 1, 100), 0);
+    assert_eq!(stamp(&store, 1), stamped);
+    assert_eq!(keyed(&store, 2), 0);
+    let (plan, vm_steps) = store
+        .db()
+        .read_blocking(|conn| {
+            let sql = crate::db::identifiers::NEXT_UNKEYED;
+            let plan = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?
+                .query_map(rusqlite::params![1, MATCH_KEY_VERSION, 500], |r| r.get::<_, String>(3))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut stmt = conn.prepare(sql)?;
+            let found = stmt
+                .query_map(rusqlite::params![1, MATCH_KEY_VERSION, 500], |r| r.get::<_, i64>(0))?
+                .count();
+            assert_eq!(found, 0);
+            Ok((plan, stmt.get_status(rusqlite::StatementStatus::VmStep)))
+        })
+        .unwrap();
+    assert_eq!(plan.len(), 1, "{plan:?}");
+    assert!(plan[0].contains("USING COVERING INDEX tracks_unkeyed"), "{plan:?}");
+    // A scan of the 2,000 tracks takes thousands of steps.
+    assert!(vm_steps < 50, "{vm_steps} steps");
+}
+
+#[test]
+fn backfill_makes_the_report_due() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 3);
+    age(&store, 1);
+    assert_eq!(stamp(&store, 1), 0);
+    assert_eq!(backfill(&store, 1, 100), 3);
+    assert!(stamp(&store, 1) > 0);
+
+    // A stamp already ahead of the clock stays.
+    let future = i64::MAX / 2;
+    store
+        .db()
+        .write_blocking(move |tx| {
+            tx.execute("UPDATE libraries SET identity_changed_at = ?1", [future])?;
+            tx.execute("UPDATE tracks SET match_key_version = 0", [])
+        })
+        .unwrap();
+    assert_eq!(backfill(&store, 1, 100), 3);
+    assert_eq!(stamp(&store, 1), future);
+}
+
+/// A track whose rows and keys are right and only its version is old changes nothing the report
+/// reads, so refreshing it does not make the report due.
+#[test]
+fn a_version_only_backfill_leaves_the_report_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 3);
+    store
+        .db()
+        .write_blocking(|tx| {
+            tx.execute("UPDATE tracks SET match_key_version = 0", [])?;
+            tx.execute("UPDATE libraries SET identity_changed_at = 0", [])
+        })
+        .unwrap();
+    assert_eq!(backfill(&store, 1, 100), 3);
+    assert_eq!(keyed(&store, 1), 3);
+    assert_eq!(stamp(&store, 1), 0);
+}
+
+#[test]
+fn a_stopped_backfill_resumes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 1_100);
+    age(&store, 1);
+    log_chunks(&store);
+
+    // Asked to stop before its third chunk, it has done two and returns what it did.
+    let checks = std::cell::Cell::new(0);
+    let stopped = || {
+        checks.set(checks.get() + 1);
+        checks.get() > 2
+    };
+    let done = crate::db::identifiers::backfill_until(store.db(), 1, 10_000, &stopped).unwrap();
+    assert_eq!(done, 1_000);
+    assert_eq!(keyed(&store, 1), 1_000);
+
+    // A real stop, asked before the pass starts, does nothing at all.
+    let db = store.db().clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let worker = Worker::spawn("test-backfill", move |stop| {
+        stop.wait(Duration::from_secs(60));
+        sender.send(crate::db::identifiers::backfill(&db, 1, 10_000, &stop)).unwrap();
+    })
+    .unwrap();
+    drop(worker);
+    assert_eq!(receiver.recv().unwrap().unwrap(), 0);
+    assert_eq!(keyed(&store, 1), 1_000);
+
+    // The next pass takes only what is left, and no track is refreshed twice.
+    assert_eq!(backfill(&store, 1, 10_000), 100);
+    assert_eq!(keyed(&store, 1), 1_100);
+    assert_eq!(chunk_log(&store), [500, 1_000, 1_100]);
+    assert_eq!(count(&store, "SELECT count(*) FROM version_log"), 1_100);
+    assert_eq!(count(&store, "SELECT count(DISTINCT track) FROM version_log"), 1_100);
+}
+
+#[test]
+fn backfill_is_silent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 5);
+    age(&store, 1);
+    let entries = || count(&store, "SELECT count(*) FROM library_changes");
+    let before = entries();
+    assert!(before > 0);
+    assert_eq!(backfill(&store, 1, 100), 5);
+    assert_eq!(entries(), before);
+}
+
+/// The plan of the backfill's read: one seek of `tracks_unkeyed`, which returns the tracks in
+/// order, with no scan and no sort.
+fn read_plan(store: &SqliteStore) -> Vec<String> {
+    store
+        .db()
+        .read_blocking(|conn| {
+            conn.prepare(&format!("EXPLAIN QUERY PLAN {}", crate::db::identifiers::NEXT_UNKEYED))?
+                .query_map(rusqlite::params![1, MATCH_KEY_VERSION, 500], |r| r.get(3))?
+                .collect()
+        })
+        .unwrap()
+}
+
+/// Holds with no statistics, with those of a few rows, and with those of a library of 500,000
+/// tracks, written into `sqlite_stat1` rather than built: the planner's choice depends on the
+/// statistics and not on the rows.
+#[test]
+fn backfill_reads_by_its_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    let store = make(&root);
+    seed(&store, 1, &root, 50);
+    age(&store, 1);
+    for statistics in ["none", "household", "at scale"] {
+        match statistics {
+            "household" => store.db().write_blocking(|tx| tx.execute_batch("ANALYZE")).unwrap(),
+            "at scale" => store
+                .db()
+                .write_blocking(|tx| {
+                    tx.execute_batch("ANALYZE")?;
+                    // One library, all of it at one version, the ID unique.
+                    tx.execute(
+                        "UPDATE sqlite_stat1 SET stat = '500000 500000 500000 1' \
+                         WHERE idx = 'tracks_unkeyed'",
+                        [],
+                    )?;
+                    tx.execute("UPDATE sqlite_stat1 SET stat = '500000' WHERE idx IS NULL AND tbl = 'tracks'", [])?;
+                    tx.execute_batch("ANALYZE sqlite_schema")
+                })
+                .unwrap(),
+            _ => {}
+        }
+        let plan = read_plan(&store);
+        assert_eq!(
+            plan,
+            [
+                "SEARCH tracks USING COVERING INDEX tracks_unkeyed (library_id=? AND match_key_version<?)"
+            ],
+            "{statistics}"
+        );
+    }
 }
