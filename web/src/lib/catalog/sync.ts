@@ -383,6 +383,11 @@ export class CatalogSync {
 	 * index build that began before a commit knows its documents are of two versions.
 	 */
 	#commits = new WeakMap<Catalog, number>();
+	/**
+	 * How many applies and rebases have begun on each file, so that a read that began before one
+	 * knows the file may have changed, even where the apply was over before the read looked.
+	 */
+	#applies = new WeakMap<Catalog, number>();
 	/** The files whose apply failed part-way, which answer nothing until they are replaced. */
 	#broken = new WeakSet<Catalog>();
 	/** The files holding a scope's mark ([`#mark`](#mark)) no reconcile has taken up yet. */
@@ -975,11 +980,17 @@ export class CatalogSync {
 				limit: plan.limit
 			};
 			const commits = this.#commits.get(catalog);
-			/** Whether the file or the lyric index is no longer what the search began with. */
+			const applies = this.#applies.get(catalog);
+			/**
+			 * Whether the file or the lyric index is no longer what the search began with. An apply
+			 * that began while the window was asked for counts though it is over: the answer can
+			 * come in after it.
+			 */
 			const changed = () =>
 				this.#gone(library, catalog) ||
 				this.#broken.has(catalog) ||
 				this.#applying.has(catalog) ||
+				this.#applies.get(catalog) !== applies ||
 				this.#commits.get(catalog) !== commits ||
 				this.#lyrics.get(library) !== index ||
 				index.state !== 'ready';
@@ -1745,6 +1756,7 @@ export class CatalogSync {
 		})();
 		const end = run.catch(() => {});
 		this.#applying.set(catalog, end);
+		this.#applies.set(catalog, (this.#applies.get(catalog) ?? 0) + 1);
 		try {
 			await run;
 		} finally {
