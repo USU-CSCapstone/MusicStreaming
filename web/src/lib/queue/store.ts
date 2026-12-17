@@ -6,7 +6,7 @@
 // WebAssembly, so this holds no rule about it, and it holds no tracks in its state. Tracks come
 // from the lists, which it downloads by hash in the background and attaches to the core, and
 // meanwhile from pages of rows (`design/queue.md` §3). It also keeps the account's kept queues,
-// with their states and lists, so the Kept tab lists them and a restore installs one with no
+// with their states and lists, so the queue's switcher lists them and a restore installs one with no
 // connection (`design/queue.md` §7). Plain TypeScript so it runs in a worker and in tests;
 // `worker.ts` is its shell.
 
@@ -133,7 +133,7 @@ type KeptState = Omit<QueueSnapshot, 'context'> & {
 };
 
 /**
- * A kept queue in the database's `kept` store, keyed by its ID: the entry the Kept tab shows, and
+ * A kept queue in the database's `kept` store, keyed by its ID: the entry the queue's switcher lists, and
  * the state a restore installs, once held.
  */
 export type KeptRecord = Stored & {

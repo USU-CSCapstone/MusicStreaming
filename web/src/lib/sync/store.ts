@@ -5,7 +5,7 @@
 // A store is a keyed set of records: `mutations`, the log; `dead`, the mutations set aside;
 // `queue`, the account's queue as the server last confirmed it, which the queue worker shows the
 // log's unsent starts and edits on top of when the app opens; `kept`, the account's kept queues
-// with their states, which the Kept tab lists and a restore installs offline; and `lists`, the
+// with their states, which the queue's switcher lists and a restore installs offline; and `lists`, the
 // queue's lists by hash, each a `Stored` that also carries the list's JSON body, so a queue reopens
 // offline. A new store joins as a further name in `STORES`; a raised `VERSION` creates it in
 // `onupgradeneeded`. An upgrade from version 2 moves the records of the old lanes (`plays`, `marks`,

@@ -4,14 +4,14 @@
 	import Panel from './Panel.svelte';
 	import QueueBody from './QueueBody.svelte';
 	import type { QueueTab } from '$lib/queue/tabs';
+	import QueueSwitcher from './QueueSwitcher.svelte';
 	import QueueTabs, { TABPANEL, tabId } from './QueueTabs.svelte';
 
-	// The account's queue beside the page: what is coming, what has played, and the kept queues.
-	// Kept queues are a third tab, so they are reached the same way at every width, by touch, mouse
-	// and keyboard, and sit beside the queue they were once the active one of. The player bar has
-	// Shuffle and Repeat.
+	// The account's queue beside the page: what is coming (the Queue tab) and what has played, with
+	// the switcher between it and the kept queues in the header's corner, where a Close button would
+	// be: the player's Queue button and Escape close it. The player bar has Shuffle and Repeat.
 
-	const TABS: readonly QueueTab[] = ['upNext', 'history', 'kept'];
+	const TABS: readonly QueueTab[] = ['upNext', 'history'];
 	let tab = $state<QueueTab>('upNext');
 	// Choosing where something goes happens in Up Next, so show it.
 	$effect(() => {
@@ -20,13 +20,14 @@
 </script>
 
 {#if shell.panel === 'queue'}
-	<Panel title="Queue" onclose={() => shell.close()}>
+	<Panel title="Queue" closeButton={false} onclose={() => shell.close()}>
+		{#snippet tools()}<QueueSwitcher />{/snippet}
 		<div class="queue">
 			<div class="bar">
 				<QueueTabs tabs={TABS} selected={tab} onselect={(t) => (tab = t)} />
 			</div>
 			<div class="tabpanel" id={TABPANEL} role="tabpanel" aria-labelledby={tabId(tab)}>
-				<QueueBody --queue-gutter="var(--panel-gutter)" {tab} onrestored={() => (tab = 'upNext')} />
+				<QueueBody --queue-gutter="var(--panel-gutter)" {tab} />
 			</div>
 		</div>
 	</Panel>

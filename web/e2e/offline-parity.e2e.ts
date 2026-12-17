@@ -7,7 +7,8 @@ import {
 	onDevice,
 	test,
 	fromHeaderMenu,
-	newPlaylistNamed
+	newPlaylistNamed,
+	openKept
 } from './test';
 
 // The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
@@ -234,23 +235,22 @@ test('everything offline.md says works offline works with Work offline on and th
 		'false'
 	);
 	await expect.poll(queued).toEqual(['Signal Part 2', 'Signal Remix']);
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	const entries = panel.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
+	const queues = await openKept(page, panel);
+	const entries = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entries).toHaveCount(2);
-	await expect(entries.filter({ hasText: 'Kindling' })).toContainText('1 song up next');
+	await expect(
+		entries.filter({ has: page.getByRole('button', { name: /\(Kindling\)/ }) })
+	).toContainText('1 song up next');
 	await entries
-		.filter({ hasText: 'Signal Part 1' })
+		.filter({ has: page.getByRole('button', { name: /\(Signal Part 1\)/ }) })
 		.getByRole('button', { name: /^Restore/ })
 		.click();
-	await expect(panel.getByRole('tab', { name: /Up Next/ })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
+	await expect(panel.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
 	).toBeAttached();
 	await expect(panel.getByRole('alert')).toHaveCount(0);
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 
 	// Playlists: made, added to from a menu, edited, and deleted with and without Undo.
 	await go(page, '/playlists');
