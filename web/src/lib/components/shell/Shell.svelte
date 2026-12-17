@@ -28,6 +28,8 @@
 	let previewSidebar = $state<number | null>(null);
 	/** The page's width when a drag began, which it keeps until the drag is over. */
 	let heldWidth = $state<number | null>(null);
+	/** The player bar's height, which the page scrolls under on a desktop. */
+	let playerHeight = $state(0);
 
 	const panelWidth = $derived(previewWidth ?? shell.panelWidth);
 	const panelTrack = $derived(shell.panel && !shell.panelOverlays ? panelWidth : 0);
@@ -112,12 +114,12 @@
 			</div>
 		{/if}
 	</div>
-	<div class="page">
+	<div class="page" style:--player-height="{playerHeight}px">
 		{#if !viewport.phone}<TopBar />{/if}
 		<main
 			bind:this={main}
 			style:width={heldWidth === null ? null : `${heldWidth}px`}
-			style:padding-bottom={pageClearance > 0 ? `max(var(--space-6), ${pageClearance}px)` : null}
+			style:--art-room={pageClearance > 0 ? `${pageClearance}px` : null}
 		>
 			{@render children()}
 		</main>
@@ -148,7 +150,7 @@
 		<QueuePanel />
 		<DevicesPanel />
 	</div>
-	<div class="player chrome"><PlayerBar /></div>
+	<div class="player chrome" bind:offsetHeight={playerHeight}><PlayerBar /></div>
 	<div class="tabs"><TabBar /></div>
 </div>
 
@@ -209,9 +211,14 @@
 		z-index: 1;
 	}
 
-	/* The page's cell, which clips `<main>` while a drag holds it at its old width. */
+	/* The page's cell, which clips `<main>` while a drag holds it at its old width. It runs down
+	   under the floating player bar to the window's foot, and what it holds scrolls up out from
+	   under the bar (`--under-player`). */
 	.page {
-		grid-area: page;
+		--under-player: calc(var(--player-height) + var(--gap) + var(--inset-bottom));
+		grid-column: page;
+		grid-row: 1 / -1;
+		margin-bottom: calc(-1 * var(--inset-bottom));
 		position: relative;
 		display: grid;
 		justify-content: start;
@@ -232,7 +239,9 @@
 		position: relative;
 		min-height: 0;
 		overflow-y: auto;
-		padding: var(--page-top) var(--space-6) var(--space-6);
+		/* Its end clears the player bar and, where it reaches under the sidebar, the raised artwork. */
+		padding: var(--page-top) var(--space-6)
+			calc(var(--under-player) + max(var(--space-6), var(--art-room, 0px)));
 	}
 
 	.panel {
@@ -280,8 +289,11 @@
 		}
 	}
 
+	/* Over the page that scrolls under it, as it comes after it. Positioned without a z-index, so
+	   what stands out of it (the volume slider, the raised artwork) stacks with the page's panels. */
 	.player {
 		grid-area: player;
+		position: relative;
 	}
 
 	.tabs {
@@ -311,8 +323,12 @@
 			display: none;
 		}
 
+		/* Above the mini-player, which is not floating here. */
 		.page {
+			--under-player: 0px;
+			grid-row: page;
 			grid-template-rows: minmax(0, 1fr);
+			margin-bottom: 0;
 			margin-inline-start: 0;
 		}
 
