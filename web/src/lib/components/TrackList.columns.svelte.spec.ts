@@ -271,6 +271,52 @@ describe('TrackList.svelte tag columns', () => {
 			.toBeVisible();
 	});
 
+	it('lets a column shown only by its filter go once the filter closes with none of its tags chosen', async () => {
+		prefs.setColumns('songs:all', ['album']);
+		vi.mocked(listTags).mockResolvedValue({
+			items: [
+				{ id: '30', type: 'genre', name: 'Rock', trackCount: 2, albumCount: 1, artistCount: 1 }
+			],
+			nextCursor: null,
+			total: 1
+		});
+		onTestFinished(() => {
+			vi.mocked(listTags).mockResolvedValue({ items: [], nextCursor: null, total: 0 });
+		});
+		const props = {
+			list: 'all' as const,
+			tracks,
+			onsort: () => {},
+			filter: { all: [], any: ['30'] }
+		};
+		const view = render(TrackList, {
+			...props,
+			onfilter: (filter: TagFilter) => view.rerender({ ...props, filter })
+		});
+
+		await page.getByRole('button', { name: 'Filter by genre, 1 chosen' }).click();
+		await page.getByRole('checkbox', { name: /Rock/ }).click();
+		await expect.element(page.getByRole('checkbox', { name: /Rock/ })).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(heading(/^Filter by genre/)).not.toBeInTheDocument();
+	});
+
+	it('heads the column of a filter, read here, though no column chosen or song names it', async () => {
+		prefs.setColumns('songs:all', ['album']);
+		render(TrackList, {
+			list: 'all',
+			tracks: [],
+			onsort: () => {},
+			filter: { all: ['77'], any: [] },
+			onfilter: () => {}
+		});
+
+		await expect
+			.element(page.getByRole('button', { name: 'Filter by genre, 1 chosen' }))
+			.toBeVisible();
+	});
+
 	it('shows a filter on its column though its tags could not be read, from the songs it left', async () => {
 		prefs.setColumns('songs:all', ['album']);
 		vi.mocked(getTag).mockRejectedValueOnce(new Error('Unavailable'));
