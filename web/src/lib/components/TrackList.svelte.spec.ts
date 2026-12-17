@@ -157,7 +157,7 @@ describe('TrackList.svelte sort menu', () => {
 		expect(onsort).not.toHaveBeenCalled();
 	});
 
-	it('closes on Tab, and the same press moves on past it', async () => {
+	it('closes when Tab leaves it, and the same press moves on past it', async () => {
 		render(TrackList, { tracks, onsort: () => {} });
 		await sortButton('Sort').click();
 		await expect.element(item('Title')).toHaveFocus();
@@ -168,7 +168,35 @@ describe('TrackList.svelte sort menu', () => {
 		await sortButton('Sort').click();
 		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
-		await expect.element(sortButton('Sort')).not.toHaveFocus();
+		// The element before the menu in the page is its own button.
+		await expect.element(sortButton('Sort')).toHaveFocus();
+	});
+
+	it('Escape closes only the menu, and the selection stays', async () => {
+		// Wide enough to be a menu beside its button, narrow enough for the list to offer it.
+		await page.viewport(800, 800);
+		render(TrackList, { tracks, editable: true, onsort: () => {} });
+		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+		const row = page.getByRole('listitem').filter({ hasText: 'Signal Part 2' });
+		await expect.element(row).toHaveClass(/selected/);
+
+		await sortButton('Sort').click();
+		await expect.element(item('Title')).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+		await expect.element(row).toHaveClass(/selected/);
+
+		await userEvent.keyboard('{Escape}');
+		await expect.element(row).not.toHaveClass(/selected/);
+	});
+
+	it('closes when its button is pressed again', async () => {
+		await page.viewport(800, 800);
+		render(TrackList, { tracks, onsort: () => {} });
+		await sortButton('Sort').click();
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		await sortButton('Sort').click();
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 
 	it('stays in view as the list scrolls', async () => {
