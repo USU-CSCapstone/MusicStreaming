@@ -6,7 +6,7 @@
 	import { chooseSort, showCollectionSorted } from '$lib/collections/sort';
 	import { lockedColumns, withTagColumns } from '$lib/columns';
 	import { filteredTypes, TableColumns } from '$lib/columns.svelte';
-	import { isFiltered, shownFilter, showFiltered } from '$lib/filters';
+	import { isFiltered, shownFilter, showFiltered, UNFILTERED } from '$lib/filters';
 	import { plural } from '$lib/format';
 	import { prefs } from '$lib/prefs.svelte';
 	import CollectionView from '../CollectionView.svelte';
@@ -60,6 +60,8 @@
 
 	const empty = $derived(isFiltered(filter) ? `No ${noun[1]} match those tags.` : spec.empty);
 
+	const clear = () => showFiltered({ ...UNFILTERED });
+
 	$effect(() => spec.noted?.(items.items));
 </script>
 
@@ -110,7 +112,13 @@
 		<span class="view"><ViewToggle kind={data.kind} /></span>
 	</Toolbar>
 	{#if view === 'grid'}
-		<CollectionView cards={shown.map(spec.card)} {view} sentinel={items.sentinel} {empty} />
+		<CollectionView
+			cards={shown.map(spec.card)}
+			{view}
+			sentinel={items.sentinel}
+			{empty}
+			onclear={isFiltered(filter) ? clear : undefined}
+		/>
 	{:else}
 		<CollectionTable
 			cards={shown.map(spec.card)}
@@ -124,6 +132,7 @@
 			onfilter={spec.tagged ? showFiltered : undefined}
 			sentinel={items.sentinel}
 			{empty}
+			onclear={isFiltered(filter) ? clear : undefined}
 		/>
 	{/if}
 </div>

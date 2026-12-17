@@ -192,7 +192,46 @@ describe('CollectionPage.svelte table', () => {
 		await expect
 			.element(head.getByRole('button', { name: 'Release date', exact: true }))
 			.not.toBeInTheDocument();
-		await expect.element(page.getByText('Aurora Lane').nth(1)).toBeVisible();
+		await expect.element(page.getByText('Aurora Lane', { exact: true })).toBeVisible();
+		// No Sort and filter button where the headings do that.
+		await expect
+			.element(page.getByRole('button', { name: 'Sort and filter', exact: true }))
+			.not.toBeInTheDocument();
+	});
+
+	it("leaves out of a row's second line what its columns show, and shows it again without them", async () => {
+		prefs.setColumns('collection:album', ['artist', 'releaseDate']);
+		const view = render(CollectionPage, withAlbum());
+		expect(view.container.querySelectorAll('.subtitle.beside')[0]?.textContent).toBe('');
+
+		prefs.setColumns('collection:album', ['releaseDate']);
+		await expect
+			.poll(() => view.container.querySelector('.subtitle.beside')?.textContent)
+			.toBe('Aurora Lane');
+	});
+
+	it("opens a Filter button's menu on the tag types, not a separator, and clears the filters from it", async () => {
+		render(CollectionPage, {
+			data: { ...albums, filter: { all: ['30'], any: [] }, query: { tagAll: '30' } }
+		});
+		prefs.setView('album', 'grid');
+		await page.getByRole('button', { name: 'Filter, filtered' }).click();
+
+		await expect.element(page.getByRole('menuitem', { name: 'Genre' })).toBeVisible();
+		expect(document.querySelector('[role="menu"] > hr:first-child')).toBeNull();
+		await page.getByRole('menuitem', { name: 'Clear filters' }).click();
+
+		expect(vi.mocked(goto).mock.calls[0][0]).toEqual(new URL('https://jewelcase.test/'));
+	});
+
+	it('clears every tag filter in one step, from the note of a list it leaves empty and from the menu', async () => {
+		const filtered = { filter: { all: ['30', '31'], any: [] } };
+		render(CollectionPage, { data: { ...albums, ...filtered, query: { tagAll: '30,31' } } });
+		await expect.element(page.getByText('No albums match those tags.')).toBeVisible();
+
+		await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+
+		expect(vi.mocked(goto).mock.calls[0][0]).toEqual(new URL('https://jewelcase.test/'));
 	});
 
 	it('sorts from a heading, starting each in the order its sort gives', async () => {

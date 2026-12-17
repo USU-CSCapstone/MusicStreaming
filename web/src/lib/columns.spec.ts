@@ -95,7 +95,7 @@ describe('collectionGrid', () => {
 			{ id: 'artist', label: 'Artist' },
 			{ id: 'tag:genre', label: 'Genre' }
 		];
-		expect(collectionGrid(shown)).toBe('44px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) auto');
-		expect(collectionGrid([])).toBe('44px minmax(0, 2fr) auto');
+		expect(collectionGrid(shown)).toBe('44px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) 20px');
+		expect(collectionGrid([])).toBe('44px minmax(0, 2fr) 20px');
 	});
 });
