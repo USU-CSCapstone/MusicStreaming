@@ -189,7 +189,7 @@ describe('PlayerBar.svelte', () => {
 	it('opens the playing song\u2019s actions on a right-click on its artwork, only from the page\u2019s library', async () => {
 		await page.viewport(1280, 800);
 		// The thumb, in the bar: raised, the artwork stands above the top of the test's page.
-		shell.setArtExpanded(false);
+		shell.resizeArt(ART_THUMB);
 		render(ActionMenu);
 		render(PlayerBar);
 		const art = page
