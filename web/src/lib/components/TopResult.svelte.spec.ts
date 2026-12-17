@@ -402,7 +402,7 @@ describe('TopResult.svelte', () => {
 
 		await page.getByRole('button', { name: 'Play Blue Album' }).click();
 
-		await vi.waitFor(() => expect(toaster.current?.message).toBe("Couldn't play Blue Album."));
+		await vi.waitFor(() => expect(toaster.current?.message).toBe('Couldn’t play Blue Album.'));
 		expect(fake.plays).toEqual([]);
 		expect(acted).not.toHaveBeenCalled();
 	});
