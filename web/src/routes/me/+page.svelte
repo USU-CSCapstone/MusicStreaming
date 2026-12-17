@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import Icon from '$lib/components/Icon.svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
-	import NewPlaylistDialog from '$lib/components/shell/NewPlaylistDialog.svelte';
+	import { createUntitled, creating } from '$lib/new-playlist.svelte';
 	import PlaylistList from '$lib/components/shell/PlaylistList.svelte';
 
 	// What a phone's account tab opens: the user's playlists, New playlist, and the gear that
@@ -11,8 +11,6 @@
 	// page like any other. `<main>` scrolls the list, so each page of it is read as the end nears.
 	const me = $derived(page.data.me);
 	const library = $derived(page.data.library);
-
-	let creating = $state(false);
 </script>
 
 <svelte:head><title>{me?.displayName ?? 'Account'} · Jewelcase</title></svelte:head>
@@ -28,15 +26,12 @@
 {#if library}
 	<div class="playlists">
 		<h2>Your playlists</h2>
-		<button type="button" onclick={() => (creating = true)}>
+		<button type="button" disabled={creating.busy} onclick={() => createUntitled(library.id)}>
 			<Icon name="plus" size={18} />
 			New playlist
 		</button>
 	</div>
 	<PlaylistList library={library.id} />
-	{#if creating}
-		<NewPlaylistDialog library={library.id} onclose={() => (creating = false)} />
-	{/if}
 {/if}
 
 <style>
