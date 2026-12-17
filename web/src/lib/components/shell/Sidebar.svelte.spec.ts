@@ -1,6 +1,7 @@
 import { page as view } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import '../../../app.css';
 
 const state = vi.hoisted(() => ({
 	page: {
@@ -102,11 +103,22 @@ it('ends what scrolls above the raised artwork, so no link is drawn behind it', 
 	render(Sidebar, { target: box });
 	await expect.element(view.getByRole('link', { name: 'Liked Songs' })).toBeVisible();
 
-	const nav = box.querySelector<HTMLElement>('.sidebar')!;
+	const nav = box.querySelector<HTMLElement>('.sidebar nav')!;
 	expect(nav.scrollHeight, 'too short for its links, so it scrolls').toBeGreaterThan(
 		nav.clientHeight
 	);
 	expect(nav.getBoundingClientRect().bottom).toBeLessThanOrEqual(360 - 120);
 	box.remove();
 	state.page.data.library = null;
+});
+
+it('under the settings the sidebar lists their sections in place of the library’s', async () => {
+	state.page.data.me = { id: '1', username: 'sam', displayName: 'Sam', role: 'admin' };
+	state.page.route.id = '/settings/appearance';
+	render(Sidebar);
+
+	await expect.element(view.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+	expect(view.getByRole('navigation', { name: 'Library' }).elements()).toHaveLength(0);
+	await expect.element(view.getByRole('link', { name: 'Back to library' })).toBeVisible();
+	state.page.route.id = '/albums';
 });
