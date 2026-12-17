@@ -109,6 +109,17 @@ it('hidden playlists stay hidden', async () => {
 	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
 });
 
+it('a hidden list leaves only its heading, so the rail ends below its buttons', async () => {
+	render(SidebarPlaylists, { library: '1', rail: true });
+	await expect.element(view.getByRole('link', { name: 'Road Trip' })).toBeVisible();
+	const section = document.querySelector('section')!;
+	expect(section.getBoundingClientRect().height).toBeGreaterThanOrEqual(160);
+
+	await view.getByRole('button', { name: 'Hide playlists' }).click();
+	const head = section.querySelector('.head')!;
+	expect(section.getBoundingClientRect().height).toBe(head.getBoundingClientRect().height);
+});
+
 it('an unreadable list says so', async () => {
 	rows.failure = new ApiError(503, 'not_on_device', 'not here');
 	render(SidebarPlaylists, { library: '1' });
