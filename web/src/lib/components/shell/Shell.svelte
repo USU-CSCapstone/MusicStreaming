@@ -21,11 +21,13 @@
 	import TopBar from './TopBar.svelte';
 
 	// The app's regions: the sidebar, the page and the right panel over a full-width player bar,
-	// as floating chrome, the page under a top bar; on a phone the page over the mini-player and
-	// the tab bar, and the phone's player over both when it is open. The page is `<main>`, the one
-	// thing that scrolls. A panel is a column of the grid, so it pushes the page, except where the
-	// window is too narrow (`shell.panelOverlays`): there it lies over the page. On a phone the
-	// queue and the lyrics are tabs of the phone's player, not panels.
+	// as floating frosted chrome, the page under a top bar; on a phone the page over the
+	// mini-player and the tab bar, and the phone's player over both when it is open. The page is
+	// `<main>`, the one thing that scrolls, and on a desktop it spans the whole window, under the
+	// chrome, keeping its content to the room between the sidebar and the panel. A panel takes a
+	// column of the grid and so narrows that room, except where the window is too narrow
+	// (`shell.panelOverlays`): there it lies over the page. On a phone the queue and the lyrics
+	// are tabs of the phone's player, not panels.
 	let { children }: { children: Snippet } = $props();
 
 	const playerOpen = $derived(viewport.phone && nowPlaying.open);
@@ -46,13 +48,10 @@
 		if (!viewport.phone && nowPlaying.open) void nowPlaying.close();
 	});
 
-	let main = $state<HTMLElement>();
 	/** The panel's width under the pointer while its edge is dragged. */
 	let previewWidth = $state<number | null>(null);
 	/** The sidebar's width under the pointer while its edge is dragged, snapped to the rail. */
 	let previewSidebar = $state<number | null>(null);
-	/** The page's width when a drag began, which it keeps until the drag is over. */
-	let heldWidth = $state<number | null>(null);
 	/** The player bar's height, which the page scrolls under on a desktop. */
 	let playerHeight = $state(0);
 
@@ -75,24 +74,21 @@
 	// ends its content above it. These read the drawn size, not a drag's, so they change once,
 	// when the drag is over.
 	const artOverhang = $derived(controls.track ? shell.artOverhang : 0);
+	// What the page keeps clear of the chrome it runs under: the sidebar's drawn width and the open
+	// panel's, which are the kept ones, so that dragging an edge does not lay the page out.
+	const sidebarRoom = $derived(shell.railShown ? RAIL : shell.sidebarWidth);
+	const panelRoom = $derived(shell.panel && !shell.panelOverlays ? shell.panelWidth : 0);
 	const pageClearance = $derived(
 		shell.artDrawn > (shell.railShown ? RAIL : shell.sidebarWidth) ? artOverhang : 0
 	);
 
-	/** Holds the page at the width it has, so that nothing in it lays out again until the drag ends. */
-	function hold() {
-		heldWidth ??= main!.getBoundingClientRect().width;
-	}
-
-	/** Moves the panel's edge only. */
+	/** Moves the panel's edge only: the page's rooms read the kept widths, so it lays out once, at the drop. */
 	function preview(px: number) {
-		hold();
 		previewWidth = px;
 	}
 
 	/** Moves the sidebar's edge only, as far as the rail or its limits. */
 	function previewSide(px: number) {
-		hold();
 		previewSidebar = shell.snapSidebar(px);
 	}
 
@@ -100,13 +96,11 @@
 	function resizeSide(px: number) {
 		shell.resizeSidebar(px);
 		previewSidebar = null;
-		heldWidth = null;
 	}
 
 	function resize(px: number) {
 		shell.resizePanel(px);
 		previewWidth = null;
-		heldWidth = null;
 	}
 </script>
 
@@ -141,14 +135,15 @@
 			</div>
 		{/if}
 	</div>
-	<div class="page" style:--player-height="{playerHeight}px">
+	<div
+		class="page"
+		style:--player-height="{playerHeight}px"
+		style:--sidebar-room="{viewport.phone ? 0 : sidebarRoom}px"
+		style:--panel-room="{panelRoom}px"
+		class:panel-open={shell.panel}
+	>
 		{#if !viewport.phone}<TopBar />{/if}
-		<main
-			bind:this={main}
-			inert={playerOpen}
-			style:width={heldWidth === null ? null : `${heldWidth}px`}
-			style:--art-room={pageClearance > 0 ? `${pageClearance}px` : null}
-		>
+		<main inert={playerOpen} style:--art-room={pageClearance > 0 ? `${pageClearance}px` : null}>
 			{@render children()}
 		</main>
 		<Toast />
@@ -220,12 +215,36 @@
 		box-shadow: var(--shadow);
 	}
 
+	/* Frosted over the page that runs under them. The panel's frost is a layer behind its content,
+	   as a filter on the panel itself would make it the containing block of the fixed drag ghosts
+	   inside it. */
+	.sidebar.chrome {
+		backdrop-filter: var(--chrome-filter);
+	}
+
+	.panel.chrome::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		border-radius: inherit;
+		backdrop-filter: var(--chrome-filter);
+	}
+
 	.side {
 		grid-area: sidebar;
 		position: relative;
+		/* Over the page, which runs under it; its empty foot (under the rail) is the page's. */
+		z-index: var(--z-chrome);
+		pointer-events: none;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
+	}
+
+	.sidebar,
+	.side-edge {
+		pointer-events: auto;
 	}
 
 	.sidebar {
@@ -249,22 +268,24 @@
 		z-index: 1;
 	}
 
-	/* The page's cell, which clips `<main>` while a drag holds it at its old width. It runs down
-	   under the floating player bar to the window's foot, and what it holds scrolls up out from
-	   under the bar (`--under-player`). */
+	/* The page spans the whole window, under the floating sidebar, panel and player bar, and what
+	   it holds scrolls out from under them. Its content keeps to the room between the sidebar and
+	   the panel (`--room-start`, `--room-end`, from the window's edges), and runs to the bar's
+	   foot up the page (`--under-player`). */
 	.page {
 		--under-player: calc(var(--player-height) + var(--gap) + var(--inset-bottom));
-		grid-column: page;
+		--room-start: calc(var(--inset-left) + var(--sidebar-room) + var(--gap));
+		--room-end: calc(var(--inset-right) + var(--panel-room));
+		grid-column: 1 / -1;
 		grid-row: 1 / -1;
-		margin-bottom: calc(-1 * var(--inset-bottom));
+		margin: 0 calc(-1 * var(--inset-right)) calc(-1 * var(--inset-bottom))
+			calc(-1 * var(--inset-left));
 		position: relative;
 		display: grid;
-		justify-content: start;
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: auto minmax(0, 1fr);
 		min-width: 0;
 		min-height: 0;
-		margin-inline-start: var(--gap);
 		overflow: hidden;
 	}
 
@@ -278,14 +299,23 @@
 		/* The bar covers the scrollport's foot: what scrolls into view (a focused row, a drag's
 		   edge) stops above it. */
 		scroll-padding-block-end: var(--under-player);
+		/* What bleeds to the window's edges (a `Shelf`) takes these as its own padding. */
+		--bleed-start: calc(var(--room-start) + var(--space-6));
+		--bleed-end: calc(var(--room-end) + var(--space-6));
 		/* Its end clears the player bar and, where it reaches under the sidebar, the raised artwork. */
-		padding: var(--space-5) var(--space-6)
-			calc(var(--under-player) + max(var(--space-6), var(--art-room, 0px)));
+		padding: var(--space-5) var(--bleed-end)
+			calc(var(--under-player) + max(var(--space-6), var(--art-room, 0px))) var(--bleed-start);
+	}
+
+	/* Its scrollbar, at the window's edge, would lie under an open panel; the wheel and keys still scroll. */
+	.page.panel-open main {
+		scrollbar-width: none;
 	}
 
 	.panel {
 		grid-area: panel;
 		position: relative;
+		z-index: var(--z-chrome);
 		display: grid;
 		min-width: 0;
 		min-height: 0;
@@ -312,6 +342,10 @@
 		z-index: var(--z-panel);
 		width: min(var(--panel-width), 100%);
 		background: var(--chrome-solid);
+	}
+
+	.panel.overlay::before {
+		display: none;
 	}
 
 	/* The resizer sits in the gap between the page and the panel. */
@@ -369,13 +403,17 @@
 		/* Above the mini-player, which is not floating here. */
 		.page {
 			--under-player: 0px;
+			--room-start: 0px;
+			--room-end: 0px;
+			grid-column: page;
 			grid-row: page;
 			grid-template-rows: minmax(0, 1fr);
-			margin-bottom: 0;
-			margin-inline-start: 0;
+			margin: 0;
 		}
 
 		main {
+			--bleed-start: 0px;
+			--bleed-end: 0px;
 			padding: var(--space-4);
 		}
 
