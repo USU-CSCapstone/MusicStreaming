@@ -150,8 +150,10 @@ their own sections and do not change.
   The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
   left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
   `corner`: the larger of rightward and upward drag, Up and Right grow, 96 to 340px, independent
-  of the sidebar); "Shrink artwork" turns it into a 48px thumb in the bar and "Enlarge artwork"
-  raises it again, and the size and the choice are kept in the browser. Raised, it takes the
+  of the sidebar). Like the sidebar's rail, dragging it below 72px (or stepping down from 96px, or
+  Home) collapses it into a 48px thumb in the bar, which keeps the same handle: dragged or stepped up
+  it is raised again, at 96px or more. A small resize icon marks the handle on hover and keyboard
+  focus, and always where there is no hover. The size and the choice are kept in the browser. Raised, it takes the
   width of its drawn size from the bar's left cell, so the centre group shifts. The artwork is what
   gives way: `PlayerBar` measures the transport, the times, the right cell and the bar, adds the
   Seek's minimum (120px) and the title's room (120px), and tells the shell how wide the artwork
@@ -171,8 +173,7 @@ their own sections and do not change.
   it; and
   the page, where the artwork is wider than the sidebar, ends its content above it; both follow
   the drawn size, so a drag moves only the artwork and the page lays out once, when it is over.
-  Where there is no hover the Shrink and Enlarge button and the corner handle's mark are always
-  shown. A phone shows the thumb only. On a phone,
+  Where there is no hover the corner handle's mark is always shown. A phone shows the thumb only. On a phone,
   `MiniPlayer` docks above the tab bar and opens `NowPlaying`, which is shallow routing
   (`pushState`), so Back closes it and so does a tab. It has nothing above the artwork, a ⋯
   under Play/Pause, and Up Next, History, Kept and Lyrics as tabs below the fold. All three share

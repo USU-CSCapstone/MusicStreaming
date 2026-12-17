@@ -16,6 +16,8 @@ export const ART: Range = { min: 96, max: 340, start: 172 };
 /** The player bar's height, and the side of the artwork when it is shrunk into the bar. */
 export const PLAYER_HEIGHT = 64;
 export const ART_THUMB = 48;
+/** The artwork dragged smaller than this collapses into the bar. */
+const ART_COLLAPSE_BELOW = 72;
 
 const clamp = (px: number, { min, max }: Range) => Math.min(max, Math.max(min, Math.round(px)));
 
@@ -114,7 +116,11 @@ export const shell = {
 	 * come back with the room.
 	 */
 	get artRaised(): boolean {
-		return artExpanded.value && !viewport.phone && (artLimit === null || artLimit >= ART.min);
+		return artExpanded.value && this.artResizable;
+	},
+	/** Whether the bar has room to raise the artwork (not a phone, and at least `ART.min` of room), so it has a handle. */
+	get artResizable(): boolean {
+		return !viewport.phone && (artLimit === null || artLimit >= ART.min);
 	},
 	/** The side the artwork is drawn at in the bar: the kept size limited by the bar when raised, else the thumb. */
 	get artDrawn(): number {
@@ -132,11 +138,21 @@ export const shell = {
 	get artOverhang(): number {
 		return this.artRaised ? this.artDrawn - (PLAYER_HEIGHT + ART_THUMB) / 2 : 0;
 	},
-	setArtExpanded(expanded: boolean) {
-		artExpanded.value = expanded;
+	/** The size the artwork dragged to `px` takes: below 72px the thumb in the bar, else within its limits. */
+	snapArt(px: number): number {
+		return px < ART_COLLAPSE_BELOW ? ART_THUMB : clamp(px, ART);
 	},
+	/** The size a key step of `delta` px leads to: from the least raised size to the thumb and back. */
+	stepArt(px: number, delta: number): number {
+		if (px === ART_THUMB && delta > 0) return ART.min;
+		if (px === ART.min && delta < 0) return ART_THUMB;
+		return px + delta;
+	},
+	/** Sets the artwork as a drag to `px` leaves it: collapsed into the bar, keeping its size, or raised at the size. */
 	resizeArt(px: number) {
-		artSize.value = clamp(px, ART);
+		const snapped = this.snapArt(px);
+		artExpanded.value = snapped !== ART_THUMB;
+		if (artExpanded.value) artSize.value = snapped;
 	},
 
 	/** Whether the sidebar lists the playlists. */
