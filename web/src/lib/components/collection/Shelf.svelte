@@ -82,8 +82,13 @@
 		gap: 0;
 		/* Room above and below for a tile grown under the pointer, which the margins take back. */
 		--grow: 8px;
-		margin: calc(-1 * var(--grow) + var(--space-1)) 0 calc(-1 * var(--grow));
-		padding: var(--grow) 0;
+		/* The row runs to the window's edges, under the sidebar and the panel, and pads its track by
+		   what the page keeps clear of them: its first tile lines up with the page, its last
+		   scrolls fully into view, and focus and snapping bring a tile out from under them. */
+		margin: calc(-1 * var(--grow) + var(--space-1)) calc(-1 * var(--bleed-end, 0px))
+			calc(-1 * var(--grow)) calc(-1 * var(--bleed-start, 0px));
+		padding: var(--grow) var(--bleed-end, 0px) var(--grow) var(--bleed-start, 0px);
+		scroll-padding-inline: var(--bleed-start, 0px) var(--bleed-end, 0px);
 		overflow-x: auto;
 		/* Sideways only. With `overflow-y` left to itself a row that scrolls one way scrolls both, and
 		   a tile grown under the pointer would give it a few pixels to scroll, taking the wheel from
