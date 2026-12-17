@@ -78,9 +78,7 @@
 	// panel's, which are the kept ones, so that dragging an edge does not lay the page out.
 	const sidebarRoom = $derived(shell.railShown ? RAIL : shell.sidebarWidth);
 	const panelRoom = $derived(shell.panel && !shell.panelOverlays ? shell.panelWidth : 0);
-	const pageClearance = $derived(
-		shell.artDrawn > (shell.railShown ? RAIL : shell.sidebarWidth) ? artOverhang : 0
-	);
+	const pageClearance = $derived(shell.artDrawn > sidebarRoom ? artOverhang : 0);
 
 	/** Moves the panel's edge only: the page's rooms read the kept widths, so it lays out once, at the drop. */
 	function preview(px: number) {
@@ -220,6 +218,7 @@
 	   inside it. */
 	.sidebar.chrome {
 		backdrop-filter: var(--chrome-filter);
+		-webkit-backdrop-filter: var(--chrome-filter);
 	}
 
 	.panel.chrome::before {
@@ -229,6 +228,7 @@
 		z-index: -1;
 		border-radius: inherit;
 		backdrop-filter: var(--chrome-filter);
+		-webkit-backdrop-filter: var(--chrome-filter);
 	}
 
 	.side {

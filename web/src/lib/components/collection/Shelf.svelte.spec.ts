@@ -110,6 +110,7 @@ it('bleeds to the page’s edges, and scrolls its last tile out from under what 
 	await page.viewport(900, 600);
 	render(Shelf, {
 		title: 'Recent',
+		more: '/albums',
 		cards: Array.from({ length: 12 }, (_, i) => ({ ...cards[0], id: `${i}`, title: `Album ${i}` }))
 	});
 	const list = page.getByRole('region', { name: 'Recent' }).getByRole('list').element();
@@ -126,4 +127,11 @@ it('bleeds to the page’s edges, and scrolls its last tile out from under what 
 	list.scrollLeft = list.scrollWidth;
 	const last = list.querySelector('li:last-child')!.getBoundingClientRect();
 	expect(last.right).toBe(list.getBoundingClientRect().right - 300);
+
+	// The heading and Show all stay in the visible area.
+	const room = list.getBoundingClientRect();
+	const heading = page.getByRole('heading', { name: 'Recent' }).element().getBoundingClientRect();
+	const showAll = page.getByRole('link', { name: 'Show all' }).element().getBoundingClientRect();
+	expect(heading.left).toBeGreaterThanOrEqual(room.left + 120);
+	expect(showAll.right).toBeLessThanOrEqual(room.right - 300);
 });
