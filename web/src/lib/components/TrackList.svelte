@@ -121,8 +121,8 @@
 		/** The filter as the user changed it. */
 		onfilter?: (filter: TagFilter) => void;
 		/**
-		 * A `TrackToolbar` above the list sorts and filters it, and stays in view: the headings
-		 * still sort but do not stick, and no sort menu stands in for them where they do not fit.
+		 * A `TrackToolbar` above the list sorts and filters it: the headings still sort, and no
+		 * sort menu stands in for them where they do not fit.
 		 * The toolbar takes the filter's `onfilter`, so the headings choose no tags.
 		 */
 		toolbar?: boolean;
@@ -622,13 +622,11 @@
 		class="list"
 		class:album={isAlbum}
 		class:dated={added}
-		class:below-toolbar={toolbar}
 		style:--wide-columns={wide.columns}
 		style:--wide-areas={wide.areas}
 	>
 		{#if !toolbar && (onsort || (onfilter && tagColumns.length))}
-			<!-- Where the headings don't fit, the same sorts and tag filters are a button away,
-			     which stays in view as the header does. -->
+			<!-- Where the headings don't fit, the same sorts and tag filters are a button away. -->
 			<div class="sorter">
 				{#if onfilter}
 					{#each tagColumns as type (type.key)}{@render picker(type, 'button')}{/each}
@@ -905,11 +903,6 @@
 	/* Only where every column has its heading; narrower lists sort from a menu instead. */
 	.head {
 		display: none;
-		position: sticky;
-		/* Flush with the top of what scrolls: at 0 it would stop below the page's top padding,
-		   with rows showing through above it. */
-		top: calc(-1 * var(--page-top, 0px));
-		z-index: 3;
 		margin-bottom: var(--space-2);
 		padding-block: var(--space-2);
 		border-bottom: 1px solid var(--border);
@@ -918,25 +911,16 @@
 		color: var(--text-muted);
 	}
 
-	/* The toolbar above is what stays in view. */
-	.below-toolbar .head {
-		position: static;
-	}
-
 	.heading {
 		display: flex;
 		min-width: 0;
 	}
 
-	/* Stays in view as the header does. */
 	.sorter {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: var(--space-2);
-		position: sticky;
-		top: calc(-1 * var(--page-top, 0px));
-		z-index: 3;
 		margin-bottom: var(--space-2);
 		padding-block: var(--space-2);
 		background: var(--bg);

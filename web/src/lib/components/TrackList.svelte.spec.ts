@@ -206,15 +206,13 @@ describe('TrackList.svelte sort menu', () => {
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 
-	it('stays in view as the list scrolls', async () => {
+	it('scrolls away with the list, as every page\'s controls do', async () => {
 		const many = Array.from({ length: 60 }, (_, k) => track(String(k + 1), `Song ${k + 1}`));
 		render(TrackList, { tracks: many, onsort: () => {} });
 		await expect.element(sortButton('Sort')).toBeVisible();
 		scrollTo(0, 2000);
 		await expect.poll(() => scrollY).toBeGreaterThan(1000);
-		const { top } = sortButton('Sort').element().getBoundingClientRect();
-		expect(top).toBeGreaterThanOrEqual(0);
-		expect(top).toBeLessThan(40);
+		expect(sortButton('Sort').element().getBoundingClientRect().bottom).toBeLessThan(0);
 	});
 
 	it('is left to the toolbar over a list that has one', async () => {
