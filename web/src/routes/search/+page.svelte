@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { marks } from '$lib/marks.svelte';
-	import { onMount } from 'svelte';
 	import type { NavigationTarget } from '@sveltejs/kit';
 	import { beforeNavigate, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -188,8 +187,11 @@
 	const everySong = $derived(from ? view('all songs found', from.total, from.recipe) : null);
 
 	// A search is kept once it settles (`$lib/recent`): the user opens or plays one of its
-	// results, submits it in the box, or leaves it after it has stood a moment.
-	$effect(() => settler.shown(data.library?.id ?? '', data.q ?? ''));
+	// results, submits it in the box, or leaves it after it has stood a moment. Clearing the box
+	// leaves it too. The search palette shows its own searches over this one while it is open.
+	$effect(() => {
+		settler.shown(data.library?.id ?? '', data.q ?? '');
+	});
 
 	/** The routes of the results a search can open, by the type of result each opens. */
 	const OPENS = {
@@ -212,25 +214,23 @@
 		return type === 'album' || type === 'artist' ? { selected: { type, id } } : {};
 	}
 
-	beforeNavigate(({ to, willUnload }) => {
-		// Another query is still the same search.
-		if (to?.route.id === '/search') return;
+	beforeNavigate(({ to, type, willUnload }) => {
+		// The box's own typing and clearing, and the same query again, are still the same search;
+		// a link or Back to another query leaves it.
+		if (
+			to?.route.id === '/search' &&
+			(type === 'goto' || (to.url.searchParams.get('q') ?? '') === data.q)
+		)
+			return;
 		const result = opened(to);
 		if (result) settler.settle(result.selected);
 		settler.leave(willUnload);
-	});
-
-	// Closing the page or the app, which a phone may do without warning.
-	onMount(() => {
-		const closing = () => settler.leave(true);
-		addEventListener('pagehide', closing);
-		return () => removeEventListener('pagehide', closing);
 	});
 </script>
 
 <svelte:head><title>{data.q ? `${data.q} · ` : ''}Search · Jewelcase</title></svelte:head>
 
-<!-- The sidebar holds the box on wide screens; at phone width this page does. -->
+<!-- The page's own box; the top bar's opens the palette instead. -->
 <div class="box"><SearchBox /></div>
 
 {#if searched && !libraryEmpty}
@@ -352,7 +352,7 @@
 
 <style>
 	.box {
-		display: none;
+		max-width: 520px;
 		margin-bottom: var(--space-5);
 	}
 
@@ -410,11 +410,5 @@
 
 	.state a {
 		color: var(--accent);
-	}
-
-	@media (max-width: 767px) {
-		.box {
-			display: block;
-		}
 	}
 </style>

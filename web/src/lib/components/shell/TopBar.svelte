@@ -1,18 +1,28 @@
 <script lang="ts">
-	import SearchBox from '../SearchBox.svelte';
+	import { palette } from '$lib/search/palette.svelte';
+	import Icon from '../Icon.svelte';
 	import AccountMenu from './AccountMenu.svelte';
 
 	// Search and the account; going back and forward is the browser's.
 </script>
 
 <header>
-	<div class="search"><SearchBox /></div>
+	<!-- Drawn as a field, but a button: it opens the search palette, which holds the field. -->
+	<button
+		type="button"
+		class="search"
+		aria-label="Search the library"
+		aria-haspopup="dialog"
+		onclick={() => palette.show()}
+	>
+		<Icon name="search" size={16} />
+		<span>Search</span>
+	</button>
 	<div class="account"><AccountMenu /></div>
 </header>
 
 <style>
-	/* Above the page, which it does not scroll with; above it in stacking too, so the recent
-	   searches open over the page. */
+	/* Above the page, which it does not scroll with. */
 	header {
 		position: relative;
 		z-index: var(--z-panel);
@@ -23,8 +33,27 @@
 	}
 
 	.search {
+		display: flex;
+		align-items: center;
 		flex: 1;
+		gap: var(--space-2);
+		justify-content: flex-start;
 		max-width: 520px;
+		width: auto;
+		height: 36px;
+		padding: 0 var(--space-3);
+		border: 0;
+		border-radius: var(--radius-m);
+		background: var(--surface-2);
+		color: var(--text-muted);
+		cursor: pointer;
+		font: inherit;
+		text-align: start;
+	}
+
+	.search:hover {
+		background: var(--surface-hover);
+		color: var(--text);
 	}
 
 	.account {

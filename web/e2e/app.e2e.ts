@@ -1,5 +1,15 @@
 import { type Server, setupOwner } from './server';
-import { createUser, expect, fromDevice, listsKept, login, onDevice, putList, test } from './test';
+import {
+	createUser,
+	expect,
+	fromDevice,
+	go,
+	listsKept,
+	login,
+	onDevice,
+	putList,
+	test
+} from './test';
 
 test.describe('on a server of its own, logged out', () => {
 	test.use({ loggedIn: false });
@@ -141,16 +151,13 @@ test('opening an album and clicking a song plays it', async ({ page, server }) =
 });
 
 test('search updates as the user types', async ({ page }) => {
-	await page.goto('/albums');
-	await page
-		.getByRole('searchbox', { name: 'Search the library' })
-		.first()
-		.pressSequentially('remix');
+	await page.goto('/search');
+	await page.getByRole('searchbox', { name: 'Search the library' }).pressSequentially('remix');
 
 	await expect(page).toHaveURL(/\/search\?q=remix$/);
 	await expect(page.getByRole('button', { name: 'Signal Remix', exact: true })).toBeVisible();
 
-	await page.getByRole('searchbox', { name: 'Search the library' }).first().fill('zzz');
+	await page.getByRole('searchbox', { name: 'Search the library' }).fill('zzz');
 	await expect(page.getByRole('heading', { name: /No music matches/ })).toBeVisible();
 });
 
@@ -159,8 +166,8 @@ test('a search played from is offered again when the box is empty, and can be re
 	server
 }) => {
 	const searches = recentSearches(server);
-	await page.goto('/albums');
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	await page.goto('/search');
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.pressSequentially('remix');
 	await page.getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
 	await expect
@@ -201,9 +208,9 @@ test('a search kept while the library is still downloading is offered once the d
 		await released;
 		await route.fulfill({ response });
 	});
-	await page.goto('/albums');
+	await page.goto('/search');
 	await expect.poll(() => asked, { timeout: 30_000 }).toBe(true);
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.pressSequentially('remix');
 	await page.getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
 	await expect.poll(async () => (await searches()).length).toBe(1);
@@ -223,12 +230,12 @@ test('a search kept while the library is still downloading is offered once the d
 
 test('a search that found nothing is kept once the user leaves it', async ({ page, server }) => {
 	const searches = recentSearches(server);
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	const songs = page
 		.getByRole('navigation', { name: 'Library' })
 		.first()
 		.getByRole('link', { name: 'Songs', exact: true });
-	await page.goto('/albums');
+	await page.goto('/search');
 
 	// Left at once, it was only typing.
 	await box.pressSequentially('zzz');
@@ -238,6 +245,9 @@ test('a search that found nothing is kept once the user leaves it', async ({ pag
 	expect(await searches()).toEqual([]);
 
 	// Left after it has stood, it was a search, though it found nothing.
+	await go(page, '/search');
+	await expect(page).toHaveURL(/\/search$/);
+	await expect(box).toHaveValue('');
 	await box.pressSequentially('zzz');
 	await expect(page.getByRole('heading', { name: /No music matches/ })).toBeVisible();
 	await page.waitForTimeout(2_100);
