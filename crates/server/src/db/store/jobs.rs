@@ -1,8 +1,8 @@
-//! The background jobs' queues and results: loudness and waveform analysis, and image
-//! placeholders. Each queue is the rows still without a result.
+//! The background jobs' queues and results: loudness, waveform and fingerprint analysis, and
+//! image placeholders. Each queue is the rows still without a result.
 
 use jewelcase_scanner::{AnalysisResult, FileToDecode, PickedTrack};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::SqliteStore;
 use super::roots::{Roots, join};
@@ -45,6 +45,15 @@ pub fn next_unanalyzed(
 /// nothing. Does nothing when the track is not in `lib`, or when its file's size or mtime differs
 /// from those it was picked with: a scan found the file changed during the decode, so the result
 /// may have measured other audio.
+///
+/// Stores the fingerprint in `track_fingerprints` at the result's analyzer version, replacing the
+/// one held. An empty one (audio under 3 s, a failed decode) stores no row and deletes the one
+/// held, while the rest of the result is stored as for any other, so the track is not picked
+/// again. When the row changed (one stored where there was none, other values or another
+/// version, or one removed), the library's `identity_changed_at` is stamped, once, at this
+/// transaction's time and never lower than it was, as a scan batch does; the same fingerprint
+/// stored again, or none where there was none, leaves it alone. A fingerprint never reaches a
+/// device, so it raises no revision and writes no feed entry of its own.
 pub fn store_analysis(
     store: &SqliteStore,
     lib: i64,
@@ -95,10 +104,46 @@ pub fn store_analysis(
             tx.prepare_cached("UPDATE tracks SET extras_rev = extras_rev + 1 WHERE id = ?1")?
                 .execute([id])?;
         }
+        if store_fingerprint(tx, lib, id, result.analyzer_version, &result.fingerprint)? {
+            // MAX keeps the stamp from going back if the clock does.
+            tx.prepare_cached(
+                "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at, ?2) \
+                 WHERE id = ?1",
+            )?
+            .execute(params![lib, now])?;
+        }
         catalog::recompute_album_loudness(tx, album_id)?;
         feed::record(tx, lib, Entity::Album, album_id, Op::Upsert, now)?;
         feed::record(tx, lib, Entity::Track, id, Op::Upsert, now)
     })
+}
+
+/// Replaces track `id`'s fingerprint in `lib` with `fingerprint`, made by `analyzer_version`, as
+/// little-endian values; an empty one deletes the row. Returns whether the row changed.
+fn store_fingerprint(
+    tx: &Transaction<'_>,
+    lib: i64,
+    id: i64,
+    analyzer_version: u32,
+    fingerprint: &[u32],
+) -> rusqlite::Result<bool> {
+    let changed = if fingerprint.is_empty() {
+        tx.prepare_cached("DELETE FROM track_fingerprints WHERE library_id = ?1 AND track_id = ?2")?
+            .execute(params![lib, id])?
+    } else {
+        let blob: Vec<u8> = fingerprint.iter().flat_map(|value| value.to_le_bytes()).collect();
+        tx.prepare_cached(
+            "INSERT INTO track_fingerprints (library_id, track_id, analyzer_version, fingerprint) \
+             VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (track_id) DO UPDATE SET \
+             analyzer_version = excluded.analyzer_version, fingerprint = excluded.fingerprint \
+             WHERE library_id = excluded.library_id \
+             AND (analyzer_version IS NOT excluded.analyzer_version \
+             OR fingerprint IS NOT excluded.fingerprint)",
+        )?
+        .execute(params![lib, id, analyzer_version, blob])?
+    };
+    Ok(changed > 0)
 }
 
 /// Images of `lib` without a placeholder, by content hash, each with its file.

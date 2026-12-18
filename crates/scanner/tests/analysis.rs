@@ -116,7 +116,8 @@ fn lossless_encodes_fingerprint_alike() {
 }
 
 /// Audio under 3 s has no fingerprint, and is otherwise analysed as any other: a measured result,
-/// not a failure. That a stored result with no fingerprint is not analysed again needs the store.
+/// not a failure. The store's half, that such a result stores no fingerprint and is not analysed
+/// again, is `short_audio_stores_no_fingerprint_and_is_not_retried` in the server's store tests.
 #[test]
 fn short_audio_has_no_fingerprint() {
     let tmp = tempfile::tempdir().unwrap();

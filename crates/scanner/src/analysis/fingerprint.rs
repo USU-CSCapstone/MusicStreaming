@@ -12,9 +12,9 @@ use rusty_chromaprint::{Configuration, Fingerprinter};
 /// How much of the start of a track the fingerprint covers.
 pub const FINGERPRINT_SECONDS: u32 = 120;
 
-/// Audio shorter than this has no fingerprint. Chromaprint's filters give their first value at
-/// about 2.8 s, so shorter audio would give one or two at most, too few to compare; a fixed
-/// bound makes that a rule rather than an accident of its filters.
+/// Audio shorter than this has no fingerprint. Chromaprint's filters delay it by 2.6 s and give
+/// their first value at about 2.7 s, so shorter audio would give three at most, too few to
+/// compare; a fixed bound makes that a rule rather than an accident of its filters.
 pub const MIN_FINGERPRINT_SECONDS: u32 = 3;
 
 /// Feeds the first [`FINGERPRINT_SECONDS`] of a stream of mono samples to Chromaprint.

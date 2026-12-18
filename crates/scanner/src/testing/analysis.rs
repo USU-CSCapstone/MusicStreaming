@@ -47,7 +47,7 @@ pub fn queue_drains_and_broken_files_do_not_repeat<S: InspectStore + 'static>(ma
 /// A track's audio revision is raised once for a file replaced by other audio, a re-encode at
 /// another bitrate or another signal, and kept for a retag that grows the tags and embeds art (a
 /// FLAC tagged in place, an M4A remuxed, an MP3 given a trailing ID3v1 tag) and for a FLAC
-/// re-compressed at another level: its fingerprint is the same before and after. A first
+/// re-compressed at another level: its audio hash is the same before and after. A first
 /// analysis raises nothing.
 pub fn replaced_audio_raises_the_revision_and_a_retag_keeps_it<S: InspectStore + 'static>(
     make: Factory<S>,
@@ -72,9 +72,9 @@ pub fn replaced_audio_raises_the_revision_and_a_retag_keeps_it<S: InspectStore +
     scan_library(store.as_ref(), &lib);
     let analyzer = Analyzer::new(Ffmpeg::new(Config::default()).unwrap(), store.clone());
     assert_eq!(analyzer.run_once(lib.id, 10, &Stop::never()).done, 6);
-    let fingerprint = |name: &str| {
+    let hash = |name: &str| {
         let result = analyzer.analyze_file(&file(name), &Stop::never()).unwrap();
-        result.audio_hash.expect("a fingerprint")
+        result.audio_hash.expect("an audio hash")
     };
     let names = [
         "recompressed.flac",
@@ -84,7 +84,7 @@ pub fn replaced_audio_raises_the_revision_and_a_retag_keeps_it<S: InspectStore +
         "retagged.flac",
         "trailing.mp3",
     ];
-    let before = names.map(fingerprint);
+    let before = names.map(hash);
     let sizes = names.map(|name| fs::metadata(file(name)).unwrap().len());
 
     let (mut tag, art) = (Tag::new(TagType::VorbisComments), tagged_art());
@@ -110,7 +110,7 @@ pub fn replaced_audio_raises_the_revision_and_a_retag_keeps_it<S: InspectStore +
         set_modified(&path, modified(&path) + Duration::from_secs(5));
     }
 
-    let after = names.map(fingerprint);
+    let after = names.map(hash);
     let same: Vec<bool> = before.iter().zip(&after).map(|(b, a)| b == a).collect();
     assert_eq!(same, [true, false, true, false, true, true], "{names:?}");
     assert_eq!(scan_library(store.as_ref(), &lib).progress.updated, 6);

@@ -61,8 +61,8 @@ pub struct AnalysisResult {
     pub true_peak_dbtp: Option<f64>,
     /// The RMS level of each waveform bin, on the scale of `jewelcase_core::waveform_level`.
     pub waveform: Vec<u8>,
-    /// A fingerprint of the audio ([`audio_hash`]), which a retag keeps and replaced audio
-    /// changes. `None` when nothing was measured.
+    /// A hash of what was measured of the audio ([`audio_hash`]), which a retag keeps and
+    /// replaced audio changes. `None` when nothing was measured.
     pub audio_hash: Option<[u8; 32]>,
     /// A Chromaprint of the first [`FINGERPRINT_SECONDS`](fingerprint::FINGERPRINT_SECONDS),
     /// about 8 values a second, which tells the same recording across encodes. Empty for audio
@@ -239,7 +239,7 @@ mod tests {
     use crate::worker::Stop;
 
     #[test]
-    fn the_fingerprint_changes_with_each_input_and_tells_none_apart() {
+    fn the_audio_hash_changes_with_each_input_and_tells_none_apart() {
         let (n, l, p) = (44_100, Some(-6.7), Some(-6.0));
         let hash = audio_hash(n, l, p);
         assert_ne!(hash, audio_hash(n + 1, l, p));
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fingerprint_counts_the_frames_decoded() {
+    fn the_audio_hash_counts_the_frames_decoded() {
         let tmp = tempfile::tempdir().unwrap();
         let wav = tmp.path().join("sine.wav");
         write_sine_wav(&wav, 440.0, 0.5, 1.0);

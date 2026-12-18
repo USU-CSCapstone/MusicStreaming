@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use jewelcase_scanner::{Lyrics, TagSet, TrackRecord};
 use rusqlite::types::Null;
-use rusqlite::{OptionalExtension, Result, ToSql, Transaction};
+use rusqlite::{OptionalExtension, Result, ToSql, Transaction, params};
 
 use super::Credits;
 use crate::db::store::roots::relative;
@@ -126,7 +126,7 @@ static UPSERT: LazyLock<String> = LazyLock::new(|| {
 /// place it on and listing their album artists in order, with the art and sidecars it resolved
 /// and, when new, added at `now`. Returns its id, drawn when `rec` has none, or `None` when `rec`
 /// names another library's track. A track that existed and is back at analyzer version 0 loses
-/// its waveform.
+/// its waveform and its fingerprint.
 pub(super) fn write_row(
     tx: &Transaction<'_>,
     lib: i64,
@@ -209,9 +209,14 @@ pub(super) fn write_row(
     else {
         return Ok(None);
     };
-    // A track at version 0 has no analysis to keep, its waveform included; a new track has none.
+    // A track at version 0 has no analysis to keep, its waveform and fingerprint included; a new
+    // track has none. A retag of the same audio kept its version, so it keeps both.
     if rec.id.is_some() && analyzer_version == 0 {
         tx.prepare_cached("DELETE FROM track_waveforms WHERE track_id = ?1")?.execute([id])?;
+        tx.prepare_cached(
+            "DELETE FROM track_fingerprints WHERE library_id = ?1 AND track_id = ?2",
+        )?
+        .execute(params![lib, id])?;
     }
     Ok(Some(id))
 }
