@@ -187,16 +187,17 @@ fn a_changed_file_without_a_hash_raises_the_revision_at_the_scan() {
 }
 
 /// Tracks analyzed by versions 1 and 2, whose waveforms this server does not read (linear values
-/// in version 1, peaks beside RMS in version 2), are analyzed again.
+/// in version 1, peaks beside RMS in version 2), and by version 3, which took no fingerprint, are
+/// analyzed again.
 #[test]
-fn tracks_analyzed_by_versions_1_and_2_are_analyzed_again() {
-    let (_tmp, store, lib, _) = scanned_album(2);
-    let picked = store.next_unanalyzed(lib.id, ANALYZER_VERSION, 2).unwrap();
-    assert_eq!(picked.len(), 2);
-    for ((track, _), version) in picked.into_iter().zip([1, 2]) {
+fn tracks_analyzed_by_versions_1_to_3_are_analyzed_again() {
+    let (_tmp, store, lib, _) = scanned_album(3);
+    let picked = store.next_unanalyzed(lib.id, ANALYZER_VERSION, 3).unwrap();
+    assert_eq!(picked.len(), 3);
+    for ((track, _), version) in picked.into_iter().zip([1, 2, 3]) {
         store.store_analysis(lib.id, track, AnalysisResult::empty(version)).unwrap();
     }
-    assert_eq!(store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap().len(), 2);
+    assert_eq!(store.next_unanalyzed(lib.id, ANALYZER_VERSION, 10).unwrap().len(), 3);
 }
 
 /// A result with no waveform, as a file judged broken gets, deletes the waveform its track had.

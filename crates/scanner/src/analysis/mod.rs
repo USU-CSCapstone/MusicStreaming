@@ -1,10 +1,11 @@
 //! Stage 8: the one decode pass (`requirements/scanning.md` §1,
 //! `design/scanning.md` §12).
 //!
-//! ffmpeg streams PCM once; two sinks consume every block: the loudness
-//! meter and the waveform builder. Adding a result that needs the audio
-//! means adding a sink here, never a second decode.
+//! ffmpeg streams PCM once; three sinks consume every block: the loudness
+//! meter, the waveform builder and the fingerprint. Adding a result that
+//! needs the audio means adding a sink here, never a second decode.
 
+pub mod fingerprint;
 pub mod waveform;
 
 use std::path::Path;
@@ -22,11 +23,12 @@ use crate::pool::Job;
 use crate::problems::{Problem, ProblemKind};
 use crate::store::{AnalysisStore, FileToDecode};
 use crate::worker::Stop;
+use fingerprint::FingerprintBuilder;
 use waveform::WaveformBuilder;
 
 /// Bumped whenever any sink's output changes; tracks below it are reprocessed
-/// in the background (`requirements/deployment.md` §5).
-pub const ANALYZER_VERSION: u32 = 3;
+/// in the background (`requirements/deployment.md` §5). Version 4 added the fingerprint.
+pub const ANALYZER_VERSION: u32 = 4;
 
 /// Waveform resolution. The playback design owns the final number.
 const WAVEFORM_BINS: usize = 512;
@@ -62,11 +64,16 @@ pub struct AnalysisResult {
     /// A fingerprint of the audio ([`audio_hash`]), which a retag keeps and replaced audio
     /// changes. `None` when nothing was measured.
     pub audio_hash: Option<[u8; 32]>,
+    /// A Chromaprint of the first [`FINGERPRINT_SECONDS`](fingerprint::FINGERPRINT_SECONDS),
+    /// about 8 values a second, which tells the same recording across encodes. Empty for audio
+    /// under [`MIN_FINGERPRINT_SECONDS`](fingerprint::MIN_FINGERPRINT_SECONDS) and when nothing
+    /// was measured.
+    pub fingerprint: Vec<u32>,
 }
 
 impl AnalysisResult {
-    /// A result from analyzer `version` that measured nothing: no loudness, no peak, and no
-    /// waveform bins.
+    /// A result from analyzer `version` that measured nothing: no loudness, no peak, no
+    /// waveform bins and no fingerprint.
     pub fn empty(version: u32) -> AnalysisResult {
         AnalysisResult {
             analyzer_version: version,
@@ -74,6 +81,7 @@ impl AnalysisResult {
             true_peak_dbtp: None,
             waveform: Vec::new(),
             audio_hash: None,
+            fingerprint: Vec::new(),
         }
     }
 }
@@ -109,6 +117,7 @@ impl Analyzer {
 
         let mut meter = EbuR128::new(info.channels, info.sample_rate, Mode::I | Mode::TRUE_PEAK)?;
         let mut waveform = WaveformBuilder::new(WAVEFORM_BINS, info.estimated_frames());
+        let mut fingerprint = FingerprintBuilder::new(info.sample_rate);
 
         let mut block: Vec<f32> = Vec::with_capacity(BLOCK_FRAMES * channels);
         let mut mono: Vec<f32> = Vec::with_capacity(BLOCK_FRAMES);
@@ -125,6 +134,7 @@ impl Analyzer {
             meter.add_frames_f32(&block)?;
             downmix(&block, channels, &mut mono);
             waveform.push_mono(&mono);
+            fingerprint.push_mono(&mono);
         }
 
         let integrated = meter.loudness_global().ok().filter(|l| l.is_finite() && *l > -100.0);
@@ -142,6 +152,7 @@ impl Analyzer {
             true_peak_dbtp,
             waveform: waveform.finish(),
             audio_hash: Some(audio_hash(decoded, integrated, true_peak_dbtp)),
+            fingerprint: fingerprint.finish(),
         })
     }
 

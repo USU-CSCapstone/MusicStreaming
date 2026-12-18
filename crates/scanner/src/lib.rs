@@ -47,6 +47,7 @@ mod track;
 mod triggers;
 mod worker;
 
+pub use analysis::fingerprint::FINGERPRINT_SECONDS;
 pub use analysis::{ANALYZER_VERSION, AnalysisResult, Analyzer};
 pub use audio::AudioProperties;
 pub use audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
