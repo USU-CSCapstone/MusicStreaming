@@ -102,6 +102,11 @@ async function open() {
 	return page.getByRole('region', { name: 'Now playing' });
 }
 
+// A pull or Escape that closes the player goes Back, and the real one would take the test's page
+// away, even late, between one test's restored spies and the next one's. Stubbed for the whole
+// file and never restored: a test's own spy wraps this, and restoring it comes back here.
+history.back = () => {};
+
 beforeEach(async () => {
 	await page.viewport(390, 844);
 	Object.assign(fake.queue, { queueId: 'q1', repeat: 'off', shuffled: false });
@@ -114,6 +119,26 @@ beforeEach(async () => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+/** A finger down on `target`, moved down `dy` in steps; the sheet's translate as it was before the lift. */
+async function pullOn(target: Element, dy: number) {
+	const t = (y: number) => new Touch({ identifier: 1, target, clientX: 100, clientY: 300 + y });
+	const send = (type: string, y: number) =>
+		target.dispatchEvent(
+			new TouchEvent(type, {
+				touches: type === 'touchend' ? [] : [t(y)],
+				changedTouches: [t(y)],
+				bubbles: true,
+				cancelable: true
+			})
+		);
+	send('touchstart', 0);
+	for (let i = 1; i <= 8; i++) send('touchmove', (dy * i) / 8);
+	await new Promise((r) => setTimeout(r, 20));
+	const during = (document.querySelector('.sheet') as HTMLElement).style.translate;
+	send('touchend', dy);
+	return during;
+}
 
 describe('NowPlaying.svelte', () => {
 	it('reads an entry of an earlier opening as closed, and opening again pushes a new one', () => {
@@ -464,5 +489,31 @@ describe('NowPlaying.svelte', () => {
 		nowPlaying.show('history');
 		await vi.waitFor(() => expect(tabsTop() - top).toBeLessThan(region.clientHeight / 4));
 		expect(fake.navigation.pushState).not.toHaveBeenCalled();
+	});
+
+	it('is pulled down from its first screen, and moves with the finger', async () => {
+		const player = await open();
+		const region = player.element() as HTMLElement;
+		region.scrollTo({ top: 0 });
+		await vi.waitFor(() => expect(region.scrollTop).toBe(0));
+		expect(await pullOn(region, 200)).not.toBe('');
+	});
+
+	it('scrolls back, not closes, when a finger moves down from within its queue', async () => {
+		const player = await open();
+		const region = player.element() as HTMLElement;
+		nowPlaying.show('history');
+		await vi.waitFor(() => expect(region.scrollTop).toBeGreaterThan(0));
+		expect(await pullOn(page.getByRole('tablist', { name: 'Queue' }).element(), 200)).toBe('');
+	});
+
+	it('leaves a drag in the Devices sheet to the sheet', async () => {
+		const player = await open();
+		await player.getByRole('button', { name: 'Devices', exact: true }).click();
+		const list = page
+			.getByRole('group', { name: 'Devices' })
+			.getByRole('list', { name: 'Devices' });
+		await expect.element(list).toBeVisible();
+		expect(await pullOn(list.element(), 200)).toBe('');
 	});
 });
