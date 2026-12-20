@@ -1,0 +1,242 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { PANEL, shell } from '$lib/shell.svelte';
+	import { viewport } from '$lib/viewport.svelte';
+	import DevicesPanel from '../DevicesPanel.svelte';
+	import LyricsPanel from '../LyricsPanel.svelte';
+	import Player from '../Player.svelte';
+	import QueuePanel from '../QueuePanel.svelte';
+	import Sidebar from '../Sidebar.svelte';
+	import TabBar from '../TabBar.svelte';
+	import Toast from '../Toast.svelte';
+	import Resizer from './Resizer.svelte';
+
+	// The app's regions: the sidebar, the page and the right panel over a full-width player bar, as
+	// floating chrome; on a phone the page over the player and the tab bar. The page is `<main>`,
+	// the one thing that scrolls. A panel is a column of the grid, so it pushes the page, except
+	// where the window is too narrow (`shell.panelOverlays`): there it lies over the page.
+	let { children }: { children: Snippet } = $props();
+
+	let main = $state<HTMLElement>();
+	/** The panel's width under the pointer while its edge is dragged. */
+	let previewWidth = $state<number | null>(null);
+	/** The page's width when the drag began, which it keeps until the drag is over. */
+	let heldWidth = $state<number | null>(null);
+
+	const panelWidth = $derived(previewWidth ?? shell.panelWidth);
+	const panelTrack = $derived(shell.panel && !shell.panelOverlays ? panelWidth : 0);
+	// Always three tracks, so a change of one is a change of length, never of the grid's shape.
+	const columns = $derived(
+		`${viewport.phone ? '0px' : 'var(--sidebar-width)'} minmax(0, 1fr) ${panelTrack}px`
+	);
+
+	/** Moves the panel's edge only: the page keeps its width, so nothing in it lays out again. */
+	function preview(px: number) {
+		heldWidth ??= main!.getBoundingClientRect().width;
+		previewWidth = px;
+	}
+
+	/** The drag is over: the width is kept, and the page lays out once at its new width. */
+	function resize(px: number) {
+		shell.resizePanel(px);
+		previewWidth = null;
+		heldWidth = null;
+	}
+</script>
+
+<div class="shell" style:grid-template-columns={columns}>
+	<div class="sidebar chrome"><Sidebar /></div>
+	<div class="page">
+		<main bind:this={main} style:width={heldWidth === null ? null : `${heldWidth}px`}>
+			{@render children()}
+		</main>
+		<Toast />
+	</div>
+	<!-- Always mounted, so each panel sees itself close (the queue's placing ends with it). -->
+	<div
+		class="panel"
+		class:open={shell.panel}
+		class:chrome={shell.panel}
+		class:overlay={shell.panel && shell.panelOverlays}
+		style:--panel-width="{panelWidth}px"
+	>
+		{#if shell.panel && !viewport.phone}
+			<div class="edge">
+				<Resizer
+					label="Resize panel"
+					value={shell.panelWidth}
+					min={PANEL.min}
+					max={PANEL.max}
+					side="start"
+					onpreview={preview}
+					onresize={resize}
+				/>
+			</div>
+		{/if}
+		<LyricsPanel />
+		<QueuePanel />
+		<DevicesPanel />
+	</div>
+	<div class="player chrome"><Player /></div>
+	<div class="tabs"><TabBar /></div>
+</div>
+
+<style>
+	.shell {
+		--inset-top: max(var(--gap), env(safe-area-inset-top));
+		--inset-right: max(var(--gap), env(safe-area-inset-right));
+		--inset-bottom: max(var(--gap), env(safe-area-inset-bottom));
+		--inset-left: max(var(--gap), env(safe-area-inset-left));
+		position: relative;
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+		grid-template-areas:
+			'sidebar page panel'
+			'player player player';
+		row-gap: var(--gap);
+		height: 100dvh;
+		padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
+		/* A panel sliding in starts beyond the window's edge. */
+		overflow: hidden;
+	}
+
+	.chrome {
+		background: var(--material-chrome);
+		border: 1px solid var(--material-edge);
+		border-radius: var(--radius-l);
+		box-shadow: var(--shadow);
+	}
+
+	.sidebar {
+		grid-area: sidebar;
+		display: grid;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	/* The page's cell, which clips `<main>` while a drag holds it at its old width. */
+	.page {
+		grid-area: page;
+		position: relative;
+		display: grid;
+		justify-content: start;
+		grid-template-columns: minmax(0, 1fr);
+		min-width: 0;
+		min-height: 0;
+		margin-inline-start: var(--gap);
+		overflow: hidden;
+	}
+
+	main {
+		/* Named so what sticks to the top of the page can cover it (TrackList's header). */
+		--page-top: var(--space-5);
+		/* What is positioned inside the page stays inside what scrolls. Without this, a
+		   visually hidden live region at the end of a long list sits that far down the
+		   window, and the whole app scrolls past the end of the list. */
+		position: relative;
+		min-height: 0;
+		overflow-y: auto;
+		padding: var(--page-top) var(--space-6) var(--space-6);
+	}
+
+	.panel {
+		grid-area: panel;
+		position: relative;
+		display: grid;
+		min-width: 0;
+		min-height: 0;
+	}
+
+	/* Opening slides the panel in once; switching to another panel keeps it where it is. */
+	.panel.open {
+		margin-inline-start: var(--gap);
+		animation: slide-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.panel.open {
+			animation: none;
+		}
+	}
+
+	/* Too narrow to push the page: the panel lies over it, solid, as the page still scrolls under it. */
+	.panel.overlay {
+		position: absolute;
+		grid-column: page / panel;
+		inset-block: 0;
+		inset-inline-end: 0;
+		z-index: var(--z-panel);
+		width: min(var(--panel-width), 100%);
+		background: var(--chrome-solid);
+	}
+
+	/* The resizer sits in the gap between the page and the panel. */
+	.edge {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: calc(var(--gap) / -2);
+		z-index: 1;
+	}
+
+	@keyframes slide-in {
+		from {
+			transform: translateX(calc(100% + 2 * var(--gap)));
+		}
+	}
+
+	.player {
+		grid-area: player;
+	}
+
+	.tabs {
+		display: none;
+	}
+
+	/* Phone width: the page over the player and the tab bar, edge to edge; a panel covers the page. */
+	@media (max-width: 767px) {
+		.shell {
+			grid-template-rows: minmax(0, 1fr) auto auto;
+			grid-template-areas:
+				'sidebar page panel'
+				'player player player'
+				'tabs tabs tabs';
+			row-gap: 0;
+			/* The tab bar pads for the bottom inset itself. */
+			padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+		}
+
+		.chrome {
+			border: 0;
+			border-radius: 0;
+			box-shadow: none;
+		}
+
+		.sidebar {
+			display: none;
+		}
+
+		.page {
+			margin-inline-start: 0;
+		}
+
+		main {
+			--page-top: var(--space-4);
+			padding: var(--page-top) var(--space-4) var(--space-4);
+		}
+
+		.panel.overlay {
+			grid-column: 1 / -1;
+			margin-inline-start: 0;
+			width: 100%;
+		}
+
+		.player {
+			border-top: 1px solid var(--material-edge);
+		}
+
+		.tabs {
+			display: block;
+			grid-area: tabs;
+		}
+	}
+</style>
