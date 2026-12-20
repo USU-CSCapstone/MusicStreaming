@@ -1,0 +1,100 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
+
+// The settings frame: the hub, the sidebar's settings navigation and the Appearance section.
+// Desktop tests run at the configured 1440×900.
+
+const html = (page: Page) => page.locator('html');
+
+/** The alpha of the sidebar's background, 1 for a solid one. */
+const sidebarAlpha = (page: Page) =>
+	page.locator('div.sidebar.chrome').evaluate((el) => {
+		const colour = getComputedStyle(el).backgroundColor;
+		const alpha = /\/\s*([\d.]+%?)\s*\)$/.exec(colour)?.[1];
+		if (alpha === undefined) return 1;
+		return alpha.endsWith('%') ? parseFloat(alpha) / 100 : parseFloat(alpha);
+	});
+
+test('appearance sticks', async ({ page }) => {
+	await page.goto('/settings/appearance');
+	await page.getByRole('radio', { name: 'Dark' }).click();
+	await page.getByRole('radio', { name: 'Rose' }).click();
+
+	await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+	await expect(html(page)).toHaveAttribute('data-accent', 'rose');
+	await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute(
+		'content',
+		'#0a0a10'
+	);
+
+	await page.reload();
+	await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+	await expect(html(page)).toHaveAttribute('data-accent', 'rose');
+	await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+	await expect(page.getByRole('radio', { name: 'Rose' })).toBeChecked();
+});
+
+test('a forced theme is set before the app starts', async ({ page }) => {
+	await page.addInitScript(() => localStorage.setItem('jewelcase.theme', '"light"'));
+	// With the app's scripts blocked, only the page itself can have set it.
+	await page.route('**/_app/**', (route) => route.abort());
+	await page.goto('/albums');
+	await expect(html(page)).toHaveAttribute('data-theme', 'light');
+});
+
+test('Reduce transparency makes the sidebar opaque', async ({ page }) => {
+	await page.goto('/settings/appearance');
+	await expect.poll(() => sidebarAlpha(page)).toBeLessThan(1);
+
+	await page.getByRole('switch', { name: /Reduce transparency/ }).check();
+
+	await expect.poll(() => sidebarAlpha(page)).toBe(1);
+});
+
+test('under settings the sidebar lists the sections, and goes back to the library', async ({
+	page
+}) => {
+	await page.goto('/settings');
+	const nav = page.getByRole('navigation', { name: 'Settings' });
+	await expect(nav).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Library' })).toHaveCount(0);
+
+	await nav.getByRole('link', { name: 'Appearance' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible();
+	await expect(nav.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
+
+	await nav.getByRole('link', { name: 'Back to library' }).click();
+	await expect(page).toHaveURL(/\/albums$/);
+	await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
+});
+
+test.describe('on a phone', () => {
+	test.use({ viewport: { width: 390, height: 844 } });
+
+	test('the hub reaches every section', async ({ page }) => {
+		await page.goto('/settings');
+		await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+		const main = page.locator('main');
+		for (const name of [
+			'Profile',
+			'Appearance',
+			'Devices',
+			'Offline and downloads',
+			'Hidden songs',
+			'Connections',
+			'Libraries',
+			'Accounts',
+			'Invites',
+			'Plugins',
+			'Audit log'
+		]) {
+			await expect(main.getByRole('link', { name, exact: true })).toBeVisible();
+		}
+
+		await main.getByRole('link', { name: 'Appearance' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible();
+	});
+});
