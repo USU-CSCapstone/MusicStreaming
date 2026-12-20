@@ -8,7 +8,7 @@ import {
 	login,
 	onDevice,
 	putList,
-	SIGNED_OUT
+	SIGNED_OUT,
 	test
 } from './test';
 
