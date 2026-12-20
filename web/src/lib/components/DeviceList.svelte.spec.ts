@@ -117,7 +117,7 @@ describe('DeviceList sign-out controls', () => {
 	});
 
 	it('keeps this device’s name readable at phone width beside Play here and the Log out note', async () => {
-		// The Account page's width on a phone: 375 px less its 16 px gutters.
+		// The Devices page's width on a phone: 375 px less its 16 px gutters.
 		document.body.style.cssText = 'width: 343px; margin: 0';
 		fake.controls.remote = true;
 		fake.controls.pickable = true;
