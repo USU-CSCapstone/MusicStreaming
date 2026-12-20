@@ -90,18 +90,26 @@ their own sections and do not change.
   `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap
   every material for a solid one. Text is 4.5:1 on every material in both themes. The old token
   names stay as aliases until the clean-up, so a component not yet restyled keeps working.
-- **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
-  mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
-  under them, and a blur there costs a frame on a low-power client. Real blur is for transient
-  overlays (menus, popovers, sheets, the palette, dialogs), where `--overlay-filter` is the one
-  switch. A panel that overlays the page on a narrow window is solid for the same reason. An
+- **Chrome floats; the player bar and overlays blur.** The sidebar, top bar, right panel, player
+  bar, tab bar and mini-player are rounded, 10px apart and translucent. On a desktop the page runs
+  under the player bar, so the bar is frosted (`--chrome-filter`; a recorded exception to the rule
+  against blurring scrolling content, dropped by reduced transparency, more contrast and forced
+  colours) and raised over the panels (`--z-player`), so what stands out of it, the volume slider
+  and the raised artwork, lies over a panel that overlays the page. The rest of the chrome has no
+  `backdrop-filter`: a blur there costs a frame on a low-power client. Real blur is otherwise for
+  transient overlays (menus, popovers, sheets, the palette, dialogs), where `--overlay-filter` is
+  the one switch. A panel that overlays the page on a narrow window is solid for the same reason. An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
   it off.
 - **The shell is a grid around `<main>`, which stays the one page scroller.** Artwork's lazy
-  decode, the track list's sticky head (`--page-top`), `Paged`'s sentinel and the e2e locators all
+  decode, `Paged`'s sentinel and the e2e locators all
   depend on it. `Shell` lays out the sidebar, the main column (top bar over the page), the right
-  panel and a full-width player bar. A panel is a grid column, so it pushes the page rather than
+  panel and a full-width player bar. On a desktop the page runs to the window's foot under the
+  player bar: `<main>`'s end clears the bar (`--under-player`, from the bar's measured height), that
+  same distance is its `scroll-padding`, so a row focused by the keys and a reorder drag's
+  auto-scroll stop above the bar, and toasts stand above it. A phone's page ends above its bar and
+  does none of this. A panel is a grid column, so it pushes the page rather than
   covering it; the track count is constant and `grid-template-columns` is set on the grid element
   itself. **A resize or a panel toggle relayouts the page at most once per gesture:** measured, a
   per-frame relayout costs 19 to 100 ms on a desktop and 130 to 950 ms on Pi-class hardware with a
@@ -147,9 +155,33 @@ their own sections and do not change.
   there is less. As the bar narrows (container queries on the bar, not the window), Shuffle and
   Repeat leave it below 1000px (the queue panel has them), then the times below 900px; the volume
   stays at every desktop width. The artist's name goes to the artist and the artwork to the album.
-  The artwork (`PlayerArt`) is anchored in the bar and rises above it, resized from a corner
-  handle (96 to 340px, independent of the sidebar), and shrinks to a 48px thumb inside the bar; a
-  large one shifts the centre group, and the waveform gives way before anything overflows. On a phone,
+  The artwork (`PlayerArt`) is always the link to the album. Raised, it stands on the bar's bottom
+  left corner and rises above it, resized from its top right corner handle (a `Resizer` of side
+  `corner`: the larger of rightward and upward drag, Up and Right grow, 96 to 340px, independent
+  of the sidebar). Like the sidebar's rail, dragging it below 72px (or stepping down from 96px, or
+  Home) collapses it into a 48px thumb in the bar, which keeps the same handle: dragged or stepped up
+  it is raised again, at 96px or more. A small resize icon marks the handle on hover and keyboard
+  focus, and always where there is no hover. The size and the choice are kept in the browser. Raised, it takes the
+  width of its drawn size from the bar's left cell, so the centre group shifts. The artwork is what
+  gives way: `PlayerBar` measures the transport, the times, the right cell and the bar, adds the
+  Seek's minimum (120px) and the title's room (120px), and tells the shell how wide the artwork
+  may be (`shell.limitArt`). It is drawn at the kept size within that limit (`shell.artDrawn`),
+  so that the transport, a Seek at least 120px wide and a title 120px wide stay in the bar and
+  nothing in it overflows or overlaps from 768px up. Where the limit is under 96px there is no
+  room for it: the artwork is the 48px thumb (`shell.artRaised` is false) with no button or
+  handle, and the kept choice and size come back with the room. Beside the thumb the title keeps
+  its 120px unless the bar cannot hold it with the Seek at 120px, and then gives up only the
+  shortfall, never going under 40px. In
+  a bar narrower than 900px the connectivity badge is a dot, its words kept as its title and for
+  screen readers, so that offline the bar still holds. A wider window
+  brings the kept size back. It lies over the sidebar and the page, so while something plays the
+  sidebar's box still runs down to the player bar, as the panel on the right does, with the
+  artwork on its foot, and its content ends above it (`shell.artOverhang` as `--art-clearance`,
+  scrolling as a whole where it is then short); the rail, only as tall as its content, ends above
+  it; and
+  the page, where the artwork is wider than the sidebar, ends its content above it; both follow
+  the drawn size, so a drag moves only the artwork and the page lays out once, when it is over.
+  Where there is no hover the corner handle's mark is always shown. A phone shows the thumb only. On a phone,
   `MiniPlayer` docks above the tab bar and opens `NowPlaying`, which is shallow routing
   (`pushState`), so Back closes it and so does a tab. It has nothing above the artwork, a ⋯
   under Play/Pause, and Up Next, History, Kept and Lyrics as tabs below the fold. All three share
