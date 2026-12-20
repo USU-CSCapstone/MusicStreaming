@@ -2,11 +2,11 @@
 	import { marks } from '$lib/marks.svelte';
 	import { view } from '$lib/adding.svelte';
 	import { listTracks } from '$lib/api/client';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import type { PlayContext } from '$lib/api/types';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
+	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { isFiltered, showFiltered } from '$lib/filters';
 	import { plural } from '$lib/format';
 	import { Paged } from '$lib/paged.svelte';
@@ -14,6 +14,7 @@
 	import { DEPENDS } from '$lib/live.svelte';
 	import { libraryRecipe, type PlayFrom } from '$lib/queue';
 	import { showSorted } from '$lib/sort-url';
+	import { FIELDS } from '$lib/sorting';
 
 	let { data } = $props();
 
@@ -55,16 +56,8 @@
 	subtitle={plural(tracks.total, 'song')}
 >
 	{#snippet actions()}
-		<!-- A filtered list is a view of the library, not the library, so it is not downloaded. -->
-		{#if !filtered}
-			<DownloadButton
-				as="button"
-				kind="library"
-				library={data.lib}
-				id={data.lib}
-				label="the library"
-			/>
-		{/if}
+		<!-- Downloading the library is in this menu; a filtered list is a view of the library, not the
+		     library, so its menu has no download. -->
 		{#if tracks.total}
 			<MoreButton
 				target={{
@@ -78,13 +71,24 @@
 		{/if}
 	{/snippet}
 </PageHeader>
+<!-- An empty library has nothing to sort or filter. -->
+{#if tracks.total || filtered}
+	<TrackToolbar
+		libraryId={data.lib}
+		fields={FIELDS}
+		sort={data.sort}
+		onsort={showSorted}
+		filter={data.filter}
+		onfilter={showFiltered}
+	/>
+{/if}
 <TrackList
 	tracks={marks.unhidden(data.lib, tracks.items)}
 	sentinel={tracks.sentinel}
 	sort={data.sort}
 	onsort={showSorted}
 	filter={data.filter}
-	onfilter={showFiltered}
+	toolbar
 	{context}
 	{from}
 	empty={filtered

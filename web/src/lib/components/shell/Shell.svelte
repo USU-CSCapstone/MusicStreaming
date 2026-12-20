@@ -263,8 +263,6 @@
 	}
 
 	main {
-		/* Named so what sticks to the top of the page can cover it (TrackList's header). */
-		--page-top: var(--space-5);
 		/* What is positioned inside the page stays inside what scrolls. Without this, a
 		   visually hidden live region at the end of a long list sits that far down the
 		   window, and the whole app scrolls past the end of the list. */
@@ -275,7 +273,7 @@
 		   edge) stops above it. */
 		scroll-padding-block-end: var(--under-player);
 		/* Its end clears the player bar and, where it reaches under the sidebar, the raised artwork. */
-		padding: var(--page-top) var(--space-6)
+		padding: var(--space-5) var(--space-6)
 			calc(var(--under-player) + max(var(--space-6), var(--art-room, 0px)));
 	}
 
@@ -372,8 +370,7 @@
 		}
 
 		main {
-			--page-top: var(--space-4);
-			padding: var(--page-top) var(--space-4) var(--space-4);
+			padding: var(--space-4);
 		}
 
 		.panel.overlay {

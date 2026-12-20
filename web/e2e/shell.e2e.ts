@@ -586,9 +586,7 @@ test('opening the queue keeps your place', async ({ page, server }) => {
 	expect(Math.abs((await row.boundingBox())!.y - before.y)).toBeLessThan(2);
 });
 
-test('the list header stays stuck and artwork loads as it scrolls into view, with the queue open', async ({
-	device
-}) => {
+test('artwork loads as it scrolls into view, with the queue open', async ({ device }) => {
 	// A server of its own, as the cover is added to its files for the scanner to find.
 	const { page, server } = device;
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -614,8 +612,6 @@ test('the list header stays stuck and artwork loads as it scrolls into view, wit
 		.toBeTruthy();
 	await page.goto(`/playlists/${await longMix(server, 80)}`);
 	await openQueue(page);
-	// With the panel open the list is narrower than its wide layout, so its sort menu is what sticks.
-	const sorter = main(page).locator('.sorter');
 	const art = main(page).locator('.track').last().locator('img.loaded');
 	await expect(art).toHaveCount(0);
 
@@ -625,8 +621,6 @@ test('the list header stays stuck and artwork loads as it scrolls into view, wit
 		.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 
 	await expect(art).toHaveCount(1);
-	const top = (await main(page).boundingBox())!.y;
-	expect(Math.abs((await sorter.boundingBox())!.y - top)).toBeLessThan(2);
 });
 
 test('a narrow sidebar is a rail', async ({ page }) => {
