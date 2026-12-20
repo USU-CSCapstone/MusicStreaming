@@ -198,7 +198,7 @@ test('a search run again from the list and left once it stood is removed under t
 	await page.goto('/albums');
 	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
 	await box.pressSequentially('remix');
-	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
 	await expect.poll(async () => (await searches()).length).toBe(1);
 
 	await box.fill('');
@@ -240,7 +240,7 @@ test('a search kept while the library is still downloading is offered once the d
 	await expect.poll(() => asked, { timeout: 30_000 }).toBe(true);
 	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
 	await box.pressSequentially('remix');
-	await page.getByRole('button', { name: 'Signal Remix', exact: true }).click();
+	await page.getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
 	await expect.poll(async () => (await searches()).length).toBe(1);
 	// Answered, it leaves the log the copy is finished from.
 	await page.waitForTimeout(500);
