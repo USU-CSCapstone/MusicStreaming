@@ -1,0 +1,250 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { contextMenu } from '$lib/actions/context-menu';
+	import { cardTarget } from '$lib/actions/target';
+	import { cardAdding, type Adding } from '$lib/adding.svelte';
+	import { ApiError } from '$lib/api/root';
+	import { listPlaylists } from '$lib/api/client';
+	import type { Playlist } from '$lib/api/types';
+	import { catalog } from '$lib/catalog/client.svelte';
+	import { playlistCard } from '$lib/cards';
+	import { connectivity } from '$lib/connectivity.svelte';
+	import { deleted } from '$lib/deletions.svelte';
+	import { canDrag, carried, drop, lift } from '$lib/dragging';
+	import { plural } from '$lib/format';
+	import { DEPENDS } from '$lib/live.svelte';
+	import { marks } from '$lib/marks.svelte';
+	import { Paged } from '$lib/paged.svelte';
+	import AddingToPlaylist from '../AddingToPlaylist.svelte';
+	import Artwork from '../Artwork.svelte';
+
+	// The user's playlists, Liked Songs first, as many as have been scrolled to; a new one joins
+	// them as soon as the device has it. Each opens its menu on a right-click, a long press or the
+	// menu key, is dragged into the queue as a card is, and takes songs, an album, an artist or
+	// another playlist dropped on it. Where the list
+	// cannot be read it says so in place, so nothing around it moves. More are read as the end
+	// comes into view of `sentinelRoot`, the element that scrolls the list, or of the window's
+	// scrolling page where there is none.
+	let {
+		library,
+		rail = false,
+		sentinelRoot = null
+	}: { library: string; rail?: boolean; sentinelRoot?: Element | null } = $props();
+
+	let list = $state<Paged<Playlist> | null>(null);
+	let unreadable = $state<'offline' | 'failed' | null>(null);
+
+	// Deleted ones go at once, while their Undo is still on offer.
+	const shown = $derived((list?.items ?? []).filter((p) => !deleted.has(p.id)));
+
+	/** The playlist something is dragged over that it can be dropped on. */
+	let over = $state<string | null>(null);
+	/** What was dropped on each playlist, while it is being added: a drop waits for none before it. */
+	let drops = $state<{ id: number; what: Adding; playlist: Playlist }[]>([]);
+	let dropCount = 0;
+
+	/**
+	 * What is being dragged, if `playlist` can take it: what names songs, from this library, and is
+	 * not the playlist itself.
+	 */
+	function droppable(playlist: Playlist): Adding | null {
+		const { what, libraryId } = carried;
+		if (!what?.refs.length || libraryId !== library) return null;
+		return what.refs.some((r) => r.type === 'playlist' && r.id === playlist.id) ? null : what;
+	}
+
+	function dragOver(e: DragEvent, playlist: Playlist) {
+		if (!droppable(playlist)) return;
+		e.preventDefault();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+		over = playlist.id;
+	}
+
+	function dragLeave(e: DragEvent) {
+		if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) over = null;
+	}
+
+	function dropOn(e: DragEvent, playlist: Playlist) {
+		const what = droppable(playlist);
+		over = null;
+		if (!what) return;
+		e.preventDefault();
+		drop();
+		drops.push({ id: ++dropCount, what, playlist });
+	}
+
+	$effect(() => marks.note(list?.items ?? []));
+
+	/** Counts the tries to read again a list that could not be read. */
+	let retries = $state(0);
+
+	// A list that could not be read is read again once the server can be reached.
+	$effect(() => {
+		if (connectivity.state !== 'online') return;
+		untrack(() => {
+			if (unreadable) retries++;
+		});
+	});
+
+	// Read when the library changes, and again on a retry. The read itself looks at connectivity
+	// and the catalog, which must not re-read a list that loaded.
+	$effect(() => {
+		void retries;
+		const id = library;
+		let current = true;
+		untrack(() => read(id)).then(
+			(read) => {
+				if (!current) return;
+				list = read;
+				unreadable = null;
+			},
+			(error) => {
+				if (!current) return;
+				list = null;
+				unreadable = error instanceof ApiError && error.status === 503 ? 'offline' : 'failed';
+			}
+		);
+		return () => (current = false);
+	});
+
+	async function read(id: string) {
+		const since = catalog.changes;
+		const first = await listPlaylists(fetch, id);
+		return new Paged(
+			first,
+			(cursor, limit) => listPlaylists(fetch, id, { cursor, limit }),
+			id,
+			DEPENDS.playlists,
+			since
+		);
+	}
+</script>
+
+{#if list}
+	<ul class:rail>
+		{#each shown as playlist (playlist.id)}
+			{@const card = playlistCard(playlist)}
+			{@const current = page.route.id === '/playlists/[id]' && page.params.id === card.id}
+			<li
+				class:over={over === playlist.id}
+				ondragover={(e) => dragOver(e, playlist)}
+				ondragleave={dragLeave}
+				ondrop={(e) => dropOn(e, playlist)}
+				{@attach contextMenu(() => cardTarget(card))}
+			>
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
+				<a
+					href={card.href}
+					aria-label={card.title}
+					aria-current={current ? 'page' : undefined}
+					class:current
+					title={rail ? card.title : undefined}
+					draggable={canDrag}
+					ondragstart={(e) => lift(e, cardAdding(fetch, library, card), library)}
+					ondragend={drop}
+				>
+					<span class="cover">
+						<Artwork
+							image={card.image}
+							seed={card.id}
+							size={36}
+							icon={card.icon}
+							hue={card.hue}
+							shape={card.shape}
+						/>
+					</span>
+					{#if !rail}
+						<span class="text">
+							<span class="title">{card.title}</span>
+							<span class="sub">{plural(card.count, 'song')}</span>
+						</span>
+					{/if}
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			</li>
+		{/each}
+	</ul>
+	<div {@attach (el) => list?.sentinel(el, sentinelRoot)}></div>
+{:else if unreadable}
+	<p class="muted" class:visually-hidden={rail}>
+		{unreadable === 'offline' ? 'Unavailable offline' : 'Couldn’t load your playlists'}
+	</p>
+{/if}
+
+{#each drops as { id, what, playlist } (id)}
+	<AddingToPlaylist {what} {playlist} ondone={() => (drops = drops.filter((d) => d.id !== id))} />
+{/each}
+
+<style>
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	a {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		padding: 4px var(--space-3);
+		border-radius: var(--radius-m);
+		color: var(--text);
+	}
+
+	.rail a {
+		justify-content: center;
+		padding: 4px 0;
+	}
+
+	a:hover {
+		background: var(--surface-hover);
+		text-decoration: none;
+	}
+
+	a.current {
+		background: var(--accent-soft);
+	}
+
+	/* Where what is dragged would be dropped. */
+	.over a {
+		background: var(--accent-soft);
+		box-shadow: inset 0 0 0 2px var(--accent);
+	}
+
+	.cover {
+		flex: none;
+		width: 36px;
+	}
+
+	.text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.title,
+	.sub {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.title {
+		font-weight: 500;
+	}
+
+	.sub {
+		color: var(--text-muted);
+		font-size: 12px;
+	}
+
+	p {
+		margin: 0;
+		padding: var(--space-2) var(--space-3);
+		font-size: 13px;
+	}
+</style>
