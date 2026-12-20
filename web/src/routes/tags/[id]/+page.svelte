@@ -5,7 +5,6 @@
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import DetailHeader from '$lib/components/DetailHeader.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
-	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import Section from '$lib/components/collection/Section.svelte';
 	import { plural } from '$lib/format';
 	import { DEPENDS, Live } from '$lib/live.svelte';
@@ -101,8 +100,8 @@
 {/if}
 
 <Section title="Songs" count={tag.trackCount}>
-	<TrackToolbar libraryId={data.lib} fields={FIELDS} {sort} onsort={showSorted} />
 	<TrackList
+		list="tag"
 		tracks={marks.unhidden(data.lib, tracks.items)}
 		sentinel={tracks.sentinel}
 		{sort}

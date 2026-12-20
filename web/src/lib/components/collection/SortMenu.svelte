@@ -1,12 +1,12 @@
 <script lang="ts">
 	// The sorts of a list one button away (`requirements/conventions.md` §4.1), in a menu under the
-	// button or a sheet on a phone: a collection's, and a song list's too narrow for its headings.
+	// button or a sheet on a phone: a collection's.
 	import type { SortOption } from '$lib/collections/kinds';
 	import type { SortOrder } from '$lib/sorting';
 	import Icon from '../Icon.svelte';
 	import Menu from '../menu/Menu.svelte';
-	import MenuItem from '../menu/MenuItem.svelte';
 	import Popover from '../menu/Popover.svelte';
+	import SortItems from './SortItems.svelte';
 
 	let {
 		options,
@@ -55,16 +55,7 @@
 	<Popover anchor={button} label="Sort by" onclose={() => (open = false)}>
 		{#snippet header()}<span aria-hidden="true">Sort by</span>{/snippet}
 		<Menu label="Sort by">
-			{#each options as option (option.key)}
-				{@const order = sort?.key === option.key ? sort.order : null}
-				<MenuItem kind="radio" checked={order !== null} onselect={() => choose(option.key)}>
-					<span class="label">{option.label}</span>
-					{#if order}
-						<span class="order muted">{order === 'asc' ? 'Ascending' : 'Descending'}</span>
-						<Icon name={order === 'asc' ? 'up' : 'down'} size={14} />
-					{/if}
-				</MenuItem>
-			{/each}
+			<SortItems {options} {sort} onchoose={choose} />
 		</Menu>
 	</Popover>
 {/if}
@@ -88,14 +79,5 @@
 	.trigger:hover,
 	.trigger[aria-expanded='true'] {
 		background: var(--fill-hover);
-	}
-
-	.label {
-		flex: 1;
-	}
-
-	.order {
-		font-size: 12px;
-		font-weight: 400;
 	}
 </style>

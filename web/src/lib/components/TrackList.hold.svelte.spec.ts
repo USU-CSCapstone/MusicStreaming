@@ -35,7 +35,7 @@ const tracks = [track('1', 'Signal Part 1'), track('2', 'Signal Part 2')];
 
 beforeEach(async () => {
 	await page.viewport(390, 844);
-	render(TrackList, { tracks, editable: true, onmove: () => {}, onsort: () => {} });
+	render(TrackList, { list: 'all', tracks, editable: true, onmove: () => {}, onsort: () => {} });
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 

@@ -42,12 +42,12 @@ describe('TrackList.svelte header', () => {
 
 	it('heads every column, and a click steps its sort', async () => {
 		const onsort = vi.fn<(sort: TrackSort) => void>();
-		const list = render(TrackList, { tracks, onsort });
-		for (const name of ['Title', 'Album', 'Duration']) {
+		const list = render(TrackList, { list: 'all', tracks, onsort });
+		for (const name of ['Title', 'Artist', 'Album', 'Duration']) {
 			await expect.element(heading(name)).toBeVisible();
 		}
-		// The artists, year and tags sort and filter from the toolbar.
-		for (const name of ['Artist', 'Year', 'Genre']) {
+		// The year and tags are columns to choose.
+		for (const name of ['Year', 'Genre']) {
 			await expect.element(page.getByText(name, { exact: true })).not.toBeInTheDocument();
 		}
 		await expect.element(page.getByRole('button', { name: 'Date added' })).not.toBeInTheDocument();
@@ -72,28 +72,35 @@ describe('TrackList.svelte header', () => {
 	it('heads date added on a playlist', async () => {
 		const added = ['2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'];
 		const onsort = vi.fn();
-		render(TrackList, { tracks, added, onsort });
+		render(TrackList, { list: 'all', tracks, added, onsort });
 		await expect.element(page.getByText(formatDate(added[0])).first()).toBeVisible();
 		await heading('Date added').click();
 		expect(onsort).toHaveBeenLastCalledWith({ field: 'added', order: 'asc' });
 	});
 
 	it("heads no album on an album's own page", async () => {
-		render(TrackList, { tracks, variant: 'album', onsort: () => {} });
+		render(TrackList, { list: 'all', tracks, variant: 'album', onsort: () => {} });
 		await expect.element(heading('Title')).toBeVisible();
 		await expect.element(heading('Duration')).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Album' })).not.toBeInTheDocument();
 	});
 
 	it('only labels the columns of a list that does not sort', async () => {
-		render(TrackList, { tracks });
-		await expect.element(page.getByRole('group', { name: 'Sort songs' })).toBeVisible();
-		expect(page.getByRole('group').getByRole('button').elements()).toHaveLength(0);
+		render(TrackList, { list: 'all', tracks });
+		await expect.element(page.getByRole('group', { name: 'Song columns' })).toBeVisible();
+		// Only the chooser: no heading is a button.
+		expect(
+			page
+				.getByRole('group')
+				.getByRole('button')
+				.elements()
+				.map((e) => e.getAttribute('aria-label'))
+		).toEqual(['Columns']);
 	});
 
 	it('is not shown, nor the album column, where the list is narrow', async () => {
 		await page.viewport(500, 800);
-		render(TrackList, { tracks, onsort: () => {} });
+		render(TrackList, { list: 'all', tracks, onsort: () => {} });
 		await expect.element(page.getByText('Signal Part 1')).toBeVisible();
 		// Hidden, so out of reach by role.
 		await expect.element(page.getByText('Title', { exact: true })).not.toBeVisible();
@@ -102,7 +109,7 @@ describe('TrackList.svelte header', () => {
 
 	it('shows the album column from 600px of list width', async () => {
 		await page.viewport(700, 800);
-		render(TrackList, { tracks, onsort: () => {} });
+		render(TrackList, { list: 'all', tracks, onsort: () => {} });
 		await expect.element(heading('Album')).toBeVisible();
 		await expect.element(page.getByRole('link', { name: 'Signal' }).first()).toBeVisible();
 		await expect.element(page.getByText('1', { exact: true }).first()).toBeVisible();
@@ -115,7 +122,7 @@ describe('TrackList.svelte links', () => {
 	});
 
 	it('links the artists and the album to their pages', async () => {
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		const artist = page.getByRole('link', { name: 'Aurora Lane' }).first();
 		const album = page.getByRole('link', { name: 'Signal' }).first();
 		await expect.element(artist).toHaveAttribute('href', expect.stringMatching(/\/artists\/21$/));
@@ -129,7 +136,7 @@ describe('TrackList.svelte links', () => {
 		{ editable: false, link: 'Signal' }
 	])('a click on the $link link, editable $editable, neither plays nor selects', async (c) => {
 		const onplay = vi.fn();
-		render(TrackList, { tracks, editable: c.editable, onplay });
+		render(TrackList, { list: 'all', tracks, editable: c.editable, onplay });
 		const link = page.getByRole('link', { name: c.link }).first();
 		link.element().addEventListener('click', (e) => e.preventDefault());
 		await link.click();
@@ -138,7 +145,7 @@ describe('TrackList.svelte links', () => {
 	});
 
 	it('shows the title as text, not a link', async () => {
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		await expect.element(page.getByRole('link', { name: 'Signal Part 1' })).not.toBeInTheDocument();
 	});
 });
@@ -150,7 +157,7 @@ describe('TrackList.svelte reordering', () => {
 
 	it('moves rows in the list’s own order', async () => {
 		const onmove = vi.fn();
-		render(TrackList, { tracks, editable: true, onmove, onsort: () => {} });
+		render(TrackList, { list: 'all', tracks, editable: true, onmove, onsort: () => {} });
 		await page.getByText('Signal Part 1').click();
 		await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
 		expect(onmove).toHaveBeenCalledWith([{ indexes: [0], to: 1 }]);
@@ -159,6 +166,7 @@ describe('TrackList.svelte reordering', () => {
 	it('moves nothing while sorted, and says why', async () => {
 		const onmove = vi.fn();
 		render(TrackList, {
+			list: 'all',
 			tracks,
 			editable: true,
 			onmove,
@@ -182,13 +190,14 @@ describe('TrackList.svelte on an album', () => {
 	];
 
 	it('heads each disc in disc order', async () => {
-		render(TrackList, { tracks: discs, variant: 'album', onsort: () => {} });
+		render(TrackList, { list: 'all', tracks: discs, variant: 'album', onsort: () => {} });
 		await expect.element(page.getByText('Disc 1')).toBeVisible();
 		await expect.element(page.getByText('Disc 2')).toBeVisible();
 	});
 
 	it('runs together when sorted', async () => {
 		render(TrackList, {
+			list: 'all',
 			tracks: discs.toReversed(),
 			variant: 'album',
 			sort: { field: 'title', order: 'desc' },
@@ -209,7 +218,7 @@ describe('TrackList.svelte playing', () => {
 
 	it('plays from a row on Enter on its title, a double click, or its Play button, once each', async () => {
 		const play = vi.spyOn(player, 'play').mockImplementation(() => {});
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		const title = (name: string) => page.getByRole('button', { name, exact: true });
 		(title('Signal Part 1').element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
@@ -225,7 +234,7 @@ describe('TrackList.svelte playing', () => {
 		const onplay = vi.fn();
 		const context = { type: 'album', id: '31' } as const;
 		render(ActionMenu);
-		render(TrackList, { props: { tracks, context, onplay } });
+		render(TrackList, { props: { list: 'all', tracks, context, onplay } });
 		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 		await page.getByRole('menuitem', { name: 'Play', exact: true }).click();
 		expect(play.mock.calls).toEqual([[tracks, 1, context, undefined, false]]);
@@ -235,7 +244,7 @@ describe('TrackList.svelte playing', () => {
 
 	it('gives a row inside a selection the selection’s menu, and one alone its own', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		const title = (name: string) => page.getByRole('button', { name, exact: true });
 		const more = (name: string) => page.getByRole('button', { name: `Actions for ${name}` });
 		await title('Signal Part 1').click();
@@ -261,7 +270,7 @@ describe('TrackList.svelte playing', () => {
 		'opens a focused row’s menu with the menu key, and a row’s with a right-click (editable: %s)',
 		async (editable) => {
 			render(ActionMenu);
-			render(TrackList, { tracks, editable });
+			render(TrackList, { list: 'all', tracks, editable });
 			const title = page.getByRole('button', { name: 'Signal Part 2', exact: true });
 			(title.element() as HTMLElement).focus();
 			await userEvent.keyboard('{ContextMenu}');
@@ -282,7 +291,7 @@ describe('TrackList.svelte playing', () => {
 
 	it('gives a selected row’s menu the songs in the list’s order, not the order selected', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
 		await page
 			.getByRole('button', { name: 'Signal Part 1', exact: true })
@@ -312,7 +321,7 @@ describe('TrackList.svelte selecting', () => {
 		'selects with a click, Ctrl or Cmd and Shift, and plays nothing (editable: %s)',
 		async (editable) => {
 			const play = vi.spyOn(player, 'play').mockImplementation(() => {});
-			const list = render(TrackList, { tracks: three, editable });
+			const list = render(TrackList, { list: 'all', tracks: three, editable });
 			await row('Signal Part 1').click();
 			expect(selected()).toEqual(['Signal Part 1']);
 			await row('Signal Remix').click({ modifiers: ['Shift'] });
@@ -328,7 +337,7 @@ describe('TrackList.svelte selecting', () => {
 	);
 
 	it('selects with Space and extends with Shift+Space, in a list that is not editable', async () => {
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		(row('Signal Part 1').element() as HTMLElement).focus();
 		await userEvent.keyboard(' ');
 		expect(selected()).toEqual(['Signal Part 1']);
@@ -338,7 +347,7 @@ describe('TrackList.svelte selecting', () => {
 	});
 
 	it('keeps the selection and the anchor when rows are added at the end', async () => {
-		const list = render(TrackList, { tracks });
+		const list = render(TrackList, { list: 'all', tracks });
 		await row('Signal Part 1').click();
 		await list.rerender({ tracks: [...tracks, track('3', 'Signal Remix')] });
 		await row('Signal Remix').click({ modifiers: ['Shift'] });
@@ -346,7 +355,7 @@ describe('TrackList.svelte selecting', () => {
 	});
 
 	it('lets go of the selection when the rows under it change', async () => {
-		const list = render(TrackList, { tracks: three });
+		const list = render(TrackList, { list: 'all', tracks: three });
 		// A re-sort: the same rows, in a new order.
 		await row('Signal Part 1').click();
 		await list.rerender({ tracks: [three[1], three[0], three[2]] });
@@ -363,7 +372,7 @@ describe('TrackList.svelte selecting', () => {
 	it('leaves the selection alone for a click on a button in the row', async () => {
 		vi.spyOn(player, 'play').mockImplementation(() => {});
 		render(ActionMenu);
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		await row('Signal Part 1').click();
 		await row('Signal Part 2').hover();
 		await page.getByRole('button', { name: 'Play Signal Part 2' }).click();
@@ -372,7 +381,7 @@ describe('TrackList.svelte selecting', () => {
 	});
 
 	it('selects all with Ctrl+A and lets go with Escape', async () => {
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		await row('Signal Part 1').click();
 		await userEvent.keyboard('{Control>}a{/Control}');
 		await expect.poll(selected).toHaveLength(3);
@@ -394,7 +403,7 @@ describe('TrackList.svelte selecting', () => {
 		onTestFinished(
 			async () => void (await cdp().send('Emulation.setEmulatedMedia', { features: [] }))
 		);
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		await row('Signal Part 1').click();
 		const outline = (title: string) =>
 			getComputedStyle(row(title).element().closest('.row')!).outlineStyle;
@@ -406,7 +415,7 @@ describe('TrackList.svelte selecting', () => {
 		const focus = (name: string) => (row(name).element() as HTMLElement).focus();
 
 		it('↑ and ↓ move focus between titles, stopping at the first and last', async () => {
-			render(TrackList, { tracks: three });
+			render(TrackList, { list: 'all', tracks: three });
 			focus('Signal Part 1');
 			await userEvent.keyboard('{ArrowUp}');
 			await expect.element(row('Signal Part 1')).toHaveFocus();
@@ -421,7 +430,7 @@ describe('TrackList.svelte selecting', () => {
 
 		it('↑ and ↓ step over a disc’s heading', async () => {
 			const discs = [track('1', 'Signal Part 1'), { ...track('2', 'Signal Remix'), discNumber: 2 }];
-			render(TrackList, { tracks: discs, variant: 'album', onsort: () => {} });
+			render(TrackList, { list: 'all', tracks: discs, variant: 'album', onsort: () => {} });
 			focus('Signal Part 1');
 			await userEvent.keyboard('{ArrowDown}');
 			await expect.element(row('Signal Remix')).toHaveFocus();
@@ -431,7 +440,7 @@ describe('TrackList.svelte selecting', () => {
 
 		it('↑ and ↓ step between the last row of one chunk and the first of the next', async () => {
 			const sixty = Array.from({ length: 60 }, (_, i) => track(`${i}`, `Song ${i}`));
-			render(TrackList, { tracks: sixty });
+			render(TrackList, { list: 'all', tracks: sixty });
 			focus('Song 49');
 			await userEvent.keyboard('{ArrowDown}');
 			await expect.element(row('Song 50')).toHaveFocus();
@@ -440,7 +449,7 @@ describe('TrackList.svelte selecting', () => {
 		});
 
 		it('Shift+↓↓ then Shift+↑ selects the run from the anchor to the row focus is on', async () => {
-			render(TrackList, { tracks: four });
+			render(TrackList, { list: 'all', tracks: four });
 			await row('Signal Part 2').click();
 			await userEvent.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}');
 			expect(selected()).toEqual(['Signal Part 2', 'Signal Remix', 'Signal Outro']);
@@ -451,14 +460,14 @@ describe('TrackList.svelte selecting', () => {
 		});
 
 		it('Shift+↑ on the first row changes nothing', async () => {
-			render(TrackList, { tracks: three });
+			render(TrackList, { list: 'all', tracks: three });
 			await row('Signal Part 1').click();
 			await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
 			expect(selected()).toEqual(['Signal Part 1']);
 		});
 
 		it('Shift+↓ with nothing selected starts from the row it is on', async () => {
-			render(TrackList, { tracks: three });
+			render(TrackList, { list: 'all', tracks: three });
 			focus('Signal Part 1');
 			await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
 			expect(selected()).toEqual(['Signal Part 1', 'Signal Part 2']);
@@ -466,7 +475,7 @@ describe('TrackList.svelte selecting', () => {
 
 		it('leaves Alt+↑/↓ to move rows', async () => {
 			const onmove = vi.fn();
-			render(TrackList, { tracks: three, editable: true, onmove });
+			render(TrackList, { list: 'all', tracks: three, editable: true, onmove });
 			await row('Signal Part 2').click();
 			await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
 			expect(onmove).toHaveBeenCalledOnce();
@@ -476,7 +485,7 @@ describe('TrackList.svelte selecting', () => {
 		it('scrolls the row it moves to into view', async () => {
 			await page.viewport(1280, 300);
 			const many = Array.from({ length: 40 }, (_, i) => track(`${i}`, `Song ${i}`));
-			render(TrackList, { tracks: many });
+			render(TrackList, { list: 'all', tracks: many });
 			focus('Song 0');
 			for (let i = 0; i < 30; i++) await userEvent.keyboard('{ArrowDown}');
 			const box = row('Song 30').element().getBoundingClientRect();
@@ -487,7 +496,7 @@ describe('TrackList.svelte selecting', () => {
 
 	it('removes the selected rows with Backspace as with Delete', async () => {
 		const onremove = vi.fn();
-		render(TrackList, { tracks: three, editable: true, onremove });
+		render(TrackList, { list: 'all', tracks: three, editable: true, onremove });
 		await row('Signal Part 2').click();
 		await userEvent.keyboard('{Backspace}');
 		expect(onremove).toHaveBeenCalledExactlyOnceWith([1]);
@@ -495,7 +504,7 @@ describe('TrackList.svelte selecting', () => {
 
 	it('removes the selected rows with Delete where rows are removed, and does nothing elsewhere', async () => {
 		const onremove = vi.fn();
-		render(TrackList, { tracks: three, editable: true, onremove });
+		render(TrackList, { list: 'all', tracks: three, editable: true, onremove });
 		await row('Signal Part 1').click();
 		await row('Signal Remix').click({ modifiers: ['Control'] });
 		await userEvent.keyboard('{Delete}');
@@ -505,7 +514,7 @@ describe('TrackList.svelte selecting', () => {
 
 	it('removes nothing at Delete or Backspace with focus on a control outside the list', async () => {
 		const onremove = vi.fn();
-		render(TrackList, { tracks: three, editable: true, onremove });
+		render(TrackList, { list: 'all', tracks: three, editable: true, onremove });
 		const elsewhere = document.body.appendChild(document.createElement('button'));
 		await row('Signal Part 2').click();
 		elsewhere.focus();
@@ -518,7 +527,7 @@ describe('TrackList.svelte selecting', () => {
 	it('removes a row, or the selection it is in, from its menu, and lets go of the selection', async () => {
 		const onremove = vi.fn();
 		render(ActionMenu);
-		render(TrackList, { tracks: three, editable: true, onremove });
+		render(TrackList, { list: 'all', tracks: three, editable: true, onremove });
 		const remove = page.getByRole('menuitem', { name: 'Remove from playlist' });
 		await row('Signal Remix').click({ button: 'right' });
 		await remove.click();
@@ -537,7 +546,7 @@ describe('TrackList.svelte selecting', () => {
 
 	it('offers no Remove from playlist where rows are not removed', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		await row('Signal Part 1').click();
 		await row('Signal Part 2').click({ modifiers: ['Shift'] });
 		await row('Signal Part 2').click({ button: 'right' });
@@ -550,7 +559,7 @@ describe('TrackList.svelte selecting', () => {
 
 	it('lets go of the selection at a click outside the list, but not in its menu', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		const elsewhere = document.body.appendChild(document.createElement('p'));
 		elsewhere.textContent = 'Elsewhere';
 		onTestFinished(() => elsewhere.remove());
@@ -564,7 +573,7 @@ describe('TrackList.svelte selecting', () => {
 	});
 
 	it('lets go of the selection at a click on inline text, a link or an icon outside the list', async () => {
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		const outside = document.body.appendChild(document.createElement('div'));
 		outside.innerHTML =
 			'<a href="#artist">Aurora Lane</a><button type="button"><svg width="16" height="16"><path d="M0 0h16v16z"/></svg></button><p>Some <span>inline</span> text</p>';
@@ -580,7 +589,7 @@ describe('TrackList.svelte selecting', () => {
 	});
 
 	it('keeps the selection at a click on a scrollbar, and lets go at one inside the scroller', async () => {
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		const scroller = document.body.appendChild(document.createElement('div'));
 		scroller.style.cssText =
 			'width:100px;height:100px;overflow:scroll;border:0;scrollbar-width:auto';
@@ -601,15 +610,15 @@ describe('TrackList.svelte selecting', () => {
 	});
 
 	it('leaves the selection alone at Delete where rows are not removed', async () => {
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		await row('Signal Part 1').click();
 		await userEvent.keyboard('{Delete}');
 		await expect.poll(selected).toHaveLength(1);
 	});
 
 	it('selects all with Ctrl+A in the list focus is in, of two', async () => {
-		render(TrackList, { tracks: three });
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks: three });
+		render(TrackList, { list: 'all', tracks });
 		const second = row('Signal Part 1').nth(1).element() as HTMLElement;
 		second.focus();
 		await userEvent.keyboard('{Control>}a{/Control}');
@@ -618,7 +627,7 @@ describe('TrackList.svelte selecting', () => {
 
 	it('plays from a tap on touch, until something is selected', async () => {
 		const play = vi.spyOn(player, 'play').mockImplementation(() => {});
-		render(TrackList, { tracks: three });
+		render(TrackList, { list: 'all', tracks: three });
 		const tap = (name: string) =>
 			row(name)
 				.element()
