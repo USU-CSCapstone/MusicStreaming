@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { Action, ActionId } from '$lib/actions/registry';
 	import type { IconName } from './Icon.svelte';
 
 	/**
@@ -6,6 +7,24 @@
 	 * something away is drawn in the danger colour.
 	 */
 	export type SwipeAction = { label: string; icon: IconName; run: () => void; danger?: boolean };
+
+	/** The actions that take something away, whose swipe is drawn in the danger colour. */
+	const DESTRUCTIVE: ReadonlySet<ActionId> = new Set([
+		'removeFromQueue',
+		'removeFromHistory',
+		'deletePlaylist'
+	]);
+
+	/**
+	 * The swipe for action `id` of a row's `actions`, named and drawn as its menu shows it, so
+	 * every swipe is also in the menu; none if the row does not offer it.
+	 */
+	export function swipeOf(actions: Action[], id: ActionId): SwipeAction | undefined {
+		const action = actions.find((a) => a.id === id);
+		if (!action?.run) return undefined;
+		const { label, icon, run } = action;
+		return { label, icon, run, ...(DESTRUCTIVE.has(id) && { danger: true }) };
+	}
 </script>
 
 <script lang="ts">
@@ -55,7 +74,7 @@
 	}
 </script>
 
-<div class="swipe" {@attach swipe({ onmove, onswipe, oncancel: settle }, { threshold: THRESHOLD })}>
+<div class="swipe" {@attach swipe({ onmove, onswipe, oncancel: settle })}>
 	{#if shown}
 		<div
 			class="behind {side}"
@@ -96,7 +115,7 @@
 		gap: var(--space-2);
 		overflow: hidden;
 		border-radius: var(--radius-m);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--text);
 		font-size: 14px;
 		font-weight: 500;
@@ -129,7 +148,7 @@
 	/* Far enough that letting go does it. */
 	.behind.armed {
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	/* Taking something away is red from the first pixel, and solid once letting go would do it. The

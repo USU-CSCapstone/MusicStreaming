@@ -43,21 +43,21 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 	}
 
 	.more.outlined {
 		width: 38px;
 		height: 38px;
-		border: 1px solid var(--border);
-		background: var(--surface);
+		border: 1px solid var(--line);
+		background: var(--content-solid);
 		color: var(--text);
 	}
 
 	.more:hover,
 	.more.open {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 </style>

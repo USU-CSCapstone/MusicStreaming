@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import html from '../app.html?raw';
+import manifest from '../../static/manifest.webmanifest?raw';
 import { applyAppearance } from './appearance';
 
 const root = document.createElement('div');
@@ -51,6 +53,22 @@ describe('the theme-color meta', () => {
 		applyAppearance(root, { ...system, theme: 'light' });
 		expect(forced()).toHaveLength(1);
 		expect((forced()[0] as HTMLMetaElement).content).not.toBe(dark);
+	});
+
+	it('is, for each forced theme, the colour app.html gives that scheme, and the manifest the dark one', () => {
+		const forcedFor = (theme: 'dark' | 'light') => {
+			applyAppearance(root, { ...system, theme });
+			return (forced()[0] as HTMLMetaElement).content;
+		};
+		const page = new DOMParser().parseFromString(html, 'text/html');
+		const scheme = (theme: string) =>
+			page
+				.querySelector(`meta[name="theme-color"][media="(prefers-color-scheme: ${theme})"]`)!
+				.getAttribute('content');
+		const { background_color, theme_color } = JSON.parse(manifest);
+
+		expect([forcedFor('dark'), forcedFor('light')]).toEqual([scheme('dark'), scheme('light')]);
+		expect([background_color, theme_color]).toEqual([forcedFor('dark'), forcedFor('dark')]);
 	});
 
 	it('is taken away when the theme follows the system', () => {

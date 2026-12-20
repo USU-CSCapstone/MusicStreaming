@@ -241,6 +241,68 @@ describe('a library changing on the device', () => {
 		}
 	});
 
+	/**
+	 * A page's `<main>`, 200px tall and scrolling, holding the list (drawn as 100px a row) and
+	 * then `el`, the end of it.
+	 */
+	function inMain(paged: { items: unknown[] }, el: Element) {
+		const main = document.body.appendChild(document.createElement('main'));
+		main.style.cssText = 'display: block; height: 200px; overflow-y: auto';
+		const rows = main.appendChild(document.createElement('div'));
+		main.append(el);
+		const destroy = $effect.root(() => {
+			$effect(() => void (rows.style.height = `${paged.items.length * 100}px`));
+		});
+		flushSync();
+		return () => {
+			destroy();
+			main.remove();
+		};
+	}
+
+	it('reads on while the end is near the view of the page’s <main>, though it scrolls out of sight', async () => {
+		vi.useRealTimers();
+		const { calls, load } = served(() => Array.from({ length: 12 }, (_, i) => `${10 + i}`));
+		const paged = new Paged(await load(), load, '1', DEPENDS.tracks, catalog.changes);
+		const el = document.createElement('div');
+		const remove = inMain(paged, el);
+		// The end starts at <main>'s bottom edge, outside what it shows, and each page pushes it
+		// 200px further.
+		const destroy = $effect.root(() => {
+			$effect(() => paged.sentinel(el));
+		});
+		flushSync();
+
+		try {
+			await vi.waitFor(() => expect(calls.length).toBeGreaterThan(2));
+		} finally {
+			destroy();
+			remove();
+		}
+	});
+
+	it('lets the end leave the view before reading a page more, when reads are answered at once', async () => {
+		vi.useRealTimers();
+		const { calls, load } = served(() => Array.from({ length: 400 }, (_, i) => `${1000 + i}`));
+		const paged = new Paged(await load(), load, '1', DEPENDS.tracks, catalog.changes);
+		const el = document.createElement('div');
+		const remove = inMain(paged, el);
+		const destroy = $effect.root(() => {
+			$effect(() => paged.sentinel(el));
+		});
+		flushSync();
+
+		try {
+			await vi.waitFor(() => expect(calls.length).toBeGreaterThan(2));
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			// The end leaves 800px past <main> once about ten rows are drawn: five pages of two.
+			expect(calls.length).toBeLessThan(10);
+		} finally {
+			destroy();
+			remove();
+		}
+	});
+
 	it('reloads once for a burst', async () => {
 		const { calls, load } = served(() => ['a', 'b']);
 		const paged = new Paged(await load(), load, '1', DEPENDS.tracks, catalog.changes);

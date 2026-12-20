@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import '../../../app.css';
 
@@ -47,6 +47,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
+afterEach(() => actionMenu.close());
+
 describe('MiniPlayer.svelte', () => {
 	it('plays, pauses and skips, and none of that opens the player', async () => {
 		render(MiniPlayer);
@@ -80,7 +82,6 @@ describe('MiniPlayer.svelte', () => {
 			expect(actionMenu.current?.target).toEqual({ kind: 'track', track, play: undefined })
 		);
 		expect(fake.pushState).not.toHaveBeenCalled();
-		actionMenu.close();
 	});
 
 	it('says where the music plays, and that the device is offline even with nothing playing', async () => {

@@ -61,7 +61,7 @@
 		align-items: center;
 		gap: 2px;
 		padding: 0 var(--space-1) var(--space-1);
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.rail .head {
@@ -91,7 +91,7 @@
 	}
 
 	button:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

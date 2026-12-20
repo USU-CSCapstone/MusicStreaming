@@ -76,7 +76,7 @@
 	}
 
 	.row:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.thumb {

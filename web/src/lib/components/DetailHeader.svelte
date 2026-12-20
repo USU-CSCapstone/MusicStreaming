@@ -45,7 +45,7 @@
 </script>
 
 <header>
-	<div class="art">
+	<div class="art" style:--art-size="{ART}px">
 		<Artwork {image} {seed} size={ART} {icon} {shape} {hue} />
 	</div>
 	<div class="text">
@@ -71,7 +71,7 @@
 	}
 
 	.art {
-		width: 208px;
+		width: var(--art-size);
 		flex-shrink: 0;
 	}
 
@@ -106,7 +106,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.buttons {
@@ -126,7 +126,7 @@
 		}
 
 		.art {
-			width: min(208px, 60vw);
+			width: min(var(--art-size), 60vw);
 		}
 
 		.text {

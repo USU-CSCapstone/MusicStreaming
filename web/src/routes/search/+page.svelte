@@ -2,7 +2,6 @@
 	import { marks } from '$lib/marks.svelte';
 	import type { NavigationTarget } from '@sveltejs/kit';
 	import { beforeNavigate, invalidate } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { navigating } from '$app/state';
 	import { view } from '$lib/adding.svelte';
 	import { searchSection } from '$lib/api/client';
@@ -22,7 +21,7 @@
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
-	import { tagTypePlural } from '$lib/tags';
+	import { tagTypeHref, tagTypePlural } from '$lib/tags';
 	import type { Selected } from '$lib/recent';
 	import { searchRecipe, type PlayFrom } from '$lib/queue';
 	import { HELD, SEARCH_DEPENDENCY, scopeParams } from '$lib/search-scope';
@@ -230,6 +229,8 @@
 
 <svelte:head><title>{data.q ? `${data.q} · ` : ''}Search · Jewelcase</title></svelte:head>
 
+<!-- The box comes first on screen, so the page's heading is for assistive technology only. -->
+<h1 class="visually-hidden">Search</h1>
 <!-- The page's own box; the top bar's opens the palette instead. -->
 <div class="box"><SearchBox /></div>
 
@@ -247,11 +248,12 @@
 
 {#if !searched}
 	<p class="state muted">Search songs, albums, artists, and playlists.</p>
-	<!-- Each type's tags to browse, which on a phone, without the sidebar, are only here. -->
+	<!-- Each type's tags to browse, a way into them from search. -->
 	{#if tagTypes.length}
 		<nav class="browse" aria-label="Browse tags">
 			{#each tagTypes as type (type.key)}
-				<a href="{resolve('/tags')}?{new URLSearchParams({ type: type.key })}">
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved in tags.ts -->
+				<a href={tagTypeHref(type.key)}>
 					<Icon name="tag" size={18} />
 					{tagTypePlural(type.key, tagTypes)}
 				</a>
@@ -308,7 +310,7 @@
 					<a class="all" {href}>Show all {section.total}</a>
 				{/if}
 				{#if section.type === 'tracks' && everySong}<MoreButton
-						target={{ kind: 'view', label: everySong.label, adding: everySong }}
+						target={{ kind: 'view', adding: everySong }}
 						variant="outlined"
 					/>{/if}
 			{/snippet}
@@ -370,19 +372,19 @@
 		gap: var(--space-2);
 		min-height: 44px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 22px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		text-decoration: none;
 	}
 
 	.browse a:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.all {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;

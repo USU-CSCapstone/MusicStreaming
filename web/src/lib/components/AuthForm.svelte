@@ -62,7 +62,7 @@
 		max-width: 380px;
 		padding: var(--space-6);
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		box-shadow: var(--shadow);
 	}
 
@@ -88,9 +88,9 @@
 	form :global(input) {
 		height: 36px;
 		padding: 0 var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface-2);
+		background: var(--fill);
 		color: var(--text);
 		font: inherit;
 		font-weight: 400;
@@ -109,7 +109,7 @@
 		border: 0;
 		border-radius: var(--radius-m);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 		cursor: pointer;
 	}
