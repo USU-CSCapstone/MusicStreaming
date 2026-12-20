@@ -19,6 +19,8 @@ export const DEPENDS = {
 	artists: ['artists', 'albums', 'tracks', 'tags', 'hidden'],
 	tags: ['tags', 'tracks', 'hidden'],
 	playlists: ['playlists', 'tracks', 'hidden'],
+	/** Home shows albums, the newest playlists and a type's tags. */
+	home: ['albums', 'artists', 'tracks', 'tags', 'playlists', 'hidden'],
 	playlist: ['playlists', 'tracks', 'albums', 'artists', 'tags', 'hidden', 'liked']
 } as const satisfies Record<string, readonly Kind[]>;
 
