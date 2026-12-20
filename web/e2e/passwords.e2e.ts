@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { createUser, expect, login, test } from './test';
+import { createUser, expect, login, SIGNED_OUT, test } from './test';
 
 /** Logs in on the login page, as a person does. */
 async function logIn(page: Page, username: string, password: string) {
@@ -55,7 +55,7 @@ test('a password changed on the Account page signs the other browser out, and it
 		await here.getByLabel('New password again').fill(changed);
 		await here.getByRole('button', { name: 'Change password' }).click();
 		await expect(here.getByText('Your password was changed')).toBeVisible();
-		await expect(there).toHaveURL(/\/login(\?|$)/);
+		await expect(there).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 
 		// It signs in again with the new password, and is the device it was, not a new one.
 		await logIn(there, user.username, changed);
