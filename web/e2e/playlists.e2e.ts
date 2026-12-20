@@ -285,6 +285,63 @@ test.describe('dragging', () => {
 		return at;
 	}
 
+	/**
+	 * Drags row `from` as a mouse does, with the browser's own drag events: over the page at each
+	 * of `ys` in turn, waiting on `hover` at each, then dropped at the last. Playwright's mouse
+	 * sends a drag's `dragover` only as it is dropped, so what shows during one is driven here.
+	 */
+	async function dragRow(
+		page: Page,
+		from: number,
+		ys: number[],
+		hover: (y: number) => Promise<void> = async () => {}
+	) {
+		const source = await rows(page).nth(from).locator('.duration').elementHandle();
+		const x = (await rows(page).nth(from).boundingBox())!.x + 200;
+		await page.evaluate(
+			([el, x]) => {
+				const data = new DataTransfer();
+				(window as { dragData?: DataTransfer }).dragData = data;
+				const at = el!.getBoundingClientRect();
+				el!.dispatchEvent(
+					new DragEvent('dragstart', {
+						bubbles: true,
+						cancelable: true,
+						dataTransfer: data,
+						clientX: x,
+						clientY: at.y + at.height / 2
+					})
+				);
+			},
+			[source, x] as const
+		);
+		// The rows are marked once the browser has drawn its picture of them.
+		await page.waitForTimeout(50);
+		const fire = (type: string, y: number) =>
+			page.evaluate(
+				([type, x, y]) => {
+					const dataTransfer = (window as { dragData?: DataTransfer }).dragData;
+					const at = document.elementFromPoint(x, y) ?? document.body;
+					at.dispatchEvent(
+						new DragEvent(type, {
+							bubbles: true,
+							cancelable: true,
+							dataTransfer,
+							clientX: x,
+							clientY: y
+						})
+					);
+				},
+				[type, x, y] as const
+			);
+		for (const y of ys) {
+			await fire('dragover', y);
+			await hover(y);
+		}
+		await fire('drop', ys.at(-1)!);
+		await source!.dispatchEvent('dragend');
+	}
+
 	/** Just inside the top or bottom edge of row `n`. */
 	async function edgeOf(page: Page, n: number, side: 'top' | 'bottom') {
 		const box = (await rows(page).nth(n).boundingBox())!;
@@ -323,16 +380,26 @@ test.describe('dragging', () => {
 		await titles(page)
 			.nth(0)
 			.click({ modifiers: ['ControlOrMeta'] });
-		// Parts 1 and Remix selected; dragging Remix, by its album link, carries both.
-		const at = await grab(page, 2, '.album-col a');
-		await page.mouse.move(at.x, await edgeOf(page, 0, 'top'), { steps: 8 });
-		await expect(page.locator('.drop')).toBeVisible();
-		await expect(page.locator('.ghost')).toHaveText('2 songs');
-		await expect(page.getByRole('toolbar', { name: 'Selected songs' })).toBeHidden();
-		await page.mouse.up();
+		// Parts 1 and Remix selected; dragging Remix carries both, showing where they will land.
+		await dragRow(page, 2, [await edgeOf(page, 0, 'top')], async () => {
+			await expect(page.locator('.drop')).toBeVisible();
+			await expect(page.locator('.track.dragged')).toHaveCount(2);
+			await expect(page.getByRole('toolbar', { name: 'Selected songs' })).toBeHidden();
+		});
 		await expect(titles(page)).toHaveText(['Signal Part 1', 'Signal Remix', 'Signal Part 2']);
 		await expect(page.locator('.drop')).toBeHidden();
-		// A drag that starts on a link moves rows; it does not follow the link.
+	});
+
+	test('a drag that starts on a link moves rows; it does not follow the link', async ({
+		page,
+		server
+	}) => {
+		const mix = await signalMix(server);
+		await page.goto(`/playlists/${mix}`);
+		const at = await grab(page, 2, '.album-col a');
+		await page.mouse.move(at.x, await edgeOf(page, 0, 'top'), { steps: 8 });
+		await page.mouse.up();
+		await expect(titles(page)).toHaveText(['Signal Remix', 'Signal Part 1', 'Signal Part 2']);
 		await expect(page).toHaveURL(new RegExp(`/playlists/${mix}$`));
 	});
 
@@ -362,10 +429,9 @@ test.describe('dragging', () => {
 		await page.goto(`/playlists/${long}`);
 		const main = page.locator('main');
 		const bottom = (await main.boundingBox())!;
-		const at = await grab(page, 0);
-		await page.mouse.move(at.x, bottom.y + bottom.height - 10, { steps: 8 });
-		await expect.poll(() => main.evaluate((m) => m.scrollTop)).toBeGreaterThan(600);
-		await page.mouse.up();
+		await dragRow(page, 0, [bottom.y + bottom.height - 10], () =>
+			expect.poll(() => main.evaluate((m) => m.scrollTop)).toBeGreaterThan(600)
+		);
 		// The first song left the top for well down the list: everything above it moved up one.
 		const before = (await titles(page).allTextContents()).length;
 		const rest = Array.from({ length: before - 1 }, (_, k) =>
