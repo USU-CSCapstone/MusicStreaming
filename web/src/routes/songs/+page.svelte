@@ -2,10 +2,10 @@
 	import { marks } from '$lib/marks.svelte';
 	import { view } from '$lib/adding.svelte';
 	import { listTracks } from '$lib/api/client';
-	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import type { PlayContext } from '$lib/api/types';
 	import PageHeader from '$lib/components/PageHeader.svelte';
+	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import { isFiltered, showFiltered } from '$lib/filters';
 	import { plural } from '$lib/format';
@@ -66,9 +66,14 @@
 			/>
 		{/if}
 		{#if tracks.total}
-			<AddToPlaylistButton
-				what={all}
-				pin={filtered ? undefined : { kind: 'library', id: data.lib }}
+			<MoreButton
+				target={{
+					kind: 'view',
+					label: all.label,
+					adding: all,
+					pin: filtered ? undefined : { kind: 'library', id: data.lib }
+				}}
+				variant="outlined"
 			/>
 		{/if}
 	{/snippet}

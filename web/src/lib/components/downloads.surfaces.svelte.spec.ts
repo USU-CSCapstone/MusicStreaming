@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
 import type { Card } from '$lib/cards';
 import type { LibraryState } from '$lib/catalog/protocol';
+import type { Target } from '$lib/actions/target';
 
 // The actions menu and the surfaces that open it hand Download the entity they stand for.
 
@@ -44,9 +45,9 @@ vi.mock('$lib/api/client', async (actual) => ({
 	listPlaylists: async () => ({ items: [], nextCursor: null, total: 0 })
 }));
 
-const { songs, view } = await import('$lib/adding.svelte');
+const { view } = await import('$lib/adding.svelte');
 const { prefs } = await import('$lib/prefs.svelte');
-const { default: AddToPlaylistMenu } = await import('./AddToPlaylistMenu.svelte');
+const { actionMenu } = await import('$lib/actions/menu.svelte');
 const { default: CollectionView } = await import('./CollectionView.svelte');
 const { default: TrackList } = await import('./TrackList.svelte');
 const { default: ActionMenu } = await import('./menu/ActionMenu.svelte');
@@ -86,6 +87,7 @@ const remove = () => page.getByRole('menuitem', { name: 'Remove download' });
 
 beforeEach(async () => {
 	await page.viewport(1280, 800);
+	render(ActionMenu);
 	pin.mockResolvedValue();
 	unpin.mockResolvedValue();
 });
@@ -95,15 +97,14 @@ afterEach(() => {
 	vi.resetAllMocks();
 });
 
-/** Renders the menu for `what` beside a button. */
-function menu(props: Record<string, unknown>) {
-	const anchor = document.body.appendChild(document.createElement('button'));
-	return render(AddToPlaylistMenu, { props: { anchor, onclose: () => {}, ...props } } as never);
+/** Opens `target`'s menu beside a button, in the shell's one menu. */
+function menu(target: Target) {
+	actionMenu.open(target, document.body.appendChild(document.createElement('button')));
 }
 
 it('offers Download and Remove download for one song, reached by the arrow keys and used with Enter', async () => {
-	const onclose = vi.fn();
-	menu({ what: songs([rows[1]]), song: rows[1], onclose });
+	const song = { kind: 'track', track: rows[1] } as const;
+	menu(song);
 	await expect.element(page.getByRole('menuitem').first()).toHaveFocus();
 	const items = page.getByRole('menuitem');
 	const names = items.elements().map((el) => el.textContent?.trim());
@@ -119,22 +120,24 @@ it('offers Download and Remove download for one song, reached by the arrow keys 
 	await expect.element(download()).toHaveFocus();
 	await userEvent.keyboard('{Enter}');
 	expect(pin).toHaveBeenCalledWith('track', '11', '2');
-	expect(onclose).toHaveBeenCalledOnce();
+	expect(actionMenu.current).toBeNull();
 
+	menu(song);
 	await remove().click();
 	expect(unpin).toHaveBeenCalledWith('track', '11', '2');
 });
 
 it('offers the entity it is given, and nothing for a selection or a view that is no entity', async () => {
-	const library = menu({
-		what: view('all songs', 4, { type: 'library' } as never),
+	menu({
+		kind: 'view',
+		label: 'all songs',
+		adding: view('all songs', 4, { type: 'library' } as never),
 		pin: { kind: 'library', id: '11' }
 	});
 	await download().click();
 	expect(pin).toHaveBeenLastCalledWith('library', '11', '11');
-	library.unmount();
 
-	menu({ what: songs(rows) });
+	menu({ kind: 'tracks', tracks: rows });
 	await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
 	expect(download().elements()).toHaveLength(0);
 	expect(remove().elements()).toHaveLength(0);
@@ -142,14 +145,13 @@ it('offers the entity it is given, and nothing for a selection or a view that is
 
 it('shows Download disabled with the reason in the menu of a library the device cannot keep', async () => {
 	libraries['11'] = { ...libraries['11'], downloads: 'unavailable' };
-	menu({ what: songs([rows[0]]), song: rows[0] });
+	menu({ kind: 'track', track: rows[0] });
 	await expect.element(download()).toHaveAttribute('aria-disabled', 'true');
 	await expect.element(download()).toHaveAccessibleDescription(/can’t be kept/);
 	libraries['11'] = { ...libraries['11'], downloads: 'ok' };
 });
 
 it('opens the menu of a song row with the song as the entity', async () => {
-	render(ActionMenu);
 	render(TrackList, { tracks: rows });
 	await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 	await download().click();
