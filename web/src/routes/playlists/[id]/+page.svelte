@@ -291,7 +291,7 @@
 	editable
 	onremove={removeRows}
 	onmove={moveRows}
-	{filter}
+	{filtered}
 />
 
 {#if confirming}
