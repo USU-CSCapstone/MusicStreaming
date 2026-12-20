@@ -73,7 +73,7 @@ import type {
 } from './plugins';
 
 type Fetch = typeof fetch;
-type Query = Record<string, string | number | undefined>;
+export type Query = Record<string, string | number | undefined>;
 
 export { API, ApiError, loginUrl };
 

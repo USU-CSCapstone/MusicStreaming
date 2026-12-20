@@ -1,11 +1,4 @@
-import { listAlbums } from '$lib/api/client';
-import { catalog } from '$lib/catalog/client.svelte';
-import { requireLibrary } from '$lib/library';
+import { loadCollection } from '$lib/collections/load';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, parent }) => {
-	const lib = await requireLibrary(parent);
-	// Taken before reading, so the page can tell a change announced while it loads.
-	const since = catalog.changes;
-	return { lib, since, albums: await listAlbums(fetch, lib, { sort: 'name' }) };
-};
+export const load: PageLoad = (event) => loadCollection('album', event);
