@@ -34,17 +34,26 @@ async function longMix(server: Server, times = 15) {
 	return made.id as string;
 }
 
-test('the queue pushes the page', async ({ page }) => {
+/** Where the page's content ends: its box less its padding, which keeps clear of the panel. */
+const contentEnd = (page: Page) =>
+	main(page).evaluate(
+		(el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight)
+	);
+
+test('the queue narrows the page’s room, which still runs under it', async ({ page }) => {
 	await page.goto('/albums');
 	await expect(page.getByRole('heading', { level: 1, name: 'Albums' })).toBeVisible();
 	const before = (await main(page).boundingBox())!;
+	const roomBefore = await contentEnd(page);
 
 	const panel = await openQueue(page);
 	const after = (await main(page).boundingBox())!;
 
-	// The panel's column is its default 360px, the gap before it included.
-	expect(before.width - after.width).toBe(360);
-	expect(after.x + after.width).toBeLessThanOrEqual(panel.x);
+	// The page still spans the window; its content gives way by the panel's default 360px, the
+	// gap before it included, and ends clear of the panel.
+	expect(after).toEqual(before);
+	expect(roomBefore - (await contentEnd(page))).toBe(360);
+	expect(await contentEnd(page)).toBeLessThanOrEqual(panel.x);
 });
 
 test('a resized panel stays resized', async ({ page }) => {
