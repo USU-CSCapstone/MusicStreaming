@@ -166,7 +166,6 @@
 	{sort}
 	onsort={showSorted}
 	{filter}
-	toolbar
 	{context}
 	{from}
 	empty={isFiltered(filter) ? 'No songs on this album carry these tags.' : undefined}
