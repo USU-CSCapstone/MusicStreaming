@@ -17,7 +17,7 @@ test('the owner takes a user’s library away, suspends them, and restores them,
 
 		await page.goto('/settings/accounts');
 		await page.getByRole('searchbox', { name: 'Search accounts' }).fill(user.username);
-		await page.getByRole('button', { name: 'Search' }).click();
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		const row = page.getByRole('listitem').filter({ hasText: user.username });
 		await expect(row).toHaveCount(1);
 
@@ -111,7 +111,7 @@ test('the owner deletes a user: their open browser is sent to the login page, th
 
 		await page.goto('/settings/accounts');
 		await page.getByRole('searchbox', { name: 'Search accounts' }).fill(user.username);
-		await page.getByRole('button', { name: 'Search' }).click();
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		const row = page.getByRole('listitem').filter({ hasText: user.username });
 		await expect(row).toHaveCount(1);
 		await row.getByRole('button', { name: 'Delete' }).click();
