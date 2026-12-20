@@ -156,6 +156,12 @@ it('opens the menu of a song row with the song as the entity', async () => {
 	expect(pin).toHaveBeenLastCalledWith('track', '11', '2');
 });
 
+/** A row's ⋯, or a right-click on a tile, which has none. */
+const openMenu = (view_: 'grid' | 'list', name: string) =>
+	view_ === 'list'
+		? page.getByRole('button', { name: `Actions for “${name}”` }).click()
+		: page.getByRole('link', { name: new RegExp(name) }).click({ button: 'right' });
+
 for (const view_ of ['grid', 'list'] as const) {
 	it(`opens the menu of a ${view_} card with the album, artist or playlist as the entity`, async () => {
 		render(CollectionView, {
@@ -171,10 +177,10 @@ for (const view_ of ['grid', 'list'] as const) {
 			['Aurora Lane', 'artist', '21'],
 			['Road Trip', 'playlist', 'p1']
 		]) {
-			await page.getByRole('button', { name: `Actions for “${name}”` }).click();
+			await openMenu(view_, name);
 			await download().click();
 			expect(pin).toHaveBeenLastCalledWith(kind, '11', id);
-			await page.getByRole('button', { name: `Actions for “${name}”` }).click();
+			await openMenu(view_, name);
 			await remove().click();
 			expect(unpin).toHaveBeenLastCalledWith(kind, '11', id);
 		}
