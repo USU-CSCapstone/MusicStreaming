@@ -770,7 +770,7 @@
 					     listening on the way up, sees it claimed and leaves it alone. -->
 					<span
 						class="grip"
-						title="Drag to move; Alt+↑/↓ moves from the keyboard"
+						title="Drag to move"
 						aria-hidden="true"
 						onpointerdowncapture={(e) => gripDown(e, item)}
 					>

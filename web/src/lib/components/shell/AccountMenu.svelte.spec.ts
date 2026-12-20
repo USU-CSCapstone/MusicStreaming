@@ -29,6 +29,7 @@ vi.mock('$lib/session', () => ({ logOut: vi.fn() }));
 const { logOut } = await import('$lib/session');
 const { default: AccountMenu } = await import('./AccountMenu.svelte');
 const { loggingOut } = await import('$lib/log-out.svelte');
+const { shortcuts } = await import('$lib/shortcuts.svelte');
 
 const avatar = () => view.getByRole('button', { name: 'Account: Sam' });
 
@@ -83,6 +84,15 @@ it('Settings closes the menu', async () => {
 	await avatar().click();
 	await view.getByRole('menuitem', { name: 'Settings' }).click();
 	await expect.element(view.getByRole('menu')).not.toBeInTheDocument();
+});
+
+it('Keyboard shortcuts closes the menu and opens the list', async () => {
+	render(AccountMenu);
+	await avatar().click();
+	await view.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+	await expect.element(view.getByRole('menu')).not.toBeInTheDocument();
+	expect(shortcuts.help).toBe(true);
+	shortcuts.help = false;
 });
 
 it('Log out closes the menu and logs the account out when nothing is unsent', async () => {
