@@ -4,7 +4,7 @@
 	import { viewport } from '$lib/viewport.svelte';
 	import DevicesPanel from '../DevicesPanel.svelte';
 	import LyricsPanel from '../LyricsPanel.svelte';
-	import Player from '../Player.svelte';
+	import PlayerBar from '../player/PlayerBar.svelte';
 	import QueuePanel from '../QueuePanel.svelte';
 	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
@@ -125,7 +125,7 @@
 		<QueuePanel />
 		<DevicesPanel />
 	</div>
-	<div class="player chrome"><Player /></div>
+	<div class="player chrome"><PlayerBar /></div>
 	<div class="tabs"><TabBar /></div>
 </div>
 
