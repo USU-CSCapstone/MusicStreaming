@@ -18,6 +18,20 @@ export function readCollectionSort(
 	return { key: key!, order: params.get('order') === 'desc' ? 'desc' : 'asc' };
 }
 
+/**
+ * The sort that choosing `key` gives: the current one the other way round, any other starting in
+ * the order its option says.
+ */
+export function chooseSort(
+	spec: Pick<CollectionSpec<unknown>, 'sorts'>,
+	current: CollectionSort,
+	key: string
+): CollectionSort {
+	if (key === current.key) return { key, order: current.order === 'asc' ? 'desc' : 'asc' };
+	const first = spec.sorts.find((option) => option.key === key)?.first ?? 'asc';
+	return { key, order: first };
+}
+
 /** `url` with `sort` in place of the sort it had, and everything else as it was. */
 export function withCollectionSort(
 	url: URL,
