@@ -80,10 +80,13 @@ test('sidebar sections route to their views', async ({ page }) => {
 		['Songs', '/songs'],
 		['Albums', '/albums']
 	]) {
-		await nav.getByRole('link', { name: label }).click();
+		await nav.getByRole('link', { name: label, exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`${path}$`));
 		await expect(page.getByRole('heading', { level: 1, name: label })).toBeVisible();
-		await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+		await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
 	}
 });
 
@@ -256,7 +259,7 @@ test('a search that found nothing is kept once the user leaves it', async ({ pag
 	const songs = page
 		.getByRole('navigation', { name: 'Library' })
 		.first()
-		.getByRole('link', { name: 'Songs' });
+		.getByRole('link', { name: 'Songs', exact: true });
 	await page.goto('/albums');
 
 	// Left at once, it was only typing.

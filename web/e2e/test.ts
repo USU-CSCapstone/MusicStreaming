@@ -261,7 +261,10 @@ export const SIGNED_OUT = { timeout: 20_000 };
 
 /**
  * Waits for what the page animates once, such as a panel sliding in, to finish: a box measured
- * before then may be where the element is passing, not where it comes to rest.
+ * before then may be where the element is passing, not where it comes to rest. An animation has
+ * ended when it finishes or its time runs out: Chromium never finishes one on an element skipped
+ * as off screen (`content-visibility: auto`), such as a list row's artwork fading in, though its
+ * time runs on past the end.
  */
 export const settle = (page: Page) =>
 	page.evaluate(() =>
@@ -269,8 +272,20 @@ export const settle = (page: Page) =>
 			document
 				.getAnimations()
 				.filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-				// A cancelled animation rejects; it has ended all the same.
-				.map((a) => a.finished.catch(() => {}))
+				.map((a) =>
+					Promise.race([
+						// A cancelled animation rejects; it has ended all the same.
+						a.finished.catch(() => {}),
+						new Promise<void>((ended) => {
+							const check = () => {
+								const end = Number(a.effect?.getComputedTiming().endTime);
+								if (Number(a.currentTime) >= end) ended();
+								else requestAnimationFrame(check);
+							};
+							check();
+						})
+					])
+				)
 		)
 	);
 
