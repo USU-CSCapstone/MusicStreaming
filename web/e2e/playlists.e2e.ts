@@ -188,11 +188,11 @@ test('selects songs and removes them, with Undo', async ({ page, server }) => {
 	await expect(bar).toContainText('3 songs selected');
 	await row('Signal Part 2').click({ modifiers: ['ControlOrMeta'] });
 	await expect(bar).toContainText('2 songs selected');
-	// Clicking a selected song lets go of it, and only it.
+	// A click selects one song alone, even a selected one.
 	await row('Signal Remix').click();
 	await expect(bar).toContainText('1 song selected');
-	await row('Signal Remix').click({ modifiers: ['ControlOrMeta'] });
 	await expect(row('Signal Remix')).toHaveAccessibleDescription('Selected');
+	await row('Signal Part 1').click({ modifiers: ['ControlOrMeta'] });
 
 	await bar.getByRole('button', { name: 'Remove' }).click();
 	await expect(titles()).toHaveText(['Signal Part 2']);
