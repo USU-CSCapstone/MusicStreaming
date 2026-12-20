@@ -132,6 +132,7 @@
 										size={36}
 										icon={card.icon}
 										hue={card.hue}
+										shape={card.shape}
 									/>
 								</span>
 								{#if !rail}
