@@ -34,7 +34,7 @@ const playback = $state(fake.playback);
 const controls = $state(fake.controls);
 Object.assign(fake, { playback, controls });
 
-const { panels } = await import('$lib/panels.svelte');
+const { shell } = await import('$lib/shell.svelte');
 const { default: DevicesPanel } = await import('./DevicesPanel.svelte');
 
 const device = (id: string, name: string, type: Device['type'], connected: boolean) =>
@@ -66,7 +66,7 @@ beforeEach(() => {
 	fake.controls.item = '0';
 	fake.controls.remote = true;
 	fake.controls.pickable = true;
-	panels.devices = true;
+	shell.open('devices');
 });
 
 const rows = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem');
@@ -208,6 +208,6 @@ describe('DevicesPanel', () => {
 		render(DevicesPanel);
 		await expect.element(page.getByText('Your devices show once connected.')).toBeVisible();
 		await userEvent.keyboard('{Escape}');
-		expect(panels.devices).toBe(false);
+		expect(shell.panel).not.toBe('devices');
 	});
 });
