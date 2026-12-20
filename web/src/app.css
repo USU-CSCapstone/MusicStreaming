@@ -81,6 +81,19 @@
 	);
 }
 
+/* Registered so the hue and chroma, and with them the tint, cross-fade when the layer's colour changes. */
+@property --ambient-hue {
+	syntax: '<number>';
+	inherits: true;
+	initial-value: 285;
+}
+
+@property --ambient-chroma {
+	syntax: '<number>';
+	inherits: true;
+	initial-value: 0.2;
+}
+
 :root[data-theme='dark'] {
 	color-scheme: dark;
 }
@@ -110,6 +123,10 @@
 		--material-content: var(--content-solid);
 		--overlay-filter: none;
 	}
+
+	[data-ambient] {
+		display: none;
+	}
 }
 
 :root[data-transparency='reduced'] {
@@ -117,6 +134,10 @@
 	--material-overlay: var(--overlay-solid);
 	--material-content: var(--content-solid);
 	--overlay-filter: none;
+}
+
+:root[data-transparency='reduced'] [data-ambient] {
+	display: none;
 }
 
 @media (forced-colors: active) {
