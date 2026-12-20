@@ -1,7 +1,16 @@
 import type { Page, Request } from '@playwright/test';
 import { activeQueue, observe, queueLists } from './observe';
 import { type Server, setupOwner } from './server';
-import { createPlaylist, expect, login, settle, test, touchStroke, removeSelected } from './test';
+import {
+	createPlaylist,
+	expect,
+	login,
+	settle,
+	test,
+	touchStroke,
+	removeSelected,
+	openKept
+} from './test';
 
 // The queue against a real server: the page's starts and edits are read off its requests, what
 // the server made of them off its API.
@@ -49,7 +58,7 @@ const shownTitles = (page: Page) => main(page).locator('.track .title');
 
 /**
  * Starts the album on its first track, with the queue panel open: on a phone, the phone's player
- * at its Up Next tab, since the mini-player has only Play and Next.
+ * at its Queue tab, since the mini-player has only Play and Next.
  */
 async function openUpNext(page: Page, server: Server) {
 	await page.goto(`/albums/${server.ids.albums.Signal}`);
@@ -58,7 +67,7 @@ async function openUpNext(page: Page, server: Server) {
 	if (onPhone(page)) {
 		await player(page).getByRole('button', { name: 'Expand' }).click();
 		await nowPlaying(page)
-			.getByRole('tab', { name: /Up Next/ })
+			.getByRole('tab', { name: /^Queue/ })
 			.click();
 	} else {
 		await player(page).getByRole('button', { name: 'Queue' }).click();
@@ -77,8 +86,8 @@ async function openUpNext(page: Page, server: Server) {
 async function queueLoaded(page: Page) {
 	await player(page).getByRole('button', { name: 'Queue' }).click();
 	const panel = panelOf(page);
-	await expect(panel.getByRole('tab').first()).toHaveText(/Up Next [1-9]/);
-	await panel.getByRole('button', { name: 'Close queue' }).click();
+	await expect(panel.getByRole('tab').first()).toHaveText(/Queue [1-9]/);
+	await page.getByRole('region', { name: 'Player' }).getByRole('button', { name: 'Queue' }).click();
 }
 
 /** Plays the album from its page, and gives the player, the queue panel and Up Next's titles. */
@@ -333,7 +342,8 @@ async function openHistory(page: Page, server: Server, nexts: number) {
 	const { panel, list } = await openUpNext(page, server);
 	const shown = onPhone(page) ? nowPlaying(page) : player(page);
 	const tabs = onPhone(page) ? nowPlaying(page) : panel;
-	for (let i = 0; i < nexts; i++) await shown.getByRole('button', { name: 'Next' }).click();
+	for (let i = 0; i < nexts; i++)
+		await shown.getByRole('button', { name: 'Next', exact: true }).click();
 	await tabs.getByRole('tab', { name: /History/ }).click();
 	return {
 		panel,
@@ -359,7 +369,7 @@ test('rewinds from History', async ({ page, server }) => {
 		.poll(() => sent.edits.at(-1))
 		.toMatchObject({ type: 'rewind', play: { play: 0 }, key: expect.any(String) });
 	await expect(panel.getByText('Nothing has played yet.')).toBeVisible();
-	await panel.getByRole('tab', { name: /Up Next/ }).click();
+	await panel.getByRole('tab', { name: /^Queue/ }).click();
 	const upNext = panel.getByRole('list', { name: 'Up Next' });
 	await expect
 		.poll(() => upNext.locator('[data-item] .title').allInnerTexts())
@@ -380,7 +390,7 @@ test('re-queues a played track on a phone', async ({ page, server }) => {
 	await expect(panel.getByText('Nothing has played yet.')).toBeVisible();
 
 	// It is at the front of Up Next, in the Manual Queue, and the song playing is undisturbed.
-	await tabs.getByRole('tab', { name: /Up Next/ }).click();
+	await tabs.getByRole('tab', { name: /^Queue/ }).click();
 	const upNext = panel.getByRole('list', { name: 'Up Next' });
 	await expect(
 		panel.getByRole('group', { name: 'Queued by you, 1 song', exact: true })
@@ -607,10 +617,7 @@ test('Add to Up Next… on a phone opens the phone’s player at Up Next', async
 
 	const shown = nowPlaying(page);
 	await expect(shown).toBeVisible();
-	await expect(shown.getByRole('tab', { name: /Up Next/ })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
+	await expect(shown.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
 	const choose = panelOf(page).getByRole('group', { name: 'Choose where to add' });
 	await expect(choose).toBeInViewport();
 	await choose.getByRole('button', { name: 'Add to the end' }).click();
@@ -701,7 +708,7 @@ test('a sorted, tag-filtered playlist starts by a recipe resolving to the rows s
 	// The two rows shown, so one is up next and none is behind, as the start's total says.
 	await player(page).getByRole('button', { name: 'Queue' }).click();
 	const tabs = panelOf(page).getByRole('tab');
-	await expect(tabs).toHaveText(['Up Next 1', 'History 0', 'Kept']);
+	await expect(tabs).toHaveText(['Queue 1', 'History 0']);
 	answer();
 	await expect.poll(() => sent.starts.length).toBe(1);
 	expect(sent.starts[0]).toMatchObject({
@@ -954,13 +961,13 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	await expect.poll(() => kept(server)).toEqual([first]);
 
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	const entry = panel.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
+	const queues = await openKept(page, panel);
+	const entry = queues.getByRole('list', { name: 'Kept queues' }).getByRole('listitem');
 	await expect(entry).toHaveCount(1);
-	await expect(entry).toContainText('Signal Part 1');
-	await expect(entry).toContainText('Signal');
+	await expect(
+		entry.getByRole('button', { name: /^Restore Signal \(Signal Part 1\)/ })
+	).toBeVisible();
 	await expect(entry).toContainText('3 songs up next');
-	await expect(entry).toContainText('0 plays played');
 
 	sent.reports.length = 0;
 	// The song is kept from loading until the first report is read: one sent once it plays says
@@ -973,10 +980,7 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	const { position } = await (await restored).json();
 	expect(position).toEqual({ item: expect.stringMatching(/\.0$/), positionMs: left });
 	// It is the queue shown, and the first thing reported is a start of its item, where it was left.
-	await expect(panel.getByRole('tab', { name: /Up Next/ })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
+	await expect(panel.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
 	await expect
 		.poll(() => sent.reports[0])
 		.toMatchObject({ itemId: position.item, start: true, positionMs: left });
@@ -990,9 +994,46 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	await expect.poll(() => activeQueue(server)).toBe(first);
 
 	// The queue it replaced was never adjusted, so nothing is kept now.
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	await expect(panel.getByText(/kept here for 30 days/)).toBeVisible();
+	await expect((await openKept(page, panel)).getByText(/kept here for 30 days/)).toBeVisible();
 	expect(await kept(server)).toEqual([]);
+});
+
+test('steps back and forth between two adjusted queues with Previous and Next', async ({
+	page,
+	server
+}) => {
+	const sent = observe(page);
+	const { player, panel } = await playAlbum(page, server);
+	// The album's queue is adjusted, so starting the playlist's keeps it.
+	await main(page).getByRole('button', { name: 'Actions for Signal Remix' }).click();
+	await page.getByRole('menuitem', { name: 'Queue last' }).click();
+	await expect.poll(() => sent.edits.at(-1)).toMatchObject({ type: 'add' });
+	const album = (await server.api('/me/queue')).queueId;
+	const mix = await createPlaylist(server, 'Step Mix', ['Kindling', 'Signal Part 2']);
+	await page.goto(`/playlists/${mix}`);
+	await playButton(page).click();
+	await expect.poll(() => kept(server)).toEqual([album]);
+	const playlist = (await server.api('/me/queue')).queueId;
+	// And the playlist's is adjusted too, so stepping away from it keeps it.
+	await main(page).getByRole('button', { name: 'Actions for Signal Part 2' }).click();
+	await page.getByRole('menuitem', { name: 'Queue last' }).click();
+	await expect.poll(() => sent.edits.at(-1)).toMatchObject({ type: 'add' });
+
+	await player.getByRole('button', { name: 'Queue' }).click();
+	const switcher = panel.getByRole('group', { name: 'Switch queue' });
+	const named = switcher.getByRole('button', { name: /^Queues, now/ });
+	await expect(named).toHaveText('Step Mix');
+	await expect(switcher.getByRole('button', { name: 'Previous queue' })).toBeDisabled();
+	await switcher.getByRole('button', { name: 'Next queue, Signal' }).click();
+	await expect.poll(() => activeQueue(server)).toBe(album);
+	await expect(named).toHaveText('Signal');
+	await expect(player.getByText('Signal Part 1')).toBeVisible();
+	await expect(switcher.getByRole('button', { name: 'Next queue' })).toBeDisabled();
+
+	await switcher.getByRole('button', { name: 'Previous queue, Step Mix' }).click();
+	await expect.poll(() => activeQueue(server)).toBe(playlist);
+	await expect(named).toHaveText('Step Mix');
+	await expect(switcher.getByRole('button', { name: 'Next queue, Signal' })).toBeEnabled();
 });
 
 test('deletes a kept queue with one press', async ({ page, server }) => {
@@ -1005,9 +1046,9 @@ test('deletes a kept queue with one press', async ({ page, server }) => {
 	await expect.poll(async () => (await kept(server)).length).toBe(1);
 
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await panel.getByRole('tab', { name: 'Kept' }).click();
-	await panel.getByRole('button', { name: /^Delete/ }).click();
-	await expect(panel.getByText(/kept here for 30 days/)).toBeVisible();
+	const queues = await openKept(page, panel);
+	await queues.getByRole('button', { name: /^Delete/ }).click();
+	await expect(queues.getByText(/kept here for 30 days/)).toBeVisible();
 	// Gone from the panel at once, and from the server once it has heard.
 	await expect.poll(() => kept(server)).toEqual([]);
 });
@@ -1037,9 +1078,9 @@ test('restores a kept queue on a device that holds no playback, while its lists 
 	});
 	await page.reload();
 	await player.getByRole('button', { name: 'Queue' }).click();
-	await panel.getByRole('tab', { name: 'Kept' }).click();
+	const queues = await openKept(page, panel);
 	sent.reports.length = 0;
-	await panel.getByRole('button', { name: /^Restore/ }).click();
+	await queues.getByRole('button', { name: /^Restore/ }).click();
 	await expect.poll(() => sent.restores.length).toBe(1);
 	await expect
 		.poll(() => sent.reports[0], { timeout: 10_000 })
