@@ -116,7 +116,7 @@
 				{#if library}
 					<span class="song-actions" bind:contentRect={songActionsRect}>
 						<LikeButton {library} {track} />
-						<PlayingMore {track} />
+						<PlayingMore />
 					</span>
 				{/if}
 			</div>

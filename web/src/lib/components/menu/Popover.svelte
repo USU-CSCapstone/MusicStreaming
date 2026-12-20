@@ -11,6 +11,7 @@
 
 	let {
 		anchor,
+		held = false,
 		label,
 		onclose,
 		header,
@@ -19,6 +20,11 @@
 	}: {
 		/** What it sits beside: an element, or a point such as where a right-click landed. */
 		anchor: Element | { x: number; y: number };
+		/**
+		 * Opened under a finger still down, as a long press opens a menu: the finger's lift, which
+		 * the browser takes for a press outside, does not dismiss it.
+		 */
+		held?: boolean;
 		/** Names the surface for assistive technology. */
 		label: string;
 		/** Escape, a press outside, the anchor scrolling away or focus leaving it asked for it to close. */
@@ -128,6 +134,43 @@
 			removeEventListener('scroll', away, true);
 			removeEventListener('resize', reposition);
 		};
+	});
+
+	// The lift of the finger that opened it light-dismisses it before any listener hears the
+	// `pointerup`, since the press began outside a popover. Shown again in the same task, it is
+	// never drawn closed, and the `toggle` that follows says it is open, so nothing closes. The
+	// browser lets go of the focus it hid a frame or more later, on a busy device after the next
+	// frame has drawn, so focus is put back at that frame and again when it is let go of.
+	$effect(() => {
+		if (!held) return;
+		const lifted = (e: PointerEvent) => {
+			// Only the finger that is holding; a second one lifting is a tap elsewhere.
+			if (!e.isPrimary) return;
+			forget();
+			const node = surface;
+			if (!node || asked || node.matches(':popover-open')) return;
+			node.showPopover();
+			const refocus = () => {
+				if (!asked && node.matches(':popover-open') && !node.contains(document.activeElement))
+					node.focus({ preventScroll: true });
+			};
+			requestAnimationFrame(refocus);
+			// The browser letting go moves focus to nothing; focus the user moves has somewhere to go.
+			node.addEventListener(
+				'focusout',
+				(e) => {
+					if (e.relatedTarget === null) requestAnimationFrame(refocus);
+				},
+				{ once: true }
+			);
+		};
+		const forget = () => {
+			removeEventListener('pointerup', lifted, true);
+			removeEventListener('pointercancel', forget, true);
+		};
+		addEventListener('pointerup', lifted, true);
+		addEventListener('pointercancel', forget, true);
+		return forget;
 	});
 
 	$effect(() => {
