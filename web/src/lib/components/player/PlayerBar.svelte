@@ -4,52 +4,34 @@
 	export const META_MIN = 40;
 	/** The title's width the raised artwork leaves it; with the thumb the title may shrink to `META_MIN`. */
 	export const META_ROOM = 120;
-	/** The volume slider's width on the narrowest bars, where the thumb and the title's floor leave too little. */
-	export const VOLUME_MIN = 40;
 </script>
 
 <script lang="ts">
 	import { controls } from '$lib/controls.svelte';
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
-	import { playback } from '$lib/playback.svelte';
-	import { realtime } from '$lib/realtime.svelte';
 	import { ART_THUMB, PLAYER_HEIGHT, shell } from '$lib/shell.svelte';
 	import ArtistLinks from '../ArtistLinks.svelte';
 	import Icon from '../Icon.svelte';
 	import LikeButton from '../LikeButton.svelte';
 	import Waveform from '../Waveform.svelte';
+	import Devices from './Devices.svelte';
 	import Modes from './Modes.svelte';
 	import OfflineBadge from './OfflineBadge.svelte';
 	import PlayerArt from './PlayerArt.svelte';
 	import PlayerStatus from './PlayerStatus.svelte';
 	import PlayingMore from './PlayingMore.svelte';
 	import Transport from './Transport.svelte';
+	import Volume from './Volume.svelte';
 
 	// The player bar in one row: what plays, with Like and ⋯ beside it | the transport and the waveform, centred |
 	// the queue's modes, the panels, Devices and the volume. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
-	// As the bar narrows, the artwork and then the title give way, then the times leave, and on
-	// the narrowest bars the volume slider narrows; every control stays.
+	// As the bar narrows, the artwork and then the title give way, then the times leave; every
+	// control stays.
 
 	const track = $derived(controls.track);
 	const library = $derived(controls.libraryId);
-	const devicesLabel = $derived(
-		playback.elsewhere ? `Devices, playing on ${playback.deviceName}` : 'Devices'
-	);
-	/** Each device's volume before it was muted here, so unmuting one never takes another's. */
-	const unmuted: Record<string, number> = {};
-
-	function toggleMute() {
-		const device = (controls.remote ? playback.state?.activeDeviceId : realtime.deviceId) ?? '';
-		if (controls.volume > 0) {
-			unmuted[device] = controls.volume;
-			controls.setVolume(0);
-		} else {
-			controls.setVolume(unmuted[device] || 1);
-		}
-	}
-
 	// The widths the bar's cells ask for, measured where they are drawn. None of them depends on
 	// the artwork's size (the options and the transport take their own width, the times a fixed
 	// one), so the limit worked out from them never changes them in turn.
@@ -100,7 +82,6 @@
 	style:--player-height="{PLAYER_HEIGHT}px"
 	style:--meta-min="{metaFloor}px"
 	style:--seek-min="{SEEK_MIN}px"
-	style:--volume-min="{VOLUME_MIN}px"
 	bind:this={bar}
 	bind:contentRect={barRect}
 >
@@ -168,40 +149,9 @@
 		>
 			<Icon name="queue" size={18} />
 		</button>
-		<!-- Marked while another device plays, where the music can be taken back from. -->
-		<button
-			type="button"
-			class="icon-btn"
-			class:on={shell.panel === 'devices'}
-			class:elsewhere={playback.elsewhere}
-			aria-label={devicesLabel}
-			aria-pressed={shell.panel === 'devices'}
-			title={devicesLabel}
-			onclick={() => shell.toggle('devices')}
-		>
-			<Icon name="devices" size={18} />
-		</button>
-		<span class="volume">
-			<button
-				type="button"
-				class="icon-btn"
-				disabled={controls.stopped}
-				aria-label={controls.volume > 0 ? 'Mute' : 'Unmute'}
-				onclick={toggleMute}
-			>
-				<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
-			</button>
-			<input
-				type="range"
-				min="0"
-				max="1"
-				step="0.01"
-				aria-label="Volume"
-				disabled={controls.stopped}
-				value={controls.volume}
-				oninput={(e) => controls.setVolume(Number(e.currentTarget.value))}
-			/>
-		</span>
+		<Devices variant="bar" />
+		<span class="divider"></span>
+		<Volume />
 	</div>
 </section>
 
@@ -294,82 +244,28 @@
 		gap: 2px;
 	}
 
-	.modes,
-	.volume {
+	.modes {
 		display: flex;
 		flex: none;
 		align-items: center;
 	}
 
-	/* A thin line after the modes and before the volume, between the three groups. */
+	/* A thin line between the groups: after the modes, and before the volume. */
 	.modes::after,
-	.volume::before {
+	.divider {
 		content: '';
+		flex: none;
 		width: 1px;
 		height: 20px;
 		margin: 0 var(--space-2);
 		background: var(--line);
 	}
 
-	.icon-btn {
-		display: grid;
-		flex: none;
-		place-items: center;
-		width: 34px;
-		height: 34px;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--muted);
-		cursor: pointer;
-	}
-
-	.icon-btn:hover:not(:disabled) {
-		color: var(--text);
-		background: var(--surface-hover);
-	}
-
-	.icon-btn.on {
-		color: var(--accent);
-		background: var(--accent-soft);
-	}
-
-	.icon-btn:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-
-	.icon-btn.elsewhere {
-		position: relative;
-		color: var(--accent);
-	}
-
-	.icon-btn.elsewhere::after {
-		content: '';
-		position: absolute;
-		bottom: 1px;
-		left: 50%;
-		width: 4px;
-		height: 4px;
-		border-radius: 50%;
-		background: var(--accent);
-		transform: translateX(-50%);
-	}
-
-	input[type='range'] {
-		width: 84px;
-		accent-color: var(--accent);
-	}
-
-	/* Narrower bars: the left cell closes up and the volume slider narrows, which leaves the title
-	   and the Seek the room the ⋯ took, with some to spare for text wider than this machine's. */
+	/* Narrower bars: the left cell closes up, which leaves the title and the Seek the room the ⋯
+	   took, with some to spare for text wider than this machine's. */
 	@container player-bar (width < 1000px) {
 		.now {
 			gap: var(--space-1);
-		}
-
-		input[type='range'] {
-			width: 60px;
 		}
 	}
 
@@ -379,15 +275,11 @@
 		}
 	}
 
-	/* The narrowest bars: the right cell gives up its dividers and some of the volume slider. */
+	/* The narrowest bars: the right cell gives up its dividers. */
 	@container player-bar (width < 800px) {
 		.modes::after,
-		.volume::before {
+		.divider {
 			display: none;
-		}
-
-		input[type='range'] {
-			width: var(--volume-min);
 		}
 	}
 </style>

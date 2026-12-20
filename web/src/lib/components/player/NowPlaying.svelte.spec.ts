@@ -19,7 +19,20 @@ const fake = vi.hoisted(() => ({
 		rows: async (): Promise<{ rows: unknown[] }> => ({ rows: [] })
 	},
 	player: { setShuffle: vi.fn(), setRepeat: vi.fn(), jump: () => {}, rewind: () => {} },
-	playback: { elsewhere: false, deviceName: 'Desk', error: null as string | null },
+	playback: {
+		elsewhere: false,
+		deviceName: 'Desk',
+		error: null as string | null,
+		thisDevice: '2',
+		devices: [
+			{ id: '1', name: 'Desk', type: 'desktop', connected: true },
+			{ id: '2', name: 'Phone', type: 'phone', connected: true }
+		] as unknown[],
+		state: { status: 'playing', activeDeviceId: '2', itemId: '0' } as unknown,
+		moving: null,
+		transfer: () => {}
+	},
+	realtime: { connected: true, deviceId: '2', on: () => () => {} },
 	controls: {
 		remote: false,
 		stopped: false,
@@ -63,6 +76,7 @@ vi.mock('$app/state', () => ({
 vi.mock('$app/navigation', () => fake.navigation);
 vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 vi.mock('$lib/player.svelte', () => ({ player: fake.player }));
+vi.mock('$lib/realtime.svelte', () => ({ realtime: fake.realtime }));
 vi.mock('$lib/playback.svelte', () => ({ playback: fake.playback }));
 vi.mock('$lib/controls.svelte', () => ({ controls: fake.controls }));
 vi.mock('$lib/api/client', async (actual) => ({
@@ -258,6 +272,29 @@ describe('NowPlaying.svelte', () => {
 
 		await more.click();
 		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+	});
+
+	it('opens the same Devices popover as the bar, as a sheet', async () => {
+		const player = await open();
+		await player.getByRole('button', { name: 'Devices', exact: true }).click();
+		const sheet = page.getByRole('group', { name: 'Devices' });
+		await expect.element(sheet).toBeVisible();
+		await expect.element(sheet.getByRole('list', { name: 'Devices' })).toBeVisible();
+		await expect.element(sheet.getByRole('listitem').nth(0)).toHaveTextContent(/Phone/);
+		expect(sheet.element().getBoundingClientRect().width).toBe(innerWidth);
+		// The list fills the sheet's width, not a desktop popover's.
+		const list = sheet.getByRole('list', { name: 'Devices' }).element().getBoundingClientRect();
+		const panel = sheet.element().querySelector('.panel')!;
+		const style = getComputedStyle(panel);
+		const inner =
+			panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+		expect(list.width).toBeGreaterThanOrEqual(inner - 1);
+
+		await userEvent.keyboard('{Escape}');
+		await expect.element(sheet).not.toBeInTheDocument();
+		await expect
+			.element(player.getByRole('button', { name: 'Devices', exact: true }))
+			.toHaveFocus();
 	});
 
 	it('has no ⋯ for a song playing from a library other than the page\u2019s', async () => {
