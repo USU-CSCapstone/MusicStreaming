@@ -16,6 +16,15 @@ vi.mock('$app/state', () => ({
 	}
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+const making = vi.hoisted(() => ({ libraries: [] as string[], held: Promise.resolve() }));
+vi.mock('$lib/adding.svelte', async (actual) => ({
+	...(await actual<typeof import('$lib/adding.svelte')>()),
+	newPlaylist: async (library: string) => {
+		making.libraries.push(library);
+		await making.held;
+		return { id: 'new', open: false };
+	}
+}));
 vi.mock('$app/paths', () => ({
 	base: '',
 	assets: '',
@@ -51,6 +60,8 @@ const { default: Page } = await import('./+page.svelte');
 const { shell } = await import('$lib/shell.svelte');
 
 beforeEach(() => {
+	making.libraries.length = 0;
+	making.held = Promise.resolve();
 	reads.total = 3;
 	reads.calls = 0;
 	shell.setPlaylistsOpen(true);
@@ -73,10 +84,22 @@ it('lists the playlists whatever the sidebar’s list is doing', async () => {
 	expect(view.getByRole('button', { name: /playlists$/ }).elements()).toHaveLength(0);
 });
 
-it('opens the dialog for a new playlist', async () => {
+it('makes a new playlist in the library with no dialog', async () => {
 	render(Page);
 	await view.getByRole('button', { name: 'New playlist' }).click();
-	await expect.element(view.getByRole('dialog', { name: 'New playlist' })).toBeVisible();
+	await vi.waitFor(() => expect(making.libraries).toEqual(['1']));
+	expect(view.getByRole('dialog').elements()).toHaveLength(0);
+});
+
+it('makes one new playlist at a time', async () => {
+	let release!: () => void;
+	making.held = new Promise<void>((resolve) => (release = resolve));
+	render(Page);
+	const button = view.getByRole('button', { name: 'New playlist' });
+	await button.click();
+	await expect.element(button).toBeDisabled();
+	release();
+	await expect.element(button).toBeEnabled();
 });
 
 it('reads more playlists as the page scrolls to them, not all at once', async () => {
