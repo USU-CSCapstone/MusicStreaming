@@ -1,13 +1,6 @@
 import { expect, it } from 'vitest';
-import { rgbaToThumbHash } from 'thumbhash';
 import { ambientColour, nearestHue } from './ambient';
-
-/** The base64 ThumbHash of a 4x4 picture of one colour. */
-function solid(r: number, g: number, b: number): string {
-	const rgba = new Uint8Array(4 * 4 * 4);
-	for (let i = 0; i < rgba.length; i += 4) rgba.set([r, g, b, 255], i);
-	return btoa(String.fromCharCode(...rgbaToThumbHash(4, 4, rgba)));
-}
+import { solid } from './test-thumbhash';
 
 it('gives the hue of a colour, and its chroma where that is within the most the layer takes', () => {
 	// oklch(0.62 0.19 142) is about this green; the hash keeps it to within a few degrees.
