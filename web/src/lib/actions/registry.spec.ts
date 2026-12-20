@@ -155,6 +155,11 @@ describe('actionsFor', () => {
 		['a view', viewTarget(), queueIds],
 		['an Up Next row', { kind: 'queued', track, remove: () => {} } as const, ['removeFromQueue']],
 		[
+			'an Up Next row with songs above it',
+			{ kind: 'queued', track, remove: () => {}, toTop: () => {} } as const,
+			['moveToTop', 'removeFromQueue']
+		],
+		[
 			'a History row',
 			{ kind: 'queued', track, remove: () => {}, requeue: () => {} } as const,
 			['requeue', 'removeFromHistory']
@@ -214,8 +219,11 @@ describe('actionsFor', () => {
 	it('runs a queue row’s own callbacks', () => {
 		const remove = vi.fn();
 		const requeue = vi.fn();
-		find({ kind: 'queued', track, remove }, 'removeFromQueue').run!();
+		const toTop = vi.fn();
+		find({ kind: 'queued', track, remove, toTop }, 'removeFromQueue').run!();
 		expect([remove.mock.calls.length, requeue.mock.calls.length]).toEqual([1, 0]);
+		find({ kind: 'queued', track, remove, toTop }, 'moveToTop').run!();
+		expect([remove.mock.calls.length, toTop.mock.calls.length]).toEqual([1, 1]);
 		const history = { kind: 'queued', track, remove, requeue } as const;
 		find(history, 'requeue').run!();
 		find(history, 'removeFromHistory').run!();
@@ -239,6 +247,10 @@ describe('actionsFor', () => {
 		]);
 		const names = (target: Target) => actionsFor(target, ctx).map((a) => a.label);
 		expect(names({ kind: 'queued', track, remove: () => {} })).toEqual(['Remove from queue']);
+		expect(names({ kind: 'queued', track, remove: () => {}, toTop: () => {} })).toEqual([
+			'Move to top',
+			'Remove from queue'
+		]);
 		expect(names({ kind: 'queued', track, remove: () => {}, requeue: () => {} })).toEqual([
 			'Queue next',
 			'Remove from history'

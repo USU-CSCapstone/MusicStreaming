@@ -28,6 +28,7 @@ export type ActionId =
 	| 'goToArtist'
 	| 'copyLink'
 	| 'addToPlaylist'
+	| 'moveToTop'
 	| 'removeFromQueue'
 	| 'removeFromHistory'
 	| 'requeue';
@@ -103,11 +104,18 @@ function collectionActions(
 	];
 }
 
-/** An Up Next row can only be taken out of the queue; a History row put next, or removed. */
+/**
+ * An Up Next row can be moved to the top, unless it is there, and taken out of the queue; a
+ * History row put next, or removed.
+ */
 function queuedActions(target: Extract<Target, { kind: 'queued' }>): Action[] {
-	const { remove, requeue } = target;
+	const { remove, toTop, requeue } = target;
 	if (!requeue) {
+		const top: Action[] = toTop
+			? [{ id: 'moveToTop', label: 'Move to top', icon: 'up', group: 'queue', run: toTop }]
+			: [];
 		return [
+			...top,
 			{
 				id: 'removeFromQueue',
 				label: 'Remove from queue',
@@ -147,7 +155,8 @@ async function playCard(card: Card, ctx: ActionContext) {
 	}
 }
 
-function queueActions(target: Target, ctx: ActionContext): Action[] {
+/** What queueing a target does: next, last, or at a place chosen. */
+export function queueActions(target: Target, ctx: ActionContext): Action[] {
 	const what = addingOf(target, ctx.fetch, ctx.libraryId);
 	return [
 		{
