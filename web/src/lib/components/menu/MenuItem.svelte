@@ -2,6 +2,7 @@
 	// One entry of a `Menu`: an action, a radio or checkbox that says whether it is on, or a link.
 	import type { Snippet } from 'svelte';
 	import Icon, { type IconName } from '../Icon.svelte';
+	import SwitchTrack from '../SwitchTrack.svelte';
 
 	let {
 		kind = 'action',
@@ -50,7 +51,7 @@
 >
 	{#if icon}<Icon name={icon} size={18} />{/if}
 	<span class="label">{@render children()}</span>
-	{#if kind === 'checkbox' && checked}<Icon name="check" size={16} />{/if}
+	{#if kind === 'checkbox'}<SwitchTrack on={checked} />{/if}
 	{#if disabled}<span class="reason" id={reasonId} aria-hidden="true">{disabled}</span>{/if}
 </svelte:element>
 

@@ -26,12 +26,12 @@ vi.mock('$app/paths', () => ({
 
 const { default: TopBar } = await import('./TopBar.svelte');
 
-it('holds the search box and the account link, and leaves Back and Forward to the browser', async () => {
+it('holds the search box and the account menu, and leaves Back and Forward to the browser', async () => {
 	render(TopBar);
 	await expect.element(view.getByRole('banner')).toBeVisible();
 	await expect.element(view.getByRole('searchbox', { name: 'Search the library' })).toBeVisible();
 	await expect
-		.element(view.getByRole('link', { name: 'Account: Sam' }))
-		.toHaveAttribute('href', '/settings');
+		.element(view.getByRole('button', { name: 'Account: Sam' }))
+		.toHaveAttribute('aria-haspopup', 'menu');
 	expect(view.getByRole('button', { name: /^(Back|Forward)$/ }).elements()).toHaveLength(0);
 });
