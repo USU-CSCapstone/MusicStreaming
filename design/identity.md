@@ -109,7 +109,7 @@ The last clause is what makes the change a retag. A file whose bytes changed wit
 - the durations are within 7 s (`DURATION_TOLERANCE_MS`);
 - the matched segments scoring under 4.0 (of 32 bits) cover at least 0.8 of the shorter fingerprint.
 
-It accepts every re-encode, gain change and 2 s offset, and rejects unrelated pairs, a remix on the same beat, reprises, covers and silence ([§8](#8-measurements)). It does not match a speed or pitch change, and it treats an alternate mix as a different recording.
+It accepts every re-encode, gain change and 2 s offset, and rejects unrelated pairs, a remix on the same beat, reprises, covers and silence ([§8](#8-measurements)). It does not match a speed or pitch change, and it treats an alternate mix as a different recording. **Built:** `same_recording` in the scanner, on two `Fingerprinted` values (fingerprint, analyzer version, duration), with the thresholds as `MATCH_SCORE_MAX`, `MATCH_COVERAGE_MIN` and `FINGERPRINT_MIN_VALUES`; coverage counts the union of the qualifying segments' items in the shorter fingerprint, and a match `rusty-chromaprint` refuses is no match. Nothing calls it yet.
 
 **Duplicates** ([`requirements/scanning.md` §9](../requirements/scanning.md#9-duplicates), [`scanning.md` §14](scanning.md#14-duplicates)). A store function recomputes one library's report; a job runs it in the background. Kinds:
 
