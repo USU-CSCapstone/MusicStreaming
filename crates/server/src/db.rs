@@ -11,6 +11,11 @@
 mod by_ids;
 pub mod catalog;
 mod columns;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the duplicates job (identity stack 14) and the admin API call it")
+)]
+pub mod duplicates;
 pub mod feed;
 pub mod identifiers;
 pub mod libraries;

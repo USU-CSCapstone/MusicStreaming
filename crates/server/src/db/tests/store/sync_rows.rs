@@ -26,6 +26,9 @@ const SERVER_ONLY: &[(&str, &[&str])] = &[
         "libraries",
         &[
             "created_at",
+            "duplicates_as_of",
+            "duplicates_computed_at",
+            "duplicates_run",
             "duration_us",
             "excludes",
             "feed_head",

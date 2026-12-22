@@ -132,8 +132,8 @@ pub(crate) fn next_unkeyed(conn: &Connection, library: i64, limit: usize) -> Res
 /// track is no longer below the version. Reads only what the index already stores, never a file,
 /// and writes no feed entry, since a track's keys are not part of what a client holds.
 ///
-/// A chunk stamps the library's `identity_changed_at` (as a scan batch does, once, never lower
-/// than it was) when it changed a track's identifier rows or keys, as [`refresh_track`] says, and
+/// A chunk stamps the library's `identity_changed_at` (as a scan batch does, once, always above
+/// what it was) when it changed a track's identifier rows or keys, as [`refresh_track`] says, and
 /// not when it only brought versions up to date: that moves nothing the duplicate report reads.
 /// When nothing is left it costs one read, of the head of one index range, and takes no write
 /// transaction. The background job calls [`backfill_until`] with a test of its pass's `Stop`, so
@@ -169,9 +169,10 @@ pub(crate) fn backfill_until(
                 changed |= refresh_track(tx, library, track)?;
             }
             if changed {
-                // MAX keeps the stamp from going back if the clock does.
+                // Always above the stamp it replaces, so a reader that saw the old one can tell,
+                // even in the same millisecond or with the clock gone back.
                 tx.prepare_cached(
-                    "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at, ?2) \
+                    "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at + 1, ?2) \
                      WHERE id = ?1",
                 )?
                 .execute(params![library, now_ms()])?;

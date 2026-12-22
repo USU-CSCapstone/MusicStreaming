@@ -24,9 +24,10 @@ use crate::db::{DbError, now_ms};
 /// their track no longer exists.
 ///
 /// A batch that changed what the duplicate report and the takeover check read stamps its library's
-/// `identity_changed_at` once, at the batch's `now`, never lower than it was: a track written
-/// (inserted, updated, moved, and any track that write displaced), a track marked missing, a
-/// missing track returned, or an audio key made again. Tags read again change only tag values, a
+/// `identity_changed_at` once, at the batch's `now`, or at one more than the stamp held when `now`
+/// is not later than it, so a stamping batch always raises it: a track written (inserted,
+/// updated, moved, and any track that write displaced), a track marked missing, a missing track
+/// returned, or an audio key made again. Tags read again change only tag values, a
 /// skipped or refused upsert writes nothing, and an empty batch does neither, so none of them
 /// stamps. Purging is not part of a batch.
 pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbError> {
@@ -110,9 +111,10 @@ pub fn apply(store: &SqliteStore, lib: i64, batch: Batch) -> Result<Applied, DbE
         }
         catalog::recompute(tx, lib, &touched, now)?;
         if changed_identity {
-            // MAX keeps the stamp from going back if the clock does.
+            // Always above the stamp it replaces, so a reader that saw the old one can tell, even in
+            // the same millisecond or with the clock gone back.
             tx.prepare_cached(
-                "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at, ?2) \
+                "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at + 1, ?2) \
                  WHERE id = ?1",
             )?
             .execute(params![lib, now])?;

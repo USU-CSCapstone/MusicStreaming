@@ -226,3 +226,19 @@ fn a_changed_fingerprint_stamps_its_library_and_the_same_one_does_not() {
     }
     assert_eq!(stored(&store), None);
 }
+
+/// A changed fingerprint raises a stamp that is ahead of the clock by one, so it always rises.
+#[test]
+fn a_changed_fingerprint_raises_a_stamp_ahead_of_the_clock() {
+    let (_tmp, store, lib, _) = scanned_track();
+    let future = i64::MAX / 2;
+    let id = lib.id;
+    store
+        .db()
+        .write_blocking(move |tx| {
+            tx.execute("UPDATE libraries SET identity_changed_at = ?2 WHERE id = ?1", [id, future])
+        })
+        .unwrap();
+    store_result(&store, &lib, result(ANALYZER_VERSION, &[1, 2, 3]));
+    assert_eq!(take_stamp(&store, lib.id), future + 1);
+}

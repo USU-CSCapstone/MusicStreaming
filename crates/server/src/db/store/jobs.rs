@@ -51,8 +51,8 @@ pub fn next_unanalyzed(
 /// held, while the rest of the result is stored as for any other, so the track is not picked
 /// again. When the row changed (one stored where there was none, other values or another
 /// version, or one removed), the library's `identity_changed_at` is stamped, once, at this
-/// transaction's time and never lower than it was, as a scan batch does; the same fingerprint
-/// stored again, or none where there was none, leaves it alone. A fingerprint never reaches a
+/// transaction's time, or at one more than the stamp held when that time is not later, as a scan
+/// batch does; the same fingerprint stored again, or none where there was none, leaves it alone. A fingerprint never reaches a
 /// device, so it raises no revision and writes no feed entry of its own.
 pub fn store_analysis(
     store: &SqliteStore,
@@ -105,9 +105,10 @@ pub fn store_analysis(
                 .execute([id])?;
         }
         if store_fingerprint(tx, lib, id, result.analyzer_version, &result.fingerprint)? {
-            // MAX keeps the stamp from going back if the clock does.
+            // Always above the stamp it replaces, so a reader that saw the old one can tell, even in
+            // the same millisecond or with the clock gone back.
             tx.prepare_cached(
-                "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at, ?2) \
+                "UPDATE libraries SET identity_changed_at = MAX(identity_changed_at + 1, ?2) \
                  WHERE id = ?1",
             )?
             .execute(params![lib, now])?;

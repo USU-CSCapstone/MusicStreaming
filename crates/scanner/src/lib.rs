@@ -49,7 +49,7 @@ mod worker;
 
 pub use analysis::fingerprint::{
     FINGERPRINT_MIN_VALUES, FINGERPRINT_SECONDS, Fingerprinted, MATCH_COVERAGE_MIN,
-    MATCH_SCORE_MAX, same_recording,
+    MATCH_SCORE_MAX, comparable_fingerprint, same_recording, same_recording_of_comparable,
 };
 pub use analysis::{ANALYZER_VERSION, AnalysisResult, Analyzer};
 pub use audio::AudioProperties;
