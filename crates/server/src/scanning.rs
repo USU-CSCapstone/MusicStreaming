@@ -1,6 +1,6 @@
 //! Background work on every library: its scanner and the triggers that queue scans, loudness
-//! and waveform analysis, image placeholders (`design/scanning.md`), and the identity backfill
-//! (`design/identity.md`).
+//! and waveform analysis, image placeholders (`design/scanning.md`), the identity backfill and the
+//! duplicate report (`design/identity.md`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,10 +16,12 @@ use tracing::{info, warn};
 use crate::db::{Database, SqliteStore, libraries};
 
 mod backfill;
+mod duplicates;
 
 pub(crate) use backfill::Backfill;
 #[cfg(test)]
 pub(crate) use backfill::PASS_LIMIT;
+pub(crate) use duplicates::Duplicates;
 
 /// Everything running for every library, until [`Scanning::stop`].
 pub struct Scanning {
@@ -51,7 +53,7 @@ impl Scanning {
             warn!("no libraries configured; set JEWELCASE_MUSIC to create one on first start");
         }
         let mut running = Vec::with_capacity(libs.len());
-        let mut jobs = Vec::with_capacity(3 * libs.len());
+        let mut jobs = Vec::with_capacity(4 * libs.len());
         for lib in &libs {
             let config = lib.config();
             let (scanner, thread) = Scanner::start(store.clone(), config.clone())?;
@@ -74,6 +76,7 @@ impl Scanning {
             jobs.push(Arc::new(Analyzer::new(ffmpeg.clone(), store.clone())).job(config.id));
             jobs.push(Arc::new(Placeholders::new(ffmpeg.clone(), store.clone())).job(config.id));
             jobs.push(Arc::new(Backfill::new(db.clone())).job(config.id));
+            jobs.push(Arc::new(Duplicates::new(db.clone())).job(config.id));
         }
         let background = Pool::start(jobs, Pool::size_for_host())?;
         Ok(Scanning { libraries: running, background })

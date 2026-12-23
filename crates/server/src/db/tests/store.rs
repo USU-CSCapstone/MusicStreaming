@@ -52,6 +52,7 @@ mod benchmark;
 mod derived;
 mod displacement;
 mod duplicates;
+mod duplicates_job;
 mod fails_loudly;
 mod failures;
 mod fingerprints;

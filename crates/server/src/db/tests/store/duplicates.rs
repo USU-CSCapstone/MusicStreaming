@@ -127,7 +127,7 @@ fn lose(store: &SqliteStore, lib: LibraryId, tracks: Vec<TrackId>) {
 }
 
 /// Recomputes library `lib`'s report, never asked to stop.
-fn recompute(store: &SqliteStore, lib: LibraryId) -> Report {
+pub(super) fn recompute(store: &SqliteStore, lib: LibraryId) -> Report {
     let report = duplicates::recompute(store.db(), lib, &|| false).unwrap();
     assert!(!report.stopped());
     report
@@ -146,7 +146,7 @@ fn page(
 
 /// Library `lib`'s whole report, paged two groups at a time, each group as its kind and its
 /// tracks' paths.
-fn report(store: &SqliteStore, lib: LibraryId) -> Vec<(Kind, Vec<String>)> {
+pub(super) fn report(store: &SqliteStore, lib: LibraryId) -> Vec<(Kind, Vec<String>)> {
     let mut groups = Vec::new();
     let mut after = None;
     loop {
@@ -164,7 +164,7 @@ fn report(store: &SqliteStore, lib: LibraryId) -> Vec<(Kind, Vec<String>)> {
 }
 
 /// The groups of `kind` in library `lib`'s report.
-fn of_kind(store: &SqliteStore, lib: LibraryId, kind: Kind) -> Vec<Vec<String>> {
+pub(super) fn of_kind(store: &SqliteStore, lib: LibraryId, kind: Kind) -> Vec<Vec<String>> {
     report(store, lib).into_iter().filter(|(k, _)| *k == kind).map(|(_, paths)| paths).collect()
 }
 
@@ -186,14 +186,14 @@ fn paths(store: &SqliteStore, tracks: Vec<TrackId>) -> Vec<String> {
 }
 
 /// A group of `paths`.
-fn group(paths: &[&str]) -> Vec<String> {
+pub(super) fn group(paths: &[&str]) -> Vec<String> {
     let mut paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
     paths.sort();
     paths
 }
 
 /// Library 2, with a root of its own under `root`.
-fn add_second_library(store: &SqliteStore, root: &Path) -> std::path::PathBuf {
+pub(super) fn add_second_library(store: &SqliteStore, root: &Path) -> std::path::PathBuf {
     let other = root.join("other");
     let at = other.clone();
     store
@@ -576,7 +576,7 @@ fn recompute_touches_only_its_tables() {
 
 /// `pairs` pairs of exact copies under library 1's `root`, each pair its own song, the pair
 /// `i` at `audio` key `start + i`: three rows each of the report.
-fn copies(store: &SqliteStore, root: &Path, start: usize, pairs: usize) {
+pub(super) fn copies(store: &SqliteStore, root: &Path, start: usize, pairs: usize) {
     let upserts = (start..start + pairs)
         .flat_map(|i| {
             let mut rec = record(root, i);
@@ -851,7 +851,7 @@ fn a_deep_page_seeks_to_its_cursor() {
 }
 
 /// The stamp the report is as of: library `lib`'s status.
-fn status(store: &SqliteStore, lib: LibraryId) -> duplicates::Status {
+pub(super) fn status(store: &SqliteStore, lib: LibraryId) -> duplicates::Status {
     store.db().read_blocking(move |conn| duplicates::status(conn, lib)).unwrap().unwrap()
 }
 
