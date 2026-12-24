@@ -105,7 +105,10 @@ impl Report {
     }
 
     /// The groups it wrote of `kind`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only tests read it: the endpoint serves groups, not counts")
+    )]
     pub fn groups_of(&self, kind: Kind) -> usize {
         self.groups[kind as usize]
     }
@@ -187,7 +190,6 @@ pub fn due(conn: &Connection, library: i64, now: i64) -> Result<bool> {
 }
 
 /// One group of a report.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub id: i64,
@@ -197,7 +199,6 @@ pub struct Group {
 }
 
 /// Where a page of [`groups`] ends, for the next to start after.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
     /// The run the page was of.
@@ -207,7 +208,6 @@ pub struct Cursor {
 }
 
 /// A page of one run's groups.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     /// The run it is of; 0 before the first report, which has no groups.
@@ -217,7 +217,6 @@ pub struct Page {
 
 impl Page {
     /// Where the next page starts: after this one's last group, `None` when it has none.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
     pub fn next(&self) -> Option<Cursor> {
         self.groups.last().map(|last| Cursor { run: self.run, kind: last.kind, group: last.id })
     }
@@ -227,7 +226,6 @@ impl Page {
 /// `?2`, a group a deleted track has left with one member left out. With [`PAGE_LATER`] for the
 /// kinds after it, each is one seek of `duplicate_groups_by_run`, where one row-value test,
 /// `(kind, id) > (?, ?)`, seeks only to the kind and walks every group of it before the cursor.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 pub(crate) const PAGE_REST: &str = "SELECT g.id, g.kind FROM duplicate_groups g \
      WHERE g.library_id = ?1 AND g.run = ?2 AND g.kind = ?3 AND g.id > ?4 \
      AND (SELECT count(*) FROM duplicate_members m \
@@ -235,7 +233,6 @@ pub(crate) const PAGE_REST: &str = "SELECT g.id, g.kind FROM duplicate_groups g 
      ORDER BY g.id LIMIT ?5";
 
 /// A page's groups of the kinds after `?3`, at most `?4`, as [`PAGE_REST`] reads them.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 pub(crate) const PAGE_LATER: &str = "SELECT g.id, g.kind FROM duplicate_groups g \
      WHERE g.library_id = ?1 AND g.run = ?2 AND g.kind > ?3 \
      AND (SELECT count(*) FROM duplicate_members m \
@@ -247,7 +244,6 @@ pub(crate) const PAGE_LATER: &str = "SELECT g.id, g.kind FROM duplicate_groups g
 /// snapshot, so a page never mixes two runs or shows one half written. `None` when `after` is of
 /// a run that has since been replaced: the report changed between pages, and a reader starts
 /// again. A group a deleted track has left with one member is left out.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 pub fn groups(
     conn: &Connection,
     library: i64,

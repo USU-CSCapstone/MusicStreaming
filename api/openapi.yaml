@@ -2426,6 +2426,51 @@ paths:
               schema: { $ref: '#/components/schemas/Scan' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /admin/libraries/{libraryId}/duplicates:
+    parameters:
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      tags: [Admin]
+      summary: List a library's likely duplicates
+      description: |
+        The library's duplicate report (`requirements/scanning.md` §9), a page at a time: groups
+        of present tracks that look like copies of one another, ordered by `kind` (as the words
+        sort) and then by group `id`, which is stable while the report stands. Each track comes
+        with its `path` relative to its library root, never the root itself, which is not served.
+
+        The report is informational. It never deletes, merges or hides anything, and which copy
+        to keep is the owner's call. It is recomputed in the background after the library
+        changes, so it can trail the library briefly. The report first appears after the
+        recompute that follows the library's first scan, and until then `items` is empty. It
+        holds `sameAudio`, `sameTags` and `albumTwice` groups from then on, since the scan
+        finds what they need; `sameRecording` groups fill in as analysis finishes, and while
+        analysis runs the report is recomputed at most hourly. A `sameRecording` group is only likely: it is judged by the audio
+        itself, not by the tags, and a match by sound can be wrong. See `DuplicateKind` for
+        every kind.
+
+        Every page comes from one report: a `cursor` made before a recompute swapped in a new
+        one is `410`, and the client starts again from the first page. `nextCursor` is `null`
+        on the last page. `kind` keeps only groups of that kind.
+      operationId: adminListDuplicates
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/DuplicateKind' }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DuplicatePage' }
+        '410':
+          description: '`cursor_expired` — the report was recomputed since the first page; start again.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
   # ───────────────────────────── Admin: accounts ─────────────────────────────
   /admin/users:
     get:
@@ -4055,6 +4100,50 @@ components:
           required: [code]
           properties:
             code: { type: string, description: "The invite's code, shown once." }
+
+    DuplicateKind:
+      type: string
+      description: |
+        Why tracks are reported together. Each is a kind of group:
+
+        - `sameAudio` — the files hold identical audio, whatever their tags or names.
+        - `sameRecording` — likely one recording in another encoding, such as a FLAC and an MP3.
+          Judged by the audio itself, so a match can be wrong.
+        - `sameTags` — the same title, artists, album, disc and track number.
+        - `albumTwice` — the tracks of one album found in two places that are not its discs.
+      enum: [sameAudio, sameRecording, sameTags, albumTwice]
+
+    DuplicateGroup:
+      type: object
+      description: |
+        Tracks reported as duplicates of one another, at least two. A track may be in one group
+        of each kind.
+      required: [id, kind, tracks]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/DuplicateKind' }
+        tracks:
+          type: array
+          items:
+            type: object
+            required: [track, path]
+            properties:
+              track: { $ref: '#/components/schemas/TrackSummary' }
+              path:
+                type: string
+                description: |
+                  The file's path relative to whichever of the library's roots holds it, with
+                  `/` separators. Never a path on the server, and the root is not named
+                  (`requirements/general.md` §3.7).
+
+    DuplicatePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DuplicateGroup' }
+        nextCursor: { type: [string, 'null'] }
 
     Scan:
       type: object

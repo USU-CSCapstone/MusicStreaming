@@ -12,6 +12,7 @@ mod changes;
 mod connections;
 mod devices;
 mod download_key;
+mod duplicates;
 mod extract;
 mod extras;
 mod health;
