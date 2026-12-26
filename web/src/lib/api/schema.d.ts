@@ -1800,6 +1800,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/libraries/{libraryId}/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                libraryId: components["parameters"]["LibraryId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a library's likely duplicates
+         * @description The library's duplicate report (`requirements/scanning.md` §9), a page at a time: groups
+         *     of present tracks that look like copies of one another, ordered by `kind` (as the words
+         *     sort) and then by group `id`, which is stable while the report stands. Each track comes
+         *     with its `path` relative to its library root, never the root itself, which is not served.
+         *
+         *     The report is informational. It never deletes, merges or hides anything, and which copy
+         *     to keep is the owner's call. It is recomputed in the background after the library
+         *     changes, so it can trail the library briefly. The report first appears after the
+         *     recompute that follows the library's first scan, and until then `items` is empty. It
+         *     holds `sameAudio`, `sameTags` and `albumTwice` groups from then on, since the scan
+         *     finds what they need; `sameRecording` groups fill in as analysis finishes, and while
+         *     analysis runs the report is recomputed at most hourly. A `sameRecording` group is only likely: it is judged by the audio
+         *     itself, not by the tags, and a match by sound can be wrong. See `DuplicateKind` for
+         *     every kind.
+         *
+         *     Every page comes from one report: a `cursor` made before a recompute swapped in a new
+         *     one is `410`, and the client starts again from the first page. `nextCursor` is `null`
+         *     on the last page. `kind` keeps only groups of that kind.
+         */
+        get: operations["adminListDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -2824,6 +2863,38 @@ export interface components {
         CreatedInvite: components["schemas"]["Invite"] & {
             /** @description The invite's code, shown once. */
             code: string;
+        };
+        /**
+         * @description Why tracks are reported together. Each is a kind of group:
+         *
+         *     - `sameAudio` — the files hold identical audio, whatever their tags or names.
+         *     - `sameRecording` — likely one recording in another encoding, such as a FLAC and an MP3.
+         *       Judged by the audio itself, so a match can be wrong.
+         *     - `sameTags` — the same title, artists, album, disc and track number.
+         *     - `albumTwice` — the tracks of one album found in two places that are not its discs.
+         * @enum {string}
+         */
+        DuplicateKind: "sameAudio" | "sameRecording" | "sameTags" | "albumTwice";
+        /**
+         * @description Tracks reported as duplicates of one another, at least two. A track may be in one group
+         *     of each kind.
+         */
+        DuplicateGroup: {
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["DuplicateKind"];
+            tracks: {
+                track: components["schemas"]["TrackSummary"];
+                /**
+                 * @description The file's path relative to whichever of the library's roots holds it, with
+                 *     `/` separators. Never a path on the server, and the root is not named
+                 *     (`requirements/general.md` §3.7).
+                 */
+                path: string;
+            }[];
+        };
+        DuplicatePage: {
+            items: components["schemas"]["DuplicateGroup"][];
+            nextCursor: string | null;
         };
         /**
          * @description One scan of a library and its progress (`requirements/scanning.md` §5). Counts are as
@@ -7211,6 +7282,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scan"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    adminListDuplicates: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["DuplicateKind"];
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                libraryId: components["parameters"]["LibraryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicatePage"];
+                };
+            };
+            /** @description `cursor_expired` — the report was recomputed since the first page; start again. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             default: components["responses"]["Problem"];

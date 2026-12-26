@@ -5,7 +5,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, post, put};
 
-use crate::api::{AppState, accounts, audit, invites, password, plugins, scans};
+use crate::api::{AppState, accounts, audit, duplicates, invites, password, plugins, scans};
 
 /// Every route under `/admin`.
 pub fn router() -> Router<AppState> {
@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
             get(plugins::get_settings).put(plugins::set_settings),
         )
         .route("/admin/libraries/{library_id}/scans", get(scans::list).post(scans::start))
+        .route("/admin/libraries/{library_id}/duplicates", get(duplicates::list))
         .route("/admin/users", get(accounts::list))
         .route("/admin/users/library-access", post(accounts::access::change))
         .route("/admin/users/{user_id}/libraries", put(accounts::access::set))
