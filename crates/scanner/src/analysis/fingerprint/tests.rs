@@ -185,4 +185,34 @@ mod same_recording {
         assert!(!same(short, &one) && !same(&one, short));
         assert!(!same(&[], &[]));
     }
+
+    /// Checking each fingerprint once and then comparing gives what the whole rule gives, for
+    /// matching, different, flat and short fingerprints alike.
+    #[test]
+    fn checking_once_then_comparing_is_the_whole_rule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [one, mp3, ..] = encodes(tmp.path(), 1);
+        let [two, ..] = encodes(tmp.path(), 2);
+        let silence = fingerprint(11_025, &[&vec![0.0; 11_025 * 20]]);
+        let short = one[..FINGERPRINT_MIN_VALUES - 1].to_vec();
+        let prints = [&one, &mp3, &two, &silence, &short];
+        assert_eq!(
+            prints.map(|print| comparable_fingerprint(print)),
+            [true, true, true, false, false]
+        );
+        for a in prints {
+            for b in prints {
+                let (a, b) =
+                    (on_record(a, VERSION, DURATION_MS), on_record(b, VERSION, DURATION_MS));
+                let once = comparable_fingerprint(a.fingerprint)
+                    && comparable_fingerprint(b.fingerprint)
+                    && same_recording_of_comparable(&a, &b);
+                assert_eq!(once, same_recording(&a, &b));
+            }
+        }
+        assert!(same_recording_of_comparable(
+            &on_record(&one, VERSION, DURATION_MS),
+            &on_record(&mp3, VERSION, DURATION_MS)
+        ));
+    }
 }

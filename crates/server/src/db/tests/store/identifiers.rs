@@ -209,8 +209,10 @@ fn a_batch_that_only_marks_a_track_missing_stamps_its_library() {
     assert!(stamp(&store, 1) > 0);
 }
 
+/// Each stamping batch raises the stamp, never lowers it, even with the stamp ahead of the clock
+/// (or two batches in one millisecond): one more than it was, when its time is not later.
 #[test]
-fn a_stamp_never_goes_back() {
+fn a_stamp_rises_with_each_stamping_batch_and_never_goes_back() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("lib");
     let store = make(&root);
@@ -223,7 +225,20 @@ fn a_stamp_never_goes_back() {
         })
         .unwrap();
     store.apply(1, Batch { missing: vec![id], ..Batch::default() }).unwrap();
-    assert_eq!(stamp(&store, 1), future);
+    assert_eq!(stamp(&store, 1), future + 1);
+    store.apply(1, Batch { returned: vec![id], ..Batch::default() }).unwrap();
+    assert_eq!(stamp(&store, 1), future + 2);
+    // A batch that changes nothing the report reads leaves it where it is.
+    store.apply(1, Batch::default()).unwrap();
+    assert_eq!(stamp(&store, 1), future + 2);
+
+    // Behind the clock, a stamping batch takes the clock's time.
+    store
+        .db()
+        .write_blocking(|tx| tx.execute("UPDATE libraries SET identity_changed_at = 5", []))
+        .unwrap();
+    store.apply(1, Batch { missing: vec![id], ..Batch::default() }).unwrap();
+    assert!(stamp(&store, 1) > 1_000_000_000_000, "{}", stamp(&store, 1));
 }
 
 #[test]
@@ -437,17 +452,17 @@ fn backfill_makes_the_report_due() {
     assert_eq!(backfill(&store, 1, 100), 3);
     assert!(stamp(&store, 1) > 0);
 
-    // A stamp already ahead of the clock stays.
+    // A stamp already ahead of the clock rises by one, once for the chunk.
     let future = i64::MAX / 2;
     store
         .db()
         .write_blocking(move |tx| {
             tx.execute("UPDATE libraries SET identity_changed_at = ?1", [future])?;
-            tx.execute("UPDATE tracks SET match_key_version = 0", [])
+            tx.execute("UPDATE tracks SET match_key = NULL, match_key_version = 0", [])
         })
         .unwrap();
     assert_eq!(backfill(&store, 1, 100), 3);
-    assert_eq!(stamp(&store, 1), future);
+    assert_eq!(stamp(&store, 1), future + 1);
 }
 
 /// A track whose rows and keys are right and only its version is old changes nothing the report

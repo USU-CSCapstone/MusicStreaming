@@ -51,6 +51,7 @@ mod artists;
 mod benchmark;
 mod derived;
 mod displacement;
+mod duplicates;
 mod fails_loudly;
 mod failures;
 mod fingerprints;

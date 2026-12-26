@@ -111,8 +111,23 @@ pub struct Fingerprinted<'a> {
 /// cheap conditions come first. Never panics: a match Chromaprint refuses is no match.
 pub fn same_recording(a: &Fingerprinted, b: &Fingerprinted) -> bool {
     a.analyzer_version == b.analyzer_version
-        && [a, b].iter().all(|side| side.fingerprint.len() >= FINGERPRINT_MIN_VALUES)
-        && ![a, b].iter().any(|side| is_flat(side.fingerprint))
+        && comparable_fingerprint(a.fingerprint)
+        && comparable_fingerprint(b.fingerprint)
+        && same_recording_of_comparable(a, b)
+}
+
+/// Whether a fingerprint can match anything: at least [`FINGERPRINT_MIN_VALUES`] values, and not
+/// flat. [`same_recording`] asks it of both sides on every call; a caller comparing one
+/// fingerprint with many asks it once, then compares with [`same_recording_of_comparable`].
+pub fn comparable_fingerprint(fingerprint: &[u32]) -> bool {
+    fingerprint.len() >= FINGERPRINT_MIN_VALUES && !is_flat(fingerprint)
+}
+
+/// [`same_recording`] for two fingerprints that have each passed [`comparable_fingerprint`]: the
+/// rest of the rule, without that check, which sorts a copy of each. Given a fingerprint that
+/// fails it, the answer means nothing.
+pub fn same_recording_of_comparable(a: &Fingerprinted, b: &Fingerprinted) -> bool {
+    a.analyzer_version == b.analyzer_version
         && durations_agree(Some(a.duration_ms), Some(b.duration_ms), DURATION_TOLERANCE_MS)
         && coverage(a.fingerprint, b.fingerprint) >= MATCH_COVERAGE_MIN
 }
