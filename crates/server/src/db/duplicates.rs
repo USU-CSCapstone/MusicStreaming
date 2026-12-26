@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use jewelcase_scanner::{Fingerprinted, comparable_fingerprint, same_recording_of_comparable};
+use jewelcase_scanner::{
+    ANALYZER_VERSION, Fingerprinted, comparable_fingerprint, same_recording_of_comparable,
+};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Result, ToSql, params};
 use serde::{Deserialize, Serialize};
@@ -103,6 +105,7 @@ impl Report {
     }
 
     /// The groups it wrote of `kind`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
     pub fn groups_of(&self, kind: Kind) -> usize {
         self.groups[kind as usize]
     }
@@ -148,7 +151,43 @@ pub fn status(conn: &Connection, library: i64) -> Result<Option<Status>> {
     .optional()
 }
 
+/// How long a library under analysis waits between recomputes, in ms.
+pub const BUSY_INTERVAL_MS: i64 = 3_600_000;
+
+/// Whether library `?1` has a scan not yet finished, queued or running: one seek of
+/// `scans_unfinished`, the partial index of exactly these states.
+pub(crate) const SCAN_UNFINISHED: &str =
+    "SELECT EXISTS (SELECT 1 FROM scans WHERE library_id = ?1 AND state IN ('queued', 'running'))";
+
+/// Whether library `?1` has a present track analyzed below version `?2`, the analysis queue not
+/// yet empty: one seek of `tracks_unanalyzed`, as the queue's pick reads its head.
+pub(crate) const ANALYSIS_QUEUED: &str = "SELECT EXISTS (SELECT 1 FROM tracks \
+     WHERE library_id = ?1 AND missing_since IS NULL AND analyzer_version < ?2)";
+
+/// Whether the job should recompute library `library`'s report at `now` (ms): it is dirty
+/// ([`Status::dirty`]), no scan of it is queued or running, and either its analysis queue is empty
+/// or an hour has passed since the last recompute read its data ([`BUSY_INTERVAL_MS`]), so a
+/// long analysis, which keeps changing fingerprints, does not cost a recompute each time. A
+/// library with no report yet counts as an hour past. `false` for no such library. Each test is
+/// one indexed read, asked only when the one before says yes, so a clean library costs one.
+pub fn due(conn: &Connection, library: i64, now: i64) -> Result<bool> {
+    let Some(status) = status(conn, library)? else { return Ok(false) };
+    if !status.dirty() {
+        return Ok(false);
+    }
+    let exists = |sql: &str, params: &[&dyn ToSql]| -> Result<bool> {
+        conn.prepare_cached(sql)?.query_row(params, |r| r.get(0))
+    };
+    if exists(SCAN_UNFINISHED, &[&library])? {
+        return Ok(false);
+    }
+    let hour_passed =
+        status.computed_at.is_none_or(|at| now.saturating_sub(at) >= BUSY_INTERVAL_MS);
+    Ok(hour_passed || !exists(ANALYSIS_QUEUED, &[&library, &ANALYZER_VERSION])?)
+}
+
 /// One group of a report.
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub id: i64,
@@ -158,6 +197,7 @@ pub struct Group {
 }
 
 /// Where a page of [`groups`] ends, for the next to start after.
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
     /// The run the page was of.
@@ -167,6 +207,7 @@ pub struct Cursor {
 }
 
 /// A page of one run's groups.
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
     /// The run it is of; 0 before the first report, which has no groups.
@@ -176,6 +217,7 @@ pub struct Page {
 
 impl Page {
     /// Where the next page starts: after this one's last group, `None` when it has none.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
     pub fn next(&self) -> Option<Cursor> {
         self.groups.last().map(|last| Cursor { run: self.run, kind: last.kind, group: last.id })
     }
@@ -185,6 +227,7 @@ impl Page {
 /// `?2`, a group a deleted track has left with one member left out. With [`PAGE_LATER`] for the
 /// kinds after it, each is one seek of `duplicate_groups_by_run`, where one row-value test,
 /// `(kind, id) > (?, ?)`, seeks only to the kind and walks every group of it before the cursor.
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 pub(crate) const PAGE_REST: &str = "SELECT g.id, g.kind FROM duplicate_groups g \
      WHERE g.library_id = ?1 AND g.run = ?2 AND g.kind = ?3 AND g.id > ?4 \
      AND (SELECT count(*) FROM duplicate_members m \
@@ -192,6 +235,7 @@ pub(crate) const PAGE_REST: &str = "SELECT g.id, g.kind FROM duplicate_groups g 
      ORDER BY g.id LIMIT ?5";
 
 /// A page's groups of the kinds after `?3`, at most `?4`, as [`PAGE_REST`] reads them.
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 pub(crate) const PAGE_LATER: &str = "SELECT g.id, g.kind FROM duplicate_groups g \
      WHERE g.library_id = ?1 AND g.run = ?2 AND g.kind > ?3 \
      AND (SELECT count(*) FROM duplicate_members m \
@@ -203,6 +247,7 @@ pub(crate) const PAGE_LATER: &str = "SELECT g.id, g.kind FROM duplicate_groups g
 /// snapshot, so a page never mixes two runs or shows one half written. `None` when `after` is of
 /// a run that has since been replaced: the report changed between pages, and a reader starts
 /// again. A group a deleted track has left with one member is left out.
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin API (identity stack 15) reads it"))]
 pub fn groups(
     conn: &Connection,
     library: i64,
