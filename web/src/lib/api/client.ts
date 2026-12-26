@@ -13,6 +13,8 @@ import { API, ApiError, loginUrl } from './root';
 import type {
 	AdminUser,
 	AdminUserPage,
+	DuplicateKind,
+	DuplicatePage,
 	AuditPage,
 	LibraryAccessChange,
 	Album,
@@ -622,6 +624,18 @@ export const adminListScans = (f: Fetch, libraryId: string) =>
 
 /** Queues a scan of the whole library; answers the scan that will do it, which may be one already queued. */
 export const startScan = (f: Fetch, libraryId: string) => send<Scan>(f, 'POST', scans(libraryId));
+
+// ───────────────────────────── Duplicate report ─────────────────────────────
+
+/**
+ * A page of the library's duplicate report, optionally of one `kind`. A `cursor` from before the
+ * report was recomputed is `410`: the caller starts again from the first page.
+ */
+export const adminListDuplicates = (
+	f: Fetch,
+	libraryId: string,
+	query: { kind?: DuplicateKind; cursor?: string; limit?: number } = {}
+) => get<DuplicatePage>(f, `/admin/libraries/${encodeURIComponent(libraryId)}/duplicates`, query);
 
 // ───────────────────────────── Account administration ─────────────────────────────
 

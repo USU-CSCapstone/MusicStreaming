@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { ApiError, adminListScans, startScan } from '$lib/api/client';
 	import {
 		TRIGGER_LABELS,
@@ -158,6 +159,12 @@
 						<p class="muted small">{ended(last)}</p>
 					{/if}
 					{#if errors[library.id]}<p class="error" role="alert">{errors[library.id]}</p>{/if}
+					<p class="small">
+						<a
+							href={resolve('/admin/libraries/[libraryId]/duplicates', { libraryId: library.id })}
+							aria-label="Duplicates: {library.name}">Review duplicates</a
+						>
+					</p>
 				</li>
 			{/each}
 		</ul>
