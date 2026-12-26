@@ -61,6 +61,49 @@ fn another_librarys_track_is_left_alone() {
     assert_eq!(store.feed_head(other), 0);
 }
 
+/// A result stored for library 2 on library 1's track writes no fingerprint and deletes none,
+/// and stamps neither library.
+#[test]
+fn another_librarys_track_gets_no_fingerprint() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("lib");
+    testing::make_album(&root, "A", "X", 1);
+    let store = make(&root);
+    testing::scan_library(&store, &testing::library(&root));
+    let other = tmp.path().join("other");
+    store
+        .db()
+        .write_blocking(move |tx| {
+            libraries::create(tx, Some(2), "Other", &[&other], &[])?;
+            tx.execute_batch(
+                "INSERT INTO track_fingerprints (library_id, track_id, analyzer_version, fingerprint)
+                 SELECT library_id, id, 1, x'01020304' FROM tracks;
+                 UPDATE libraries SET identity_changed_at = 0;",
+            )
+        })
+        .unwrap();
+    store.refresh_roots().unwrap();
+    let track: TrackId = scalar(&store, "SELECT id FROM tracks").unwrap();
+    let column = |sql| scalar::<u64>(&store, sql).unwrap();
+    let (size, mtime_ms) =
+        (column("SELECT file_size FROM tracks"), column("SELECT file_mtime FROM tracks"));
+    let picked = PickedTrack { id: track, size, mtime_ms };
+
+    // One that would replace the row, and one that would delete it. The file is as picked, so
+    // only the library stops the write.
+    let other: LibraryId = 2;
+    let replacing = AnalysisResult { fingerprint: vec![9, 9], ..AnalysisResult::empty(1) };
+    store.store_analysis(other, picked, replacing).unwrap();
+    store.store_analysis(other, picked, AnalysisResult::empty(1)).unwrap();
+
+    let held = "SELECT library_id || ':' || analyzer_version || ':' || hex(fingerprint) \
+                FROM track_fingerprints";
+    assert_eq!(scalar::<String>(&store, held).unwrap(), "1:1:01020304");
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM track_fingerprints"), 1);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM libraries WHERE identity_changed_at > 0"), 0);
+    assert_eq!(scalar::<i64>(&store, "SELECT analyzer_version FROM tracks"), Some(0));
+}
+
 /// A batch applied for another library marks none of this one's tracks missing.
 #[test]
 fn another_librarys_batch_marks_nothing_missing() {

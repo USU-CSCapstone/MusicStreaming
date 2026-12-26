@@ -362,6 +362,35 @@ fn applying_replaces_an_entitys_join_rows_and_deleting_removes_them() {
     assert_eq!(images, 1, "the image stays, as other entities may show it");
 }
 
+/// A track's fingerprint stays on the server: the device schema has no table for it, and no
+/// entity's rows carry it.
+#[test]
+fn fingerprints_stay_on_the_server() {
+    let (_tmp, store) = fixture();
+    store
+        .db()
+        .write_blocking(|tx| {
+            tx.execute(
+                "INSERT INTO track_fingerprints (library_id, track_id, analyzer_version, fingerprint) \
+                 SELECT library_id, id, 4, x'01020304' FROM tracks",
+                [],
+            )
+        })
+        .unwrap();
+    assert!(!schema(&device(), None).contains_key("track_fingerprints"));
+    let tables = store
+        .db()
+        .read_blocking(|conn| {
+            let mut tables = BTreeSet::new();
+            for (kind, id) in entities(conn) {
+                tables.extend(export(conn, 1, kind, &id, 0).unwrap().unwrap().tables.into_keys());
+            }
+            Ok(tables)
+        })
+        .unwrap();
+    assert!(tables.contains("tracks") && !tables.contains("track_fingerprints"), "{tables:?}");
+}
+
 #[test]
 fn another_librarys_entity_is_absent() {
     let (_tmp, store) = fixture();

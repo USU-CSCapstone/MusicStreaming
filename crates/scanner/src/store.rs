@@ -278,8 +278,9 @@ pub trait AnalysisStore: ProblemLog {
         analyzer_version: u32,
         limit: usize,
     ) -> Result<Vec<(PickedTrack, FileToDecode)>, StoreError>;
-    /// Stores `result` on `track`, its loudness and waveform together, unless its file's size or
-    /// mtime is no longer the one it was picked with.
+    /// Stores `result` on `track`, its loudness, waveform and fingerprint together, unless its
+    /// file's size or mtime is no longer the one it was picked with. An empty fingerprint stores
+    /// none and removes the one held, and the track still counts as analysed.
     fn store_analysis(
         &self,
         library: LibraryId,

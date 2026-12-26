@@ -18,6 +18,7 @@ imagesize = "0.15"
 hound = { version = "3", optional = true }
 tempfile = { version = "3", optional = true }
 thumbhash = "0.1.0"
+rusty-chromaprint = "0.3"
 
 [features]
 # The pipeline suite, fixtures and test stores, for this crate's tests and the server's store.

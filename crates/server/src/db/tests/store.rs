@@ -53,6 +53,7 @@ mod derived;
 mod displacement;
 mod fails_loudly;
 mod failures;
+mod fingerprints;
 mod groups;
 mod growth;
 mod identifiers;

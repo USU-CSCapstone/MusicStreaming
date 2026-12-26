@@ -100,7 +100,7 @@ The last clause is what makes the change a retag. A file whose bytes changed wit
 
 ## 2. Fingerprints, Duplicates, Takeover
 
-**Fingerprint.** A third sink on the analysis block stream ([`scanning.md` §12](scanning.md#12-analysis)): the existing mono downmix, clamped and converted to `i16`, fed to `rusty-chromaprint` with its default configuration at the file's native rate, the first 120 s (`FINGERPRINT_SECONDS`). Stored raw, little-endian `u32`s, in `track_fingerprints (track_id, library_id, analyzer_version, fingerprint)`: 3,792 bytes a track, about 1.9 GB at 500,000. `ANALYZER_VERSION` rises, so existing libraries fill in the background. A missing track keeps its fingerprint. A file that changed keeps its fingerprint, loudness and waveform when its audio key did not (a retag), and loses them until analysed again when it did ([§1](#1-local-identity-scanner)). The stored fingerprints serve comparison of tracks within one library; they are not `fpcalc`'s bit for bit and could not be sent to AcoustID as they are.
+**Fingerprint.** A third sink on the analysis block stream ([`scanning.md` §12](scanning.md#12-analysis)): the existing mono downmix, clamped and converted to `i16`, fed to `rusty-chromaprint` with its default configuration at the file's native rate, the first 120 s (`FINGERPRINT_SECONDS`). Stored raw, little-endian `u32`s, in `track_fingerprints (track_id, library_id, analyzer_version, fingerprint)`: 3,792 bytes a track, about 1.9 GB at 500,000. `ANALYZER_VERSION` rises, so existing libraries fill in the background. A missing track keeps its fingerprint. A file that changed keeps its fingerprint, loudness and waveform when its audio key did not (a retag), and loses them until analysed again when it did ([§1](#1-local-identity-scanner)). The stored fingerprints serve comparison of tracks within one library; they are not `fpcalc`'s bit for bit and could not be sent to AcoustID as they are. **Built:** the sink, and the table `store_analysis` writes and the upsert keeps or drops with the analysis ([`database.md` §8](database.md#8-scanning-state)); nothing reads it yet.
 
 **Same recording** (`same_recording`), true only when all hold:
 
@@ -123,7 +123,7 @@ It accepts every re-encode, gain change and 2 s offset, and rejects unrelated pa
 - A block of more than 32 tracks (`BLOCK_MAX`) is skipped: a value that common identifies nothing.
 - A track appears once per kind; a pair already `sameAudio` is not also `sameRecording`.
 - The report is written under a new run number in chunks of at most 500 rows, then `libraries.duplicates_run` is pointed at it and the old run is deleted in chunks, so readers always see a whole report and no write holds the database longer than a scan batch.
-- A library is **dirty** when `libraries.identity_changed_at` is later than its last recompute. The writers that change what the report reads set it once per transaction: a scan batch that changed a track (an empty or unchanged batch sets nothing), a stored analysis, the backfill, an absorb.
+- A library is **dirty** when `libraries.identity_changed_at` is later than its last recompute. The writers that change what the report reads set it once per transaction: a scan batch that changed a track (an empty or unchanged batch sets nothing), a stored analysis that changed the track's fingerprint (stored, replaced or removed; the same one again sets nothing), the backfill, an absorb.
 - The job recomputes a dirty library when no scan of it is running and either its analysis queue is empty or an hour has passed since the last recompute.
 
 **Takeover pairs.** A missing track M and a present track N of one library are a pair when M is **settled missing** and one evidence holds:
@@ -279,14 +279,14 @@ Path or tag identity fails the requirement outright, and no identifier or tag jo
 
 ## 8. Measurements
 
-Measured on a development machine, not on low-power hardware; the Pi figures below are scaled from it, not measured, and a benchmark on a Pi or a spinning disk decides.
+Measured on a development machine, not on low-power hardware; a benchmark on a Pi or a spinning disk decides.
 
 | What | Result |
 |---|---|
 | Audio key stability | 105 retag edits across every supported format by four taggers (lofty, mutagen, ffmpeg, metaflac) changed no key |
 | Audio key robustness | 3,690 malformed files; no panic after one overflow fix |
 | Audio key cost | +0.1 to 0.46 ms cold per non-FLAC file (+6 to 51 % of stage 3's read); a FLAC with an MD5 reads no audio |
-| Fingerprint cost | 3,792 B and 75 to 155 ms a track; scaled, about 0.5 s a track on a Pi 4, 60 to 85 CPU-hours at 500,000, on top of the decode |
+| Fingerprint cost | 3,792 B a track, and about 0.03 s for a 4-minute track through the analysis sink (0.025 s at 44.1 kHz, 0.032 s at 96 kHz; `analysis_bench` goes from 0.30 s to 0.33 s), on top of the decode; not measured on a Pi |
 | Fingerprint accuracy | 74 recordings, 11 variants each: worst same-recording coverage 0.91, best different recording (a remix on the same beat) 0.59, unrelated 0.07 |
 | Fingerprint comparison | about 25,000 comparisons a second |
 | Fingerprint storage | 1.9 GB at 500,000 tracks |
@@ -318,7 +318,7 @@ The bias is that a missed match is acceptable and a wrong automatic join is not.
 - A clean and an explicit version, or a mono and a stereo one, are expected to fingerprint alike (untested); as replacements they join automatically when they share a key, and can be undone.
 - Fingerprints compare only within one analyzer version; an FFmpeg upgrade is not detected by itself.
 - `rusty-chromaprint` declares MIT in `Cargo.toml` but ships no LICENSE file, and its last release was in 2024.
-- Fingerprints cost 3.8 KB a track and 0.08 to 0.15 s a track on the development machine (§8).
+- Fingerprints cost 3.8 KB a track and about 0.03 s for a 4-minute track on the development machine (§8); their cost on a Pi is unmeasured.
 - A displaced track (a rename chain or swap) shows as missing for the few batches until its own file is reached.
 - An exact kept copy takes over a track that has been missing 30 days. A folder that stays away longer, in a library holding a second copy of its recordings, comes back as itself but with its playlist places on the copies, until an admin undoes those joins. The same folder already loses its unreferenced tracks to the 30-day purge.
 - A folder copied inside the library whose original then goes away within 7 days, without being deleted on purpose, is joined to its copy at once; it comes back as itself and an admin can undo the joins.

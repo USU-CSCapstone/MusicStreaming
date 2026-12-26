@@ -43,6 +43,126 @@ pub fn write_sine_wav(path: &Path, hz: f32, amplitude: f32, seconds: f32) {
     w.finalize().unwrap();
 }
 
+/// The sample rate of the music fixtures.
+const MUSIC_RATE: u32 = 44_100;
+
+/// Write a stereo 16-bit WAV of `seconds` of the music `seed` makes (`Music`), for tests of
+/// fingerprints: a sine fingerprints flat, as near silence does. Each seed has its own tempo,
+/// key, chords and melody, so two seeds fingerprint as unrelated audio and an encode of one
+/// fingerprints as it does. Fingerprint tests take 20 s of it: 10 s gives 59 values, under the
+/// 60 a comparison needs (`design/identity.md` §2).
+pub fn write_music_wav(path: &Path, seed: u64, seconds: f32) {
+    write_spliced_music_wav(path, seed, seed, seconds, seconds);
+}
+
+/// Write a stereo 16-bit WAV of `seconds` of music that is `first`'s ([`write_music_wav`]) up to
+/// `split` seconds in and `second`'s from there on, as it plays at that point in `second`'s own
+/// file. So it is `first`'s file with all from `split` replaced, the same length, which with
+/// `split` half of `seconds` is a recording half replaced by another.
+pub fn write_spliced_music_wav(path: &Path, first: u64, second: u64, split: f32, seconds: f32) {
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: MUSIC_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut w = hound::WavWriter::create(path, spec).unwrap();
+    let (first, second) = (Music::new(first), Music::new(second));
+    // Through `i64`, as a negative time is none.
+    let frames = |seconds: f32| u64::try_from((seconds * MUSIC_RATE as f32) as i64).unwrap_or(0);
+    let split = frames(split);
+    for frame in 0..frames(seconds) {
+        let music = if frame < split { &first } else { &second };
+        let (left, right) = music.frame(frame);
+        w.write_sample((left * f32::from(i16::MAX)) as i16).unwrap();
+        w.write_sample((right * f32::from(i16::MAX)) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+}
+
+/// A seeded, music-like signal, any frame of which is worked out from the seed and the frame
+/// alone, so a longer file of a seed begins as a shorter one does. Each seed picks a tempo of 90
+/// to 150 beats a minute and a major or minor key; each bar of four beats a triad of that key, its
+/// chord held by three voices; each beat its chord's root in a bass and a note of the key, over
+/// two octaves, in a lead, which a hi-hat of noise marks. Every voice has three harmonics and an
+/// envelope that rises in a few milliseconds and decays, and a quiet noise runs under it all.
+/// The lead leans right and the bass left, and the peak stays under full scale.
+struct Music {
+    seed: u64,
+    /// Frames a beat.
+    beat: u64,
+    /// The key's tonic as a MIDI note, in the octave from A2.
+    tonic: u64,
+    /// The key's scale, as semitones above its tonic.
+    scale: &'static [u64; 7],
+}
+
+/// Major and natural minor, as semitones above the tonic.
+static SCALES: [[u64; 7]; 2] = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10]];
+
+impl Music {
+    fn new(seed: u64) -> Music {
+        let pick = mix(seed, u64::MAX);
+        let bpm = 90 + pick % 61;
+        let tonic = 45 + (pick >> 8) % 12;
+        let scale = &SCALES[((pick >> 16) % 2) as usize];
+        Music { seed, beat: u64::from(MUSIC_RATE) * 60 / bpm, tonic, scale }
+    }
+
+    /// The left and right samples of `frame`.
+    fn frame(&self, frame: u64) -> (f32, f32) {
+        let rate = MUSIC_RATE as f32;
+        let beat = frame / self.beat;
+        let bar = beat / 4;
+        // Seconds into the beat and into the bar, so every note starts at its envelope's zero.
+        let in_beat = (frame % self.beat) as f32 / rate;
+        let in_bar = (frame - bar * 4 * self.beat) as f32 / rate;
+
+        // The bar's chord, a triad on a degree of the key; the beat's lead note, from two octaves
+        // of the key.
+        let degree = mix(self.seed, bar << 1) % 7;
+        let lead = mix(self.seed, (beat << 1) | 1) % 14;
+        let chord =
+            [degree, degree + 2, degree + 4].map(|d| voice(self.pitch(d, 12), in_bar, 0.04, 1.2));
+        let bass = voice(self.pitch(degree, 0), in_beat, 0.25, 0.25);
+        let lead = voice(self.pitch(lead, 24), in_beat, 0.22, 0.35);
+        let hat = 0.08 * white(self.seed, frame) * (-in_beat / 0.02).exp();
+        let hiss = 0.01 * white(self.seed ^ 1, frame);
+        let middle = chord.iter().sum::<f32>() + hat + hiss;
+        (middle + 0.6 * lead + 0.4 * bass, middle + 0.4 * lead + 0.6 * bass)
+    }
+
+    /// The frequency of scale degree `degree` of the key, counted on from its tonic `octave`
+    /// semitones up (a whole number of octaves).
+    fn pitch(&self, degree: u64, octave: u64) -> f32 {
+        let midi = self.tonic + octave + 12 * (degree / 7) + self.scale[(degree % 7) as usize];
+        440.0 * 2f32.powf((midi as f32 - 69.0) / 12.0)
+    }
+}
+
+/// A voice at `hz`, `t` seconds into its note: three harmonics at `level`, rising over 5 ms and
+/// decaying by `e` every `decay` seconds.
+fn voice(hz: f32, t: f32, level: f32, decay: f32) -> f32 {
+    let envelope = (t / 0.005).min(1.0) * (-t / decay).exp();
+    let phase = 2.0 * std::f32::consts::PI * hz * t;
+    let tone = phase.sin() + 0.5 * (2.0 * phase).sin() + 0.25 * (3.0 * phase).sin();
+    level * envelope * tone / 1.75
+}
+
+/// A sample of white noise in -1 to 1, for `frame` of `seed`'s music.
+fn white(seed: u64, frame: u64) -> f32 {
+    (mix(seed, frame) >> 40) as f32 / (1u64 << 23) as f32 - 1.0
+}
+
+/// SplitMix64's finalizer over `seed` and `n`: a well-spread 64 bits for each pair.
+fn mix(seed: u64, n: u64) -> u64 {
+    let mut z = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ n.wrapping_add(0x6A09_E667_F3BC_C909);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 /// A tiny valid WAV: 0.2 s of quiet tone.
 pub fn write_small_wav(path: &Path) {
     write_sine_wav(path, 440.0, 0.1, 0.2);

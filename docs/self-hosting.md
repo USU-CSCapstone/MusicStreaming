@@ -114,6 +114,10 @@ Put the data directory on fast storage, such as an SSD. The music can be on slow
 network share, but the data directory decides how fast Jewelcase feels. It must not be inside
 your music folder, or the other way round, and only one server can use it at a time.
 
+The database grows with your library. Among what it keeps for each track is an audio
+fingerprint, which Jewelcase uses to recognise the same recording in different files. It takes
+3,792 bytes a track, about 1.9 GB at 500,000 tracks, on top of the rest of the index.
+
 **To back up**, stop the server and copy `state/`. With the development setup, the data is in a
 Docker volume:
 
