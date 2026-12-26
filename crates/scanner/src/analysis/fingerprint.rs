@@ -7,7 +7,8 @@
 //!
 //! Deterministic: the same samples in the same order always give the same fingerprint.
 
-use rusty_chromaprint::{Configuration, Fingerprinter};
+use jewelcase_core::{DURATION_TOLERANCE_MS, durations_agree};
+use rusty_chromaprint::{Configuration, Fingerprinter, match_fingerprints};
 
 /// How much of the start of a track the fingerprint covers.
 pub const FINGERPRINT_SECONDS: u32 = 120;
@@ -85,64 +86,77 @@ fn to_i16(sample: f32) -> i16 {
     (sample * 32_768.0).clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The score under which a matched segment counts as the same audio, of the 32 bits a value
+/// holds that may differ.
+pub const MATCH_SCORE_MAX: f64 = 4.0;
 
-    /// `seconds` of a mono signal at `rate` whose pitch moves every quarter second, so Chromaprint
-    /// has something to tell apart.
-    fn signal(rate: u32, seconds: u32) -> Vec<f32> {
-        (0..rate * seconds)
-            .map(|i| {
-                let t = i as f32 / rate as f32;
-                let hz = 220.0 * (1.0 + ((i / (rate / 4)) % 7) as f32 / 7.0);
-                0.5 * (2.0 * std::f32::consts::PI * hz * t).sin()
-            })
-            .collect()
-    }
+/// The share of the shorter fingerprint that segments under [`MATCH_SCORE_MAX`] must cover.
+pub const MATCH_COVERAGE_MIN: f64 = 0.8;
 
-    fn fingerprint(rate: u32, blocks: &[&[f32]]) -> Vec<u32> {
-        let mut builder = FingerprintBuilder::new(rate);
-        for block in blocks {
-            builder.push_mono(block);
-        }
-        builder.finish()
-    }
+/// Fewer values than this (about 10 s) are too little to tell one recording from another.
+pub const FINGERPRINT_MIN_VALUES: usize = 60;
 
-    #[test]
-    fn a_16_bit_sample_comes_back_exactly_and_the_rest_is_clamped() {
-        for value in [i16::MIN, -1, 0, 1, 12_345, i16::MAX] {
-            assert_eq!(to_i16(f32::from(value) / 32_768.0), value);
-        }
-        assert_eq!(to_i16(1.5), i16::MAX);
-        assert_eq!(to_i16(-1.5), i16::MIN);
-        assert_eq!(to_i16(f32::NAN), 0);
-    }
-
-    #[test]
-    fn blocks_beyond_the_span_change_nothing() {
-        let rate = 11_025;
-        let audio = signal(rate, FINGERPRINT_SECONDS + 5);
-        let span = (rate * FINGERPRINT_SECONDS) as usize;
-        let capped = fingerprint(rate, &[&audio[..span]]);
-        // Split unevenly around the end of the span, as decoded blocks fall.
-        assert_eq!(fingerprint(rate, &[&audio[..span - 100], &audio[span - 100..]]), capped);
-        assert_eq!(fingerprint(rate, &[&audio[..span + 1000], &audio[span + 1000..]]), capped);
-        assert!(capped.len() > 900, "{}", capped.len());
-    }
-
-    #[test]
-    fn audio_under_three_seconds_has_none() {
-        let rate = 44_100;
-        let audio = signal(rate, 4);
-        let just_under = (rate * MIN_FINGERPRINT_SECONDS) as usize - 1;
-        assert!(fingerprint(rate, &[&audio[..just_under]]).is_empty());
-        assert!(fingerprint(rate, &[]).is_empty());
-        assert!(!fingerprint(rate, &[&audio[..just_under + 1]]).is_empty());
-    }
-
-    #[test]
-    fn a_rate_chromaprint_refuses_gives_none() {
-        assert!(fingerprint(1_000, &[&signal(1_000, 10)]).is_empty());
-    }
+/// A track's fingerprint with what the comparison needs to know of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Fingerprinted<'a> {
+    pub fingerprint: &'a [u32],
+    /// The analyzer version that made the fingerprint.
+    pub analyzer_version: u32,
+    pub duration_ms: u64,
 }
+
+/// Whether two analysed tracks are the same recording (`design/identity.md` §2): one analyzer
+/// version, enough values and not flat, durations within [`DURATION_TOLERANCE_MS`], and segments
+/// under [`MATCH_SCORE_MAX`] covering [`MATCH_COVERAGE_MIN`] of the shorter fingerprint. The
+/// cheap conditions come first. Never panics: a match Chromaprint refuses is no match.
+pub fn same_recording(a: &Fingerprinted, b: &Fingerprinted) -> bool {
+    a.analyzer_version == b.analyzer_version
+        && [a, b].iter().all(|side| side.fingerprint.len() >= FINGERPRINT_MIN_VALUES)
+        && ![a, b].iter().any(|side| is_flat(side.fingerprint))
+        && durations_agree(Some(a.duration_ms), Some(b.duration_ms), DURATION_TOLERANCE_MS)
+        && coverage(a.fingerprint, b.fingerprint) >= MATCH_COVERAGE_MIN
+}
+
+/// Whether fewer than half the values are distinct, which is what silence and near-silence give.
+fn is_flat(fingerprint: &[u32]) -> bool {
+    let mut values = fingerprint.to_vec();
+    values.sort_unstable();
+    values.dedup();
+    values.len() * 2 < fingerprint.len()
+}
+
+/// The share of the shorter fingerprint that segments under [`MATCH_SCORE_MAX`] cover, 0 when
+/// Chromaprint refuses the pair.
+fn coverage(a: &[u32], b: &[u32]) -> f64 {
+    let Ok(segments) = match_fingerprints(a, b, &Configuration::default()) else {
+        return 0.0;
+    };
+    let a_shorter = a.len() <= b.len();
+    let shorter = if a_shorter { a.len() } else { b.len() };
+    if shorter == 0 {
+        return 0.0;
+    }
+    // The segments' ranges in the shorter fingerprint, in items. Segments are not promised to be
+    // disjoint, so their union is counted, never their sum, which could pass 1.
+    let mut ranges: Vec<(usize, usize)> = segments
+        .iter()
+        .filter(|segment| segment.score < MATCH_SCORE_MAX)
+        .map(|segment| {
+            let start = if a_shorter { segment.offset1 } else { segment.offset2 };
+            (start.min(shorter), start.saturating_add(segment.items_count).min(shorter))
+        })
+        .collect();
+    ranges.sort_unstable();
+    let (mut covered, mut reached) = (0, 0);
+    for (start, end) in ranges {
+        let start = start.max(reached);
+        if end > start {
+            covered += end - start;
+            reached = end;
+        }
+    }
+    covered as f64 / shorter as f64
+}
+
+#[cfg(test)]
+mod tests;

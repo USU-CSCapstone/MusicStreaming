@@ -1,16 +1,15 @@
 //! The one decode pass against a signal with known loudness and peak, and against generated
 //! music for its fingerprint.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jewelcase_core::waveform_level;
 use jewelcase_ffmpeg::{Config, Ffmpeg};
 use jewelcase_scanner::testing::{
-    BareStore, encode, write_music_wav, write_sine_wav, write_spliced_music_wav,
+    BareStore, analyze, encode, write_music_wav, write_sine_wav, write_spliced_music_wav,
 };
-use jewelcase_scanner::{ANALYZER_VERSION, AnalysisResult, Analyzer, FINGERPRINT_SECONDS, Stop};
+use jewelcase_scanner::{ANALYZER_VERSION, Analyzer, FINGERPRINT_SECONDS, Stop};
 use rusty_chromaprint::Configuration;
 
 #[test]
@@ -49,11 +48,6 @@ fn sine_measures_as_expected() {
 /// An analyzer with no store behind it.
 fn analyzer() -> Analyzer {
     Analyzer::new(Ffmpeg::new(Config::default()).unwrap(), Arc::new(BareStore::default()))
-}
-
-/// Analyzes `path`, which must succeed.
-fn analyze(path: &Path) -> AnalysisResult {
-    analyzer().analyze_file(path, &Stop::never()).expect("analyze")
 }
 
 /// How many values Chromaprint gives for `seconds` of audio: one every 1,365 samples at its

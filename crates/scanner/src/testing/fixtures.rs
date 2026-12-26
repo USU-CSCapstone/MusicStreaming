@@ -14,13 +14,17 @@ use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::*;
 use lofty::tag::{ItemKey, ItemValue, Tag, TagItem, TagType};
 
+use jewelcase_ffmpeg::{Config as FfmpegConfig, Ffmpeg};
+
 use super::{InspectStore, InspectTrack};
+use crate::analysis::{AnalysisResult, Analyzer};
 use crate::library::LibraryConfig;
 use crate::queue::Scanner;
 use crate::scan::{Disk, Files, Scan, ScanContext, ScanId, ScanOptions, Trigger, run_scan};
 use crate::scope::Scope;
 use crate::sidecar::{SidecarResolver, SidecarStamp};
 use crate::store::Store;
+use crate::worker::Stop;
 
 /// Write a stereo 16-bit WAV of a sine at `hz` and `amplitude` lasting
 /// `seconds`.
@@ -363,6 +367,15 @@ pub fn encode(wav: &Path, out: &Path, args: &[&str]) {
         .status()
         .expect("ffmpeg on PATH, which these tests need");
     assert!(status.success(), "ffmpeg failed encoding {}", out.display());
+}
+
+/// Analyzes `path` with no store behind the analyzer; the file must analyze.
+pub fn analyze(path: &Path) -> AnalysisResult {
+    let analyzer = Analyzer::new(
+        Ffmpeg::new(FfmpegConfig::default()).unwrap(),
+        std::sync::Arc::new(super::BareStore::default()),
+    );
+    analyzer.analyze_file(path, &Stop::never()).expect("analyze")
 }
 
 #[cfg(test)]

@@ -47,7 +47,10 @@ mod track;
 mod triggers;
 mod worker;
 
-pub use analysis::fingerprint::FINGERPRINT_SECONDS;
+pub use analysis::fingerprint::{
+    FINGERPRINT_MIN_VALUES, FINGERPRINT_SECONDS, Fingerprinted, MATCH_COVERAGE_MIN,
+    MATCH_SCORE_MAX, same_recording,
+};
 pub use analysis::{ANALYZER_VERSION, AnalysisResult, Analyzer};
 pub use audio::AudioProperties;
 pub use audio_key::{AUDIO_KEY_VERSION, AudioKey, audio_key};
