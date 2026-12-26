@@ -18,6 +18,15 @@ vi.mock('$lib/api/client', async (original) => ({
 	adminListScans: async () => ({ items: fake.scans }),
 	startScan: async () => fake.started
 }));
+vi.mock('$app/paths', () => ({
+	base: '/jc',
+	assets: '',
+	asset: (file: string) => file,
+	resolve: (path: string, params?: Record<string, string>) =>
+		`/jc${path.replace(/\[(\w+)\]/g, (_, key) => params?.[key] ?? '')}`,
+	resolveRoute: (path: string) => `/jc${path}`,
+	match: async () => null
+}));
 vi.mock('$app/navigation', () => ({
 	invalidateAll: async () => {
 		fake.invalidated++;
@@ -118,4 +127,11 @@ it('shows files moved beside the other counts, and not as nothing changed', asyn
 		.element(page.getByText(/^Last scanned .*: 3 added · 500 moved · 2 missing$/))
 		.toBeVisible();
 	expect(page.getByText(/nothing changed/).elements()).toHaveLength(0);
+});
+
+it('links each library to its duplicate report', async () => {
+	render(Libraries, { data: { libraries: [library], scans: { '1': [] } } } as never);
+	await expect
+		.element(page.getByRole('link', { name: 'Duplicates: Music' }))
+		.toHaveAttribute('href', '/jc/admin/libraries/1/duplicates');
 });

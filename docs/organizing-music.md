@@ -115,8 +115,9 @@ same folder.
   artist list. A compilation with no album artist is filed under the unknown artist.
 - **Editions** of an album with the same title and album artist merge. Tag them apart, such as
   `OK Computer` and `OK Computer OKNOTOK 1997 2017`.
-- **Duplicates** aren't detected yet. A FLAC and an MP3 copy of the same album, tagged the same,
-  make one album with every song twice.
+- **Duplicates** are every copy a file of its own. A FLAC and an MP3 copy of the same album,
+  tagged the same, make one album with every song twice. Jewelcase reports likely duplicates to
+  admins ([below](#duplicates)) and leaves them in place.
 - **Track order** is by disc number, then track number. The track totals come from tags, so an
   album with 3 of its 12 tracks shows as incomplete rather than as a 3-track release. Give each
   disc its own total, not the whole album's.
@@ -135,6 +136,28 @@ Each album is typed as an album, EP, single, or compilation. Jewelcase decides i
 **An artist's albums are the ones they're the album artist of.** Albums where they're only a
 track artist, such as for a guest verse, show under **Appears On** on their page instead, so
 guests never fill up someone's discography.
+
+## Duplicates
+
+Every file is its own track, so a FLAC and an MP3 of one song are both listed and both play.
+Jewelcase looks for copies in the background, and an admin reads what it found under
+**Libraries**, with **Review duplicates** on each library. Each group lists its copies with their
+format, quality and path, and you can open or play each one to decide which to keep.
+
+A group is one of these kinds:
+
+- **Same audio:** the files hold identical audio, whatever their tags or names.
+- **Likely the same recording:** one recording in another encoding, such as a FLAC and an MP3.
+  This is judged by listening to the audio rather than reading the tags, so it can be wrong.
+- **Same tags:** the same title, artists, album, disc and track number.
+- **One album in two places:** the tracks of one album found in two places that aren't its discs.
+
+The report only reports. **Jewelcase never deletes, merges or hides a track because of it:**
+which copy to keep is your call, and removing a file is something you do yourself, in your own
+music folder, which Jewelcase never changes. The report first appears after a library's first
+scan finishes, and it trails changes to the library by a little. Groups of likely recordings fill
+in as Jewelcase finishes analysing your tracks, which can take a while on a large library. A
+badly tagged copy with nothing else in common, such as a different title, can go unreported.
 
 ## Extra files
 

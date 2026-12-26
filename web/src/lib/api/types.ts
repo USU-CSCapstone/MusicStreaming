@@ -70,6 +70,10 @@ export type AdminUserPage = Schemas['AdminUserPage'];
 /** One thing done to one account, from the audit log. */
 export type AuditEntry = Schemas['AuditEntry'];
 export type AuditPage = Schemas['AuditPage'];
+/** Why tracks are reported together in a library's duplicate report. */
+export type DuplicateKind = Schemas['DuplicateKind'];
+export type DuplicateGroup = Schemas['DuplicateGroup'];
+export type DuplicatePage = Schemas['DuplicatePage'];
 export type LibraryAccessChange = Schemas['LibraryAccessChange'];
 export type Device = Schemas['Device'];
 

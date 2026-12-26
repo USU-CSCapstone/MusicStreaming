@@ -43,3 +43,10 @@ export function formatDate(iso: string): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
 	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
+
+/** A track's format and quality at a glance: "FLAC · Lossless", "MP3 · Lossy". */
+export function formatAudio(audio: { codec: string; lossless: boolean }): string {
+	const names: Record<string, string> = { vorbis: 'Vorbis', aac: 'AAC', alac: 'ALAC' };
+	const codec = names[audio.codec.toLowerCase()] ?? audio.codec.toUpperCase();
+	return `${codec} · ${audio.lossless ? 'Lossless' : 'Lossy'}`;
+}

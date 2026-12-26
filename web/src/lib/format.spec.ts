@@ -3,6 +3,7 @@ import {
 	albumTitle,
 	artistName,
 	formatDate,
+	formatAudio,
 	formatDuration,
 	formatLength,
 	releaseYear
@@ -54,5 +55,13 @@ describe('unknown values', () => {
 		expect(releaseYear('2021-03-12')).toBe('2021');
 		expect(releaseYear('2019')).toBe('2019');
 		expect(releaseYear(null)).toBeNull();
+	});
+});
+
+describe('formatAudio', () => {
+	it('names the format and whether it is lossless', () => {
+		expect(formatAudio({ codec: 'flac', lossless: true })).toBe('FLAC · Lossless');
+		expect(formatAudio({ codec: 'mp3', lossless: false })).toBe('MP3 · Lossy');
+		expect(formatAudio({ codec: 'vorbis', lossless: false })).toBe('Vorbis · Lossy');
 	});
 });

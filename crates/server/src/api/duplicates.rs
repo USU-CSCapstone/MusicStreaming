@@ -117,8 +117,9 @@ fn read(
     // Each track once, in the order the groups first name it: a track may be in a group of each
     // kind.
     let mut ids: Vec<i64> = Vec::new();
+    let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
     for track in page.groups.iter().flat_map(|group| &group.tracks) {
-        if !ids.contains(track) {
+        if seen.insert(*track) {
             ids.push(*track);
         }
     }
