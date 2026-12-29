@@ -138,7 +138,7 @@ jobs:
         with:
           name: e2e-test-results
           path: web/test-results
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: ignore
 
   api-lint:

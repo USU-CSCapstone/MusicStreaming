@@ -44,6 +44,9 @@ export default defineConfig(
 				globalSetup: './e2e/global-setup.ts',
 				testMatch: '**/*.e2e.{ts,js}',
 				projects,
+				// A failed test keeps its trace (`test-results`, which CI uploads), so a failure seen
+				// only on CI can be read later.
+				use: { trace: 'retain-on-failure' },
 				// One server per worker, each a Rust process of its own.
 				workers: 3
 			}
