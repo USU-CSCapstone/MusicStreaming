@@ -71,6 +71,22 @@ async fn heard_paused(presence: &mut Presence) -> Value {
     panic!("no message");
 }
 
+/// Awaits `work` with the paused clock held where it is. A runtime with nothing to run moves a
+/// paused clock on to its next timer, so awaiting the database's threads plainly would end the
+/// window of a hint already held.
+async fn clock_held<T>(work: impl Future<Output = T>) -> T {
+    let busy = async {
+        loop {
+            tokio::task::yield_now().await;
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    tokio::select! {
+        done = work => done,
+        () = busy => unreachable!("it never ends"),
+    }
+}
+
 /// Waits for the feed to move past what `feed` has seen, then gives the hint task 200 real
 /// milliseconds to read the change, without moving the paused clock. The task takes the time of
 /// a change when it wakes, so the change is held for the window only once the head has moved.
@@ -175,7 +191,7 @@ async fn a_library_is_hinted_again_only_when_it_changes() {
     change(&db, 2, &[2]).await;
     assert_eq!(heard_paused(&mut owner).await["libraryId"], json!("2"));
     feed.borrow_and_update();
-    let again = change(&db, 1, &[3]).await;
+    let again = clock_held(change(&db, 1, &[3])).await;
     settle(&mut feed).await;
     tokio::time::advance(WINDOW).await;
 
@@ -194,7 +210,7 @@ async fn the_last_change_of_a_burst_is_always_hinted() {
     assert_eq!(heard_paused(&mut owner).await["position"], json!(first));
     // Inside the first hint's window, so held until it ends.
     let mut feed = db.follow_feed();
-    let last = change(&db, 1, &[2, 3]).await;
+    let last = clock_held(change(&db, 1, &[2, 3])).await;
     settle(&mut feed).await;
     assert!(hears_nothing(&mut owner).await, "one hint a second");
 
@@ -267,8 +283,8 @@ async fn the_last_account_change_of_a_burst_is_always_hinted() {
     let first = account_change(&db, 2).await;
     assert_eq!(heard_paused(&mut user).await["position"], json!(first));
     let mut feed = db.follow_account_feed();
-    account_change(&db, 2).await;
-    let last = account_change(&db, 2).await;
+    clock_held(account_change(&db, 2)).await;
+    let last = clock_held(account_change(&db, 2)).await;
     settle(&mut feed).await;
     assert!(hears_nothing(&mut user).await, "one hint a second");
 
