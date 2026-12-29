@@ -119,6 +119,8 @@ pub async fn edit(
                     Ok::<_, Problem>((plan_for(conn, library, id, liked, ops, now)?, liked))
                 })
                 .await?;
+            #[cfg(test)]
+            PLANNED.lock().expect("no test panics holding it").extend(title.clone());
             let details =
                 Details { title: title.clone(), description: description.clone(), pinned };
             let moves_items = plan.totals.is_some();
@@ -165,6 +167,17 @@ pub async fn edit(
         }
     })
     .await
+}
+
+/// The titles of the edits that have read their plan, so a test can tell that its own edit got
+/// that far, whatever other tests are editing.
+#[cfg(test)]
+static PLANNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether an edit giving its playlist `title` has read its plan.
+#[cfg(test)]
+pub(super) fn planned(title: &str) -> bool {
+    PLANNED.lock().expect("no test panics holding it").iter().any(|planned| planned == title)
 }
 
 /// `op` with an add's playables expanded to track IDs.

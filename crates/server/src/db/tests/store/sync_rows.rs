@@ -15,7 +15,8 @@ use crate::db::store::SqliteStore;
 use crate::db::testing::User;
 
 /// The columns the server's tables have and the device's do not, per table: paths and roots,
-/// file stamps, scan and analysis state, plugin data, and keys the server derives. A column
+/// file stamps, scan and analysis state, plugin data, keys the server derives, and the survivor a
+/// join records, until devices follow joins (`design/identity.md` §2). A column
 /// joins the device schema only by leaving this list, and a new server column must be put on one
 /// side or the other.
 const SERVER_ONLY: &[(&str, &[&str])] = &[
@@ -67,6 +68,8 @@ const SERVER_ONLY: &[(&str, &[&str])] = &[
             "match_key_version",
             "path",
             "release_type",
+            "replaced_by",
+            "replaced_exact",
             "root_id",
             "sidecar_stamp",
             "tags_generation",

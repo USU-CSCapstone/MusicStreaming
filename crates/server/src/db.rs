@@ -8,10 +8,16 @@
 //! Callers pass a closure and await its result, or, on threads outside the runtime such as
 //! the scanner's, wait for it.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "takeover (identity stack 20) is the first to call it")
+)]
+pub mod absorb;
 mod by_ids;
 pub mod catalog;
 mod columns;
 pub mod duplicates;
+pub mod effects;
 pub mod feed;
 pub mod identifiers;
 pub mod libraries;
@@ -399,6 +405,7 @@ mod tests {
     use super::testing::open;
     use super::*;
 
+    mod absorb;
     mod store;
 
     const INSERT_LIBRARY: &str =

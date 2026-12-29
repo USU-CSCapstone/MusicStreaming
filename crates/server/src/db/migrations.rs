@@ -528,8 +528,14 @@ mod tests {
             "track_fingerprints",
         ]
         .map(String::from);
-        let after: Vec<_> =
-            references(&conn).into_iter().filter(|(child, ..)| !added.contains(child)).collect();
+        // And a column a later migration added to a table that was there.
+        let added_column = ("tracks", "replaced_by");
+        let after: Vec<_> = references(&conn)
+            .into_iter()
+            .filter(|(child, column, _)| {
+                !added.contains(child) && (child.as_str(), column.as_str()) != added_column
+            })
+            .collect();
         assert_eq!(after, referring, "every reference to users still names it");
         assert_eq!(missing_parents(&conn), Vec::<String>::new());
         assert!(!conn.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());

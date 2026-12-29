@@ -1296,3 +1296,88 @@ async fn a_repoint_leaves_the_server_and_a_synced_device_with_the_same_rows() {
         assert_eq!(theirs, 1001, "{case}");
     }
 }
+
+/// `change`, one of a feed page's as the API sends it, applied to `device` as a device applies it.
+fn apply_change(device: &Connection, change: &Value) {
+    let kind: Kind = serde_json::from_value(change["kind"].clone()).unwrap();
+    let id = change["id"].as_str().unwrap();
+    let key = change["key"].as_i64().unwrap_or(0);
+    if change["op"] == "delete" {
+        jewelcase_catalog::sync::delete(device, kind, id.parse().unwrap(), key).unwrap();
+    } else {
+        let tables = serde_json::from_value(change["rows"].clone()).unwrap();
+        apply(device, &Rows { kind, id: id.to_owned(), key, tables }).unwrap();
+    }
+}
+
+/// Every change of the feed at `uri` after `after`, as the API sends them.
+async fn changes_after(app: &Router, uri: &str, after: i64, epoch: i64) -> Vec<Value> {
+    let uri = format!("{uri}?after={after}&epoch={epoch}&limit=1000");
+    let (status, page) = call(app, TOKEN, "GET", &uri, None).await;
+    assert!(status.is_success(), "{uri}: {status} {page}");
+    assert_eq!(page["next"], page["head"], "{uri}: one page holds them");
+    page["changes"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_device_that_syncs_across_a_join_holds_what_a_fresh_one_does() {
+    use crate::db::absorb::{Absorbed, absorb};
+    use crate::db::feed::{Feed, head};
+    // Each join of a missing track into a present one, and when the missing one went missing,
+    // which decides whether the present one is its replacement.
+    let cases = [
+        // A missing track's item in Road Trip, beside the survivor's own.
+        (1002, 1001, 5),
+        // A like moves, onto a track of another album.
+        (1003, 1007, 5),
+        // A hide moves onto a replacement, with the item in Road Trip.
+        (1004, 1007, 5),
+        // A hide is dropped onto a kept copy, with the item in Quiet.
+        (1006, 1001, 5000),
+    ];
+    for (missing, present, since) in cases {
+        let (_temp, db, app) = fixture().await;
+        db.write(move |tx| {
+            tx.execute(
+                "UPDATE tracks SET missing_since = ?2 WHERE id = ?1",
+                rusqlite::params![missing, since],
+            )
+        })
+        .await
+        .unwrap();
+        let rows = db.read(|conn| Ok(feed(conn))).await.unwrap();
+        let device = Connection::open_in_memory().unwrap();
+        create_schema(&device).unwrap();
+        for rows in &rows {
+            apply(&device, rows).unwrap();
+        }
+        let heads = db
+            .read(|conn| {
+                Ok((head(conn, Feed::Library(LIBRARY))?, head(conn, Feed::Account(USER))?))
+            })
+            .await
+            .unwrap();
+
+        let joiner = db.clone();
+        let joined =
+            tokio::task::spawn_blocking(move || absorb(&joiner, LIBRARY, missing, present));
+        let case = format!("{missing} into {present}");
+        assert!(matches!(joined.await.unwrap().unwrap(), Absorbed::Joined(_)), "{case}");
+
+        let epoch = db.epoch();
+        let library = changes_after(&app, "/api/v1/libraries/1/changes", heads.0, epoch).await;
+        let account = changes_after(&app, "/api/v1/me/changes", heads.1, epoch).await;
+        assert!(!library.is_empty() && !account.is_empty(), "{case}: the join is fed");
+        for change in library.iter().chain(&account) {
+            apply_change(&device, change);
+        }
+
+        let fresh = Connection::open_in_memory().unwrap();
+        create_schema(&fresh).unwrap();
+        for rows in db.read(|conn| Ok(feed(conn))).await.unwrap() {
+            apply(&fresh, &rows).unwrap();
+        }
+        assert_eq!(feed(&device), feed(&fresh), "{case}");
+        assert_ne!(feed(&device), rows, "{case} changed nothing");
+    }
+}
