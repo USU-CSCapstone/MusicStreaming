@@ -198,8 +198,8 @@ test('a search run again from the list and left once it stood is removed under t
 		if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1000));
 		await route.fallback();
 	});
-	await page.goto('/albums');
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	await page.goto('/search');
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.pressSequentially('remix');
 	await page.getByRole('button', { name: 'Signal Remix', exact: true }).dblclick();
 	await expect.poll(async () => (await searches()).length).toBe(1);
