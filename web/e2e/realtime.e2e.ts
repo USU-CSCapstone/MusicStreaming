@@ -125,8 +125,8 @@ test('playing here takes playback over from the other device', async ({ page, ph
 		.click();
 	await page.getByRole('button', { name: 'Play here' }).click();
 
-	await expect(bar(page).getByText(`On ${PHONE.name}`)).toBeHidden();
-	await expect(bar(page).getByText('Signal Part 2')).toBeVisible();
+	await expect(bar(page).getByText(`On ${PHONE.name}`, { exact: true })).toBeHidden();
+	await expect(bar(page).getByText('Signal Part 2', { exact: true })).toBeVisible();
 	const takeovers = () => sent.flatMap((m) => (m.type === 'progress' ? [m.report] : []));
 	await expect
 		.poll(takeovers)
@@ -141,6 +141,29 @@ test('playing here takes playback over from the other device', async ({ page, ph
 	);
 	// The phone stopped, and offers playback back from this device.
 	await expect(bar(other).getByText('On Chrome on Linux')).toBeVisible();
+});
+
+test('Play there in the Devices popover moves playback to the other device', async ({
+	page,
+	phone,
+	server
+}) => {
+	const other = await phone();
+	await page.goto(`/albums/${server.ids.albums.Signal}`);
+	// Take playback here first, so there is something to move away.
+	await page.locator('main').getByText('Signal Remix').dblclick();
+	const here = await deviceId(page);
+	await expect.poll(async () => (await player(page)).activeDeviceId).toBe(here);
+
+	await bar(page).getByRole('button', { name: 'Devices', exact: true }).click();
+	const there = page.getByRole('button', { name: `Play there, on ${PHONE.name}` });
+	await there.click();
+
+	await expect(bar(page).getByText(`On ${PHONE.name}`, { exact: true })).toBeVisible();
+	await expect.poll(async () => (await player(page)).activeDeviceId).toBe(await deviceId(other));
+	// Moved from the popover, which stays for the next choice.
+	await expect(page.getByRole('list', { name: 'Devices' })).toBeVisible();
+	await expect(there).toBeHidden();
 });
 
 test('a song played here from a view takes playback over from the other device', async ({

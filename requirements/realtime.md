@@ -11,7 +11,7 @@ Underneath Shift is a broader rule: **nothing in Jewelcase requires a refresh.**
 
 - **Every signed-in client is a Shift target.** There is no pairing step, no discovery protocol, and no requirement to be on the same network — a device is reachable because it is signed in, not because it is nearby.
 - **It is the same device list users already have** ([`users.md` §4](users.md#4-sessions--devices)): the list in settings and the list you send music to are one list, with one name per device.
-- **Each device shows what matters for choosing it** — its name, its type, whether it is connected, and what it is playing.
+- **Each device shows what matters for choosing it** — its name, its type, whether it is connected, and whether it is playing. Beside the player, which already names the song, these are icons; in settings they are words, with the song.
 - **Disconnected devices stay visible but cannot be selected.** Hiding them would leave a user hunting for a device that is simply asleep; showing them greyed out answers the question.
 
 ---
