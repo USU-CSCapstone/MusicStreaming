@@ -1,32 +1,33 @@
 <script lang="ts">
-	// The sorts of a list too narrow for its column headings, one button away
-	// (`requirements/conventions.md` §4.1), in a menu under the button or a sheet on a phone.
-	import type { SortField, SortOrder, TrackSort } from '$lib/sorting';
-	import Icon from './Icon.svelte';
-	import Menu from './menu/Menu.svelte';
-	import MenuItem from './menu/MenuItem.svelte';
-	import Popover from './menu/Popover.svelte';
+	// The sorts of a list one button away (`requirements/conventions.md` §4.1), in a menu under the
+	// button or a sheet on a phone: a collection's, and a song list's too narrow for its headings.
+	import type { SortOption } from '$lib/collections/kinds';
+	import type { SortOrder } from '$lib/sorting';
+	import Icon from '../Icon.svelte';
+	import Menu from '../menu/Menu.svelte';
+	import MenuItem from '../menu/MenuItem.svelte';
+	import Popover from '../menu/Popover.svelte';
 
 	let {
-		fields,
-		labels,
+		options,
 		sort,
 		onchoose
 	}: {
-		fields: readonly SortField[];
-		labels: Record<SortField, string>;
-		sort: TrackSort;
-		/** A field chosen, which steps its sort as a click on its heading does. */
-		onchoose: (field: SortField) => void;
+		options: readonly SortOption[];
+		/** The sort the list is in, `null` for its own order. */
+		sort: { key: string; order: SortOrder } | null;
+		/** An option chosen; what that does to the sort is the list's to say. */
+		onchoose: (key: string) => void;
 	} = $props();
 
 	let open = $state(false);
 	let button = $state<HTMLButtonElement>();
 
 	const said = (order: SortOrder) => (order === 'asc' ? 'ascending' : 'descending');
+	const current = $derived(options.find((option) => option.key === sort?.key));
 
-	function choose(field: SortField) {
-		onchoose(field);
+	function choose(key: string) {
+		onchoose(key);
 		open = false;
 	}
 </script>
@@ -37,11 +38,13 @@
 	class="trigger"
 	aria-haspopup="menu"
 	aria-expanded={open}
-	aria-label={sort ? `Sort, by ${labels[sort.field].toLowerCase()} ${said(sort.order)}` : 'Sort'}
+	aria-label={sort && current
+		? `Sort, by ${current.label.toLowerCase()} ${said(sort.order)}`
+		: 'Sort'}
 	onclick={() => (open = !open)}
 >
-	{#if sort}
-		{labels[sort.field]}
+	{#if sort && current}
+		{current.label}
 		<Icon name={sort.order === 'asc' ? 'up' : 'down'} size={14} />
 	{:else}
 		Sort
@@ -52,10 +55,10 @@
 	<Popover anchor={button} label="Sort by" onclose={() => (open = false)}>
 		{#snippet header()}<span aria-hidden="true">Sort by</span>{/snippet}
 		<Menu label="Sort by">
-			{#each fields as field (field)}
-				{@const order = sort?.field === field ? sort.order : null}
-				<MenuItem kind="radio" checked={order !== null} onselect={() => choose(field)}>
-					<span class="label">{labels[field]}</span>
+			{#each options as option (option.key)}
+				{@const order = sort?.key === option.key ? sort.order : null}
+				<MenuItem kind="radio" checked={order !== null} onselect={() => choose(option.key)}>
+					<span class="label">{option.label}</span>
 					{#if order}
 						<span class="order muted">{order === 'asc' ? 'Ascending' : 'Descending'}</span>
 						<Icon name={order === 'asc' ? 'up' : 'down'} size={14} />

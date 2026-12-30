@@ -1,9 +1,12 @@
 // Appearance and view preferences. Per browser for now; they become account preferences
 // that follow the person once the API has them (`requirements/users.md` §6.1).
 
+import type { CollectionKind } from './collections/kinds';
 import { stored } from './stored.svelte';
 
 export type CollectionView = 'grid' | 'list';
+/** What has a view of its own: each kind of collection, and the search results. */
+export type ViewKey = CollectionKind | 'search';
 export const THEMES = ['system', 'dark', 'light'] as const;
 export type Theme = (typeof THEMES)[number];
 export const ACCENTS = ['violet', 'cyan', 'rose', 'amber'] as const;
@@ -14,6 +17,14 @@ function oneOf<T extends string>(options: readonly T[]) {
 	return (raw: unknown): T | undefined => options.find((option) => option === raw);
 }
 
+/** The views stored by kind: those that are one of the two, and nothing for anything unreadable. */
+function asViews(raw: unknown): Partial<Record<ViewKey, CollectionView>> | undefined {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+	return Object.fromEntries(
+		Object.entries(raw).filter(([, view]) => view === 'grid' || view === 'list')
+	);
+}
+
 const asBoolean = (raw: unknown) => (typeof raw === 'boolean' ? raw : undefined);
 
 /** The tag types stored as hidden: a list of keys, or nothing for anything unreadable. */
@@ -21,7 +32,7 @@ const asKeys = (raw: unknown) =>
 	Array.isArray(raw) ? raw.filter((key) => typeof key === 'string') : undefined;
 
 class Prefs {
-	#view = stored<CollectionView>('jewelcase.view', 'grid', oneOf(['grid', 'list']));
+	#views = stored<Partial<Record<ViewKey, CollectionView>>>('jewelcase.views', {}, asViews);
 	/**
 	 * The tag types not shown as columns in song lists. Kept as the hidden ones, so a type the
 	 * library gains, a plugin's among them, shows until it is hidden.
@@ -32,12 +43,13 @@ class Prefs {
 	#ambient = stored('jewelcase.ambient', true, asBoolean);
 	#reduceTransparency = stored('jewelcase.reduceTransparency', false, asBoolean);
 
-	get view(): CollectionView {
-		return this.#view.value;
+	/** How `kind` is listed, as cards until chosen otherwise: each kind keeps its own. */
+	viewOf(kind: ViewKey): CollectionView {
+		return this.#views.value[kind] ?? 'grid';
 	}
 
-	set view(v: CollectionView) {
-		this.#view.value = v;
+	setView(kind: ViewKey, view: CollectionView) {
+		this.#views.value = { ...this.#views.value, [kind]: view };
 	}
 
 	/** Whether the app follows the system's light or dark scheme, or is always one of them. */

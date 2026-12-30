@@ -4,8 +4,12 @@ import { render } from 'vitest-browser-svelte';
 import type { Playlist } from '$lib/api/types';
 
 vi.mock('$app/state', () => ({
-	page: { data: { library: { id: '11' }, tagTypes: [] }, url: new URL('https://jewelcase.test/') }
+	page: {
+		data: { library: { id: '11' }, tagTypes: [{ key: 'genre', tagCount: 1 }] },
+		url: new URL('https://jewelcase.test/')
+	}
 }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
 vi.mock('$app/paths', () => ({
 	base: '',
 	assets: '',
@@ -28,6 +32,8 @@ vi.mock('$lib/api/client', async (original) => ({
 	listPlaylists: vi.fn(async () => ({ items: [], nextCursor: null, total: 0 }))
 }));
 
+const { goto } = await import('$app/navigation');
+const { prefs } = await import('$lib/prefs.svelte');
 const { listPlaylists } = await import('$lib/api/client');
 const { pagedCollection } = await import('$lib/collections/load');
 const { deleted } = await import('$lib/deletions.svelte');
@@ -57,7 +63,16 @@ const data = {
 	}
 };
 
-afterEach(() => deleted.clear());
+const albums = {
+	...data,
+	kind: 'album' as const,
+	first: { items: [], nextCursor: null, total: 0 }
+};
+
+afterEach(() => {
+	deleted.clear();
+	prefs.setView('playlist', 'grid');
+});
 
 it('titles the page for its kind and counts what it lists', async () => {
 	render(CollectionPage, { data });
@@ -102,4 +117,34 @@ it('reads the pages after the first in the sort, filter and type the first was r
 		'11',
 		expect.objectContaining({ ...more.query, cursor: 'c1' })
 	);
+});
+
+it('sorts by what the menu chooses, flipping the sort it is in', async () => {
+	vi.mocked(goto).mockClear();
+	render(CollectionPage, { data });
+	await page.getByRole('button', { name: 'Sort, by name ascending' }).click();
+	await page.getByRole('menuitemradio', { name: 'Name' }).click();
+	expect(vi.mocked(goto).mock.calls[0][0]).toEqual(
+		new URL('https://jewelcase.test/?sort=name&order=desc')
+	);
+});
+
+it('has no tag filters on a kind that is not filtered, and some on one that is', async () => {
+	const view = render(CollectionPage, { data });
+	await expect.element(page.getByRole('toolbar', { name: 'Sort and filter' })).toBeVisible();
+	await expect.element(page.getByRole('button', { name: 'Genre' })).not.toBeInTheDocument();
+
+	await view.rerender({ data: albums });
+	await expect.element(page.getByRole('button', { name: 'Genre', exact: true })).toBeVisible();
+});
+
+it('lists each kind in the view chosen for it', async () => {
+	prefs.setView('playlist', 'list');
+	const view = render(CollectionPage, { data });
+	const listed = page.getByRole('button', { name: 'List view' });
+	await expect.element(listed).toHaveAttribute('aria-pressed', 'true');
+	expect(view.container.querySelector('.list')).not.toBeNull();
+
+	await view.rerender({ data: albums });
+	await expect.element(listed).toHaveAttribute('aria-pressed', 'false');
 });

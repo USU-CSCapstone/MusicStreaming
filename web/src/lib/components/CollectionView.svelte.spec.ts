@@ -24,7 +24,6 @@ vi.mock('$lib/catalog/client.svelte', () => ({
 	}
 }));
 
-const { prefs } = await import('$lib/prefs.svelte');
 const { actionMenu } = await import('$lib/actions/menu.svelte');
 const { default: CollectionView } = await import('./CollectionView.svelte');
 
@@ -38,14 +37,12 @@ const album = {
 } as Card;
 
 afterEach(() => {
-	prefs.view = 'grid';
 	actionMenu.close();
 });
 
 for (const view of ['grid', 'list'] as const) {
 	it(`opens a ${view} card’s menu on a right-click`, async () => {
-		prefs.view = view;
-		render(CollectionView, { cards: [album] });
+		render(CollectionView, { cards: [album], view });
 		await page.getByRole('link', { name: /Signal/ }).click({ button: 'right' });
 		expect(actionMenu.current?.target).toEqual({ kind: 'card', card: album });
 	});
@@ -61,8 +58,7 @@ const playlist = {
 
 for (const view of ['grid', 'list'] as const) {
 	it(`shows the outlines of a stacked ${view} card above its cover`, async () => {
-		prefs.view = view;
-		const { container } = render(CollectionView, { cards: [playlist] });
+		const { container } = render(CollectionView, { cards: [playlist], view });
 		const art = container.querySelector('.art') as HTMLElement;
 		// Each shadow is `color x y blur spread`; one that shows above the cover reaches higher
 		// than it is spread inwards.

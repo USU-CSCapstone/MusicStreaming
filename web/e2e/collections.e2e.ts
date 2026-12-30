@@ -46,3 +46,60 @@ test('tags are ordered by their songs when the URL says so', async ({ page }) =>
 	await page.goto('/tags?type=genre&sort=trackCount&order=desc');
 	await expect(titles(page).first()).toHaveText('Ambient');
 });
+
+test('choosing a sort puts it in the URL, and choosing it again flips the order', async ({
+	page
+}) => {
+	await page.goto('/albums');
+	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
+
+	await page.getByRole('button', { name: 'Sort, by name ascending' }).click();
+	await page.getByRole('menuitemradio', { name: 'Name' }).click();
+	await expect(page).toHaveURL(/\?sort=name&order=desc$/);
+	await expect(titles(page)).toHaveText(['Signal', 'Hearth']);
+
+	await page.getByRole('button', { name: 'Sort, by name descending' }).click();
+	await page.getByRole('menuitemradio', { name: 'Release date' }).click();
+	await expect(page).toHaveURL(/\?sort=releaseDate&order=desc$/);
+	await expect(
+		page.getByRole('button', { name: 'Sort, by release date descending' })
+	).toBeFocused();
+});
+
+test('a genre filter narrows the albums, and its chip takes it out again', async ({
+	page,
+	server
+}) => {
+	const { Folk } = server.ids.tags;
+	await page.goto('/albums');
+	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
+
+	await page.getByRole('button', { name: 'Genre', exact: true }).click();
+	await page.getByRole('checkbox', { name: /Folk/ }).check();
+	await page.keyboard.press('Escape');
+	await expect(page).toHaveURL(new RegExp(`tagAny=${Folk}`));
+	await expect(titles(page)).toHaveText(['Hearth']);
+
+	await page.getByRole('button', { name: 'Remove Folk' }).click();
+	await expect(page).not.toHaveURL(/tagAny=/);
+	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
+});
+
+test('a filter that leaves nothing says so, and Clear filters brings the list back', async ({
+	page,
+	server
+}) => {
+	const { Folk, Calm } = server.ids.tags;
+	await page.goto(`/albums?tagAll=${Folk},${Calm}`);
+	await expect(page.getByText('No albums match those tags.')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Clear filters' }).click();
+	await expect(titles(page)).toHaveText(['Hearth', 'Signal']);
+});
+
+test('tags have a sort and a view, and no tag filters', async ({ page }) => {
+	await page.goto('/tags?type=genre');
+	await expect(page.getByRole('toolbar', { name: 'Sort and filter' })).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Sort, by name/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Genre', exact: true })).toHaveCount(0);
+});

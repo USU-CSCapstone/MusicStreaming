@@ -8,17 +8,20 @@
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
 	import { fullText } from '$lib/full-text';
-	import { prefs } from '$lib/prefs.svelte';
+	import type { CollectionView } from '$lib/prefs.svelte';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
 
 	let {
 		cards,
+		view,
 		sentinel,
 		empty = 'Nothing here yet.'
 	}: {
 		cards: Card[];
+		/** Whether they are laid out as cards or as a list. */
+		view: CollectionView;
 		/** Attached after the last item, to load more as it comes into view. */
 		sentinel?: (el: Element) => () => void;
 		empty?: string;
@@ -33,7 +36,7 @@
 
 {#if cards.length === 0}
 	<p class="empty muted">{empty}</p>
-{:else if prefs.view === 'grid'}
+{:else if view === 'grid'}
 	<ul class="grid">
 		{#each cards as card (card.id)}
 			<!-- A tag is no download, so it has no state to show. -->
