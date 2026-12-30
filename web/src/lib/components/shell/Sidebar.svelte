@@ -77,6 +77,9 @@
 </nav>
 
 <style>
+	/* It is the scroller, and a scroller paints what overflows into its own padding, so the room
+	   the raised artwork takes at its foot (`Shell`) is a margin below it: what scrolls ends above
+	   the artwork while the chrome around it still runs down to the player bar. */
 	.sidebar {
 		display: flex;
 		flex-direction: column;
@@ -85,7 +88,10 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		padding: var(--space-3) var(--space-2);
-		overflow: hidden;
+		margin-bottom: var(--art-clearance, 0px);
+		/* A short sidebar scrolls as a whole, as the playlists keep a floor and scroll inside it. */
+		overflow: hidden auto;
+		scrollbar-width: none;
 	}
 
 	.rail {

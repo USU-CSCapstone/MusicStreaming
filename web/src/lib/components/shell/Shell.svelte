@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { controls } from '$lib/controls.svelte';
 	import { PANEL, RAIL, SIDEBAR, shell } from '$lib/shell.svelte';
 	import { viewport } from '$lib/viewport.svelte';
 	import DevicesPanel from '../DevicesPanel.svelte';
@@ -27,6 +28,8 @@
 	let previewSidebar = $state<number | null>(null);
 	/** The page's width when a drag began, which it keeps until the drag is over. */
 	let heldWidth = $state<number | null>(null);
+	/** The player bar's height, which the page scrolls under on a desktop. */
+	let playerHeight = $state(0);
 
 	const panelWidth = $derived(previewWidth ?? shell.panelWidth);
 	const panelTrack = $derived(shell.panel && !shell.panelOverlays ? panelWidth : 0);
@@ -39,6 +42,17 @@
 	const sidebarResizes = $derived(viewport.size === 'wide');
 	// Always three tracks, so a change of one is a change of length, never of the grid's shape.
 	const columns = $derived(`${sidebarTrack}px minmax(0, 1fr) ${panelTrack}px`);
+
+	// What the raised artwork, which is there while something plays, leaves clear: the sidebar runs
+	// down to the player bar, as the panel on the right does, the artwork lying on its foot, and
+	// ends its content above it (`--art-clearance`); the rail, only as tall as its content, ends
+	// above it; and the page, where the artwork is wider than the sidebar and reaches under it,
+	// ends its content above it. These read the drawn size, not a drag's, so they change once,
+	// when the drag is over.
+	const artOverhang = $derived(controls.track ? shell.artOverhang : 0);
+	const pageClearance = $derived(
+		shell.artDrawn > (shell.railShown ? RAIL : shell.sidebarWidth) ? artOverhang : 0
+	);
 
 	/** Holds the page at the width it has, so that nothing in it lays out again until the drag ends. */
 	function hold() {
@@ -76,7 +90,14 @@
 	<div class="side">
 		<!-- A phone has no sidebar, so it is not mounted there: its playlists would be read for no one. -->
 		{#if !viewport.phone}
-			<div class="sidebar chrome" class:rail><Sidebar {rail} /></div>
+			<div
+				class="sidebar chrome"
+				class:rail
+				style:margin-bottom={rail ? `${artOverhang}px` : null}
+				style:--art-clearance={rail ? null : `${artOverhang}px`}
+			>
+				<Sidebar {rail} />
+			</div>
 		{/if}
 		{#if sidebarResizes}
 			<div class="side-edge">
@@ -93,9 +114,13 @@
 			</div>
 		{/if}
 	</div>
-	<div class="page">
+	<div class="page" style:--player-height="{playerHeight}px">
 		{#if !viewport.phone}<TopBar />{/if}
-		<main bind:this={main} style:width={heldWidth === null ? null : `${heldWidth}px`}>
+		<main
+			bind:this={main}
+			style:width={heldWidth === null ? null : `${heldWidth}px`}
+			style:--art-room={pageClearance > 0 ? `${pageClearance}px` : null}
+		>
 			{@render children()}
 		</main>
 		<Toast />
@@ -125,7 +150,7 @@
 		<QueuePanel />
 		<DevicesPanel />
 	</div>
-	<div class="player chrome"><PlayerBar /></div>
+	<div class="player chrome" bind:offsetHeight={playerHeight}><PlayerBar /></div>
 	<div class="tabs"><TabBar /></div>
 </div>
 
@@ -186,9 +211,14 @@
 		z-index: 1;
 	}
 
-	/* The page's cell, which clips `<main>` while a drag holds it at its old width. */
+	/* The page's cell, which clips `<main>` while a drag holds it at its old width. It runs down
+	   under the floating player bar to the window's foot, and what it holds scrolls up out from
+	   under the bar (`--under-player`). */
 	.page {
-		grid-area: page;
+		--under-player: calc(var(--player-height) + var(--gap) + var(--inset-bottom));
+		grid-column: page;
+		grid-row: 1 / -1;
+		margin-bottom: calc(-1 * var(--inset-bottom));
 		position: relative;
 		display: grid;
 		justify-content: start;
@@ -209,7 +239,12 @@
 		position: relative;
 		min-height: 0;
 		overflow-y: auto;
-		padding: var(--page-top) var(--space-6) var(--space-6);
+		/* The bar covers the scrollport's foot: what scrolls into view (a focused row, a drag's
+		   edge) stops above it. */
+		scroll-padding-block-end: var(--under-player);
+		/* Its end clears the player bar and, where it reaches under the sidebar, the raised artwork. */
+		padding: var(--page-top) var(--space-6)
+			calc(var(--under-player) + max(var(--space-6), var(--art-room, 0px)));
 	}
 
 	.panel {
@@ -257,8 +292,15 @@
 		}
 	}
 
+	/* Frosted over the page that scrolls under it. The frost makes it a layer of its own, so it is
+	   raised over the panels too: what stands out of it (the volume slider, the raised artwork)
+	   lies over a panel that overlays the page. */
 	.player {
 		grid-area: player;
+		position: relative;
+		z-index: var(--z-player);
+		backdrop-filter: var(--chrome-filter);
+		-webkit-backdrop-filter: var(--chrome-filter);
 	}
 
 	.tabs {
@@ -288,8 +330,12 @@
 			display: none;
 		}
 
+		/* Above the mini-player, which is not floating here. */
 		.page {
+			--under-player: 0px;
+			grid-row: page;
 			grid-template-rows: minmax(0, 1fr);
+			margin-bottom: 0;
 			margin-inline-start: 0;
 		}
 
@@ -304,8 +350,12 @@
 			width: 100%;
 		}
 
+		/* Nothing scrolls under the mini-player, and the phone's player lies over it. */
 		.player {
+			z-index: auto;
 			border-top: 1px solid var(--material-edge);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
 		}
 
 		.tabs {

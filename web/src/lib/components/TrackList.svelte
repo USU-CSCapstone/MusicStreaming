@@ -412,11 +412,14 @@
 		if (!drag?.started) return;
 		const edge = 56;
 		const box = scroller?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+		// What the page lets scroll under chrome (a bar over its foot) is not where it is seen.
+		const covered = scroller ? parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0 : 0;
+		const bottom = box.bottom - covered;
 		const into =
 			drag.y < box.top + edge
 				? drag.y - (box.top + edge)
-				: drag.y > box.bottom - edge
-					? drag.y - (box.bottom - edge)
+				: drag.y > bottom - edge
+					? drag.y - (bottom - edge)
 					: 0;
 		if (into) {
 			(scroller ?? document.scrollingElement!).scrollTop += Math.max(-20, Math.min(20, into / 3));
