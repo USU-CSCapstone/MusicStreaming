@@ -1381,3 +1381,84 @@ async fn a_device_that_syncs_across_a_join_holds_what_a_fresh_one_does() {
         assert_ne!(feed(&device), rows, "{case} changed nothing");
     }
 }
+
+#[tokio::test]
+async fn a_device_that_syncs_across_a_join_and_its_undo_holds_what_a_fresh_one_does() {
+    use crate::db::absorb::{Absorbed, Undone, absorb, undo};
+    use crate::db::feed::{Feed, head};
+    // Each join of a missing track into a present one, and when the missing one went missing, as
+    // above.
+    let cases = [
+        // A missing track's item in Road Trip, beside the survivor's own.
+        (1002, 1001, 5),
+        // A like moves, onto a track of another album.
+        (1003, 1007, 5),
+        // A like is dropped onto a track the account hid, and given back at its place.
+        (1003, 1004, 5),
+        // A hide moves onto a replacement, with the item in Road Trip.
+        (1004, 1007, 5),
+        // A hide is dropped onto a kept copy, with the item in Quiet.
+        (1006, 1001, 5000),
+    ];
+    // The device syncs once the undo is done, or after the join as well.
+    for ((missing, present, since), between) in
+        cases.into_iter().flat_map(|case| [(case, false), (case, true)])
+    {
+        let (_temp, db, app) = fixture().await;
+        db.write(move |tx| {
+            tx.execute(
+                "UPDATE tracks SET missing_since = ?2 WHERE id = ?1",
+                rusqlite::params![missing, since],
+            )
+        })
+        .await
+        .unwrap();
+        let device = Connection::open_in_memory().unwrap();
+        create_schema(&device).unwrap();
+        for rows in db.read(|conn| Ok(feed(conn))).await.unwrap() {
+            apply(&device, &rows).unwrap();
+        }
+        let heads = async || {
+            db.read(|conn| {
+                Ok((head(conn, Feed::Library(LIBRARY))?, head(conn, Feed::Account(USER))?))
+            })
+            .await
+            .unwrap()
+        };
+        let sync = async |(library, account): (i64, i64)| {
+            let epoch = db.epoch();
+            let library = changes_after(&app, "/api/v1/libraries/1/changes", library, epoch).await;
+            let account = changes_after(&app, "/api/v1/me/changes", account, epoch).await;
+            for change in library.iter().chain(&account) {
+                apply_change(&device, change);
+            }
+        };
+        let case = format!("{missing} into {present}, synced between: {between}");
+        let mut synced = heads().await;
+        let mut joined_rows = None;
+
+        let joiner = db.clone();
+        let joined =
+            tokio::task::spawn_blocking(move || absorb(&joiner, LIBRARY, missing, present));
+        assert!(matches!(joined.await.unwrap().unwrap(), Absorbed::Joined(_)), "{case}");
+        if between {
+            sync(synced).await;
+            synced = heads().await;
+            joined_rows = Some(feed(&device));
+        }
+        let undoer = db.clone();
+        let undone = tokio::task::spawn_blocking(move || undo(&undoer, LIBRARY, missing, present));
+        assert!(matches!(undone.await.unwrap().unwrap(), Undone::Restored(_)), "{case}");
+        sync(synced).await;
+
+        let fresh = Connection::open_in_memory().unwrap();
+        create_schema(&fresh).unwrap();
+        for rows in db.read(|conn| Ok(feed(conn))).await.unwrap() {
+            apply(&fresh, &rows).unwrap();
+        }
+        assert_eq!(feed(&device), feed(&fresh), "{case}");
+        if let Some(joined) = joined_rows {
+            assert_ne!(feed(&device), joined, "{case}: the undo changed nothing");
+        }
+    }
+}
