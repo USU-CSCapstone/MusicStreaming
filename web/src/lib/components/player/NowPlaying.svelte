@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { contextMenu } from '$lib/actions/context-menu';
+	import { playingTarget } from '$lib/actions/playing';
 	import { controls } from '$lib/controls.svelte';
 	import { formatDuration } from '$lib/format';
 	import { fullText } from '$lib/full-text';
@@ -73,6 +75,7 @@
 					class="art"
 					href={resolve('/albums/[id]', { id: track.album.id })}
 					aria-label="Open album"
+					{@attach contextMenu(playingTarget)}
 				>
 					<Artwork image={track.album.image} seed={track.album.id} size={360} />
 				</a>
@@ -129,7 +132,7 @@
 			</button>
 			{#if track}
 				<span class="song-actions">
-					<PlayingMore {track} />
+					<PlayingMore />
 				</span>
 			{/if}
 		</div>
