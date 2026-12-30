@@ -128,4 +128,12 @@ describe('solid materials', () => {
 
 		for (const material of materials) expect(opaque(material), material).toBe(true);
 	});
+
+	it('forced colors draw the scrollbar thumb opaque, so it cannot vanish', async () => {
+		await emulate({ 'forced-colors': 'active' });
+
+		for (const token of ['--scrollbar', '--scrollbar-hover']) {
+			expect(opaque(token), token).toBe(true);
+		}
+	});
 });
