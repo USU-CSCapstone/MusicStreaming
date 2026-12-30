@@ -18,7 +18,7 @@
 	import { contextMenu } from '$lib/actions/context-menu';
 	import { queuedActions } from '$lib/actions/registry';
 	import type { Target } from '$lib/actions/target';
-	import { carried, drop, edgeStep } from '$lib/dragging';
+	import { carried, drop, edgeStep, raised } from '$lib/dragging';
 	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
 	import { shownInView } from '$lib/downloads/shown.svelte';
 	import { states } from '$lib/downloads/states.svelte';
@@ -890,6 +890,8 @@
 	<div
 		class="ghost"
 		class:out={ghost.out}
+		popover="manual"
+		use:raised
 		style:left="{ghost.x + 14}px"
 		style:top="{ghost.y + 14}px"
 		aria-hidden="true"
@@ -1170,9 +1172,13 @@
 		color: var(--accent);
 	}
 
+	/* In the top layer, so the panel's stacking context does not hold it under the bars. */
 	.ghost {
 		position: fixed;
-		z-index: 30;
+		inset: auto;
+		margin: 0;
+		border: 0;
+		overflow: visible;
 		padding: var(--space-1) var(--space-3);
 		border-radius: var(--radius-m);
 		background: var(--accent);

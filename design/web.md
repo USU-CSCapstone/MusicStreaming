@@ -124,15 +124,20 @@ their own sections and do not change.
   needs no other server; scripts it lacks take the system's face. The icons are Phosphor's Bold
   weight (Fill for the transport and ⋯) as path data in `icon-paths.ts`, drawn by `Icon`, with a solid form (`on`) for what is
   current or open; the two for queueing next and last are the app's own, in the same weight.
-- **Chrome floats; the player bar and overlays blur.** The sidebar, top bar, right panel, player
-  bar, tab bar and mini-player are rounded, 10px apart and translucent. On a desktop the page runs
-  under the player bar, so the bar is frosted (`--chrome-filter`; a recorded exception to the rule
-  against blurring scrolling content, dropped by reduced transparency, more contrast and forced
-  colours) and raised over the panels (`--z-player`), so what stands out of it, the volume slider
-  and the raised artwork, lies over a panel that overlays the page. The rest of the chrome has no
-  `backdrop-filter`: a blur there costs a frame on a low-power client. Real blur is otherwise for
-  the transient overlays one passes through (menus, popovers, sheets, the shortcuts help), where `--overlay-filter` is the one switch; the dialogs that hold a form or a decision are
-  solid (`--overlay-solid`, above). A panel that overlays the page on a narrow window is solid for the same reason. An
+- **Chrome floats; the page runs under the desktop's chrome and overlays blur.** The sidebar, top
+  bar, right panel, player bar, tab bar and mini-player are rounded, 10px apart and translucent.
+  On a desktop the page runs under the sidebar, the open panel and the player bar, so those three
+  are frosted (`--chrome-filter`; a recorded exception to the rule against blurring
+  scrolling content, dropped by reduced transparency, more contrast and forced colours), in layers
+  of their own above the page (`--z-chrome`, `--z-player`; the player bar is raised over the panels,
+  so what stands out of it, the volume slider and the raised artwork, lies over a panel that overlays
+  the page). The panel's frost is a layer behind its
+  content, not a filter on the panel, so the drag ghosts inside it stay positioned by the window (the queue's ghost is in the top layer, over the bars).
+  The top bar, tab bar and phone's mini-player, with no page under them, and a panel that overlays
+  the page on a narrow window (solid) are not. Real blur is also for the transient overlays one
+  passes through (menus, popovers, sheets, the shortcuts help), where `--overlay-filter` is the
+  one switch; the dialogs that hold a form or a decision are solid
+  (`--overlay-solid`, above). An
   ambient layer under the whole app is tinted by the playing artwork: `ambientColour` reads the
   hue from the track's ThumbHash placeholder (no image is decoded), and "Colour from artwork" turns
   it off. The phone's player, solid over the app, has a layer of its own behind it (outside its
@@ -140,16 +145,26 @@ their own sections and do not change.
 - **The shell is a grid around `<main>`, which stays the one page scroller.** Artwork's lazy
   decode, `Paged`'s sentinel and the e2e locators all
   depend on it. `Shell` lays out the sidebar, the main column (top bar over the page), the right
-  panel and a full-width player bar. On a desktop the page runs to the window's foot under the
-  player bar: `<main>`'s end clears the bar (`--under-player`, from the bar's measured height), that
-  same distance is its `scroll-padding`, so a row focused by the keys and a reorder drag's
-  auto-scroll stop above the bar, and toasts stand above it. A phone's page ends above its mini-player and
-  does none of this. A panel is a grid column, so it pushes the page rather than
-  covering it; the track count is constant and `grid-template-columns` is set on the grid element
-  itself. **A resize or a panel toggle relayouts the page at most once per gesture:** measured, a
+  panel and a full-width player bar. On a desktop the page spans the whole window, under the
+  chrome, and keeps its content to the room between the sidebar and the open panel: `Shell` sets
+  `--sidebar-room` and `--panel-room` (the kept widths, never a drag's) on the page, which makes
+  `--room-start` and `--room-end` from them and the insets, and `<main>`'s padding and the top bar's
+  and toasts' margins are those rooms. The page also runs to the window's foot under the player bar: `<main>`'s end clears the
+  bar (`--under-player`, from the bar's measured height), that same distance is its
+  `scroll-padding`, so a row focused by the keys and a reorder drag's auto-scroll stop above the bar,
+  and toasts stand above it. A phone's page ends above its mini-player and does none of this. A panel is still a grid column (the track count is constant
+  and `grid-template-columns` is set on the grid element itself), but only the room reads it, so it
+  narrows the content rather than the page. The sidebar's and panel's boxes take the pointer, not
+  the empty foot under the rail. A sideways row (`Shelf`, the one row that bleeds) bleeds to
+  the window's edges with negative margins of `--bleed-start` and `--bleed-end` (the rooms and the
+  page's 32px padding, set on `<main>`; 0 on a phone) and pads its track and its `scroll-padding`
+  by the same, so its first tile lines up with the page, its last scrolls fully clear of the
+  panel, and focus brings a tile out from under the chrome. A row's heading and Show all stay in
+  the room. The page's own scrollbar is hidden while a panel is open, as it would lie under it.
+  **A resize or a panel toggle relayouts the page at most once per gesture:** measured, a
   per-frame relayout costs 19 to 100 ms on a desktop and 130 to 950 ms on Pi-class hardware with a
-  few thousand rows mounted. While an edge is dragged, the column follows the pointer but `<main>`
-  keeps the width it had (its cell clips it) and reflows once on release; a panel opens with one
+  few thousand rows mounted. While an edge is dragged only the edge and its chrome move, since the
+  rooms are the kept widths, and the page lays out once on release; a panel opens with one
   relayout and its contents slide in by `transform`. Song rows are skipped off screen in chunks of
   50 (`content-visibility: auto` with an intrinsic size on each chunk, never on each row), and cards
   each with only the size it last drew (`auto none`): in Chromium, restyling thousands of skipped
@@ -166,7 +181,8 @@ their own sections and do not change.
   narrow for the stored widths the shell lays out a narrower arrangement without overwriting the
   preference (`railShown`, `panelOverlays`). Dragging a sidebar below 130px makes it a 56px icon
   rail that hugs its content; there is no collapse button. `Resizer` is a focusable separator that
-  also takes arrow keys; `pointerDrag` reports a drag from one element.
+  also takes arrow keys; `pointerDrag` reports a drag from one element. A column's edge shows it by
+  its own border drawn stronger, rounded corners included (`Shell`).
 - **The sidebar** (`Sidebar`, in `components/shell/`) holds the library's destinations
   (`LibraryNav`: the sections, then one link per tag type), a divider, and the user's playlists
   (`SidebarPlaylists`: "Your playlists" with New playlist, which asks nothing: `createUntitled`
@@ -242,7 +258,6 @@ their own sections and do not change.
   it; and
   the page, where the artwork is wider than the sidebar, ends its content above it; both follow
   the drawn size, so a drag moves only the artwork and the page lays out once, when it is over.
-  Where there is no hover the corner handle's mark is always shown.
   A phone has no bar. `MiniPlayer` docks above the tab bar: the artwork and the title with
   `PlayerStatus` under it, the connectivity status in words, Play or Pause and Next, and a 2px line
   of how far the song has played. It hides while nothing plays and there is nothing to say (offline,
@@ -309,8 +324,8 @@ their own sections and do not change.
   card. `/albums`, `/artists`, `/playlists` and `/tags` are a load and `CollectionPage`: a title
   and count, then a toolbar (Sort, tag-type filters with the active ones as removable chips,
   Cards or List). `TrackToolbar` puts the same Sort and filters above every song list (Songs and
-  an album's, an artist's, a tag's, a playlist's and a search's songs), where it stays in view as
-  the list scrolls; the list's column headings (Title, Album, Date added in a playlist, Duration) still sort, but do not stick. Choosing a field steps
+  an album's, an artist's, a tag's, a playlist's and a search's songs), at the top of the page,
+  where it scrolls away with the list, as a collection's toolbar does; the list's column headings (Title, Album, Date added in a playlist, Duration) still sort, but do not stick. Choosing a field steps
   it (ascending, descending, the list's own order) as a heading does. Sort and filter live in the URL
   (`?sort=&order=`, `?tagAll=&tagAny=`) and are answered by the server or the device through the
   same `list*` calls; Cards or List is a per-kind, per-browser preference. A shape says what a

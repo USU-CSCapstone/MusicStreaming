@@ -1,8 +1,9 @@
 import { page } from 'vitest/browser';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { toast, toaster } from '$lib/toast.svelte';
 import Toast from './Toast.svelte';
+import '../../app.css';
 
 afterEach(() => {
 	toaster.dismiss();
@@ -47,5 +48,21 @@ describe('Toast.svelte', () => {
 		await expect.element(page.getByText('Removed')).toBeInTheDocument();
 		(document.activeElement as HTMLElement).blur();
 		await expect.element(page.getByText('Removed')).not.toBeInTheDocument();
+	});
+
+	it('stands in the room between the sidebar and the panel the page runs under', async () => {
+		const body = document.body.style;
+		body.setProperty('--room-start', '200px');
+		body.setProperty('--room-end', '300px');
+		onTestFinished(() => {
+			body.removeProperty('--room-start');
+			body.removeProperty('--room-end');
+		});
+		await page.viewport(1000, 600);
+		render(Toast);
+		toast('Removed');
+		await expect.element(page.getByText('Removed')).toBeVisible();
+		const box = page.getByText('Removed').element().closest('.toast')!.getBoundingClientRect();
+		expect(box.left + box.width / 2).toBeCloseTo(200 + (1000 - 200 - 300) / 2, 0);
 	});
 });

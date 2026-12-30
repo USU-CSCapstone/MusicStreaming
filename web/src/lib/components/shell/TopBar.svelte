@@ -12,13 +12,15 @@
 </header>
 
 <style>
-	/* Above the page, which it does not scroll with. */
+	/* Above the page, which it does not scroll with, and in the room between the sidebar and the
+	   panel, which the page runs under. */
 	header {
 		position: relative;
 		z-index: var(--z-panel);
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
+		margin-inline: var(--room-start) var(--room-end);
 		padding: var(--space-2) var(--space-6);
 	}
 
