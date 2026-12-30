@@ -1,8 +1,9 @@
-import { page } from 'vitest/browser';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cdp, page } from 'vitest/browser';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Device, PlayerState } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
+import '../../app.css';
 
 const fake = vi.hoisted(() => ({
 	realtime: { deviceId: '2', connected: true },
@@ -69,7 +70,67 @@ beforeEach(() => {
 
 const rows = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem');
 
+/** What is drawn at the end of row `n`, by what each mark is made of. */
+const marks = (n: number) => {
+	const end = rows().nth(n).element().querySelector('.marks')!;
+	return ['.spinner', '.bars', '.current', '.go'].filter((mark) => end.querySelector(mark));
+};
+
 describe('DeviceList on the player\u2019s state', () => {
+	it.each([
+		[true, ['.bars']],
+		[false, ['.current']]
+	])('marks the device holding playback, playing being %s', async (playing, drawn) => {
+		fake.controls.playing = playing;
+		render(DeviceList);
+		await expect.element(rows().nth(1)).toHaveTextContent(/Desk/);
+		expect(marks(1)).toEqual(drawn);
+	});
+
+	it('draws how each device stands, and says it in its title and to a screen reader', async () => {
+		fake.playback.devices.push(device('4', 'Living Room', 'tv', true));
+		render(DeviceList);
+		const there = rows().nth(2).getByRole('button', { name: 'Play there, on Living Room' });
+		await expect.element(there).toHaveAccessibleDescription('Connected');
+		await expect.element(there).toHaveAttribute('title', 'Play on Living Room');
+		expect(marks(2)).toEqual(['.go']);
+		await expect.element(page.getByTitle('Playing · Brain Stew')).toHaveTextContent(/Desk/);
+		await expect.element(page.getByTitle('Not connected')).toHaveTextContent(/Old Laptop/);
+		// The words themselves are not drawn here.
+		const words = rows().nth(1).element().querySelector('.status')!;
+		expect(words.getBoundingClientRect().width).toBeLessThan(2);
+	});
+
+	it('marks this device as not connected while offline, whatever it was playing', async () => {
+		fake.controls.remote = false;
+		fake.playback.state = playingOn('2');
+		Object.assign(fake.realtime, { connected: false });
+		connectivity.lose();
+		render(DeviceList);
+		await expect.element(rows().nth(0)).toHaveTextContent(/Phone\s*This device · Not connected/);
+		await expect.element(rows().nth(0)).toHaveClass('off');
+		expect(marks(0)).toEqual([]);
+	});
+
+	it('draws the playing mark in forced colours', async () => {
+		await cdp().send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'forced-colors', value: 'active' }]
+		});
+		onTestFinished(async () => {
+			await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+		});
+		render(DeviceList);
+		await expect.element(rows().nth(1)).toHaveTextContent(/Desk/);
+		const bar = rows().nth(1).element().querySelector('.bars i')!;
+		const ground = document.createElement('div');
+		ground.style.background = 'Canvas';
+		document.body.append(ground);
+		onTestFinished(() => ground.remove());
+		expect(getComputedStyle(bar).backgroundColor).not.toBe(
+			getComputedStyle(ground).backgroundColor
+		);
+	});
+
 	it('lists this device first, then those connected, then the rest, saying which', async () => {
 		render(DeviceList);
 		await expect.element(rows().nth(0)).toHaveTextContent(/Phone\s*This device · Connected/);
@@ -81,7 +142,7 @@ describe('DeviceList on the player\u2019s state', () => {
 	it("takes playback elsewhere here from this device's row", async () => {
 		const playHere = vi.spyOn(fake.controls, 'playHere');
 		render(DeviceList);
-		const here = rows().nth(0).getByRole('button', { name: 'Play here' });
+		const here = rows().nth(0).getByRole('button', { name: 'Play here, on Phone' });
 		await here.click();
 		expect(playHere).toHaveBeenCalledOnce();
 		await expect.element(rows().nth(1).getByRole('button')).not.toBeInTheDocument();
@@ -141,6 +202,10 @@ describe('DeviceList on the player\u2019s state', () => {
 		await expect.element(rows().nth(2)).toHaveTextContent(/Living Room\s*Starting…/);
 		const button = rows().nth(2).getByRole('button', { name: 'Play there' });
 		await expect.element(button).toHaveAttribute('aria-disabled', 'true');
+		// Taking it here instead still works, and says so.
+		await expect
+			.element(page.getByRole('button', { name: 'Play here' }))
+			.toHaveAttribute('aria-disabled', 'false');
 		// As a click would, which a browser still delivers to a button only marked disabled.
 		(button.element() as HTMLElement).click();
 		expect(transfer).not.toHaveBeenCalled();

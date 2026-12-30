@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The player bar's volume: the speaker button, which mutes, and the slider above it. The slider
 	// is drawn only while the button or the slider is hovered or focused from the keyboard, when it
-	// stands up above the button.
+	// stands up above the button: a bar filled as far as the volume, with nothing to grab, since a
+	// press or a drag anywhere on it sets it.
 	import { controls } from '$lib/controls.svelte';
 	import { playback } from '$lib/playback.svelte';
 	import { realtime } from '$lib/realtime.svelte';
@@ -76,7 +77,8 @@
 			<Icon name={controls.volume > 0 ? 'volume' : 'mute'} size={18} />
 		</button>
 		<span class="pop">
-			<span class="card">
+			<span class="card" style:--level={controls.volume}>
+				<span class="bar" aria-hidden="true"></span>
 				<input
 					type="range"
 					min="0"
@@ -136,25 +138,98 @@
 	}
 
 	.card {
-		display: flex;
+		position: relative;
+		display: grid;
+		place-items: center;
 		padding: var(--space-3) var(--space-2);
-		border-radius: var(--radius-m);
+		border-radius: 999px;
 		background: var(--overlay-solid);
 		box-shadow: var(--shadow);
 	}
 
+	/* What is seen of the slider. The input lies over it undrawn, for the pointer, the keys and
+	   assistive technology, as no browser styles its own vertical one the same. */
+	.bar {
+		position: relative;
+		grid-area: 1 / 1;
+		width: 6px;
+		height: 108px;
+		overflow: hidden;
+		border-radius: 3px;
+		background: var(--wave-rest);
+		transition: width 0.12s ease;
+	}
+
+	.bar::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: var(--accent);
+		transform: scaleY(var(--level));
+		transform-origin: 50% 100%;
+	}
+
+	.card:hover .bar {
+		width: 8px;
+	}
+
+	.card:has(:focus-visible) {
+		outline: var(--focus-ring);
+	}
+
+	.card:has(:disabled) .bar {
+		opacity: 0.5;
+	}
+
 	/* Vertical, its low end at the bottom. */
 	input[type='range'] {
-		width: 20px;
-		height: 100px;
+		appearance: none;
+		-webkit-appearance: none;
+		grid-area: 1 / 1;
+		z-index: 1;
+		width: 28px;
+		height: 108px;
 		margin: 0;
+		background: transparent;
+		cursor: pointer;
 		writing-mode: vertical-lr;
 		direction: rtl;
-		accent-color: var(--accent);
+	}
+
+	input[type='range']:focus-visible {
+		outline: none;
+	}
+
+	/* A handle takes its own length out of the slider's, so one a pixel long keeps the level under
+	   the pointer. */
+	input[type='range']::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		width: 28px;
+		height: 1px;
+		background: transparent;
+	}
+
+	input[type='range']::-moz-range-thumb {
+		width: 28px;
+		height: 1px;
+		border: 0;
+		background: transparent;
+	}
+
+	@media (forced-colors: active) {
+		.bar {
+			border: 1px solid CanvasText;
+		}
+
+		.bar::after {
+			forced-color-adjust: none;
+			background: Highlight;
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.pop {
+		.pop,
+		.bar {
 			transition: none;
 		}
 	}

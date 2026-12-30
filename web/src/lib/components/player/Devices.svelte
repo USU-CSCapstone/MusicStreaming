@@ -32,7 +32,7 @@
 	aria-expanded={open}
 	onclick={() => (open = !open)}
 >
-	<Icon name="devices" size={variant === 'bar' ? 18 : 22} />
+	<Icon name="devices" on={open} size={variant === 'bar' ? 18 : 22} />
 </button>
 
 {#if open && button}
@@ -78,16 +78,12 @@
 		bottom: 4px;
 	}
 
-	/* The rows sit in from the popover's edge as the menus' items do, with room above and below. */
 	.list {
-		width: 344px;
+		width: 272px;
 		max-width: 100%;
-		padding: var(--space-1) var(--space-2);
 	}
 
-	/* The phone's sheet pads its content itself. */
 	.list.phone {
 		width: 100%;
-		padding: 0;
 	}
 </style>

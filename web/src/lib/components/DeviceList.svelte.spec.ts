@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Device } from '$lib/api/types';
 import { connectivity } from '$lib/connectivity.svelte';
+import '../../app.css';
 
 const fake = vi.hoisted(() => ({
 	realtime: { deviceId: '2', connected: true },
@@ -68,6 +69,9 @@ describe('DeviceList sign-out controls', () => {
 		await expect.element(rows().nth(0).getByRole('button')).not.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Sign out Desk' })).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Sign out Old' })).toBeVisible();
+		// Here, where there is room, how a device stands is in words.
+		const words = page.getByText('Not connected', { exact: true }).element();
+		expect(words.getBoundingClientRect().width).toBeGreaterThan(40);
 		expect(page.getByRole('button', { name: 'Sign out Phone' }).elements()).toHaveLength(0);
 	});
 
@@ -127,7 +131,9 @@ describe('DeviceList sign-out controls', () => {
 		];
 		render(DeviceList, { signOut: true });
 		const name = page.getByText('Sam’s iPhone 15 Pro', { exact: true }).element();
-		await expect.element(page.getByRole('button', { name: 'Play here' })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Play here, on Sam’s iPhone 15 Pro' }))
+			.toHaveAccessibleDescription('This device · Connected To sign out here, use Log out.');
 		expect(name.getBoundingClientRect().width).toBeGreaterThan(150);
 	});
 });

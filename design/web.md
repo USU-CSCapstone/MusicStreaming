@@ -159,10 +159,12 @@ their own sections and do not change.
   title rather than at the cell's far edge) on the left; Previous, Play, Next, the time, the waveform
   (up to 440px, an outline from `wavePath` with a point every 3px, so a break or a section's edge shows where it is) and the duration in the centre; Shuffle and
   Repeat, then Lyrics, Queue and Devices, then Mute, whose volume slider stands upright in a small
-  card above it only while it is hovered or focused from the keyboard (with no hover, a tap on
+  card above it, a filled bar with no handle over an undrawn range input, only while it is hovered or focused from the keyboard (with no hover, a tap on
   the speaker opens it instead of muting, and the next tap mutes; a tap elsewhere, Escape or focus
   leaving closes it), so it takes no width in the bar, with the connectivity status (`OfflineBadge`)
-  before them, on the right. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
+  before them, on the right. In Devices each row is one button that moves playback there. A mark at
+  its end says how the device stands (playing, paused, on its way, not connected, this device), and
+  its title and a screen reader say it in words, which Settings shows. Under the title, `PlayerStatus` says why a command failed, which device plays, or that
   nothing does. The side cells share what the centre leaves, so the centre stays centred unless a
   side needs more than its half; the centre takes its width first and its waveform gives way when
   there is less. Every control stays at every desktop width. As the bar narrows the artwork and

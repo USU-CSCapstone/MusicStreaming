@@ -285,7 +285,7 @@ describe('PlayerBar.svelte', () => {
 	});
 
 	it('shows the volume slider upright above its button while it is hovered or focused', async () => {
-		Object.assign(fake.controls, { remote: false, stopped: false });
+		Object.assign(fake.controls, { remote: false, stopped: false, volume: 0.25 });
 		// The bar sits at the foot of the window, as in the shell, with room above it.
 		document.body.style.paddingTop = '300px';
 		onTestFinished(() => {
@@ -312,6 +312,14 @@ describe('PlayerBar.svelte', () => {
 		// Its low end is at the bottom: a press near the bottom sets a low volume.
 		await userEvent.click(slider, { position: { x: box.width / 2, y: box.height - 4 } });
 		expect(fake.controls.setVolume.mock.lastCall?.[0]).toBeLessThan(0.2);
+		// A press sets the level under the pointer, and the bar is filled as far as the volume.
+		await userEvent.click(slider, { position: { x: box.width / 2, y: box.height * 0.2 } });
+		expect(fake.controls.setVolume.mock.lastCall?.[0]).toBeCloseTo(0.8, 1);
+		const fill = getComputedStyle(
+			slider.element().parentElement!.querySelector('.bar')!,
+			'::after'
+		);
+		expect(new DOMMatrix(fill.transform).d).toBeCloseTo(0.25);
 
 		await userEvent.unhover(mute);
 		await page.getByRole('button', { name: 'Shuffle' }).hover();
