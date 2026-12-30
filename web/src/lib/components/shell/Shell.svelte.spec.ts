@@ -116,3 +116,15 @@ it('a window too narrow to push the page has the panel lie over it, solid', asyn
 	expect(style.backdropFilter).toBe('none');
 	expect(style.backgroundColor).not.toMatch(/\/|transparent/);
 });
+
+it('has a top bar on a desktop and none on a phone', async () => {
+	await page.viewport(1280, 800);
+	const desktop = render(Shell, { children });
+	await expect.element(page.getByRole('banner')).toBeVisible();
+	desktop.unmount();
+
+	await page.viewport(390, 800);
+	render(Shell, { children });
+	await expect.element(page.getByRole('main')).toBeVisible();
+	expect(page.getByRole('banner').elements()).toHaveLength(0);
+});
