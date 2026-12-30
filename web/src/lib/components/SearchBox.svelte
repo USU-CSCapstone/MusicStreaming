@@ -1,70 +1,17 @@
 <script lang="ts" module>
-	import { catalog } from '$lib/catalog/client.svelte';
-	import { connectivity } from '$lib/connectivity.svelte';
-	import { SearchSettler } from '$lib/recent';
-	import { sender } from '$lib/sync/sender';
-	import type { Args } from '$lib/sync/mutations';
-	import { mintId } from '$lib/sync/mutations/marks';
-
 	/** Where clearing the box returns to: the page the user was on before searching. */
 	let returnTo: string | null = null;
-
-	/** Settles once the device has made the last change to recent searches made here. */
-	let applied: Promise<void> = Promise.resolve();
-	/** Settles once the server has answered the last change made here, or it was given up. */
-	let answered: Promise<unknown> = Promise.resolve();
-	/** How many changes to recent searches were made here: a read begun before the last may lack it. */
-	let made = 0;
-
-	/**
-	 * Resolves once a read of `libraryId`'s recent searches shows every change made here: once the
-	 * device has made them, and, where the server answers the read (`$lib/catalog/read`), as for a
-	 * library not on the device yet, once the server has answered them too.
-	 */
-	async function readable(libraryId: string) {
-		await applied;
-		if (connectivity.state === 'online' && !catalog.onDevice(libraryId)) await answered;
-	}
-
-	/**
-	 * Keeps the change `name` to recent searches in the sync log, which makes it on the device at
-	 * once and sends it to the server when it can. `now` is whether to send it at once. False where
-	 * no log is open.
-	 */
-	function change<N extends 'recordSearch' | 'deleteSearch' | 'clearSearches'>(
-		name: N,
-		args: Args<N>,
-		now = true
-	) {
-		const queued = sender.enqueue(name, args, { now });
-		if (!queued) return false;
-		made++;
-		applied = queued.applied;
-		answered = sender.settled(queued.key);
-		return true;
-	}
-
-	/**
-	 * When the search on screen has settled enough to keep as a recent search. A page closing
-	 * leaves it in the log, to be sent once the app is open again.
-	 */
-	export const settler = new SearchSettler((libraryId, query, selected, closing) => {
-		// One that cannot be kept is only a convenience lost.
-		change('recordSearch', { libraryId, id: mintId(), query, selected }, !closing);
-	});
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { listRecentSearches } from '$lib/api/client';
-	import { reloadOnChange } from '$lib/live.svelte';
-	import type { RecentSearch } from '$lib/api/types';
 	import { readTab, tabParams } from '$lib/search-tabs';
 	import { FROM_PARAM, WITHIN_PARAM, containerOf, scopeParams } from '$lib/search-scope';
+	import { settler } from '$lib/search/settler';
 	import Icon from './Icon.svelte';
+	import RecentSearches from './search/RecentSearches.svelte';
 
 	let input: HTMLInputElement;
 	let list = $state<HTMLElement>();
@@ -74,8 +21,7 @@
 
 	// Recent searches are offered while the box is focused and empty (`requirements/search.md` §6).
 	let focused = $state(false);
-	let recent = $state<RecentSearch[]>([]);
-	const offering = $derived(focused && !text && recent.length > 0);
+	const offering = $derived(focused && !text);
 
 	// Follow the URL, so leaving search clears the box and Back restores it. Not while
 	// typing: a navigation finishing mid-word must not undo the keystrokes after it.
@@ -113,20 +59,16 @@
 	}
 
 	function clear() {
-		// Emptying the box leaves the search it held now, not once the page has followed, which
-		// may keep it under a new ID: the recent searches offered are read again for that change,
-		// and the list read before it, which names the old ID and so would remove nothing, is not
-		// offered meanwhile.
-		const before = made;
+		// Emptying the box leaves the search it held, now and not once the page has followed, which
+		// may keep it under a new ID: the recent searches offered meanwhile are read again for that
+		// change, and one read after the page followed would name the old ID, which removes nothing.
 		settler.leave();
-		if (made !== before) recent = [];
 		text = '';
 		if (searching) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- a path this app was already on
 			void goto(returnTo ?? resolve('/'), { replaceState: true, keepFocus: true });
 		}
 		returnTo = null;
-		if (focused) void load();
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -151,43 +93,9 @@
 		else queries[Math.min(next, queries.length - 1)]?.focus();
 	}
 
-	/** Reads the list. One that cannot be read leaves what is shown. */
-	async function load() {
-		if (!libraryId) return;
-		for (;;) {
-			const before = made;
-			let items: RecentSearch[];
-			try {
-				await readable(libraryId);
-				items = (await listRecentSearches(fetch, libraryId)).items;
-			} catch {
-				return;
-			}
-			// A change made here while it was read may not be in it, and would be undone on screen.
-			if (before !== made) continue;
-			recent = items;
-			return;
-		}
-	}
-
-	// While the box is focused, the list follows the device's copy as every list does
-	// (`$lib/live.svelte`): a copy that has just taken over from the server may not hold yet a
-	// search the server kept meanwhile.
-	$effect(() => {
-		const library = libraryId;
-		if (!library || !focused) return;
-		return reloadOnChange(
-			library,
-			['searches'],
-			load,
-			untrack(() => catalog.changes)
-		);
-	});
-
 	function onfocusin() {
 		if (focused) return;
 		focused = true;
-		if (!text) void load();
 	}
 
 	function onfocusout(e: FocusEvent) {
@@ -195,24 +103,9 @@
 		if (!within) focused = false;
 	}
 
-	function choose(r: RecentSearch) {
-		text = r.query;
-		input.focus();
+	function choose(query: string) {
+		text = query;
 		search();
-	}
-
-	// Removing applies at once, offline too, and reaches the server through the sync log
-	// (`requirements/general.md` §3.4).
-	function remove(r: RecentSearch) {
-		recent = recent.filter((other) => other.id !== r.id);
-		input.focus();
-		if (!change('deleteSearch', { libraryId, id: r.id, query: r.query })) void load();
-	}
-
-	function clearAll() {
-		recent = [];
-		input.focus();
-		if (!change('clearSearches', { libraryId })) void load();
 	}
 </script>
 
@@ -238,36 +131,18 @@
 	</div>
 	{#if offering}
 		<!-- Pressing here must not take focus from the box first, or the list would close
-		     before the press lands; arrow keys move between the searches. Every action is a
-		     button, so neither listener is the only way to reach one. -->
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		     before the press lands; a press or choice in it returns focus to the box, and arrow
+		     keys move between the searches. Every action is a button, so no listener is the only
+		     way to reach one. -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class="recent"
-			role="region"
-			aria-label="Recent searches"
+			class="offer"
 			bind:this={list}
 			onmousedown={(e) => e.preventDefault()}
+			onclick={() => input.focus()}
 			onkeydown={onlistkeydown}
 		>
-			<header>
-				<span>Recent searches</span>
-				<button type="button" class="clear-all" onclick={clearAll}>Clear all</button>
-			</header>
-			<ul>
-				{#each recent as r (r.id)}
-					<li>
-						<button type="button" class="query" onclick={() => choose(r)}>{r.query}</button>
-						<button
-							type="button"
-							class="icon"
-							aria-label="Remove “{r.query}” from recent searches"
-							onclick={() => remove(r)}
-						>
-							<Icon name="close" size={12} />
-						</button>
-					</li>
-				{/each}
-			</ul>
+			<RecentSearches {libraryId} onpick={choose} />
 		</div>
 	{/if}
 </div>
@@ -329,7 +204,12 @@
 		color: var(--text);
 	}
 
-	.recent {
+	.icon:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+
+	.offer {
 		position: absolute;
 		top: calc(100% + var(--space-1));
 		left: 0;
@@ -344,62 +224,8 @@
 		box-shadow: var(--shadow);
 	}
 
-	header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: var(--space-1) var(--space-2);
-		color: var(--text-muted);
-		font-size: 12px;
-	}
-
-	.clear-all {
-		padding: 2px var(--space-1);
-		border-radius: var(--radius-s);
-		color: var(--accent);
-		font-size: 12px;
-	}
-
-	.clear-all:hover {
-		background: var(--accent-soft);
-	}
-
-	ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	li {
-		display: flex;
-		align-items: center;
-		gap: var(--space-1);
-		padding-right: var(--space-1);
-		border-radius: var(--radius-s);
-	}
-
-	li:hover,
-	li:focus-within {
-		background: var(--surface-hover);
-	}
-
-	.query {
-		flex: 1;
-		min-width: 0;
-		/* A comfortable target for touch. */
-		min-height: 36px;
-		padding: 0 var(--space-2);
-		overflow: hidden;
-		color: var(--text);
-		text-align: left;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.query:focus-visible,
-	.clear-all:focus-visible,
-	.icon:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: -2px;
+	/* Nothing to offer draws no frame. */
+	.offer:not(:has(:global(.query))) {
+		display: none;
 	}
 </style>
