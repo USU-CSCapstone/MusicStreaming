@@ -27,7 +27,7 @@
 	aria-current={active ? 'page' : undefined}
 	title={rail ? label : undefined}
 >
-	<Icon name={icon} size={18} />
+	<Icon name={icon} size={20} on={active} />
 	<span class:visually-hidden={rail}>{label}</span>
 </a>
 
