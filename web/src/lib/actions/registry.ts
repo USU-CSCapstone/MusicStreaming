@@ -76,7 +76,7 @@ function trackActions(target: Extract<Target, { kind: 'track' }>, ctx: ActionCon
 		marks.liked(ctx.libraryId, track) ? unlike(track, ctx.libraryId) : like(track, ctx.libraryId),
 		hide(track, ctx.libraryId),
 		download({ kind: 'track', id: track.id }),
-		goToAlbum(albumHref),
+		...(albumHref === ctx.path ? [] : [goToAlbum(albumHref)]),
 		...goToArtists(track.artists, ctx),
 		copyLink(albumHref, 'Copy album link'),
 		addToPlaylist(addingOf(target, ctx.fetch, ctx.libraryId))

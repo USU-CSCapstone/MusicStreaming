@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
 import type { TrackSort } from '$lib/sorting';
 import { player } from '$lib/player.svelte';
+import ActionMenu from './menu/ActionMenu.svelte';
 import TrackList from './TrackList.svelte';
 
 const track = (id: string, title: string): TrackSummary => ({
@@ -306,6 +307,57 @@ describe('TrackList.svelte playing', () => {
 		render(TrackList, { tracks });
 		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).dblClick();
 		expect(play).toHaveBeenCalledTimes(1);
+	});
+
+	it('plays the list from a row’s menu, starting at that row', async () => {
+		const play = vi.spyOn(player, 'play').mockImplementation(() => {});
+		const onplay = vi.fn();
+		const context = { type: 'album', id: '31' } as const;
+		render(ActionMenu);
+		render(TrackList, { props: { tracks, context, onplay } });
+		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
+		await page.getByRole('menuitem', { name: 'Play', exact: true }).click();
+		expect(play.mock.calls).toEqual([[tracks, 1, context, undefined, false]]);
+		expect(onplay).toHaveBeenCalledWith(tracks[1]);
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+	});
+
+	it('gives a row inside a selection the selection’s menu, and one alone its own', async () => {
+		render(ActionMenu);
+		render(TrackList, { tracks, editable: true });
+		const title = (name: string) => page.getByRole('button', { name, exact: true });
+		const more = (name: string) => page.getByRole('button', { name: `Actions for ${name}` });
+		await title('Signal Part 1').click();
+		await more('Signal Part 1').click();
+		await expect
+			.element(page.getByRole('menu', { name: 'Actions for “Signal Part 1”' }))
+			.toBeVisible();
+		await userEvent.keyboard('{Escape}');
+
+		await title('Signal Part 2').click({ modifiers: ['Control'] });
+		await more('Signal Part 2').click();
+		await expect.element(page.getByRole('menu', { name: 'Actions for 2 songs' })).toBeVisible();
+		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
+		await expect.element(page.getByRole('menuitem', { name: 'Hide song' })).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('menuitem', { name: 'Play', exact: true }))
+			.not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+	});
+
+	it('opens the selection bar’s menu, and closes it when pressed again', async () => {
+		render(ActionMenu);
+		render(TrackList, { tracks, editable: true });
+		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+		const add = page.getByRole('button', { name: 'Add to queue or playlist' });
+		await expect.element(add).toHaveAttribute('aria-expanded', 'false');
+		await add.click();
+		await expect.element(add).toHaveAttribute('aria-expanded', 'true');
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		await add.click();
+		await expect.element(add).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 	});
 
 	it('selects on a pointer click on an editable title, without playing', async () => {

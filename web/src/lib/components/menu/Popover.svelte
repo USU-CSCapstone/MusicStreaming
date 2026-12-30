@@ -55,6 +55,12 @@
 		onclose();
 	}
 
+	// Once removed, the host has nothing left to be asked: the native `toggle` that follows would
+	// reach into what it has torn down.
+	$effect(() => () => {
+		asked = true;
+	});
+
 	// Showing before the content is rendered lets it take focus, which needs a visible element.
 	$effect(() => {
 		if (!surface) return;
