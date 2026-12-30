@@ -26,6 +26,12 @@ describe('sectionsFor', () => {
 	});
 });
 
+describe('SETTINGS', () => {
+	it('puts every section at /settings/ and its id', () => {
+		for (const s of SETTINGS) expect(s.route).toBe(`/settings/${s.id}`);
+	});
+});
+
 describe('groupsFor', () => {
 	it('lists the groups a role has under their headings', () => {
 		expect(groupsFor('user').map((g) => g.label)).toEqual(['You']);
@@ -38,7 +44,7 @@ describe('activeSection', () => {
 		['/settings/appearance', 'appearance'],
 		['/settings/profile', 'profile'],
 		['/settings/hidden', 'hidden'],
-		['/admin/accounts', 'accounts']
+		['/settings/accounts', 'accounts']
 	])('%s belongs to %s', (route, id) => {
 		expect(activeSection(route)?.id).toBe(id);
 	});
@@ -56,7 +62,8 @@ describe('inSettings', () => {
 		['/settings/appearance', true],
 		['/settings/offline', true],
 		['/account', false],
-		['/admin/audit', true],
+		['/admin/audit', false],
+		['/settings/audit', true],
 		['/albums', false],
 		[null, false]
 	])('%s: %s', (route, inside) => {

@@ -66,40 +66,40 @@ export const SETTINGS: SettingsSection[] = [
 	},
 	{
 		id: 'libraries',
-		route: '/admin/libraries',
-		href: resolve('/admin/libraries'),
+		route: '/settings/libraries',
+		href: resolve('/settings/libraries'),
 		label: 'Libraries',
 		icon: 'folder',
 		group: 'admin'
 	},
 	{
 		id: 'accounts',
-		route: '/admin/accounts',
-		href: resolve('/admin/accounts'),
+		route: '/settings/accounts',
+		href: resolve('/settings/accounts'),
 		label: 'Accounts',
 		icon: 'user',
 		group: 'admin'
 	},
 	{
 		id: 'invites',
-		route: '/admin/invites',
-		href: resolve('/admin/invites'),
+		route: '/settings/invites',
+		href: resolve('/settings/invites'),
 		label: 'Invites',
 		icon: 'plus',
 		group: 'admin'
 	},
 	{
 		id: 'plugins',
-		route: '/admin/plugins',
-		href: resolve('/admin/plugins'),
+		route: '/settings/plugins',
+		href: resolve('/settings/plugins'),
 		label: 'Plugins',
 		icon: 'plugin',
 		group: 'admin'
 	},
 	{
 		id: 'audit',
-		route: '/admin/audit',
-		href: resolve('/admin/audit'),
+		route: '/settings/audit',
+		href: resolve('/settings/audit'),
 		label: 'Audit log',
 		icon: 'list',
 		group: 'admin',
