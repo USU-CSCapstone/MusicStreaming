@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
 import type { TrackSort } from '$lib/sorting';
+import { formatDate } from '$lib/format';
 import { player } from '$lib/player.svelte';
 import ActionMenu from './menu/ActionMenu.svelte';
 import TrackList from './TrackList.svelte';
@@ -41,43 +42,46 @@ describe('TrackList.svelte header', () => {
 	it('heads every column, and a click steps its sort', async () => {
 		const onsort = vi.fn<(sort: TrackSort) => void>();
 		const list = render(TrackList, { tracks, onsort });
-		for (const name of ['Title', 'Artist', 'Album', 'Year']) {
+		for (const name of ['Title', 'Album', 'Duration']) {
 			await expect.element(heading(name)).toBeVisible();
 		}
-		await expect.element(heading('Duration')).toBeVisible();
+		// The artists, year and tags sort and filter from the toolbar.
+		for (const name of ['Artist', 'Year', 'Genre']) {
+			await expect.element(page.getByText(name, { exact: true })).not.toBeInTheDocument();
+		}
 		await expect.element(page.getByRole('button', { name: 'Date added' })).not.toBeInTheDocument();
 
-		await heading('Artist').click();
-		expect(onsort).toHaveBeenLastCalledWith({ field: 'artist', order: 'asc' });
+		await heading('Album').click();
+		expect(onsort).toHaveBeenLastCalledWith({ field: 'album', order: 'asc' });
 
-		await list.rerender({ sort: { field: 'artist', order: 'asc' } });
-		await heading('Artist, sorted ascending').click();
-		expect(onsort).toHaveBeenLastCalledWith({ field: 'artist', order: 'desc' });
+		await list.rerender({ sort: { field: 'album', order: 'asc' } });
+		await heading('Album, sorted ascending').click();
+		expect(onsort).toHaveBeenLastCalledWith({ field: 'album', order: 'desc' });
 
-		await list.rerender({ sort: { field: 'artist', order: 'desc' } });
-		await heading('Artist, sorted descending').click();
+		await list.rerender({ sort: { field: 'album', order: 'desc' } });
+		await heading('Album, sorted descending').click();
 		expect(onsort).toHaveBeenLastCalledWith(null);
 		await expect.element(page.getByText('Unsorted')).toBeInTheDocument();
 
 		// Another column starts over.
-		await heading('Year').click();
-		expect(onsort).toHaveBeenLastCalledWith({ field: 'year', order: 'asc' });
+		await heading('Title').click();
+		expect(onsort).toHaveBeenLastCalledWith({ field: 'title', order: 'asc' });
 	});
 
 	it('heads date added on a playlist', async () => {
 		const added = ['2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'];
 		const onsort = vi.fn();
 		render(TrackList, { tracks, added, onsort });
+		await expect.element(page.getByText(formatDate(added[0])).first()).toBeVisible();
 		await heading('Date added').click();
 		expect(onsort).toHaveBeenLastCalledWith({ field: 'added', order: 'asc' });
 	});
 
-	it("heads no album or year on an album's own page", async () => {
+	it("heads no album on an album's own page", async () => {
 		render(TrackList, { tracks, variant: 'album', onsort: () => {} });
 		await expect.element(heading('Title')).toBeVisible();
-		await expect.element(heading('Artist')).toBeVisible();
+		await expect.element(heading('Duration')).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Album' })).not.toBeInTheDocument();
-		await expect.element(page.getByRole('button', { name: 'Year' })).not.toBeInTheDocument();
 	});
 
 	it('only labels the columns of a list that does not sort', async () => {
@@ -86,12 +90,55 @@ describe('TrackList.svelte header', () => {
 		expect(page.getByRole('group').getByRole('button').elements()).toHaveLength(0);
 	});
 
-	it('is not shown where the columns do not fit', async () => {
-		await page.viewport(600, 800);
+	it('is not shown, nor the album column, where the list is narrow', async () => {
+		await page.viewport(500, 800);
 		render(TrackList, { tracks, onsort: () => {} });
 		await expect.element(page.getByText('Signal Part 1')).toBeVisible();
 		// Hidden, so out of reach by role.
 		await expect.element(page.getByText('Title', { exact: true })).not.toBeVisible();
+		await expect.element(page.getByText('Signal', { exact: true }).first()).not.toBeVisible();
+	});
+
+	it('shows the album column from 600px of list width', async () => {
+		await page.viewport(700, 800);
+		render(TrackList, { tracks, onsort: () => {} });
+		await expect.element(heading('Album')).toBeVisible();
+		await expect.element(page.getByRole('link', { name: 'Signal' }).first()).toBeVisible();
+		await expect.element(page.getByText('1', { exact: true }).first()).toBeVisible();
+	});
+});
+
+describe('TrackList.svelte links', () => {
+	beforeEach(async () => {
+		await page.viewport(1280, 800);
+	});
+
+	it('links the artists and the album to their pages', async () => {
+		render(TrackList, { tracks });
+		const artist = page.getByRole('link', { name: 'Aurora Lane' }).first();
+		const album = page.getByRole('link', { name: 'Signal' }).first();
+		await expect.element(artist).toHaveAttribute('href', expect.stringMatching(/\/artists\/21$/));
+		await expect.element(album).toHaveAttribute('href', expect.stringMatching(/\/albums\/31$/));
+	});
+
+	it.each([
+		{ editable: true, link: 'Aurora Lane' },
+		{ editable: true, link: 'Signal' },
+		{ editable: false, link: 'Aurora Lane' },
+		{ editable: false, link: 'Signal' }
+	])('a click on the $link link, editable $editable, neither plays nor selects', async (c) => {
+		const onplay = vi.fn();
+		render(TrackList, { tracks, editable: c.editable, onplay });
+		const link = page.getByRole('link', { name: c.link }).first();
+		link.element().addEventListener('click', (e) => e.preventDefault());
+		await link.click();
+		expect(onplay).not.toHaveBeenCalled();
+		expect(document.querySelector('.track.selected')).toBeNull();
+	});
+
+	it('shows the title as text, not a link', async () => {
+		render(TrackList, { tracks });
+		await expect.element(page.getByRole('link', { name: 'Signal Part 1' })).not.toBeInTheDocument();
 	});
 });
 
