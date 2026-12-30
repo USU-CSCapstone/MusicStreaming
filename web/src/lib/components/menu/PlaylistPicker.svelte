@@ -1,21 +1,20 @@
 <script lang="ts">
 	// Puts songs in a playlist (`requirements/playlists.md` §4): one of the user's own, paged in as
 	// the list scrolls, warning first of songs already there (`AddingToPlaylist`), or a new one made
-	// on the spot. Its items belong to the menu it sits in; its dialogs are inside it too, so a
-	// popover holding it stays open under them.
+	// on the spot with the default title and opened to be named. Its items belong to the menu it
+	// sits in; its dialog is inside it too, so a popover holding it stays open under it.
 	import { onMount } from 'svelte';
 	import { listPlaylists } from '$lib/api/client';
 	import type { Playlist } from '$lib/api/types';
-	import { type Adding, newPlaylist } from '$lib/adding.svelte';
+	import type { Adding } from '$lib/adding.svelte';
 	import { catalog } from '$lib/catalog/client.svelte';
 	import { deleted } from '$lib/deletions.svelte';
 	import { plural } from '$lib/format';
 	import { DEPENDS } from '$lib/live.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { Paged } from '$lib/paged.svelte';
-	import { toast } from '$lib/toast.svelte';
+	import { createUntitled } from '$lib/new-playlist.svelte';
 	import AddingToPlaylist from '../AddingToPlaylist.svelte';
-	import PlaylistDetailsDialog, { type PlaylistDetails } from '../PlaylistDetailsDialog.svelte';
 	import MenuItem from './MenuItem.svelte';
 
 	let {
@@ -29,7 +28,7 @@
 		ondone: () => void;
 	} = $props();
 
-	type Step = { kind: 'choosing' } | { kind: 'create' } | { kind: 'adding'; playlist: Playlist };
+	type Step = { kind: 'choosing' } | { kind: 'creating' } | { kind: 'adding'; playlist: Playlist };
 	let step = $state<Step>({ kind: 'choosing' });
 	let playlists = $state<Paged<Playlist> | null>(null);
 	let failed = $state('');
@@ -59,16 +58,17 @@
 		if (step.kind === 'choosing') step = { kind: 'adding', playlist };
 	}
 
-	/** Makes a playlist holding `what`, saying so once it can be opened. */
-	async function create(details: PlaylistDetails) {
-		const { open } = await newPlaylist(libraryId, details, what);
-		if (open) toast(`Added ${what.label} to “${details.title}”`);
+	/** Makes a playlist holding `what` with the default title, and opens it to be named. */
+	async function create() {
+		if (step.kind !== 'choosing') return;
+		step = { kind: 'creating' };
+		await createUntitled(libraryId, what);
 		ondone();
 	}
 </script>
 
 <p class="heading muted" aria-hidden="true">Add to playlist</p>
-<MenuItem icon="plus" onselect={() => (step = { kind: 'create' })}>New playlist…</MenuItem>
+<MenuItem icon="plus" onselect={create}>New playlist</MenuItem>
 {#if shown.length}<hr />{/if}
 <div class="list">
 	{#each shown as playlist (playlist.id)}
@@ -87,15 +87,7 @@
 	<p class="state error">{failed}</p>
 {/if}
 
-{#if step.kind === 'create'}
-	<PlaylistDetailsDialog
-		heading="New playlist"
-		action="Create"
-		busyAction="Creating…"
-		onsave={create}
-		onclose={ondone}
-	/>
-{:else if step.kind === 'adding'}
+{#if step.kind === 'adding'}
 	<AddingToPlaylist {what} playlist={step.playlist} {ondone} />
 {/if}
 

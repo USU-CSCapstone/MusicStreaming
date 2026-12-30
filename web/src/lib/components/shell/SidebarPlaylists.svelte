@@ -1,14 +1,13 @@
 <script lang="ts">
 	import Icon from '../Icon.svelte';
 	import { shell } from '$lib/shell.svelte';
-	import NewPlaylistDialog from './NewPlaylistDialog.svelte';
+	import { createUntitled, creating } from '$lib/new-playlist.svelte';
 	import PlaylistList from './PlaylistList.svelte';
 
 	// The sidebar's section of the user's playlists: a heading with New playlist and a toggle that
 	// hides the list, and the list in a scroller of its own, which it never shrinks under a floor.
 	let { library, rail = false }: { library: string; rail?: boolean } = $props();
 
-	let creating = $state(false);
 	let scroller = $state<HTMLElement | null>(null);
 	const headingId = $props.id();
 </script>
@@ -20,7 +19,8 @@
 			type="button"
 			aria-label="New playlist"
 			title="New playlist"
-			onclick={() => (creating = true)}
+			disabled={creating.busy}
+			onclick={() => createUntitled(library)}
 		>
 			<Icon name="plus" size={16} />
 		</button>
@@ -39,10 +39,6 @@
 		<PlaylistList {library} {rail} sentinelRoot={scroller} />
 	</div>
 </section>
-
-{#if creating}
-	<NewPlaylistDialog {library} onclose={() => (creating = false)} />
-{/if}
 
 <style>
 	section {

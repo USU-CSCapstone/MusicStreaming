@@ -1,6 +1,7 @@
 import { cdp, page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { goto } from '$app/navigation';
 import type { TrackSummary } from '$lib/api/types';
 import type { LibraryState } from '$lib/catalog/protocol';
 import '../../../app.css';
@@ -21,6 +22,7 @@ vi.mock('$app/paths', () => ({
 	resolveRoute: (path: string) => path,
 	match: async () => null
 }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
 const did = vi.hoisted(() => [] as unknown[][]);
 vi.mock('$lib/catalog/client.svelte', () => ({
 	catalog: {
@@ -143,7 +145,7 @@ describe('ActionMenu.svelte', () => {
 			'Go to artist',
 			'Copy album link',
 			'—',
-			'New playlist…',
+			'New playlist',
 			'—',
 			expect.stringMatching(/^Road Trip/)
 		]);
@@ -192,35 +194,22 @@ describe('ActionMenu.svelte', () => {
 		expect(writeText).toHaveBeenCalledWith(`${location.origin}/albums/31`);
 	});
 
-	it('makes a playlist from New playlist…, its title typed into its dialog', async () => {
+	it('makes a playlist from New playlist, with the default title, opens it and closes', async () => {
 		show();
 		await more('Signal Part 2').click();
-		await item('New playlist…').click();
-		const details = page.getByRole('dialog', { name: 'New playlist' });
-		await expect.element(details.getByRole('textbox', { name: 'Title' })).toHaveFocus();
-		await userEvent.keyboard('Road Mix');
-		await details.getByRole('button', { name: 'Create' }).click();
-		await vi.waitFor(() => expect(did).toEqual([['create', 'Road Mix']]));
+		await item('New playlist').click();
+		await vi.waitFor(() => expect(did).toEqual([['create', 'New playlist']]));
+		expect(goto).toHaveBeenCalledWith('/playlists/p2');
 		await expect.element(menu()).not.toBeInTheDocument();
 	});
 
-	it('keeps the browser’s own menu off the menu, but lets it show in its dialog’s fields', async () => {
+	it('keeps the browser’s own menu off the menu', async () => {
 		show();
 		await more('Signal Part 2').click();
-		/** Sends a right-click to `el` and says whether the browser's own menu was stopped. */
-		const prevented = (el: Element) => {
-			const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-			el.dispatchEvent(e);
-			return e.defaultPrevented;
-		};
 		// Windows sends one as the menu key lifts, to the item with focus.
-		expect(prevented(item('Play').element())).toBe(true);
-		await item('New playlist…').click();
-		const title = page.getByRole('dialog', { name: 'New playlist' }).getByRole('textbox', {
-			name: 'Title'
-		});
-		await expect.element(title).toHaveFocus();
-		expect(prevented(title.element())).toBe(false);
+		const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+		item('Play').element().dispatchEvent(e);
+		expect(e.defaultPrevented).toBe(true);
 	});
 
 	it('closes from its ⋯ pressed again, and gives focus back to it after Escape', async () => {

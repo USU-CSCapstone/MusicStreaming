@@ -5,6 +5,7 @@
 	import type { DownloadStatus } from '$lib/catalog/protocol';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
+	import EditableTitle from './EditableTitle.svelte';
 	import type { IconName } from './Icon.svelte';
 	import PlayButton from './PlayButton.svelte';
 
@@ -21,6 +22,8 @@
 		hue,
 		held,
 		onplay,
+		onrename,
+		renaming = $bindable(false),
 		actions,
 		children
 	}: {
@@ -37,6 +40,10 @@
 		held?: DownloadStatus;
 		/** Plays the page's songs from the top; omitted when there is nothing to play. */
 		onplay?: () => void;
+		/** Renames the page's entity: the title is edited in place when given. */
+		onrename?: (title: string) => void;
+		/** Whether the title is being edited; set to start with it. */
+		renaming?: boolean;
 		/** The page's own buttons, beside Play. */
 		actions?: Snippet;
 		/** Credits and details under the title. */
@@ -50,7 +57,13 @@
 	</div>
 	<div class="text">
 		<span class="kind muted">{kind}</span>
-		<h1>{title}</h1>
+		<h1>
+			{#if onrename}
+				<EditableTitle {title} label="{kind} title" onsave={onrename} bind:editing={renaming} />
+			{:else}
+				{title}
+			{/if}
+		</h1>
 		{#if children}<div class="meta">{@render children()}</div>{/if}
 		<DownloadState status={held} text />
 		{#if onplay || actions}

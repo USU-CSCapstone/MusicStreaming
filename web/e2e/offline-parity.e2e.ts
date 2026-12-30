@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test';
-import { createPlaylist, downloaded, expect, go, onDevice, test, fromHeaderMenu } from './test';
+import {
+	createPlaylist,
+	downloaded,
+	expect,
+	go,
+	onDevice,
+	test,
+	fromHeaderMenu,
+	newPlaylistNamed
+} from './test';
 
 // The one walk of everything `requirements/offline.md` §6 says works offline that is built (an
 // album downloaded first is what plays, and its lyrics are what a lyric search finds), done with Work offline on and the server stopped, then once online again:
@@ -245,12 +254,8 @@ test('everything offline.md says works offline works with Work offline on and th
 
 	// Playlists: made, added to from a menu, edited, and deleted with and without Undo.
 	await go(page, '/playlists');
-	await main.getByRole('button', { name: 'New playlist' }).click();
-	const dialog = page.getByRole('dialog', { name: 'New playlist' });
-	await dialog.getByRole('textbox', { name: 'Title' }).fill('Offline Mix');
-	await dialog.getByRole('button', { name: 'Create' }).click();
+	await newPlaylistNamed(page, main.getByRole('button', { name: 'New playlist' }), 'Offline Mix');
 	await expect(page).toHaveURL(/\/playlists\/[1-9]\d*$/);
-	await expect(page.getByRole('heading', { name: 'Offline Mix' })).toBeVisible();
 	const mixPath = new URL(page.url()).pathname;
 	await go(page, `/albums/${albums.Signal}`);
 	await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
