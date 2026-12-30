@@ -16,7 +16,7 @@
 	import { _readHome } from './+page';
 
 	// The library's front page: a greeting, the playlists changed last as quick tiles, and shelves
-	// of what was added, what was left in the queue, and the first type of tag.
+	// of what was added, the queues left behind, and the first type of tag.
 
 	let { data } = $props();
 

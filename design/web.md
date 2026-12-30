@@ -321,9 +321,9 @@ their own sections and do not change.
   greets with the first two and Libraries shows the third.
 - **Home** (`/`, the sidebar's first link and where signing in, setup and an invite land) greets with
   the library's name and song count, shows the six most recently changed playlists as quick tiles,
-  and has shelves: Recently added (the newest twelve albums), Jump back in (kept queues, each
-  restored on a press through `player.restore`, by `KeptShelf` in a `Shelf`'s `children`, sharing
-  `KeptView` with the Queue panel's Kept tab) and Browse by genre (the first tag type's twelve
+  and has shelves: Recently added (the newest twelve albums), Your queues (kept queues, on low cards of their
+  own so they are not taken for albums, each restored on a press through `player.restore`, by
+  `KeptShelf` in a `Shelf`'s `children`, sharing `KeptView` with the Queue panel's Kept tab) and Browse by genre (the first tag type's twelve
   biggest tags). A library with no albums says "No albums yet" once instead of empty shelves. It
   reads only what the API has, from the device when offline, and reads again in place when a scan
   changes the library (`DEPENDS.home`).

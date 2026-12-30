@@ -140,7 +140,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(added.getByRole('link', { name: /Signal/ })).toBeVisible();
 	await expect(added.getByRole('link', { name: /Hearth/ })).toBeVisible();
 	await expect(
-		main.getByRole('region', { name: 'Jump back in' }).getByRole('button', { name: /^Restore/ })
+		main.getByRole('region', { name: 'Your queues' }).getByRole('button', { name: /^Restore/ })
 	).toHaveCount(1);
 	await expect(
 		main.getByRole('region', { name: 'Browse by genre' }).getByRole('link', { name: /Ambient/ })

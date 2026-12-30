@@ -2,16 +2,17 @@
 	import { untrack } from 'svelte';
 	import { queue } from '$lib/queue/client.svelte';
 	import { KeptView } from '$lib/queue/kept-view.svelte';
-	import Artwork from '../Artwork.svelte';
+	import QueueLabel from '../QueueLabel.svelte';
 	import Shelf from '../collection/Shelf.svelte';
 
 	/**
-	 * The newest of the account's kept queues as tiles, each showing the song it was playing and
-	 * what it came from; pressing one makes it the active queue and plays it here where it was
-	 * left. Without any kept queue there is no shelf. All of them list in the Queue panel's Kept tab.
+	 * The newest of the account's kept queues, each named by what it came from over how much is
+	 * left and the song it stopped on, on a card of its own shape so that it is not taken for an
+	 * album; pressing one makes it the active queue and plays it here where it was left. Without
+	 * any kept queue there is no shelf. All of them list in the Queue panel's Kept tab.
 	 */
 
-	/** How many tiles the shelf draws. */
+	/** How many cards the shelf draws. */
 	const SHOWN = 12;
 
 	const view = new KeptView();
@@ -24,24 +25,24 @@
 </script>
 
 {#if entries.length > 0}
-	<Shelf title="Jump back in">
+	<Shelf title="Your queues" note="Pick up where you left off">
 		{#each entries as entry (entry.queueId)}
-			<li>
+			<li class="queue">
 				<button
 					type="button"
-					aria-label="Restore {view.playing(entry)}, {view.from(entry)}"
+					aria-label={view.restoreLabel(entry)}
 					disabled={view.restoring !== null}
 					aria-busy={view.restoring === entry.queueId}
 					onclick={() => view.restore(entry)}
 				>
-					<Artwork
-						image={view.track(entry)?.album?.image}
+					<QueueLabel
+						track={view.track(entry)}
 						seed={entry.queueId}
-						size={180}
-						icon="queue"
+						name={view.from(entry)}
+						upNext={entry.upNext}
+						size={60}
+						play
 					/>
-					<span class="title">{view.playing(entry)}</span>
-					<span class="subtitle muted">{view.from(entry)}</span>
 				</button>
 			</li>
 		{/each}
@@ -52,54 +53,52 @@
 {/if}
 
 <style>
-	li {
-		padding: var(--space-2);
-		border-radius: var(--radius-m);
+	/* Wider than the shelf's tiles, and low: a card to press, not a cover to open. */
+	li.queue {
+		flex-basis: 288px;
+		padding: var(--space-1) var(--space-2);
 	}
 
-	li button {
+	button {
 		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
+		align-items: center;
+		gap: var(--space-3);
 		width: 100%;
-		padding: 0;
-		border: 0;
-		background: transparent;
+		padding: 10px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-l);
+		background: var(--material-content);
 		color: inherit;
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
 	}
 
-	li button:disabled {
+	button:focus-visible {
+		--play: 1;
+	}
+
+	@media (hover: hover) {
+		button:hover:not(:disabled) {
+			--play: 1;
+			background: var(--surface-hover);
+		}
+	}
+
+	button:disabled {
 		opacity: 0.6;
 		cursor: default;
-	}
-
-	li button :global(.art) {
-		margin-bottom: var(--space-1);
-		--art-shadow: var(--shadow);
-	}
-
-	.title {
-		font-weight: 600;
-	}
-
-	.title,
-	.subtitle {
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.subtitle {
-		font-size: 13px;
 	}
 
 	.problem {
 		margin: var(--space-2) 0 0;
 		color: var(--danger);
 		font-size: 13px;
+	}
+
+	@media (max-width: 767px) {
+		li.queue {
+			flex-basis: 256px;
+		}
 	}
 </style>

@@ -57,12 +57,11 @@ beforeEach(() => {
 	fake.restore = async () => null;
 });
 
-it('shows each kept queue as a tile with its song and where it came from', async () => {
+it('shows each kept queue by what it came from, over what is left of it and its song', async () => {
 	render(KeptShelf);
-	const shelf = page.getByRole('region', { name: 'Jump back in' });
+	const shelf = page.getByRole('region', { name: 'Your queues' });
 	const first = shelf.getByRole('listitem').first();
-	await expect.element(first).toHaveTextContent('Song 1');
-	await expect.element(first).toHaveTextContent('Signal');
+	await expect.element(first).toHaveTextContent(/Signal\s*4 up next · Song 1/);
 	expect(shelf.getByRole('listitem').elements()).toHaveLength(2);
 });
 
@@ -70,10 +69,10 @@ it('restores the queue pressed, and says why one was not', async () => {
 	const restore = vi.fn(async (id: string) => (id === 'q2' ? 'That queue is gone.' : null));
 	fake.restore = restore;
 	render(KeptShelf);
-	await page.getByRole('button', { name: /Restore Song 1/ }).click();
+	await page.getByRole('button', { name: /Restore Signal \(Song 1\)/ }).click();
 	expect(restore).toHaveBeenCalledWith('q1');
 
-	await page.getByRole('button', { name: /Restore Song 2/ }).click();
+	await page.getByRole('button', { name: /Restore Signal \(Song 2\)/ }).click();
 	await expect.element(page.getByRole('alert')).toHaveTextContent('That queue is gone.');
 });
 

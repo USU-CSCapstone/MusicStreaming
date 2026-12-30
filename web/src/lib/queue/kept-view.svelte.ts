@@ -1,12 +1,13 @@
 // What a list of kept queues says about each (`requirements/queue.md` §6): the song it was
 // playing, the name of what it came from, and restoring one. The Queue panel's Kept tab and Home's
-// "Jump back in" show the same entries this way.
+// "Your queues" show the same entries this way.
 
 import { SvelteMap } from 'svelte/reactivity';
-import { getAlbum, getArtist, getPlaylist } from '$lib/api/client';
+import { getAlbum, getArtist, getPlaylist, getTag } from '$lib/api/client';
 import type { KeptQueue, TrackSummary } from '$lib/api/types';
+import { plural } from '$lib/format';
 import { player } from '$lib/player.svelte';
-import { contextLabel, namedBy } from './kept';
+import { ago, contextLabel, namedBy } from './kept';
 import { lookup, trackKey } from './summaries';
 
 export class KeptView {
@@ -16,7 +17,7 @@ export class KeptView {
 	problem = $state('');
 	/** What each entry was playing, by `trackKey`; null for a song that cannot be read. */
 	#tracks = new SvelteMap<string, TrackSummary | null>();
-	/** The names of albums, artists and playlists, by `<kind>/<id>`. */
+	/** The names of albums, artists, playlists and tags, by `<kind>/<id>`. */
 	#names = $state<Record<string, string>>({});
 
 	/**
@@ -37,7 +38,12 @@ export class KeptView {
 			entries.map(async ({ context, current }) => {
 				const named = namedBy(context);
 				if (!named || !current || `${named.kind}/${named.id}` in this.#names) return;
-				const ask = { album: getAlbum, artist: getArtist, playlist: getPlaylist }[named.kind];
+				const ask = {
+					album: getAlbum,
+					artist: getArtist,
+					playlist: getPlaylist,
+					tag: getTag
+				}[named.kind];
 				try {
 					const found = await ask(fetch, current.libraryId, named.id);
 					const name = 'title' in found ? found.title : found.name;
@@ -65,6 +71,12 @@ export class KeptView {
 	from({ context }: KeptQueue): string {
 		const named = namedBy(context);
 		return contextLabel(context, named ? this.#names[`${named.kind}/${named.id}`] : undefined);
+	}
+
+	/** What pressing an entry does, said whole for a screen reader. */
+	restoreLabel(entry: KeptQueue): string {
+		const left = `${plural(entry.upNext, 'song')} up next`;
+		return `Restore ${this.from(entry)} (${this.playing(entry)}), ${left}, ${ago(entry.lastActive)}`;
 	}
 
 	/**

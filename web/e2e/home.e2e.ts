@@ -69,12 +69,12 @@ test('a kept queue restores from Home', async ({ page, server }) => {
 	await expect.poll(() => sent.starts.length).toBe(2);
 
 	await go(page, '/');
-	const shelf = main(page).getByRole('region', { name: 'Jump back in' });
+	const shelf = main(page).getByRole('region', { name: 'Your queues' });
 	await expect(shelf.getByRole('listitem')).toHaveCount(1);
-	await shelf.getByRole('button', { name: /^Restore Signal Part 1/ }).click();
+	await shelf.getByRole('button', { name: /^Restore Signal \(Signal Part 1\)/ }).click();
 	await expect.poll(() => sent.restores).toEqual([first]);
 	await expect.poll(async () => (await server.api('/me/queue')).queueId).toBe(first);
-	// Nothing is left to jump back to: the queue it replaced was never adjusted.
+	// Nothing is left to go back to: the queue it replaced was never adjusted.
 	await expect(shelf).toHaveCount(0);
 });
 

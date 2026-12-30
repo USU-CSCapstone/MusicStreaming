@@ -9,11 +9,14 @@
 	 */
 	let {
 		title,
+		note,
 		cards = [],
 		more,
 		children
 	}: {
 		title: string;
+		/** What the row is, in a few words, where its title alone would not say. */
+		note?: string;
 		cards?: Card[];
 		/** Where all of them are, which shows a "Show all" link. */
 		more?: string;
@@ -26,7 +29,10 @@
 
 <section aria-labelledby={heading}>
 	<header>
-		<h2 id={heading}>{title}</h2>
+		<div class="heading">
+			<h2 id={heading}>{title}</h2>
+			{#if note}<p class="muted">{note}</p>{/if}
+		</div>
 		{#if more}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by the caller -->
 			<a href={more}>Show all</a>
@@ -52,9 +58,22 @@
 		gap: var(--space-3);
 	}
 
+	.heading {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--space-3);
+		min-width: 0;
+	}
+
 	h2 {
 		margin: 0;
 		font-size: 18px;
+	}
+
+	.heading p {
+		margin: 0;
+		font-size: 13px;
 	}
 
 	ul {
