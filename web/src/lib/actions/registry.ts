@@ -118,7 +118,7 @@ function queuedActions(target: Extract<Target, { kind: 'queued' }>): Action[] {
 		];
 	}
 	return [
-		{ id: 'requeue', label: 'Queue next', icon: 'next', group: 'queue', run: requeue },
+		{ id: 'requeue', label: 'Queue next', icon: 'queueNext', group: 'queue', run: requeue },
 		{
 			id: 'removeFromHistory',
 			label: 'Remove from history',
@@ -153,7 +153,7 @@ function queueActions(target: Target, ctx: ActionContext): Action[] {
 		{
 			id: 'queueNext',
 			label: 'Queue next',
-			icon: 'next',
+			icon: 'queueNext',
 			group: 'queue',
 			run: () => void addToQueue(what, ctx.libraryId, { type: 'manualStart' })
 		},
