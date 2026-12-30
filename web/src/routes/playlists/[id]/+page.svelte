@@ -12,7 +12,6 @@
 	} from '$lib/components/PlaylistDetailsDialog.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList, { type RowMove } from '$lib/components/TrackList.svelte';
-	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { playlistArt, playlistCard, SHAPES } from '$lib/cards';
 	import { deleteWithUndo } from '$lib/deletions.svelte';
 	import {
@@ -257,21 +256,14 @@
 	{/snippet}
 </DetailHeader>
 
-{#if tracks.length || filtered}
-	<TrackToolbar
-		libraryId={data.lib}
-		fields={PLAYLIST_FIELDS}
-		{sort}
-		onsort={showSorted}
-		{filter}
-		onfilter={showFiltered}
-	/>
-{/if}
 <TrackList
+	list="playlist"
 	tracks={shownTracks}
 	added={shown.map((r) => r.addedAt)}
 	{sort}
 	onsort={showSorted}
+	{filter}
+	onfilter={showFiltered}
 	empty={filtered
 		? 'No songs in this playlist carry these tags.'
 		: liked
@@ -282,7 +274,6 @@
 	editable
 	onremove={removeRows}
 	onmove={moveRows}
-	{filtered}
 />
 
 {#if confirming}

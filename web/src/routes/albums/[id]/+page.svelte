@@ -7,7 +7,6 @@
 	import TagLinks from '$lib/components/TagLinks.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
-	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import {
 		currentFilter,
 		filterByTags,
@@ -144,20 +143,14 @@
 	{/snippet}
 </DetailHeader>
 
-<TrackToolbar
-	libraryId={data.lib}
-	fields={ALBUM_FIELDS}
-	{sort}
-	onsort={showSorted}
-	{filter}
-	onfilter={showFiltered}
-/>
 <TrackList
+	list="album"
 	tracks={marks.unhidden(data.lib, shown)}
 	variant="album"
 	{sort}
 	onsort={showSorted}
-	filtered={isFiltered(filter)}
+	{filter}
+	onfilter={showFiltered}
 	{context}
 	{from}
 	empty={isFiltered(filter) ? 'No songs on this album carry these tags.' : undefined}

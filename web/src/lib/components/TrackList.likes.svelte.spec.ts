@@ -63,7 +63,7 @@ afterEach(() => {
 describe('TrackList.svelte likes', () => {
 	it('gives each row a heart, pressed when liked, that likes and unlikes without playing', async () => {
 		const play = vi.spyOn(player, 'play').mockImplementation(() => {});
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		await expect.element(heart('Signal Part 1')).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(heart('Signal Part 2')).toHaveAttribute('aria-pressed', 'false');
 
@@ -77,7 +77,7 @@ describe('TrackList.svelte likes', () => {
 
 	it('likes and hides a song from its menu, a hide with Undo', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks });
+		render(TrackList, { list: 'all', tracks });
 		await page.getByRole('button', { name: 'Actions for Signal Part 2' }).click();
 		await page.getByRole('menuitem', { name: 'Add to Liked Songs' }).click();
 		await expect.element(heart('Signal Part 2')).toHaveAttribute('aria-pressed', 'true');
@@ -97,7 +97,7 @@ describe('TrackList.svelte likes', () => {
 
 	it('offers no like or hide for a selection', async () => {
 		render(ActionMenu);
-		render(TrackList, { tracks, editable: true });
+		render(TrackList, { list: 'all', tracks, editable: true });
 		await page.getByRole('button', { name: 'Signal Part 1', exact: true }).click();
 		await page
 			.getByRole('button', { name: 'Signal Part 2', exact: true })

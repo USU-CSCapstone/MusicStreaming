@@ -3,12 +3,14 @@
 	import type { CollectionView } from '$lib/prefs.svelte';
 	import CardRow from './collection/CardRow.svelte';
 	import CardTile from './collection/CardTile.svelte';
+	import EmptyNote from './collection/EmptyNote.svelte';
 
 	let {
 		cards,
 		view,
 		sentinel,
-		empty = 'Nothing here yet.'
+		empty = 'Nothing here yet.',
+		onclear
 	}: {
 		cards: Card[];
 		/** Whether they are laid out as cards or as a list. */
@@ -16,11 +18,13 @@
 		/** Attached after the last item, to load more as it comes into view. */
 		sentinel?: (el: Element) => () => void;
 		empty?: string;
+		/** Where a filter leaves nothing, what clears it. */
+		onclear?: () => void;
 	} = $props();
 </script>
 
 {#if cards.length === 0}
-	<p class="empty muted">{empty}</p>
+	<EmptyNote text={empty} {onclear} />
 {:else if view === 'grid'}
 	<ul class="grid">
 		{#each cards as card (card.id)}
@@ -50,10 +54,6 @@
 		grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 		/* Each tile's own padding is most of the space between them. */
 		gap: var(--space-2) 0;
-	}
-
-	.empty {
-		padding: var(--space-6) 0;
 	}
 
 	@media (max-width: 767px) {

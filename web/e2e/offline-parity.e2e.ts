@@ -163,7 +163,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(page.getByRole('link', { name: /Signal/ }).first()).toBeVisible();
 	await expect(page.getByRole('link', { name: /Hearth/ }).first()).toBeVisible();
 	// A sort in the URL orders them from the device as the server would.
-	const albumTitles = page.getByRole('main').locator('.grid .title, .list .title');
+	const albumTitles = page.getByRole('main').locator('.grid .title, .table .title');
 	await go(page, '/albums?sort=name&order=desc');
 	await expect(albumTitles).toHaveText(['Signal', 'Hearth']);
 	await go(page, '/albums?sort=name&order=asc');
@@ -176,7 +176,10 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(albumTitles).toHaveText([...oldest].reverse());
 	await go(page, '/songs');
 	await expect(songs).toHaveCount(4);
-	await page.getByRole('button', { name: 'Genre', exact: true }).click();
+	await page.getByRole('button', { name: 'Columns', exact: true }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Genre' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /^Filter by genre/ }).click();
 	await page.getByRole('checkbox', { name: /Ambient/ }).check();
 	await expect(page).toHaveURL(new RegExp(`tagAny=${tags.Ambient}`));
 	await page.keyboard.press('Escape');
@@ -186,7 +189,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(songs).toHaveText(['Signal Part 1', 'Signal Part 2']);
 	await page.getByRole('button', { name: 'Title, sorted ascending' }).click();
 	await expect(songs).toHaveText(['Signal Part 2', 'Signal Part 1']);
-	await page.getByRole('button', { name: 'Genre, 1 chosen' }).click();
+	await page.getByRole('button', { name: 'Filter by genre, 1 chosen' }).click();
 	await page.getByRole('button', { name: 'Clear', exact: true }).click();
 	await page.keyboard.press('Escape');
 

@@ -13,8 +13,16 @@
 	import MoreButton from '../menu/MoreButton.svelte';
 	import CardPlay from './CardPlay.svelte';
 
-	/** A card as a row: a link to its page with its download state, and Play and ⋯ at its end. */
-	let { card }: { card: Card } = $props();
+	/**
+	 * A card as a row: a link to its page with its download state, and Play and ⋯ at its end. Given
+	 * `cells`, a list wide enough lays them out after its name, as a table's row, and shows `beside`
+	 * as its second line, which leaves out what they show.
+	 */
+	let {
+		card,
+		cells = [],
+		beside
+	}: { card: Card; cells?: readonly string[]; beside?: string } = $props();
 
 	// Held apart from the card, so the same card given again as a new object asks for nothing.
 	const id = $derived(card.id);
@@ -48,8 +56,17 @@
 		</span>
 		<span class="text">
 			<span class="title" {@attach fullText}>{card.title}</span>
-			<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
+			{#if beside === undefined || beside === card.subtitle}
+				<span class="subtitle muted" {@attach fullText}>{card.subtitle}</span>
+			{:else}
+				<!-- A list too narrow for the columns hides them, and so keeps the whole subtitle. -->
+				<span class="subtitle plain muted" {@attach fullText}>{card.subtitle}</span>
+				<span class="subtitle beside muted" {@attach fullText}>{beside}</span>
+			{/if}
 		</span>
+		{#each cells as cell, i (i)}
+			<span class="cell muted" {@attach fullText}>{cell}</span>
+		{/each}
 		<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 	</a>
 	<span class="end">
@@ -80,7 +97,7 @@
 	}
 
 	.thumb {
-		width: 44px;
+		width: var(--card-row-art);
 	}
 
 	.text {
@@ -107,7 +124,7 @@
 	.held {
 		display: flex;
 		margin-left: auto;
-		margin-right: 76px;
+		margin-right: var(--card-row-end);
 	}
 
 	.held:empty {
@@ -137,6 +154,45 @@
 	@media (hover: none) {
 		.reveal {
 			display: none;
+		}
+	}
+
+	.cell,
+	.beside {
+		display: none;
+	}
+
+	/* The table's columns, which `CollectionTable` lays out in `--cols`; the buttons at the row's end
+	   keep their room. */
+	@container collection (min-width: 600px) {
+		.row {
+			display: grid;
+			grid-template-columns: var(--cols);
+			padding-right: calc(var(--card-row-end) + var(--space-2) + var(--space-3));
+		}
+
+		.plain {
+			display: none;
+		}
+
+		.beside {
+			display: block;
+		}
+
+		.cell {
+			display: block;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.held {
+			display: flex;
+			margin: 0;
+		}
+
+		.held:empty {
+			display: flex;
 		}
 	}
 </style>
