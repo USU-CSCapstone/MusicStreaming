@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import '../../../app.css';
 
 vi.mock('$app/state', () => ({
+	navigating: { to: null },
 	page: {
 		route: { id: '/albums' },
 		url: new URL('http://localhost/albums'),
@@ -27,19 +28,12 @@ vi.mock('$app/paths', () => ({
 
 const { default: TopBar } = await import('./TopBar.svelte');
 
-it('holds the search button and the account menu, and leaves Back and Forward to the browser', async () => {
+it('holds the search box and the account menu, and leaves Back and Forward to the browser', async () => {
 	render(TopBar);
 	await expect.element(view.getByRole('banner')).toBeVisible();
-	await expect.element(view.getByRole('button', { name: 'Search the library' })).toBeVisible();
+	await expect.element(view.getByRole('searchbox', { name: 'Search the library' })).toBeVisible();
 	await expect
 		.element(view.getByRole('button', { name: 'Account: Sam' }))
 		.toHaveAttribute('aria-haspopup', 'menu');
 	expect(view.getByRole('button', { name: /^(Back|Forward)$/ }).elements()).toHaveLength(0);
-});
-
-it('draws the search button as a borderless 36px field with a pointer', async () => {
-	render(TopBar);
-	const search = view.getByRole('button', { name: 'Search the library' }).element();
-	const style = getComputedStyle(search);
-	expect([style.borderTopStyle, style.height, style.cursor]).toEqual(['none', '36px', 'pointer']);
 });

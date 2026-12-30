@@ -1,9 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { STAND_MS } from '$lib/recent';
 
-// The app's settler keeps the search on screen when the page closes, wherever it is shown: the
-// search palette may be open over any page, not only the search page. And when a change to recent
-// searches made here can be read back.
+// The app's settler keeps the search on screen when the page closes.
 
 const enqueue = vi.hoisted(() => vi.fn(() => ({ key: 'k', applied: Promise.resolve() })));
 const at = vi.hoisted(() => ({
@@ -40,34 +38,6 @@ async function settled(promise: Promise<unknown>) {
 	await new Promise((turn) => setTimeout(turn));
 	return done;
 }
-
-it('says a change can be read once the server has answered it, where the server answers the read', async () => {
-	const before = searchChanges();
-	expect(changeSearches('clearSearches', { libraryId: '1' })).toBe(true);
-	expect(searchChanges()).toBe(before + 1);
-	// The library is not on the device, so its list is the server's, which has yet to hear.
-	const readable = searchesReadable('1');
-	expect(await settled(readable)).toBe(false);
-	at.answer();
-	expect(await settled(readable)).toBe(true);
-});
-
-it('says a change can be read once the device has made it, where the device answers the read', async () => {
-	changeSearches('clearSearches', { libraryId: '1' });
-	at.onDevice = true;
-	expect(await settled(searchesReadable('1'))).toBe(true);
-	// Offline, the device is waited for and the server not asked, which would never answer.
-	at.onDevice = false;
-	at.state = 'offline';
-	expect(await settled(searchesReadable('1'))).toBe(true);
-});
-
-it('counts no change where there is no log to keep it in', () => {
-	const before = searchChanges();
-	enqueue.mockReturnValueOnce(undefined as never);
-	expect(changeSearches('clearSearches', { libraryId: '1' })).toBe(false);
-	expect(searchChanges()).toBe(before);
-});
 
 it('says a change can be read once the server has answered it, where the server answers the read', async () => {
 	const before = searchChanges();
