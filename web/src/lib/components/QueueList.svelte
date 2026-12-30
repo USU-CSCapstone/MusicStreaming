@@ -12,6 +12,7 @@
 
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { QueueAnchor } from '$lib/api/types';
 	import { contextMenu } from '$lib/actions/context-menu';
@@ -41,15 +42,17 @@
 	import { viewport } from '$lib/viewport.svelte';
 	import Artwork from './Artwork.svelte';
 	import Icon from './Icon.svelte';
+	import SwipeRow, { type SwipeAction } from './SwipeRow.svelte';
 
 	// A tab of the queue as a list of rows that are all `ROW` tall but Up Next's line, which is
 	// short, so only the rows in view, and a few beyond, are read from the queue and drawn however
 	// long it is
 	// (`requirements/performance.md` §6). Up Next shows the Manual Queue apart from the context, the
 	// line where Queue last adds songs between them, and edits both (`requirements/queue.md` §2,
-	// §3): anything moves anywhere, by dragging the row (by touch, its grip) or with Alt+↑/↓, and
-	// any row is removed with Delete, by dragging it out of the panel, from its menu, or by touch
-	// with its button. History shows what played, newest first: choosing a row goes back to it,
+	// §3): anything moves anywhere, by dragging the row (by touch, its grip at the row's end) or with
+	// Alt+↑/↓, and to the top from its menu or by a swipe right; any row is removed with Delete, by
+	// dragging it out of the panel, from its menu, or by touch with a swipe left. History shows what
+	// played, newest first: choosing a row goes back to it,
 	// and a row is removed or put at the front of Up Next, from its menu or by touch with its
 	// buttons. A row's menu opens on a right-click, a long press or the menu key. Every change is
 	// an edit the queue client applies at once and sends on.
@@ -67,8 +70,8 @@
 	const history = $derived(queue.counts.history);
 	const total = $derived(up ? upNextRows(upNext) : history);
 	/**
-	 * Whether rows carry their touch controls (grip, remove, and in History select and queue
-	 * next): on a phone, or wherever the primary pointer is a finger. A mouse gets plain rows.
+	 * Whether rows carry their touch controls (in Up Next the grip, in History select, queue next
+	 * and remove): on a phone, or wherever the primary pointer is a finger. A mouse gets plain rows.
 	 */
 	const touchRows = $derived(viewport.phone || viewport.touch);
 
@@ -218,6 +221,7 @@
 			await tick();
 			void flush();
 			refocus();
+			land();
 		})().catch(() => {
 			// The queue closed, or the page is going: nothing more to show.
 		});
@@ -329,6 +333,44 @@
 		focusFirst = true;
 		if (up) player.jump(id);
 		else player.rewind(playOf(id));
+	}
+
+	/** Whether row `v` of Up Next is its first song, with nothing above it to move to the top of. */
+	const atTop = (v: number) => v === (manual > 0 ? 0 : 1);
+
+	/** The row moved to the top, and where it was on screen, to animate it up from once drawn there. */
+	let arriving: { item: string; from: number } | null = null;
+
+	/** The row of `item`, if it is drawn. */
+	const rowEl = (item: string) =>
+		scroller?.querySelector<HTMLElement>(`[data-item="${CSS.escape(item)}"]`) ?? null;
+
+	/** Moves the Up Next row to the top of the Manual Queue, from where it goes up on screen. */
+	function toTop(item: string) {
+		const from = rowEl(item)?.getBoundingClientRect().top;
+		focusItem = item;
+		said = 'Song moved to the top';
+		act(async () => {
+			await moveTo([item], 0);
+			if (from !== undefined) arriving = { item, from };
+		});
+	}
+
+	/**
+	 * Once the row moved to the top is drawn there, animates it up from where it was, unless motion
+	 * is reduced.
+	 */
+	function land() {
+		if (!arriving || !fresh()) return;
+		const { item, from } = arriving;
+		arriving = null;
+		const el = rowEl(item);
+		const by = el ? from - el.getBoundingClientRect().top : 0;
+		if (!el || by === 0 || prefersReducedMotion.current) return;
+		el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], {
+			duration: 250,
+			easing: 'ease-out'
+		});
 	}
 
 	/** Puts the History play at the front of Up Next, and takes it out of History. */
@@ -567,15 +609,32 @@
 
 	/**
 	 * What a row's menu (right-click, long press, the menu key) acts on: its song, removed alone
-	 * (a menu is named for one song, even in a selection), and in History put next as its button
-	 * does. A row whose track is not known yet has none, nor does one held to be moved, so a finger
-	 * that pauses on its grip still drags.
+	 * (a menu is named for one song, even in a selection), in Up Next moved to the top unless it is
+	 * there, and in History put next as its button does. A row whose track is not known yet has
+	 * none, nor does one held to be moved, so a finger that pauses on its grip still drags.
 	 */
-	function rowMenu(item: string, row: QueueRow): Target | null {
+	function rowMenu({ key: item, v, row }: Drawn): Target | null {
 		const { track } = show(row);
 		if (!track || press.grabbed) return null;
-		const requeueIt = up ? undefined : () => requeue(item);
-		return { kind: 'queued', track, remove: () => remove(item, [item]), requeue: requeueIt };
+		return {
+			kind: 'queued',
+			track,
+			remove: () => remove(item, [item]),
+			toTop: up && !atTop(v) ? () => toTop(item) : undefined,
+			requeue: up ? undefined : () => requeue(item)
+		};
+	}
+
+	/**
+	 * What swiping an Up Next row whose track is known does, as its menu does: right moves it to
+	 * the top unless it is there, left removes it alone.
+	 */
+	function rowSwipes({ key: item, v, row }: Drawn): { left?: SwipeAction; right?: SwipeAction } {
+		if (!up || !show(row).track) return {};
+		return {
+			left: { label: 'Remove', icon: 'close', run: () => remove(item, [item]), danger: true },
+			right: atTop(v) ? undefined : { label: 'Move to top', icon: 'up', run: () => toTop(item) }
+		};
 	}
 
 	/** The words a row's buttons name it by. */
@@ -618,102 +677,108 @@
 		aria-busy={s.state === 'loading'}
 		{@attach track ? shownInView(states('track', library), track) : false}
 		{@attach contextMenu(
-			() => rowMenu(item, entry.row),
+			() => rowMenu(entry),
 			() => press.cancel()
 		)}
 	>
-		{#if up && placing.what}
-			<button
-				type="button"
-				class="action here"
-				aria-label="Add {placing.what.label} before {named(s)}"
-				title="Add here"
-				onclick={() => placeHere(entry.v, item)}
-			>
-				<Icon name="plus" size={16} />
-			</button>
-		{:else if up && touchRows}
-			<!-- A finger's way to move rows; the keyboard moves them with Alt+↑/↓ from the title. -->
-			<span
-				class="grip"
-				title="Drag to move; Alt+↑/↓ moves from the keyboard"
-				aria-hidden="true"
-				onpointerdown={(e) => gripDown(e, item)}
-			>
-				<Icon name="grip" size={18} />
-			</span>
-		{:else if touchRows}
-			<!-- History's rows do not move, so the handle's place is a way to select by touch. -->
-			<button
-				type="button"
-				class="pick"
-				aria-label="Select {named(s)}"
-				aria-pressed={selected.has(item)}
-				title="Select"
-				onclick={() => toggle(item)}
-			>
-				<Icon name="check" size={16} />
-			</button>
-		{/if}
-		<span class="thumb">
-			{#if s.track}
-				<Artwork image={s.track.album.image} seed={s.track.album.id} size={40} />
-			{:else}
-				<Artwork image={null} seed={item} size={40} />
-			{/if}
-		</span>
-		<span class="text">
-			<button
-				type="button"
-				class="title"
-				class:unavailable={s.state === 'unavailable'}
-				class:absent={s.state === 'absent'}
-				aria-disabled={s.state !== 'ready'}
-				aria-keyshortcuts={up ? 'Alt+ArrowUp Alt+ArrowDown Delete' : 'Delete'}
-				onclick={(e) => titleClick(e, item, s.state === 'ready')}
-			>
-				{s.state === 'unavailable'
-					? 'Unavailable track'
-					: s.state === 'loading'
-						? 'Loading'
-						: s.track.title}
-			</button>
-			{#if s.state === 'unavailable'}
-				<span class="muted sub">{s.note}</span>
-			{:else if s.track}
-				<span class="muted sub">
-					{[s.track.artists.map((a) => artistName(a.name)).join(', '), s.note]
-						.filter(Boolean)
-						.join(' · ')}
+		<SwipeRow {...rowSwipes(entry)}>
+			<div class="cells">
+				{#if up && placing.what}
+					<button
+						type="button"
+						class="action here"
+						aria-label="Add {placing.what.label} before {named(s)}"
+						title="Add here"
+						onclick={() => placeHere(entry.v, item)}
+					>
+						<Icon name="plus" size={16} />
+					</button>
+				{:else if !up && touchRows}
+					<!-- History's rows do not move, so the handle's place is a way to select by touch. -->
+					<button
+						type="button"
+						class="pick"
+						aria-label="Select {named(s)}"
+						aria-pressed={selected.has(item)}
+						title="Select"
+						onclick={() => toggle(item)}
+					>
+						<Icon name="check" size={16} />
+					</button>
+				{/if}
+				<span class="thumb">
+					{#if s.track}
+						<Artwork image={s.track.album.image} seed={s.track.album.id} size={40} />
+					{:else}
+						<Artwork image={null} seed={item} size={40} />
+					{/if}
 				</span>
-			{/if}
-		</span>
-		{#if s.track}
-			<span class="muted tabular duration">{formatDuration(s.track.durationUs)}</span>
-		{/if}
-		{#if !up && touchRows}
-			<button
-				type="button"
-				class="action"
-				aria-label="Queue {named(s)} next"
-				title="Queue next"
-				disabled={s.state !== 'ready'}
-				onclick={() => requeue(item)}
-			>
-				<Icon name="plus" size={16} />
-			</button>
-		{/if}
-		{#if touchRows}
-			<button
-				type="button"
-				class="action"
-				aria-label="Remove {named(s)}"
-				title="Remove"
-				onclick={() => remove(item)}
-			>
-				<Icon name="close" size={16} />
-			</button>
-		{/if}
+				<span class="text">
+					<button
+						type="button"
+						class="title"
+						class:unavailable={s.state === 'unavailable'}
+						class:absent={s.state === 'absent'}
+						aria-disabled={s.state !== 'ready'}
+						aria-keyshortcuts={up ? 'Alt+ArrowUp Alt+ArrowDown Delete' : 'Delete'}
+						onclick={(e) => titleClick(e, item, s.state === 'ready')}
+					>
+						{s.state === 'unavailable'
+							? 'Unavailable track'
+							: s.state === 'loading'
+								? 'Loading'
+								: s.track.title}
+					</button>
+					{#if s.state === 'unavailable'}
+						<span class="muted sub">{s.note}</span>
+					{:else if s.track}
+						<span class="muted sub">
+							{[s.track.artists.map((a) => artistName(a.name)).join(', '), s.note]
+								.filter(Boolean)
+								.join(' · ')}
+						</span>
+					{/if}
+				</span>
+				{#if s.track}
+					<span class="muted tabular duration">{formatDuration(s.track.durationUs)}</span>
+				{/if}
+				{#if !up && touchRows}
+					<button
+						type="button"
+						class="action"
+						aria-label="Queue {named(s)} next"
+						title="Queue next"
+						disabled={s.state !== 'ready'}
+						onclick={() => requeue(item)}
+					>
+						<Icon name="plus" size={16} />
+					</button>
+					<button
+						type="button"
+						class="action"
+						aria-label="Remove {named(s)}"
+						title="Remove"
+						onclick={() => remove(item)}
+					>
+						<Icon name="close" size={16} />
+					</button>
+				{/if}
+				{#if up && touchRows && !placing.what}
+					<!-- A finger's way to move rows, at the row's end; the keyboard moves them with
+					     Alt+↑/↓ from the title. A swipe left or the menu removes a row. Its press is
+					     claimed on the grip itself, not where Svelte delegates it, so the row's swipe,
+					     listening on the way up, sees it claimed and leaves it alone. -->
+					<span
+						class="grip"
+						title="Drag to move; Alt+↑/↓ moves from the keyboard"
+						aria-hidden="true"
+						onpointerdowncapture={(e) => gripDown(e, item)}
+					>
+						<Icon name="grip" size={18} />
+					</span>
+				{/if}
+			</div>
+		</SwipeRow>
 	</li>
 {/snippet}
 
@@ -869,11 +934,20 @@
 		inset-inline: 0;
 		height: var(--row);
 		box-sizing: border-box;
+		border-radius: var(--radius-m);
+	}
+
+	.cells,
+	.line {
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
 		padding-inline: var(--space-1);
-		border-radius: var(--radius-m);
+	}
+
+	.cells {
+		height: 100%;
+		box-sizing: border-box;
 	}
 
 	.row.selected {
@@ -927,7 +1001,7 @@
 		display: grid;
 		place-items: center;
 		flex-shrink: 0;
-		width: 24px;
+		width: 40px;
 		height: 40px;
 		color: var(--text-faint);
 		cursor: grab;
