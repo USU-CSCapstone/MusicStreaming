@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { DownloadStatus } from '$lib/catalog/protocol';
-	import AccountLink from './AccountLink.svelte';
 	import DownloadState from './DownloadState.svelte';
 
 	let {
@@ -27,8 +26,6 @@
 	</div>
 	<div class="actions">
 		{@render actions?.()}
-		<!-- On a phone there is no sidebar, so the account is reached from here. -->
-		<span class="account"><AccountLink /></span>
 	</div>
 </header>
 
@@ -58,15 +55,7 @@
 		gap: var(--space-3);
 	}
 
-	.account {
-		display: none;
-	}
-
 	@media (max-width: 767px) {
-		.account {
-			display: contents;
-		}
-
 		h1 {
 			font-size: 24px;
 		}

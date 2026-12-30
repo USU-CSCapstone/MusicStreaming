@@ -12,6 +12,9 @@ export const sections: Section[] = [
 	{ href: resolve('/playlists'), route: '/playlists', label: 'Playlists', icon: 'playlist' }
 ];
 
+/** What the library lists, on the phone's Library page: every section but Home, a tab of its own. */
+export const librarySections = sections.filter((s) => s.route !== '/');
+
 /** Whether the route belongs to a section; an album page belongs to Albums. */
 export function inSection(routeId: string | null, section: Section): boolean {
 	return routeId === section.route || (routeId?.startsWith(`${section.route}/`) ?? false);

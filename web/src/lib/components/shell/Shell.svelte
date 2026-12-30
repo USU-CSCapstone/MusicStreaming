@@ -14,11 +14,11 @@
 	import QueuePanel from '../QueuePanel.svelte';
 	import SearchPalette from '../search/SearchPalette.svelte';
 	import ShortcutsDialog from '../ShortcutsDialog.svelte';
-	import TabBar from '../TabBar.svelte';
 	import Toast from '../Toast.svelte';
 	import Ambient from './Ambient.svelte';
 	import Resizer from './Resizer.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import TabBar from './TabBar.svelte';
 	import TopBar from './TopBar.svelte';
 
 	// The app's regions: the sidebar, the page and the right panel over a full-width player bar,
