@@ -2,7 +2,8 @@
 	// One tag type's button in the filter bar, opening a checklist of the library's tags of that
 	// type, most used first, with a search that ignores case and accents, since a library can carry
 	// thousands of genres (`requirements/tags.md` §7). It reads one page of the type's tags: a type
-	// that fits in it is searched here, as each letter is typed, and a larger one by the server. It sits and closes as SortMenu does; on a
+	// that fits in it is searched here, as each letter is typed, and a larger one by the server. It
+	// positions itself and closes on any press, as SortMenu did before it became a `Popover`; on a
 	// phone, where a panel beside the button would leave no room for the list, it is a sheet across
 	// the bottom of the screen, closed from its own button or by tapping above it
 	// (`requirements/general.md` §4).
