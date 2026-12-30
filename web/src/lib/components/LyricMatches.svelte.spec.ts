@@ -68,7 +68,7 @@ describe('LyricMatches.svelte', () => {
 		const played = vi.fn();
 		render(LyricMatches, { props: { matches, context, onplay: played } });
 
-		await page.getByRole('button', { name: 'My Name Is Jonas', exact: true }).click();
+		await page.getByRole('button', { name: 'My Name Is Jonas', exact: true }).dblClick();
 
 		const tracks = matches.map((match) => match.track);
 		expect(play.mock.calls).toEqual([[tracks, 1, context, undefined, false]]);
@@ -82,8 +82,10 @@ describe('LyricMatches.svelte', () => {
 		await expect
 			.element(page.getByRole('button', { name: "Actions for Say It Ain't So" }))
 			.toBeVisible();
-		await expect.element(page.getByRole('button', { name: 'Holiday', exact: true })).toBeDisabled();
-		await page.getByText('My name is Jonas').click();
+		await expect
+			.element(page.getByRole('button', { name: 'Play Holiday' }))
+			.not.toBeInTheDocument();
+		await page.getByText('My name is Jonas').dblClick();
 		expect(play).not.toHaveBeenCalled();
 	});
 });
