@@ -9,7 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { PlayContext, TagType, TrackSummary } from '$lib/api/types';
-	import { type TagFilter, UNFILTERED, chosenTags, isFiltered, shownFilter } from '$lib/filters';
+	import { type TagFilter, chosenTags, isFiltered, shownFilter } from '$lib/filters';
 	import { knownTags } from '$lib/known-tags.svelte';
 	import { marks } from '$lib/marks.svelte';
 	import { fullText } from '$lib/full-text';
@@ -45,10 +45,7 @@
 	import Artwork from './Artwork.svelte';
 	import Icon from './Icon.svelte';
 	import LikeButton from './LikeButton.svelte';
-	import SortMenu from './collection/SortMenu.svelte';
-	import { sortKeyed, sortOptions } from './collection/TrackToolbar.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
-	import FilterPicker from './FilterPicker.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
 	import SwipeRow, { type SwipeAction } from './SwipeRow.svelte';
 
@@ -67,8 +64,6 @@
 		onremove,
 		onmove,
 		filter,
-		onfilter,
-		toolbar = false,
 		detail
 	}: {
 		tracks: TrackSummary[];
@@ -113,19 +108,8 @@
 		 * two rows of a sort is no place in the list's own order (`requirements/playlists.md` §4).
 		 */
 		onmove?: (moves: RowMove[]) => void;
-		/**
-		 * The tag filter the rows are narrowed by. With `onfilter`, each tag column's heading
-		 * chooses its tags; without it, the headings only name the columns.
-		 */
+		/** The tag filter the rows are narrowed by, which a `TrackToolbar` above the list changes. */
 		filter?: TagFilter;
-		/** The filter as the user changed it. */
-		onfilter?: (filter: TagFilter) => void;
-		/**
-		 * A `TrackToolbar` above the list sorts and filters it: the headings still sort, and no
-		 * sort menu stands in for them where they do not fit.
-		 * The toolbar takes the filter's `onfilter`, so the headings choose no tags.
-		 */
-		toolbar?: boolean;
 		/**
 		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
 		 * search found it by.
@@ -574,17 +558,10 @@
 
 <svelte:window {onkeydown} />
 
-{#snippet picker(type: TagType, variant: 'button' | 'heading')}
-	{#if current && onfilter}
-		<FilterPicker {libraryId} {type} {variant} filter={current} {onfilter} />
-	{:else}
-		{tagTypeName(type.key, page.data.tagTypes)}
-	{/if}
-{/snippet}
-
 {#snippet tagHeadings()}
 	{#each tagColumns as type, t (type.key)}
-		<span class="heading" style:grid-area="tag{t}">{@render picker(type, 'heading')}</span>
+		<span class="heading" style:grid-area="tag{t}">{tagTypeName(type.key, page.data.tagTypes)}</span
+		>
 	{/each}
 {/snippet}
 
@@ -604,11 +581,6 @@
 {#snippet emptyNote()}
 	<p class="empty muted">
 		{empty}
-		{#if tagFiltered && onfilter}
-			<button type="button" class="clear-filters" onclick={() => onfilter({ ...UNFILTERED })}>
-				Clear filters
-			</button>
-		{/if}
 	</p>
 {/snippet}
 
@@ -625,26 +597,8 @@
 		style:--wide-columns={wide.columns}
 		style:--wide-areas={wide.areas}
 	>
-		{#if !toolbar && (onsort || (onfilter && tagColumns.length))}
-			<!-- Where the headings don't fit, the same sorts and tag filters are a button away. -->
-			<div class="sorter">
-				{#if onfilter}
-					{#each tagColumns as type (type.key)}{@render picker(type, 'button')}{/each}
-				{/if}
-				{#if onsort}<SortMenu
-						options={sortOptions(columns)}
-						sort={sortKeyed(sort)}
-						onchoose={(key) => sortBy(key as SortField)}
-					/>{/if}
-			</div>
-		{/if}
-		<!-- Stays in view as the list scrolls, so changing the sort never means going back to
-		     the top (`requirements/conventions.md` §4.1). -->
-		<div
-			class="row head"
-			role="group"
-			aria-label={onfilter ? 'Sort and filter songs' : 'Sort songs'}
-		>
+		<!-- Where every column has its heading; narrower lists sort from the toolbar above. -->
+		<div class="row head" role="group" aria-label="Sort songs">
 			<span class="heading" style:grid-area="num" aria-hidden="true">#</span>
 			{#each columns as field (field)}
 				{@const order = sort?.field === field ? sort.order : null}
@@ -900,13 +854,12 @@
 		padding-block-end: var(--space-1);
 	}
 
-	/* Only where every column has its heading; narrower lists sort from a menu instead. */
+	/* Only where every column has its heading; narrower lists sort from the toolbar. */
 	.head {
 		display: none;
 		margin-bottom: var(--space-2);
 		padding-block: var(--space-2);
 		border-bottom: 1px solid var(--border);
-		background: var(--bg);
 		font-size: 13px;
 		color: var(--text-muted);
 	}
@@ -914,16 +867,6 @@
 	.heading {
 		display: flex;
 		min-width: 0;
-	}
-
-	.sorter {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: var(--space-2);
-		margin-bottom: var(--space-2);
-		padding-block: var(--space-2);
-		background: var(--bg);
 	}
 
 	.heading.end {
@@ -1071,10 +1014,6 @@
 
 		.head {
 			display: grid;
-		}
-
-		.sorter {
-			display: none;
 		}
 	}
 
@@ -1376,14 +1315,5 @@
 		.bar-action :global(svg) {
 			display: none;
 		}
-	}
-
-	.clear-filters {
-		margin-left: var(--space-2);
-		border: 0;
-		background: none;
-		color: var(--accent);
-		font: inherit;
-		cursor: pointer;
 	}
 </style>

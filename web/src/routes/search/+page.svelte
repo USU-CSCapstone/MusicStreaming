@@ -18,6 +18,7 @@
 	import TopResult from '$lib/components/TopResult.svelte';
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
+	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
 	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
 	import { prefs } from '$lib/prefs.svelte';
@@ -319,6 +320,7 @@
 			</header>
 			{#if section.type === 'lyrics' && lyricNotice}<p class="muted">{lyricNotice}</p>{/if}
 			{#if section.type === 'tracks'}
+				<TrackToolbar libraryId={data.lib} fields={FIELDS} {sort} onsort={showSorted} />
 				<TrackList
 					tracks={marks.unhidden(data.lib, songs)}
 					sentinel={paged?.sentinel}

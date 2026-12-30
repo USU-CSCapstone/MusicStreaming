@@ -77,7 +77,10 @@ test.describe('a playlist', () => {
 		await page.keyboard.press('Escape');
 		await titles(page).first().click();
 		const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
-		await page.getByRole('toolbar').getByRole('button', { name: 'Remove' }).click();
+		await page
+			.getByRole('toolbar', { name: 'Selected songs' })
+			.getByRole('button', { name: 'Remove' })
+			.click();
 		expect((await saved).request().postDataJSON().ops).toEqual([{ op: 'remove', positions: [2] }]);
 		await expect(titles(page)).toHaveText(['Signal Part 2', 'Signal Part 1']);
 
@@ -99,7 +102,8 @@ test.describe('a playlist', () => {
 		const ids = server.ids.tracks;
 		// The songs added together follow the track ID, which the server picked at random.
 		const byId = SIGNAL.toSorted((a, b) => (BigInt(ids[a]) < BigInt(ids[b]) ? -1 : 1));
-		await heading(page, 'Date added').click();
+		await tool(page, 'Sort').click();
+		await choice(page, 'Date added').click();
 		await expect(titles(page)).toHaveText([...byId, 'Signal Part 1']);
 		await heading(page, 'Date added, sorted ascending').click();
 		// Newest first, the ties reversed (design/general.md §3).
@@ -146,7 +150,11 @@ test('search results sort without searching again', async ({ page }) => {
 	expect(matched.toSorted()).toEqual(SIGNAL);
 	await expect(titles(page)).toHaveText(matched);
 
-	await heading(page, 'Title').click();
+	// All lists the songs below its other sections: scroll to the toolbar first, or the click's own
+	// scrolling closes the menu it opens.
+	await tool(page, 'Sort').scrollIntoViewIfNeeded();
+	await tool(page, 'Sort').click();
+	await choice(page, 'Title').click();
 	await heading(page, 'Title, sorted ascending').click();
 	await expect(page).toHaveURL(/\?q=signal&sort=title&order=desc$/);
 	await expect(titles(page)).toHaveText(['Signal Remix', 'Signal Part 2', 'Signal Part 1']);
