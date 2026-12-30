@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { connectivity } from '$lib/connectivity.svelte';
 	import { loggingOut } from '$lib/log-out.svelte';
+	import { shortcuts } from '$lib/shortcuts.svelte';
 	import Menu from '../menu/Menu.svelte';
 	import MenuItem from '../menu/MenuItem.svelte';
 	import Popover from '../menu/Popover.svelte';
@@ -56,6 +57,13 @@
 						connectivity.setWorkOffline(!connectivity.workOffline);
 						open = false;
 					}}>Work offline</MenuItem
+				>
+				<MenuItem
+					icon="keyboard"
+					onselect={() => {
+						open = false;
+						shortcuts.help = true;
+					}}>Keyboard shortcuts</MenuItem
 				>
 				<hr />
 				<MenuItem

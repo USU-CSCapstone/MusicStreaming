@@ -382,6 +382,117 @@ describe('TrackList.svelte selecting', () => {
 		expect(selected()).toEqual([]);
 	});
 
+	describe('arrow keys', () => {
+		const four = [...three, track('4', 'Signal Outro')];
+		const focus = (name: string) => (row(name).element() as HTMLElement).focus();
+
+		it('↑ and ↓ move focus between titles, stopping at the first and last', async () => {
+			render(TrackList, { tracks: three });
+			focus('Signal Part 1');
+			await userEvent.keyboard('{ArrowUp}');
+			await expect.element(row('Signal Part 1')).toHaveFocus();
+			await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+			await expect.element(row('Signal Remix')).toHaveFocus();
+			await userEvent.keyboard('{ArrowDown}');
+			await expect.element(row('Signal Remix')).toHaveFocus();
+			await userEvent.keyboard('{ArrowUp}');
+			await expect.element(row('Signal Part 2')).toHaveFocus();
+			expect(selected()).toEqual([]);
+		});
+
+		it('↑ and ↓ step over a disc’s heading', async () => {
+			const discs = [track('1', 'Signal Part 1'), { ...track('2', 'Signal Remix'), discNumber: 2 }];
+			render(TrackList, { tracks: discs, variant: 'album', onsort: () => {} });
+			focus('Signal Part 1');
+			await userEvent.keyboard('{ArrowDown}');
+			await expect.element(row('Signal Remix')).toHaveFocus();
+			await userEvent.keyboard('{ArrowUp}');
+			await expect.element(row('Signal Part 1')).toHaveFocus();
+		});
+
+		it('Shift+↓↓ then Shift+↑ selects the run from the anchor to the row focus is on', async () => {
+			render(TrackList, { tracks: four });
+			await row('Signal Part 2').click();
+			await userEvent.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}');
+			expect(selected()).toEqual(['Signal Part 2', 'Signal Remix', 'Signal Outro']);
+			await expect.element(row('Signal Outro')).toHaveFocus();
+			await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+			expect(selected()).toEqual(['Signal Part 2', 'Signal Remix']);
+			await expect.element(row('Signal Remix')).toHaveFocus();
+		});
+
+		it('Shift+↑ on the first row changes nothing', async () => {
+			render(TrackList, { tracks: three });
+			await row('Signal Part 1').click();
+			await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+			expect(selected()).toEqual(['Signal Part 1']);
+		});
+
+		it('Shift+↓ with nothing selected starts from the row it is on', async () => {
+			render(TrackList, { tracks: three });
+			focus('Signal Part 1');
+			await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+			expect(selected()).toEqual(['Signal Part 1', 'Signal Part 2']);
+		});
+
+		it('leaves Alt+↑/↓ to move rows', async () => {
+			const onmove = vi.fn();
+			render(TrackList, { tracks: three, editable: true, onmove });
+			await row('Signal Part 2').click();
+			await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+			expect(onmove).toHaveBeenCalledOnce();
+			expect(selected()).toEqual(['Signal Part 2']);
+		});
+
+		it('scrolls the row it moves to into view', async () => {
+			await page.viewport(1280, 300);
+			const many = Array.from({ length: 40 }, (_, i) => track(`${i}`, `Song ${i}`));
+			render(TrackList, { tracks: many });
+			focus('Song 0');
+			for (let i = 0; i < 30; i++) await userEvent.keyboard('{ArrowDown}');
+			const box = row('Song 30').element().getBoundingClientRect();
+			expect(box.bottom).toBeLessThanOrEqual(innerHeight);
+			expect(box.top).toBeGreaterThanOrEqual(0);
+		});
+	});
+
+	it('removes the selected rows with Backspace as with Delete', async () => {
+		const onremove = vi.fn();
+		render(TrackList, { tracks: three, editable: true, onremove });
+		await row('Signal Part 2').click();
+		await userEvent.keyboard('{Backspace}');
+		expect(onremove).toHaveBeenCalledExactlyOnceWith([1]);
+	});
+
+	it('removes the selected rows with Delete where rows are removed, and does nothing elsewhere', async () => {
+		const onremove = vi.fn();
+		render(TrackList, { tracks: three, editable: true, onremove });
+		await row('Signal Part 1').click();
+		await row('Signal Remix').click({ modifiers: ['Control'] });
+		await userEvent.keyboard('{Delete}');
+		expect(onremove).toHaveBeenCalledExactlyOnceWith([0, 2]);
+		await expect.element(bar()).not.toBeInTheDocument();
+	});
+
+	it('removes nothing at Delete or Backspace with focus on a control outside the list', async () => {
+		const onremove = vi.fn();
+		render(TrackList, { tracks: three, editable: true, onremove });
+		const elsewhere = document.body.appendChild(document.createElement('button'));
+		await row('Signal Part 2').click();
+		elsewhere.focus();
+		await userEvent.keyboard('{Delete}{Backspace}');
+		expect(onremove).not.toHaveBeenCalled();
+		await expect.element(bar()).toHaveTextContent('1 song selected');
+		elsewhere.remove();
+	});
+
+	it('leaves the selection alone at Delete where rows are not removed', async () => {
+		render(TrackList, { tracks: three });
+		await row('Signal Part 1').click();
+		await userEvent.keyboard('{Delete}');
+		await expect.element(bar()).toHaveTextContent('1 song selected');
+	});
+
 	it('selects all with Ctrl+A in the list focus is in, of two', async () => {
 		render(TrackList, { tracks: three });
 		render(TrackList, { tracks });
