@@ -29,7 +29,7 @@ vi.mock('$lib/player.svelte', () => ({ player: fake.player }));
 const queue = $state(fake.queue);
 Object.assign(fake, { queue });
 
-const { panels } = await import('$lib/panels.svelte');
+const { shell } = await import('$lib/shell.svelte');
 const { placing } = await import('$lib/queueing.svelte');
 const { default: QueuePanel } = await import('./QueuePanel.svelte');
 
@@ -37,7 +37,7 @@ beforeEach(() => {
 	vi.restoreAllMocks();
 	Object.assign(fake.queue, { queueId: 'q1', repeat: 'off', shuffled: false, refusal: null });
 	fake.queue.counts = { manual: 0, upNext: 0, history: 0 };
-	panels.queue = true;
+	shell.open('queue');
 });
 
 describe('QueuePanel', () => {
@@ -143,12 +143,23 @@ describe('QueuePanel', () => {
 			.element(page.getByRole('tab', { name: /Up Next/ }))
 			.toHaveAttribute('aria-selected', 'true');
 		await expect.element(page.getByRole('group', { name: 'Choose where to add' })).toBeVisible();
-		panels.queue = false;
+		shell.close();
+		await expect.poll(() => placing.what).toBeNull();
+	});
+
+	it('forgets what is to be added when another panel replaces it', async () => {
+		render(QueuePanel);
+		shell.open('queue');
+		placing.what = { label: '“Signal”', count: 1, refs: [], tracks: async () => [] };
+		await expect.element(page.getByRole('group', { name: 'Choose where to add' })).toBeVisible();
+
+		shell.open('lyrics');
+
 		await expect.poll(() => placing.what).toBeNull();
 	});
 
 	it('is not drawn while closed', async () => {
-		panels.queue = false;
+		shell.close();
 		render(QueuePanel);
 		await expect.element(page.getByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument();
 	});

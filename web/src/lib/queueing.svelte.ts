@@ -5,7 +5,7 @@
 import type { Adding } from './adding.svelte';
 import { ApiError } from './api/client';
 import type { QueueAnchor } from './api/types';
-import { panels } from './panels.svelte';
+import { shell } from './shell.svelte';
 import { queue } from './queue/client.svelte';
 import { toast } from './toast.svelte';
 
@@ -34,7 +34,7 @@ export async function startPlacing(what: Adding, libraryId: string) {
 	if (!(await hasQueue())) return;
 	placing.what = what;
 	placing.libraryId = libraryId;
-	panels.queue = true;
+	shell.open('queue');
 }
 
 /**

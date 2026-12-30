@@ -16,7 +16,7 @@ vi.mock('$lib/queue/client.svelte', () => ({ queue: fake.queue }));
 
 const { cardAdding } = await import('./adding.svelte');
 const { QUEUE_WAIT_MS, addToQueue, placing, startPlacing } = await import('./queueing.svelte');
-const { panels } = await import('./panels.svelte');
+const { shell } = await import('./shell.svelte');
 const { toaster } = await import('./toast.svelte');
 
 const track = (id: string) => ({ id }) as TrackSummary;
@@ -51,7 +51,7 @@ beforeEach(() => {
 		lengths.push(length);
 	};
 	placing.what = null;
-	panels.queue = false;
+	shell.close();
 });
 
 afterEach(() => toaster.dismiss());
@@ -199,10 +199,11 @@ describe('addToQueue', () => {
 });
 
 describe('startPlacing', () => {
-	it('opens the queue panel with what is to be placed', async () => {
+	it('opens the queue panel with what is to be placed, closing the lyrics', async () => {
+		shell.open('lyrics');
 		await startPlacing(album, '11');
 		expect(placing).toMatchObject({ what: album, libraryId: '11' });
-		expect(panels.queue).toBe(true);
+		expect(shell.panel).toBe('queue');
 	});
 
 	it('opens it for a queue still on its way, once that is here', async () => {
@@ -211,13 +212,13 @@ describe('startPlacing', () => {
 		fake.queue.caughtUp = () => here.promise;
 		const opened = startPlacing(album, '11');
 		await new Promise((turn) => setTimeout(turn));
-		expect(panels.queue).toBe(false);
+		expect(shell.panel).not.toBe('queue');
 
 		fake.queue.queueId = 'q2';
 		here.resolve();
 		await opened;
 		expect(placing).toMatchObject({ what: album, libraryId: '11' });
-		expect(panels.queue).toBe(true);
+		expect(shell.panel).toBe('queue');
 		expect(toaster.current).toBeNull();
 	});
 
@@ -225,7 +226,7 @@ describe('startPlacing', () => {
 		fake.queue.queueId = null;
 		await startPlacing(album, '11');
 		expect(placing.what).toBeNull();
-		expect(panels.queue).toBe(false);
+		expect(shell.panel).not.toBe('queue');
 		expect(toaster.current?.message).toBe('Start something playing first, then queue more.');
 	});
 });
