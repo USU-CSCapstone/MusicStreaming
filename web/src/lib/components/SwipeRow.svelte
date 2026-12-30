@@ -11,6 +11,7 @@
 	/** The actions that take something away, whose swipe is drawn in the danger colour. */
 	const DESTRUCTIVE: ReadonlySet<ActionId> = new Set([
 		'removeFromQueue',
+		'removeFromPlaylist',
 		'removeFromHistory',
 		'deletePlaylist'
 	]);

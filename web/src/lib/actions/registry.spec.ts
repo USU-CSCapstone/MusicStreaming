@@ -131,6 +131,27 @@ describe('actionsFor', () => {
 			[...queueIds, 'addToPlaylist']
 		],
 		[
+			'a playlist’s song',
+			trackTarget(track, undefined, () => {}),
+			[
+				...queueIds,
+				'like',
+				'hide',
+				'download',
+				'goToAlbum',
+				'goToArtist',
+				'goToArtist',
+				'copyLink',
+				'addToPlaylist',
+				'removeFromPlaylist'
+			]
+		],
+		[
+			'a selection in a playlist',
+			{ kind: 'tracks', tracks: [track, track], remove: () => {} } as const,
+			[...queueIds, 'addToPlaylist', 'removeFromPlaylist']
+		],
+		[
 			'an album',
 			cardTarget(albumCardWithArtists),
 			['play', ...queueIds, 'download', 'goToArtist', 'copyLink', 'addToPlaylist']
@@ -165,6 +186,16 @@ describe('actionsFor', () => {
 		]
 	])('lists exactly what %s offers, in group order', (_name, target, expected) => {
 		expect(ids(target)).toEqual(expected);
+	});
+
+	it('runs a row’s own removal from its playlist', () => {
+		const remove = vi.fn();
+		const item = actionsFor({ kind: 'tracks', tracks: [track], remove }, ctx).find(
+			(a) => a.id === 'removeFromPlaylist'
+		);
+		expect(item).toMatchObject({ label: 'Remove from playlist', group: 'manage' });
+		item?.run?.();
+		expect(remove).toHaveBeenCalledOnce();
 	});
 
 	it('offers a liked song its unliking', () => {

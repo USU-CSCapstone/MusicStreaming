@@ -102,7 +102,9 @@ describe('TrackList.svelte likes', () => {
 		await page
 			.getByRole('button', { name: 'Signal Part 2', exact: true })
 			.click({ modifiers: ['Shift'] });
-		await page.getByRole('button', { name: 'Add to queue or playlist' }).click();
+		await page
+			.getByRole('button', { name: 'Signal Part 2', exact: true })
+			.click({ button: 'right' });
 		await expect.element(page.getByRole('menuitem', { name: 'Queue next' })).toBeVisible();
 		await expect.element(page.getByRole('menuitem', { name: 'Hide song' })).not.toBeInTheDocument();
 	});
