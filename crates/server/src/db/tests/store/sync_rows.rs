@@ -397,6 +397,15 @@ fn fingerprints_stay_on_the_server() {
     assert!(tables.contains("tracks") && !tables.contains("track_fingerprints"), "{tables:?}");
 }
 
+/// The record of what a join moved stays on the server: the device schema has no table for it.
+#[test]
+fn the_record_of_a_join_stays_on_the_server() {
+    let (_tmp, store) = fixture();
+    let on_server = store.db().read_blocking(|conn| Ok(schema(conn, None))).unwrap();
+    assert!(on_server.contains_key("absorbed_moves"));
+    assert!(!schema(&device(), None).contains_key("absorbed_moves"));
+}
+
 #[test]
 fn another_librarys_entity_is_absent() {
     let (_tmp, store) = fixture();

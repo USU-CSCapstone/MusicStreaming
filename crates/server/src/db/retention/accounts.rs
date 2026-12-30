@@ -32,8 +32,9 @@ const LAST: &str = "DELETE FROM users WHERE id = ?1 AND status = 'deleting'";
 /// statement. A queue list is up to 4 MB, so they go one a write. `plugin_cursors` has no
 /// foreign key to `users`, so nothing else would delete its rows; its key leads with the plugin
 /// and library, so its rows are reached through every plugin and library, and the hooks that keep
-/// a position per user.
-const TABLES: [(&str, &str, usize); 15] = [
+/// a position per user. Nor has `absorbed_moves`, whose hides and plays name a user in `a`
+/// (`design/identity.md` §2), reached through `absorbed_moves_by_user`.
+const TABLES: [(&str, &str, usize); 16] = [
     (
         "plays",
         "DELETE FROM plays WHERE rowid IN \
@@ -125,6 +126,13 @@ const TABLES: [(&str, &str, usize); 15] = [
          (SELECT plugin_id, library_id, hook, user_id FROM plugin_cursors \
           WHERE plugin_id IN (SELECT id FROM plugins) AND library_id IN (SELECT id FROM libraries) \
             AND hook IN ('played', 'playing', 'searched', 'marked') AND user_id = ?1 LIMIT ?2)",
+        100,
+    ),
+    (
+        "absorbed_moves",
+        "DELETE FROM absorbed_moves WHERE (track_id, kind, a, b) IN \
+         (SELECT track_id, kind, a, b FROM absorbed_moves \
+          WHERE kind IN ('hide_moved', 'hide_dropped', 'play') AND a = ?1 LIMIT ?2)",
         100,
     ),
 ];

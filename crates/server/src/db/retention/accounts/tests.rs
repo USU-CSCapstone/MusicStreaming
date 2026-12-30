@@ -96,7 +96,8 @@ fn held(db: &Database, key: [u8; 32]) -> bool {
 /// mark and search events, recent searches; a live and a kept queue using three large lists;
 /// idempotency keys, feed starts, sign-in attempts named `user<id>`; a cursor in each library for
 /// every hook that keeps one per user; a connection, a player state, a grant, a deleted Liked
-/// Songs; and an invite it made and redeemed, made at its ID so a test can tell it apart.
+/// Songs; an invite it made and redeemed, made at its ID so a test can tell it apart; and rows of
+/// joins' records, its plays and hides among them.
 fn populate(conn: &Connection, user: i64) -> Result<()> {
     let base = user * 1000;
     User::new(user, "user").insert(conn)?;
@@ -188,6 +189,19 @@ fn populate(conn: &Connection, user: i64) -> Result<()> {
     )?;
     conn.execute(PLAYER_STATE, params![user, "1.0"])?;
     conn.execute("INSERT INTO liked_songs_deleted (user_id, library_id) VALUES (?1, 2)", [user])?;
+    // What joins wrote down: its plays and hides, and rows of other kinds whose `a`, a playlist
+    // or a track, has its ID's value, which are not its own.
+    for n in 0..MANY {
+        conn.execute(
+            "INSERT INTO absorbed_moves (track_id, kind, a, b) VALUES (1, 'play', ?1, ?2)",
+            params![user, format!("{user}-{n}")],
+        )?;
+    }
+    conn.execute_batch(&format!(
+        "INSERT INTO absorbed_moves (track_id, kind, a, b, at) VALUES \
+             (2, 'hide_moved', {user}, 0, 5), (3, 'hide_dropped', {user}, 0, 6), \
+             (4, 'item', {user}, {base}, 7), (4, 'plays_to', {user}, 0, NULL);"
+    ))?;
     conn.execute(
         "INSERT INTO invites (code_hash, created_by, redeemed_by, created_at, expires_at) \
          VALUES (?1, ?2, ?2, ?2, ?3)",
@@ -247,7 +261,8 @@ fn account_columns(conn: &Connection) -> Result<Vec<(String, String)>> {
 }
 
 /// How many rows name account `user` in each column of [`account_columns`], as `table.column`,
-/// with its own row as `users` and its playlists' items as `playlist_items`.
+/// with its own row as `users`, its playlists' items as `playlist_items`, and the rows of joins'
+/// records naming it, its plays and hides, as `absorbed_moves`.
 fn counts(db: &Database, user: i64) -> BTreeMap<String, i64> {
     db.read_blocking(move |conn| {
         let mut counts = BTreeMap::new();
@@ -262,6 +277,12 @@ fn counts(db: &Database, user: i64) -> BTreeMap<String, i64> {
             )?;
         }
         count("users".into(), "SELECT count(*) FROM users WHERE id = ?1".into())?;
+        count(
+            "absorbed_moves".into(),
+            "SELECT count(*) FROM absorbed_moves \
+             WHERE kind IN ('hide_moved', 'hide_dropped', 'play') AND a = ?1"
+                .into(),
+        )?;
         count(
             "playlist_items".into(),
             "SELECT count(*) FROM playlist_items WHERE playlist_id / 1000 = ?1".into(),
@@ -295,6 +316,9 @@ fn rows(db: &Database, except: i64) -> BTreeMap<String, Vec<String>> {
                 }
                 "login_attempts" => "username_attempted IS NOT 'user' || ?1",
                 "invites" => "created_at IS NOT ?1",
+                "absorbed_moves" => {
+                    "a IS NOT ?1 OR kind NOT IN ('hide_moved', 'hide_dropped', 'play')"
+                }
                 _ if has_user => "user_id IS NOT ?1",
                 _ => "?1 IS NOT NULL",
             };
@@ -506,6 +530,48 @@ fn at_scale(tx: &Transaction<'_>) -> Result<()> {
     tx.execute_batch("ANALYZE sqlite_schema")
 }
 
+/// The rows of joins' records that name the account, its plays and its hides, go, through
+/// `absorbed_moves_by_user`; another account's rows of the same records stay, and so do rows of
+/// other kinds whose playlist or track has the account's ID for its value.
+#[test]
+fn the_rows_of_joins_naming_an_account_go() {
+    let (_temp, db) = open();
+    const RECORDS: &str = "SELECT kind || ' ' || a FROM absorbed_moves ORDER BY 1";
+    let rows_of = |db: &Database| -> Vec<String> {
+        let mut rows: Vec<String> = db
+            .read_blocking(|conn| conn.prepare(RECORDS)?.query_map([], |r| r.get(0))?.collect())
+            .unwrap();
+        rows.dedup();
+        rows
+    };
+    assert!(rows_of(&db).contains(&format!("play {GONE}")));
+    mark(&db, GONE);
+
+    run(&db, GONE);
+
+    let row = |kind: &str, a: i64| format!("{kind} {a}");
+    assert_eq!(
+        rows_of(&db),
+        [
+            row("hide_dropped", OTHER),
+            row("hide_moved", OTHER),
+            row("item", GONE),
+            row("item", OTHER),
+            row("play", OTHER),
+            row("plays_to", GONE),
+            row("plays_to", OTHER),
+        ]
+    );
+    let plays = "SELECT count(*) FROM absorbed_moves WHERE kind = 'play' AND a = 3";
+    assert_eq!(value(&db, plays), MANY);
+    let (_, sql, chunk) = TABLES.iter().find(|t| t.0 == "absorbed_moves").copied().unwrap();
+    let steps = plan(&db, sql, Some(chunk));
+    assert!(
+        steps.iter().any(|s| s.contains("absorbed_moves_by_user (kind=? AND a=?)")),
+        "{steps:?}"
+    );
+}
+
 /// Every statement of the task finds its rows through an index, so no chunk reads a whole table,
 /// `plugin_cursors`' included, whose key leads with the plugin and the library and which is
 /// reached through every installed plugin and library. It holds with no statistics, as the server
@@ -663,6 +729,7 @@ fn every_table_that_names_an_account_is_emptied() {
     let (_temp, db) = testing::open();
     let task: Vec<&str> = TABLES.iter().map(|t| t.0).collect();
     assert!(task.contains(&"plugin_cursors"), "it has no foreign key to delete it");
+    assert!(task.contains(&"absorbed_moves"), "its users have no foreign key to delete them");
     let (named, cascading) = db
         .read_blocking(|conn| {
             let named: BTreeSet<String> =

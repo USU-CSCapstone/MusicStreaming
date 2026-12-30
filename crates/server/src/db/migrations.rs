@@ -519,6 +519,7 @@ mod tests {
 
         assert_eq!(every_row(&conn, &old_tables), rows, "every row is kept");
         let added = [
+            "absorbed_moves",
             "admin_actions",
             "duplicate_groups",
             "duplicate_members",

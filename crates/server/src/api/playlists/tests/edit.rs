@@ -885,3 +885,92 @@ async fn an_edit_during_a_join() {
         assert_eq!(order(&app, &id).await, [2, 2, 2]);
     }
 }
+
+/// An edit racing the undo of a join lands first, and the undo then puts back what the edit left
+/// in place, or was read before the undo and is written after it, and is refused as made on
+/// another version, so it is made again on what the undo put back: no item is written back to
+/// the survivor from a plan read before the undo. The edit moves the first item, which held the
+/// absorbed track, to the end, giving it another key, so the undo leaves it with the survivor
+/// when the edit lands first; a plan read before the undo would put the survivor back in it when
+/// it lands after. Each order is held inside a write of its own: the edit's, by the title only
+/// that edit gives, and the undo's, by its delete of the record, which only it makes; the edit
+/// refused was seen to read its plan while the undo was held.
+#[tokio::test]
+async fn an_edit_during_an_undo() {
+    use crate::api::testing::hold_next;
+    use crate::db::absorb::{Absorbed, Undone, absorb, undo};
+    // A held write that never comes fails the test rather than hanging it.
+    let entered = async |held: tokio::sync::oneshot::Receiver<()>| {
+        let wait = std::time::Duration::from_secs(30);
+        tokio::time::timeout(wait, held).await.expect("the write to be held").unwrap();
+    };
+
+    for edit_first in [true, false] {
+        let (temp, db, app) = app_with_tracks().await;
+        conn(&temp).execute("UPDATE tracks SET missing_since = 5 WHERE id = 1", []).unwrap();
+        let playlist =
+            create(&app, json!({ "title": "Raced", "items": [track(1), track(2), track(1)] }))
+                .await;
+        let id = playlist["id"].as_str().unwrap().to_owned();
+        let joiner = db.clone();
+        let joined = tokio::task::spawn_blocking(move || absorb(&joiner, 1, 1, 2)).await.unwrap();
+        assert!(matches!(joined.unwrap(), Absorbed::Joined(_)));
+        let title = if edit_first { "Edited before the undo" } else { "Edited during the undo" };
+        let moved = json!({ "op": "move", "positions": [0], "at": 2 });
+        let body = json!({ "baseVersion": 2, "title": title, "ops": [moved] });
+        let editing = {
+            let (app, id, body) = (app.clone(), id.clone(), body.clone());
+            async move { edit(&app, &id, body).await }
+        };
+        let undoing = {
+            let db = db.clone();
+            move || undo(&db, 1, 1, 2)
+        };
+
+        let (status, answer, undone) = if edit_first {
+            let (held, release) = hold_next(
+                &db,
+                "AFTER UPDATE OF title ON playlists WHEN NEW.title = 'Edited before the undo'",
+            )
+            .await;
+            let editing = tokio::spawn(editing);
+            entered(held).await;
+            let undoing = tokio::task::spawn_blocking(undoing);
+            drop(release);
+            let (status, answer) = editing.await.unwrap();
+            (status, answer, undoing.await.unwrap())
+        } else {
+            let (held, release) = hold_next(&db, "AFTER DELETE ON absorbed_moves").await;
+            let undoing = tokio::task::spawn_blocking(undoing);
+            entered(held).await;
+            let editing = tokio::spawn(editing);
+            eventually("the edit to read its plan", async || {
+                super::super::edit::planned(title).then_some(())
+            })
+            .await;
+            drop(release);
+            let (status, answer) = editing.await.unwrap();
+            (status, answer, undoing.await.unwrap())
+        };
+
+        assert!(matches!(undone.unwrap(), Undone::Restored(_)), "edit first: {edit_first}");
+        let expected = if edit_first {
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            // The moved item has another key, and stays with the survivor.
+            [2, 1, 2]
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            assert_eq!(
+                (&answer["code"], &answer["currentVersion"]),
+                (&json!("version_conflict"), &json!(3))
+            );
+            let again = json!({ "baseVersion": 3, "title": title, "ops": [moved] });
+            let (status, answer) = edit(&app, &id, again).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            [2, 1, 1]
+        };
+        let tracks: Vec<i64> = rows(&db, &id).await.into_iter().map(|(_, track)| track).collect();
+        assert_eq!(tracks, expected, "edit first: {edit_first}");
+        assert_eq!(order(&app, &id).await, expected);
+    }
+}
