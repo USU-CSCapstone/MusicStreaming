@@ -1,9 +1,10 @@
 //! The account's writes to the rows a device keeps: like, unlike, hide, unhide, create, edit,
-//! append to and delete a playlist, and record, remove and clear a recent search
-//! (`design/general.md` §3). The server's handlers and a device
-//! both run this code, so a write changes the same rows whichever applies it, as reads already
-//! share their SQL. The server adds what is its own: authorization, the feeds, the marks plugins
-//! read, idempotency and announcements, each reached through the [`Effect`]s a write reports.
+//! append to and delete a playlist, record, remove and clear a recent search
+//! (`design/general.md` §3), and move a user's places from one track to another. The server's
+//! handlers and a device both run this code, so a write changes the same rows whichever applies
+//! it, as reads already share their SQL. The server adds what is its own: authorization, the
+//! feeds, the marks plugins read, idempotency and announcements, each reached through the
+//! [`Effect`]s a write reports.
 //!
 //! A [`Writer`] is one write's view of a database that is in a transaction: it reports each row
 //! it changes as an [`Effect`] and, when asked, keeps the [`Undo`] that puts the rows it touched
@@ -28,6 +29,7 @@ mod hidden;
 mod keys;
 mod like;
 mod playlist;
+mod repoint;
 mod search;
 
 pub use artwork::{mosaic_id, set as set_artwork};
@@ -36,6 +38,7 @@ pub use edit::{
 };
 pub use like::{Liked, Removed};
 pub use playlist::Deleted;
+pub use repoint::{Fate, Place, Places, Repointed};
 pub use search::{MAX_QUERY, check_query};
 
 /// How far apart the keys of a playlist's items start, so an item put between two takes the

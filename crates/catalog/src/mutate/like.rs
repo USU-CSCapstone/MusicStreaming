@@ -47,7 +47,11 @@ pub(super) fn holds(
 }
 
 /// The duration of `track`, or `None` if `library` has no such track.
-fn duration(conn: &Connection, library: i64, track: i64) -> rusqlite::Result<Option<i64>> {
+pub(super) fn duration(
+    conn: &Connection,
+    library: i64,
+    track: i64,
+) -> rusqlite::Result<Option<i64>> {
     conn.prepare_cached("SELECT duration_us FROM tracks WHERE library_id = ?1 AND id = ?2")?
         .query_row([library, track], |row| row.get(0))
         .optional()

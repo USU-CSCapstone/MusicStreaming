@@ -1214,3 +1214,85 @@ async fn each_account_write_leaves_a_device_database_with_the_rows_the_server_th
     }
     assert_eq!(unchanged, 3, "of {count} writes");
 }
+
+#[tokio::test]
+async fn a_repoint_leaves_the_server_and_a_synced_device_with_the_same_rows() {
+    use mutate::Places::{All, Only};
+    // Each re-point of the account's places, from one track to another.
+    let cases = [
+        // A missing track's item, in a playlist that holds the other track as well.
+        (1002, 1001, All { replacement: false }),
+        // A like moves, and a playlist's artwork follows its first track.
+        (1003, 1007, All { replacement: true }),
+        // A like onto a track the account hid is dropped.
+        (1003, 1004, All { replacement: true }),
+        // A hide moves onto a replacement, and is dropped onto a kept copy.
+        (1004, 1005, All { replacement: true }),
+        (1006, 1005, All { replacement: false }),
+        // Only the items named, and never another account's.
+        (1001, 1003, Only(&[(501, 300), (503, 100)])),
+        (1001, 1003, All { replacement: false }),
+    ];
+    for (from, to, places) in cases {
+        let (_temp, db, _app) = fixture().await;
+        // Art on Abbey Road, so a playlist of its tracks has artwork, and a duration for each
+        // track of its own, so a playlist's duration follows its items.
+        db.write(|tx| {
+            tx.execute_batch(
+                "UPDATE albums SET image_id = 40 WHERE id = 101; \
+                 UPDATE tracks SET duration_us = (id - 1000) * 1000000 WHERE library_id = 1;",
+            )
+        })
+        .await
+        .unwrap();
+        let rows = db.read(|conn| Ok(feed(conn))).await.unwrap();
+        let device = Connection::open_in_memory().unwrap();
+        create_schema(&device).unwrap();
+        for rows in &rows {
+            apply(&device, rows).unwrap();
+        }
+        let before = account_rows(&device);
+
+        let on_server = db
+            .write(move |tx| {
+                let mut effects = Vec::new();
+                let mut report = |effect| {
+                    effects.push(effect);
+                    Ok(())
+                };
+                let done = mutate::Writer::new(tx, USER, LIBRARY, 100, &mut report)
+                    .repoint(from, to, places)
+                    .map_err(|error| error.to_string());
+                Ok((done, effects))
+            })
+            .await
+            .unwrap();
+        let mut effects = Vec::new();
+        let mut report = |effect| {
+            effects.push(effect);
+            Ok(())
+        };
+        let done = mutate::Writer::new(&device, USER, LIBRARY, 100, &mut report)
+            .repoint(from, to, places)
+            .map_err(|error| error.to_string());
+        let case = format!("{from} onto {to}, {places:?}");
+        assert!(done.is_ok(), "{case}: {done:?}");
+        assert_eq!((done, effects), on_server, "{case}: what it did");
+
+        let after = db.read(|conn| Ok(account_rows(conn))).await.unwrap();
+        assert_ne!(after, before, "{case} changed nothing");
+        assert_eq!(account_rows(&device), after, "{case}");
+        // Another account's place of the track stays theirs.
+        let theirs: i64 = db
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT track_id FROM playlist_items WHERE playlist_id = 503",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(theirs, 1001, "{case}");
+    }
+}
