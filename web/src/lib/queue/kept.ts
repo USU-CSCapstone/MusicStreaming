@@ -65,3 +65,15 @@ export function leftOf(upNext: number, title?: string): string {
 	const left = `${upNext.toLocaleString()} up next`;
 	return title ? `${left} · ${title}` : left;
 }
+
+/** The parts a list of kept queues is read in, newest first: when each was last active. */
+export type Since = 'Today' | 'Yesterday' | 'Earlier';
+
+/** Which part of the list a queue last active at the ISO time `iso` is in, by the days of `now`. */
+export function since(iso: string, now = new Date()): Since {
+	const at = new Date(iso);
+	const dayStart = (back: number) =>
+		new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+	if (at >= dayStart(0)) return 'Today';
+	return at >= dayStart(1) ? 'Yesterday' : 'Earlier';
+}
