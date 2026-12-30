@@ -42,7 +42,7 @@ it('names its groups and marks the section on screen', async () => {
 		.not.toHaveAttribute('aria-current');
 	await expect
 		.element(view.getByRole('link', { name: 'Back to library' }))
-		.toHaveAttribute('href', '/albums');
+		.toHaveAttribute('href', '/');
 });
 
 it('shows a user no administration group', async () => {

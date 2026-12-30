@@ -90,7 +90,7 @@ test('a password changed on the Profile page signs the other browser out, and it
 		await expect(person).toHaveURL(/\/login\?reset/);
 		await expect(person.getByText('Your password was changed')).toBeVisible();
 		await logIn(person, user.username, reset);
-		await expect(person).toHaveURL(/\/albums$/);
+		await expect(person).toHaveURL(/\/$/);
 
 		// Used, the link is dead.
 		const stale = await late.newPage();

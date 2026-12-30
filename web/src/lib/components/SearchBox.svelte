@@ -123,7 +123,7 @@
 		text = '';
 		if (searching) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- a path this app was already on
-			void goto(returnTo ?? resolve('/albums'), { replaceState: true, keepFocus: true });
+			void goto(returnTo ?? resolve('/'), { replaceState: true, keepFocus: true });
 		}
 		returnTo = null;
 		if (focused) void load();

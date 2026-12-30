@@ -1,21 +1,24 @@
-// What the panel's kept queues list says about a kept queue (`requirements/queue.md` §6): the
-// context's name, and when it was last active.
+// What a list of kept queues says about one (`requirements/queue.md` §6): the context's name, and
+// when it was last active.
 
 import type { PlayContext } from '$lib/api/types';
 
 /**
- * What names a context, or null for one whose name needs no lookup: an album, artist or
- * playlist is named by its `id` in a library.
+ * What names a context, or null for one whose name needs no lookup: an album, artist, playlist or
+ * tag is named by its `id` in a library.
  */
 export function namedBy(
 	context: PlayContext
-): { kind: 'album' | 'artist' | 'playlist'; id: string } | null {
-	return context.type === 'album' || context.type === 'artist' || context.type === 'playlist'
+): { kind: 'album' | 'artist' | 'playlist' | 'tag'; id: string } | null {
+	return context.type === 'album' ||
+		context.type === 'artist' ||
+		context.type === 'playlist' ||
+		context.type === 'tag'
 		? { kind: context.type, id: context.id }
 		: null;
 }
 
-/** What a queue started from, in words: `name` is the album's, artist's or playlist's, if known. */
+/** What a queue started from, in words: `name` is the album's, artist's, playlist's or tag's, if known. */
 export function contextLabel(context: PlayContext, name?: string): string {
 	switch (context.type) {
 		case 'album':
@@ -29,7 +32,7 @@ export function contextLabel(context: PlayContext, name?: string): string {
 		case 'track':
 			return 'A song';
 		case 'tag':
-			return 'A tag';
+			return name ?? 'A tag';
 		case 'mix':
 			return 'A mix';
 		case 'radio':
@@ -55,4 +58,10 @@ export function ago(iso: string, now = Date.now()): string {
 		if (elapsed >= ms) return relative.format(-Math.floor(elapsed / ms), unit);
 	}
 	return 'just now';
+}
+
+/** The line under a queue's name: how much is left of it, and the song it is on, if known. */
+export function leftOf(upNext: number, title?: string): string {
+	const left = `${upNext.toLocaleString()} up next`;
+	return title ? `${left} · ${title}` : left;
 }
