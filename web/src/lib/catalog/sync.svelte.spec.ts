@@ -2456,7 +2456,7 @@ describe('the device’s own writes', () => {
 		expect((await itemsOf('500')).filter((id) => id === '1001')).toHaveLength(1);
 	});
 
-	it('shows a write answered while its library was downloaded, which the account pages asked for predate', async () => {
+	it('shows a write answered while its library was downloaded, which Offline and downloads asked for predate', async () => {
 		// Made with the library not on the device, so the download is what makes it, from the log.
 		await serve('1');
 		await h.setLog('1', [like]);

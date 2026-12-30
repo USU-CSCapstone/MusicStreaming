@@ -98,9 +98,8 @@ test('a hidden song leaves every list until it is unhidden from Hidden Songs', a
 	await expect(row(page, 'Signal Part 1')).toBeVisible();
 	await expect(row(page, 'Signal Part 2')).toBeHidden();
 
-	await page.goto('/account');
-	await page.getByRole('link', { name: /Hidden Songs · 1/ }).click();
-	await expect(page.getByRole('heading', { level: 1, name: 'Hidden Songs' })).toBeVisible();
+	await page.goto('/settings/hidden');
+	await expect(page.getByRole('heading', { level: 1, name: 'Hidden songs' })).toBeVisible();
 	// A list to unhide from, not to play.
 	await expect(page.locator('main').getByRole('button', { name: 'Play' })).toBeHidden();
 	await page.getByRole('button', { name: 'Unhide “Signal Part 2”' }).click();
@@ -127,7 +126,7 @@ test('an album added to Liked Songs leaves its hidden song hidden', async ({ pag
 	await openLikedSongs(page);
 	await expect(row(page, 'Signal Part 1')).toBeVisible();
 	await expect(row(page, 'Signal Part 2')).toBeHidden();
-	await page.goto('/account/hidden');
+	await page.goto('/settings/hidden');
 	await expect(page.getByRole('button', { name: 'Unhide “Signal Part 2”' })).toBeVisible();
 });
 

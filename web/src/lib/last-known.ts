@@ -9,7 +9,7 @@ import type { Device, Library, PlayerState, ServerInfo, User } from '$lib/api/ty
 
 /**
  * What the browser keeps: the server's details, and the owner's user, library list and the plugins
- * it can connect, which the account page shows offline as online.
+ * it can connect, which Connections shows offline as online.
  */
 export type LastKnown = {
 	server?: ServerInfo;

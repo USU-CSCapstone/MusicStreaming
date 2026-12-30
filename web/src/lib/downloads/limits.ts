@@ -1,4 +1,4 @@
-// What this browser and device limit about downloads, said plainly on the account page
+// What this browser and device limit about downloads, said plainly on Offline and downloads
 // (`requirements/offline.md` §11): each sentence only where it is true here.
 
 /** What the page can tell of where it runs. */

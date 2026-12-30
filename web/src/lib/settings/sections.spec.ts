@@ -36,8 +36,8 @@ describe('groupsFor', () => {
 describe('activeSection', () => {
 	it.each([
 		['/settings/appearance', 'appearance'],
-		['/account', 'profile'],
-		['/account/hidden', 'hidden'],
+		['/settings/profile', 'profile'],
+		['/settings/hidden', 'hidden'],
 		['/admin/accounts', 'accounts']
 	])('%s belongs to %s', (route, id) => {
 		expect(activeSection(route)?.id).toBe(id);
@@ -54,7 +54,8 @@ describe('inSettings', () => {
 	it.each([
 		['/settings', true],
 		['/settings/appearance', true],
-		['/account', true],
+		['/settings/offline', true],
+		['/account', false],
 		['/admin/audit', true],
 		['/albums', false],
 		[null, false]
