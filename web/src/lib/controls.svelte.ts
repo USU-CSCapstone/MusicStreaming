@@ -21,6 +21,8 @@ class Controls {
 	/** Whether that playback stopped with no device holding it, so playing picks it up here. */
 	stopped = $derived(this.remote && !playback.elsewhere);
 	track = $derived(this.remote ? playback.track : player.current);
+	/** The library `track` is in: this device's queue's, or the device it controls; '' while unknown. */
+	libraryId = $derived((this.remote ? playback.libraryId : player.libraryId) ?? '');
 	/** The queue item `track` is of. */
 	item = $derived(this.remote ? playback.trackItem : player.item);
 	playing = $derived(this.remote ? playback.shown?.status === 'playing' : player.playing);
