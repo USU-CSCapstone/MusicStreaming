@@ -90,8 +90,10 @@ their own sections and do not change.
   `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap
   every material for a solid one. Text is 4.5:1 on every material in both themes. The old token
   names stay as aliases until the clean-up, so a component not yet restyled keeps working.
-- **Type.** The typeface is Manrope, bundled (`@fontsource-variable/manrope`) so the app
-  needs no other server; scripts it lacks take the system's face.
+- **Type and icons.** The typeface is Manrope, bundled (`@fontsource-variable/manrope`) so the app
+  needs no other server; scripts it lacks take the system's face. The icons are Phosphor's Bold
+  weight (Fill for the transport and ⋯) as path data in `icon-paths.ts`, drawn by `Icon`, with a solid form (`on`) for what is
+  current or open; the two for queueing next and last are the app's own, in the same weight.
 - **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
   mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
   under them, and a blur there costs a frame on a low-power client. Real blur is for transient

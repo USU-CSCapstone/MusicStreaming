@@ -70,7 +70,7 @@
 		aria-describedby={reason ? reasonId : undefined}
 		onclick={() => !reason && act(downloads.pin, 'Couldn’t download')}
 	>
-		<Icon name="down" size={16} />
+		<Icon name="download" size={16} />
 		Download
 		{#if as === 'item' && reason}<small id={reasonId} class="muted">{reason}</small>{/if}
 	</button>
