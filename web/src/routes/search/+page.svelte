@@ -9,7 +9,6 @@
 	import { searchSection } from '$lib/api/client';
 	import type { LyricMatch, PlayContext, SearchSectionType } from '$lib/api/types';
 	import { resultCard } from '$lib/cards';
-	import AddToPlaylistButton from '$lib/components/AddToPlaylistButton.svelte';
 	import CollectionView from '$lib/components/CollectionView.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import LyricMatches from '$lib/components/LyricMatches.svelte';
@@ -17,6 +16,7 @@
 	import SearchScope from '$lib/components/SearchScope.svelte';
 	import SearchTabs from '$lib/components/SearchTabs.svelte';
 	import TopResult from '$lib/components/TopResult.svelte';
+	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import { DEPENDS, reloadOnChange } from '$lib/live.svelte';
 	import { Paged } from '$lib/paged.svelte';
@@ -307,7 +307,10 @@
 						<a class="all" href={tabHref(data.q, tab, scope)}>Show all {section.total}</a>
 						<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					{/if}
-					{#if section.type === 'tracks' && everySong}<AddToPlaylistButton what={everySong} />{/if}
+					{#if section.type === 'tracks' && everySong}<MoreButton
+							target={{ kind: 'view', label: everySong.label, adding: everySong }}
+							variant="outlined"
+						/>{/if}
 					{#if section.type !== 'tracks' && section.type !== 'lyrics'}<ViewToggle />{/if}
 				</div>
 			</header>

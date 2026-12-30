@@ -104,12 +104,20 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-	actionMenu.close();
 	toaster.dismiss();
 	vi.restoreAllMocks();
 });
 
 describe('ActionMenu.svelte', () => {
+	it('closes the shared menu when its host goes, so the next host does not show it', async () => {
+		const host = render(ActionMenu);
+		actionMenu.open(trackTarget(song), document.body.appendChild(document.createElement('button')));
+		await expect.element(menu()).toBeVisible();
+
+		await host.unmount();
+		expect(actionMenu.current).toBeNull();
+	});
+
 	it('lists a song’s actions in their groups, starting on the first', async () => {
 		show();
 		await more('Signal Part 2').click();

@@ -5,7 +5,7 @@
 	/** The title's width the raised artwork leaves it; with the thumb the title may shrink to `META_MIN`. */
 	export const META_ROOM = 120;
 	/** The volume slider's width on the narrowest bars, where the thumb and the title's floor leave too little. */
-	export const VOLUME_MIN = 56;
+	export const VOLUME_MIN = 40;
 </script>
 
 <script lang="ts">
@@ -23,9 +23,10 @@
 	import OfflineBadge from './OfflineBadge.svelte';
 	import PlayerArt from './PlayerArt.svelte';
 	import PlayerStatus from './PlayerStatus.svelte';
+	import PlayingMore from './PlayingMore.svelte';
 	import Transport from './Transport.svelte';
 
-	// The player bar in one row: what plays, with Like | the transport and the waveform, centred |
+	// The player bar in one row: what plays, with Like and ⋯ beside it | the transport and the waveform, centred |
 	// the queue's modes, the panels, Devices and the volume. It controls this device's player, or
 	// another device's playback to control and pick up (`requirements/realtime.md` §2, §3, §6).
 	// As the bar narrows, the artwork and then the title give way, then the times leave, and on
@@ -59,14 +60,14 @@
 	let transportRect = $state<DOMRectReadOnly>();
 	let timeRect = $state<DOMRectReadOnly>();
 	let optionsRect = $state<DOMRectReadOnly>();
-	let likeRect = $state<DOMRectReadOnly>();
+	let songActionsRect = $state<DOMRectReadOnly>();
 
 	const px = (rect: DOMRectReadOnly | undefined) => Math.ceil(rect?.width ?? 0);
 	const gap = (el: HTMLElement) => parseFloat(getComputedStyle(el).columnGap) || 0;
 
 	/**
 	 * The width the artwork and the title share: what is left of the bar once the other cells have
-	 * what they ask for (the Seek at `SEEK_MIN`, the transport, the times, the right cell, the Like
+	 * what they ask for (the Seek at `SEEK_MIN`, the transport, the times, the right cell, the Like and ⋯
 	 * and the gaps); null until the bar is measured.
 	 */
 	const shared = $derived.by(() => {
@@ -74,9 +75,9 @@
 		const times = px(timeRect);
 		const centreItems = times > 0 ? 4 : 2;
 		const centreMin = px(transportRect) + SEEK_MIN + 2 * times + (centreItems - 1) * gap(centre);
-		const like = library ? px(likeRect) : 0;
-		const nowGaps = gap(now) * (like > 0 ? 2 : 1);
-		return px(barRect) - 2 * gap(bar) - centreMin - px(optionsRect) - nowGaps - like;
+		const actions = library ? px(songActionsRect) : 0;
+		const nowGaps = gap(now) * (actions > 0 ? 2 : 1);
+		return px(barRect) - 2 * gap(bar) - centreMin - px(optionsRect) - nowGaps - actions;
 	});
 
 	/** The title's floor: `META_ROOM` beside the raised artwork; beside the thumb, what is left of `shared`. */
@@ -106,14 +107,19 @@
 	<div class="now" bind:this={now}>
 		{#if track}
 			<PlayerArt album={track.album} />
-			<div class="meta">
-				<span class="title" {@attach fullText}>{track.title}</span>
-				<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
-				<PlayerStatus />
+			<div class="info">
+				<div class="meta">
+					<span class="title" {@attach fullText}>{track.title}</span>
+					<span class="muted artists"><ArtistLinks artists={track.artists} /></span>
+					<PlayerStatus />
+				</div>
+				{#if library}
+					<span class="song-actions" bind:contentRect={songActionsRect}>
+						<LikeButton {library} {track} />
+						<PlayingMore {track} />
+					</span>
+				{/if}
 			</div>
-			{#if library}<span class="like" bind:contentRect={likeRect}
-					><LikeButton {library} {track} /></span
-				>{/if}
 		{:else}
 			<PlayerStatus />
 		{/if}
@@ -221,14 +227,23 @@
 		min-width: 0;
 	}
 
-	/* Takes what room the cell has but asks only for a few words', so a long title never pushes
-	   the centre aside, and a narrow bar still shows the start of it. */
+	/* The title and the song's Like and ⋯ just after it. The title takes the room its words want,
+	   up to what the cell has, but asks for no more than `--meta-min`, so a long title never
+	   pushes the centre aside, and a narrow bar still shows the start of it. */
+	.info {
+		flex: 0 1 auto;
+		display: grid;
+		grid-template-columns: minmax(var(--meta-min), max-content);
+		grid-auto-flow: column;
+		grid-auto-columns: auto;
+		align-items: center;
+		gap: inherit;
+	}
+
 	.meta {
-		contain: inline-size;
-		flex: 1 1 auto;
 		display: flex;
 		flex-direction: column;
-		min-width: var(--meta-min);
+		min-width: 0;
 	}
 
 	.title {
@@ -242,6 +257,11 @@
 		display: flex;
 		min-width: 0;
 		font-size: 12px;
+	}
+
+	.song-actions {
+		display: flex;
+		align-items: center;
 	}
 
 	.centre {
@@ -339,6 +359,18 @@
 	input[type='range'] {
 		width: 84px;
 		accent-color: var(--accent);
+	}
+
+	/* Narrower bars: the left cell closes up and the volume slider narrows, which leaves the title
+	   and the Seek the room the ⋯ took, with some to spare for text wider than this machine's. */
+	@container player-bar (width < 1000px) {
+		.now {
+			gap: var(--space-1);
+		}
+
+		input[type='range'] {
+			width: 60px;
+		}
 	}
 
 	@container player-bar (width < 900px) {
