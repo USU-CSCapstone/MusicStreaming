@@ -38,7 +38,7 @@
 	{#each tabs as t (t.label)}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
 		<a href={t.href} class:active={t.active} aria-current={t.active ? 'page' : undefined}>
-			<Icon name={t.icon} size={22} />
+			<Icon name={t.icon} size={22} on={t.active} />
 			<span>{t.label}</span>
 		</a>
 	{/each}
