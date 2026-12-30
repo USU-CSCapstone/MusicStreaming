@@ -15,7 +15,8 @@
 	/**
 	 * A card as a tile: its artwork, title and subtitle as one link to its page. Pointing at it or
 	 * focusing it grows it and shows Play over the artwork; a touch shows neither, so a tap opens
-	 * it and a hold opens its menu, as a right-click or the menu key does.
+	 * it and a hold opens its menu, as a right-click or the menu key does. A tag, which has no
+	 * artwork, is its name on a tile of its colour.
 	 */
 	let { card }: { card: Card } = $props();
 
@@ -33,6 +34,7 @@
 	<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in cards.ts -->
 	<a
 		class="card"
+		class:tag={card.type === 'tag'}
 		href={card.href}
 		draggable={canDrag}
 		ondragstart={(e) => lift(e, cardAdding(fetch, libraryId, card), libraryId)}
@@ -52,7 +54,9 @@
 		<span class="held"><DownloadState status={held?.get(card.id)} /></span>
 	</a>
 	<!-- As tall as the artwork is wide, so Play sits at its centre. -->
-	<span class="over"><span class="reveal"><CardPlay {card} size={48} /></span></span>
+	<span class="over" class:tag={card.type === 'tag'}
+		><span class="reveal"><CardPlay {card} size={card.type === 'tag' ? 40 : 48} /></span></span
+	>
 </li>
 
 <style>
@@ -120,6 +124,50 @@
 		aspect-ratio: 1;
 		place-items: center;
 		pointer-events: none;
+	}
+
+	/* A tag's name and count lie on its tile, in white, which its colour is dark enough for. */
+	.card.tag {
+		position: relative;
+	}
+
+	.tag :global(.art) {
+		aspect-ratio: 5 / 3;
+		margin: 0;
+	}
+
+	.tag :global(.placeholder) {
+		place-items: end;
+		padding: var(--space-2);
+	}
+
+	.tag :global(.placeholder svg) {
+		width: 34px;
+		height: 34px;
+		opacity: 0.35;
+	}
+
+	.tag .title,
+	.tag .subtitle {
+		position: absolute;
+		inset-inline: var(--space-3);
+		color: oklch(1 0 0);
+	}
+
+	.tag .title {
+		top: 10px;
+		font-size: 16px;
+	}
+
+	.tag .subtitle {
+		top: 34px;
+	}
+
+	/* Play takes the corner the icon is in, clear of the words. */
+	.over.tag {
+		aspect-ratio: 5 / 3;
+		place-items: end;
+		padding: var(--space-2);
 	}
 
 	.reveal {

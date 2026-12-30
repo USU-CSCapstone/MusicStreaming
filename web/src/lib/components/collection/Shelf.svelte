@@ -49,9 +49,15 @@
 		display: flex;
 		/* Each tile's own padding is the space between them, as in the grid. */
 		gap: 0;
-		margin: 0;
-		padding: 0;
+		/* Room above and below for a tile grown under the pointer, which the margins take back. */
+		--grow: 8px;
+		margin: calc(-1 * var(--grow) + var(--space-1)) 0 calc(-1 * var(--grow));
+		padding: var(--grow) 0;
 		overflow-x: auto;
+		/* Sideways only. With `overflow-y` left to itself a row that scrolls one way scrolls both, and
+		   a tile grown under the pointer would give it a few pixels to scroll, taking the wheel from
+		   the page. */
+		overflow-y: hidden;
 		/* Sideways rows show no scrollbar; they scroll by wheel, trackpad, touch and Tab. */
 		scrollbar-width: none;
 		list-style: none;

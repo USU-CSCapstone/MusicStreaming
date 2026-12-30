@@ -2,6 +2,7 @@ import { page, userEvent } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Card } from '$lib/cards';
+import { contrast, stacked } from '$lib/test-contrast';
 import '../../../app.css';
 
 const played = vi.hoisted(() => [] as unknown[][]);
@@ -54,6 +55,25 @@ const tile = () => {
 	container.style.width = '175px';
 	container.style.marginLeft = '200px';
 };
+
+it('draws a tag’s name and count on its tile, readable whatever the colour', async () => {
+	const tag = { ...album, type: 'tag', shape: 'tile', title: 'Ska', subtitle: '12 songs' } as Card;
+	const { container } = render(CardTile, { card: tag });
+	container.style.width = '175px';
+	const words = page.getByText('12 songs').element() as HTMLElement;
+	const art = container.querySelector<HTMLElement>('.art')!;
+	expect(words.getBoundingClientRect().bottom).toBeLessThan(art.getBoundingClientRect().bottom);
+	expect(getComputedStyle(words).opacity).toBe('1');
+
+	// The gradient's lighter end, where the words start, at every hue.
+	const ground = art.querySelector<HTMLElement>('.placeholder')!;
+	const worst = Array.from({ length: 72 }, (_, i) => {
+		ground.style.setProperty('--hue', String(i * 5));
+		const lightest = getComputedStyle(ground).backgroundImage.match(/oklch\([^)]*\)/)![0];
+		return contrast(stacked(getComputedStyle(words).color), stacked(lightest));
+	});
+	expect(Math.min(...worst)).toBeGreaterThanOrEqual(4.5);
+});
 
 it('plays the card from its first song with a button named for it', async () => {
 	tile();

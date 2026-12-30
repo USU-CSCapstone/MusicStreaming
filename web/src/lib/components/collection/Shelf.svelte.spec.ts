@@ -76,3 +76,15 @@ it('links to all of them only when it is told where they are', async () => {
 		.element(page.getByRole('link', { name: 'Show all' }))
 		.toHaveAttribute('href', '/albums');
 });
+
+it('leaves a wheel over it to the page, though a tile grows as it is pointed at', async () => {
+	render(Shelf, { title: 'Recent', cards });
+	const list = page.getByRole('region', { name: 'Recent' }).getByRole('list').element();
+	await page.getByRole('listitem').first().hover();
+	// Drawn grown, past the transition's end.
+	await expect
+		.poll(() => getComputedStyle(list.querySelector('li')!).transform)
+		.toMatch(/^matrix\(1\.03,/);
+	expect(getComputedStyle(list).overflowY).toBe('hidden');
+	expect(list.scrollHeight).toBe(list.clientHeight);
+});
