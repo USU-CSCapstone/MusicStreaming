@@ -1,19 +1,18 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { KeptQueue } from '$lib/api/types';
-	import { plural } from '$lib/format';
 	import { queue } from '$lib/queue/client.svelte';
-	import { ago } from '$lib/queue/kept';
+	import { since } from '$lib/queue/kept';
 	import { KeptView } from '$lib/queue/kept-view.svelte';
 	import Icon from './Icon.svelte';
+	import QueueLabel from './QueueLabel.svelte';
 
 	// The account's kept queues, the ones a start or a restore replaced after they were adjusted
-	// (`requirements/queue.md` §6): each is named as the queue's switcher names a queue, by what it
-	// came from, over how much is up next and when it was last active; the song it was playing is
-	// said only in its Restore button's name. The list is the device's (`QueueClient.kept`), online and offline: the queue
-	// worker keeps it from the server's and from the queues replaced here. Restoring one makes it the
-	// active queue at once and plays it here where it was left; deleting is one press, a change the
-	// log sends in its turn with the queue's others.
+	// (`requirements/queue.md` §6), in the queue switcher's dropdown, under the day each was last
+	// active. The list is the device's (`QueueClient.kept`), online and offline: the queue worker
+	// keeps it from the server's and from the queues replaced here. Pressing one makes it the active
+	// queue at once and plays it here where it was left; deleting is one press, a change the log
+	// sends in its turn with the queue's others.
 
 	let { onrestored }: { onrestored?: () => void } = $props();
 
@@ -33,7 +32,7 @@
 		untrack(() => void view.describe(entries));
 	});
 
-	/** Restores `entry`, and tells the panel it was. */
+	/** Restores `entry`, and tells the caller it was. */
 	async function restore(entry: KeptQueue) {
 		if (await view.restore(entry)) onrestored?.();
 	}
@@ -65,40 +64,46 @@
 		</p>
 	{:else}
 		<ul aria-label="Kept queues">
-			{#each drawn as entry (entry.queueId)}
+			{#each drawn as entry, i (entry.queueId)}
+				{@const when = since(entry.lastActive)}
 				<li>
-					<button
-						type="button"
-						class="restore"
-						disabled={view.restoring !== null}
-						aria-busy={view.restoring === entry.queueId}
-						aria-label="Restore {view.from(entry)} ({view.playing(entry)}), {plural(
-							entry.upNext,
-							'song'
-						)} up next, {ago(entry.lastActive)}"
-						onclick={() => restore(entry)}
-					>
-						<span class="title">{view.from(entry)}</span>
-						<span class="muted detail tabular">
-							{plural(entry.upNext, 'song')} up next ·
-							<time datetime={entry.lastActive}>{ago(entry.lastActive)}</time>
-						</span>
-					</button>
-					<button
-						type="button"
-						class="delete"
-						aria-label="Delete {view.playing(entry)}, {view.from(entry)}"
-						title="Delete"
-						onclick={() => remove(entry)}
-					>
-						<Icon name="trash" size={16} />
-					</button>
+					{#if i === 0 || since(drawn[i - 1].lastActive) !== when}
+						<h3 class="when muted">{when}</h3>
+					{/if}
+					<div class="row">
+						<button
+							type="button"
+							class="restore"
+							disabled={view.restoring !== null}
+							aria-busy={view.restoring === entry.queueId}
+							aria-label={view.restoreLabel(entry)}
+							onclick={() => restore(entry)}
+						>
+							<QueueLabel
+								track={view.track(entry)}
+								seed={entry.queueId}
+								name={view.from(entry)}
+								upNext={entry.upNext}
+								play
+							/>
+						</button>
+						<button
+							type="button"
+							class="delete"
+							aria-label="Delete {view.playing(entry)}, {view.from(entry)}"
+							title="Delete this queue"
+							onclick={() => remove(entry)}
+						>
+							<Icon name="trash" size={16} />
+						</button>
+					</div>
 				</li>
 			{/each}
 		</ul>
 		{#if items.length > shown}
 			<button type="button" class="retry" onclick={() => (shown += STEP)}>Show more</button>
 		{/if}
+		<p class="muted note end">A queue is kept for 30 days after you last play it.</p>
 	{/if}
 </div>
 
@@ -120,21 +125,26 @@
 		list-style: none;
 	}
 
-	li {
-		display: flex;
-		align-items: center;
-		gap: var(--space-1);
-		min-height: 64px;
+	/* The day a run of queues was last active, over the first of them. */
+	.when {
+		padding: var(--space-3) var(--space-3) var(--space-1);
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.row {
+		position: relative;
+		border-radius: var(--radius-m);
 	}
 
 	.restore {
 		display: flex;
-		flex: 1;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 2px;
-		min-width: 0;
-		padding: var(--space-2) var(--space-3);
+		align-items: center;
+		gap: var(--space-3);
+		width: 100%;
+		min-height: 60px;
+		/* Its end is Delete's, which lies over it. */
+		padding: var(--space-2) 48px var(--space-2) var(--space-3);
 		border: 0;
 		border-radius: var(--radius-m);
 		background: transparent;
@@ -144,33 +154,19 @@
 		cursor: pointer;
 	}
 
-	.restore:hover:not(:disabled) {
-		background: var(--fill-hover);
-	}
-
 	.restore:disabled {
 		opacity: 0.6;
 		cursor: default;
 	}
 
-	.title,
-	.detail {
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.detail {
-		font-size: 13px;
-	}
-
 	.delete {
+		position: absolute;
+		inset-block-start: calc(50% - 18px);
+		inset-inline-end: var(--space-1);
 		display: grid;
 		place-items: center;
-		flex-shrink: 0;
-		width: 40px;
-		height: 40px;
+		width: 36px;
+		height: 36px;
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
@@ -178,9 +174,34 @@
 		cursor: pointer;
 	}
 
-	.delete:hover {
-		background: var(--fill-hover);
-		color: var(--danger);
+	/* With a pointer, a row's Delete waits until the row is pointed at or focused, so the list reads
+	   as queues and not as a column of bins. */
+	@media (hover: hover) {
+		.delete {
+			opacity: 0;
+		}
+
+		.row:hover .delete,
+		.row:has(:focus-visible) .delete {
+			opacity: 1;
+		}
+
+		.row:hover {
+			background: var(--fill-hover);
+		}
+
+		.row:hover .restore:not(:disabled) {
+			--play: 1;
+		}
+
+		.delete:hover {
+			background: var(--fill-hover);
+			color: var(--danger);
+		}
+	}
+
+	.restore:focus-visible {
+		--play: 1;
 	}
 
 	.note {
@@ -191,6 +212,10 @@
 		margin: 0;
 		padding: var(--space-3);
 		font-size: 14px;
+	}
+
+	.note.end {
+		font-size: 12px;
 	}
 
 	.retry {

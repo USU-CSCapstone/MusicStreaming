@@ -240,7 +240,7 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(entries).toHaveCount(2);
 	await expect(
 		entries.filter({ has: page.getByRole('button', { name: /\(Kindling\)/ }) })
-	).toContainText('1 song up next');
+	).toContainText('1 up next');
 	await entries
 		.filter({ has: page.getByRole('button', { name: /\(Signal Part 1\)/ }) })
 		.getByRole('button', { name: /^Restore/ })

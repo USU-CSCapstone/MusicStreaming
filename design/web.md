@@ -921,12 +921,13 @@ the tab's name carries from one to the other.
   most-recently-active order, which a restore rearranges: a newly active queue goes first, a kept
   queue not seen before goes last, and each keeps its place after that, so Next and then Previous
   come back to the same queue. A step that fails says why in a toast. Restoring from the list
-  closes the dropdown. The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
+  closes the dropdown. The active queue leads the list, marked, and the kept ones follow under the day
+  each was last active (`since`). The list is the device's (`QueueClient.kept`, *Kept queues* above), drawn
   50 entries at a time with a Show more button. Each entry is named, as the switcher
-  names the active queue, by its context (an album, artist or playlist by name, looked up in the
-  library of the song; otherwise by kind), and shows under it its Up Next count and when it was
-  last active, two lines in all; the song it was playing (the by-IDs lookup) is said only in its
-  Restore button's name. Pressing the entry restores it (`player.restore`): the queue worker
+  names the active queue, by its context (an album, artist, playlist or tag by name, looked up in the
+  library of the song; otherwise by kind), and shows under it its Up Next count and the song
+  it stopped on (the by-IDs lookup), beside that song's artwork; when exactly it was last active is
+  said in its Restore button's name. Pressing the entry restores it (`player.restore`): the queue worker
   installs the state it holds at once (`#starting` keeps the queue playing from being followed
   meanwhile), then the player takes playback over here as a start does, plays the current item
   from `position` (`#resumeAt`, used when the item loads) and reports it as a start once the

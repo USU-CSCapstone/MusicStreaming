@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, contextLabel, leftOf, namedBy } from './kept';
+import { ago, contextLabel, leftOf, namedBy, since } from './kept';
 
 describe('kept queues', () => {
 	it('names a context, by its name when it has one', () => {
@@ -19,6 +19,13 @@ describe('kept queues', () => {
 	it('says how much is left, and the song it is on where that is known', () => {
 		expect(leftOf(1200, 'Brain Stew')).toBe(`${(1200).toLocaleString()} up next · Brain Stew`);
 		expect(leftOf(0)).toBe('0 up next');
+	});
+
+	it('parts a list by the days of whoever reads it, not by hours', () => {
+		const now = new Date(2026, 10, 2, 0, 30);
+		expect(since(new Date(2026, 10, 2, 0, 5).toISOString(), now)).toBe('Today');
+		expect(since(new Date(2026, 10, 1, 23, 55).toISOString(), now)).toBe('Yesterday');
+		expect(since(new Date(2026, 9, 31, 23, 55).toISOString(), now)).toBe('Earlier');
 	});
 
 	it('says how long ago a queue was last active', () => {

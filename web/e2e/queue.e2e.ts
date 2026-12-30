@@ -967,7 +967,7 @@ test('a queued-into queue is kept and restores where it was', async ({ page, ser
 	await expect(
 		entry.getByRole('button', { name: /^Restore Signal \(Signal Part 1\)/ })
 	).toBeVisible();
-	await expect(entry).toContainText('3 songs up next');
+	await expect(entry).toContainText('3 up next');
 
 	sent.reports.length = 0;
 	// The song is kept from loading until the first report is read: one sent once it plays says

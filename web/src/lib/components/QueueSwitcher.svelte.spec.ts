@@ -28,7 +28,9 @@ vi.mock('$lib/queue/client.svelte', async (actual) => {
 	queue.connect({ on: () => () => {} }, '7');
 	return { ...module, queue };
 });
-vi.mock('$lib/controls.svelte', () => ({ controls: { libraryId: '11' } }));
+vi.mock('$lib/controls.svelte', () => ({
+	controls: { libraryId: '11', track: { id: '41', title: 'Brain Stew' } }
+}));
 vi.mock('$lib/player.svelte', () => ({
 	player: {
 		restore: (id: string) => {
@@ -124,6 +126,10 @@ describe('QueueSwitcher', () => {
 		await named().click();
 		await expect.element(named()).toHaveAttribute('aria-expanded', 'true');
 		const queues = page.getByRole('group', { name: 'Queues' });
+		// The active queue leads, worded as the kept ones under it.
+		expect(queues.element().querySelector('[aria-current="true"]')?.textContent).toMatch(
+			/Album 1\s*2 up next · Brain Stew/
+		);
 		const list = queues.getByRole('list', { name: 'Kept queues' });
 		await expect.element(list.getByRole('listitem')).toHaveTextContent('Album 2');
 		await list.getByRole('button', { name: /^Restore/ }).click();

@@ -18,11 +18,13 @@
 	import Icon from './Icon.svelte';
 	import KeptQueues from './KeptQueues.svelte';
 	import Popover from './menu/Popover.svelte';
+	import QueueLabel from './QueueLabel.svelte';
 
 	// Switching between the account's queues (`requirements/queue.md` §6), beside the queue's
-	// heading: a dropdown naming what the active queue came from, which lists the kept queues to
-	// restore or delete, between Previous and Next, which restore the queue before or after the
-	// active one in the switcher's order (`ringOrder`) at one press, to go back and forth fast.
+	// heading: a dropdown naming what the active queue came from, which shows that queue over the
+	// kept ones to restore or delete, between Previous and Next, which restore the queue before or
+	// after the active one in the switcher's order (`ringOrder`) at one press, to go back and forth
+	// fast.
 
 	const view = new KeptView();
 	let open = $state(false);
@@ -101,8 +103,19 @@
 
 {#if open && button}
 	<Popover anchor={button} label="Queues" onclose={() => (open = false)}>
-		{#snippet header()}<span aria-hidden="true">Kept queues</span>{/snippet}
 		<div class="queues" class:phone={viewport.phone}>
+			{#if queue.queueId}
+				<!-- Where the user is now, so the list below reads as where else they could be. -->
+				<div class="now" aria-current="true">
+					<QueueLabel
+						track={controls.track}
+						seed={queue.queueId}
+						name={label}
+						upNext={queue.counts.upNext}
+					/>
+					<span class="mark" title="The current queue"><Icon name="check" size={18} /></span>
+				</div>
+			{/if}
 			<KeptQueues onrestored={() => (open = false)} />
 		</div>
 	</Popover>
@@ -193,8 +206,23 @@
 		flex-direction: column;
 		width: 340px;
 		max-width: calc(100vw - 2 * var(--space-4));
-		max-height: min(420px, 60vh);
+		max-height: min(520px, 66vh);
 		padding: var(--space-1);
+	}
+
+	.now {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: var(--space-3);
+		padding: var(--space-2) var(--space-3);
+		border-radius: var(--radius-m);
+		background: var(--accent-wash);
+	}
+
+	.mark {
+		display: grid;
+		color: var(--accent);
 	}
 
 	.queues.phone {
