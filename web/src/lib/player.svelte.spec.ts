@@ -372,14 +372,27 @@ function state(changes: Partial<PlayerState> = {}) {
 const own = () => `${queueWorker.key}.${queueWorker.at}`;
 
 /**
+ * Another tab says it plays, as a player does on starting. Settles once this player has heard it:
+ * the message comes in a task of its own, late on a slow machine, and the player's channel, older
+ * than the one listening here, is told first.
+ */
+async function anotherTabPlays() {
+	const tab = new BroadcastChannel('jewelcase.player');
+	const listening = new BroadcastChannel('jewelcase.player');
+	const heard = new Promise((resolve) => (listening.onmessage = resolve));
+	tab.postMessage('started');
+	await heard;
+	tab.close();
+	listening.close();
+}
+
+/**
  * The queue holds `trackId` as its current item, and another device reports it plays it: the
  * state names the item, and the track is the queue's to say.
  */
 async function heldAs(trackId: string, changes: Partial<PlayerState> = {}) {
 	// Another tab plays, so this player, if it held a queue before, does not follow it to the track.
-	const tab = new BroadcastChannel('jewelcase.player');
-	tab.postMessage('started');
-	tab.close();
+	await anotherTabPlays();
 	queueWorker.key = `K${trackId}`;
 	queueWorker.slots = [trackId];
 	queueWorker.moveTo(0);
@@ -966,10 +979,7 @@ describe('player and the queue', () => {
 	it('plays a restored queue whose current row is still unknown, on a device not holding playback', async () => {
 		await playing('61', 'x');
 		// Another tab plays, so this player no longer holds playback.
-		const tab = new BroadcastChannel('jewelcase.player');
-		tab.postMessage('started');
-		tab.close();
-		await settle();
+		await anotherTabPlays();
 		fake.sent.length = 0;
 		queueWorker.kept = { key: 'K', slots: ['71', 'unknown', '73'], at: 1, positionMs: 9_000 };
 		expect(await player.restore('kept-queue')).toBeNull();

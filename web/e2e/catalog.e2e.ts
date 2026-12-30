@@ -13,6 +13,7 @@ import {
 	listsKept,
 	login,
 	putList,
+	SIGNED_OUT,
 	test
 } from './test';
 
@@ -598,7 +599,7 @@ test.describe('the device belongs to one account', () => {
 		await workersAreCutOff(page, failed);
 		await go(page, '/account');
 		await page.getByRole('button', { name: 'Log out' }).click();
-		await expect(page).toHaveURL(/\/login$/);
+		await expect(page).toHaveURL(/\/login$/, SIGNED_OUT);
 		await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
 		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });
 		expect(await page.evaluate(() => localStorage.getItem('jewelcase-logout-pending'))).toBe('1');
@@ -653,7 +654,7 @@ test.describe('the device belongs to one account', () => {
 		await workersAreCutOff(page, failures(context));
 		await go(page, '/account');
 		await page.getByRole('button', { name: 'Log out' }).click();
-		await expect(page).toHaveURL(/\/login$/);
+		await expect(page).toHaveURL(/\/login$/, SIGNED_OUT);
 		await server.restart();
 	}
 
@@ -689,7 +690,7 @@ test.describe('the device belongs to one account', () => {
 		await expect(other.getByRole('link', { name: 'Albums', exact: true }).first()).toBeVisible();
 
 		await logOutUnheard(device, page);
-		await expect(other).toHaveURL(/\/login$/);
+		await expect(other).toHaveURL(/\/login$/, SIGNED_OUT);
 		// Loaded again with the server back, it tells the server, which ends the session.
 		await other.reload();
 		await expect(other.getByRole('button', { name: 'Log in' })).toBeVisible();
@@ -713,7 +714,7 @@ test.describe('the device belongs to one account', () => {
 
 		endBrowserSessions(server.home);
 		await page.reload();
-		await expect(page).toHaveURL(/\/login\?next=/);
+		await expect(page).toHaveURL(/\/login\?next=/, SIGNED_OUT);
 		// Wiped, then the page reloads at the login page, so nothing of the session stays in memory.
 		await expect(page.getByLabel('Username')).toBeVisible();
 		expect(await held(page)).toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });
@@ -736,7 +737,7 @@ test.describe('the device belongs to one account', () => {
 			method: 'POST',
 			headers: { Cookie: `${session.name}=${session.value}`, 'X-Jewelcase-Client': 'web' }
 		});
-		await expect(page).toHaveURL(/\/login/);
+		await expect(page).toHaveURL(/\/login/, SIGNED_OUT);
 		await expect
 			.poll(() => held(page))
 			.toEqual({ owner: null, started: [], kept: [], logs: [], lists: [] });

@@ -4,11 +4,14 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 // `vite dev` and `vite preview` forward the API, realtime connection included, to the Rust server:
-// the one on this machine unless `API_PROXY` names another (`docker compose up` does).
+// the one on this machine unless `API_PROXY` names another (`docker compose up` does). Unit tests
+// never do: a request a spec leaves unmocked would otherwise reach whatever server is running here,
+// whose refusal can send the test page to the login screen.
 const apiProxy = process.env.API_PROXY ?? 'http://localhost:8080';
+const proxy = process.env.VITEST ? undefined : { '/api': { target: apiProxy, ws: true } };
 
 export default defineConfig({
-	server: { proxy: { '/api': { target: apiProxy, ws: true } } },
+	server: { proxy },
 	plugins: [
 		sveltekit({
 			compilerOptions: {

@@ -1,4 +1,4 @@
-import { createUser, expect, login, onDevice, test } from './test';
+import { createUser, expect, login, onDevice, SIGNED_OUT, test } from './test';
 
 test('the owner takes a user’s library away, suspends them, and restores them, and their open app follows', async ({
 	page,
@@ -36,7 +36,7 @@ test('the owner takes a user’s library away, suspends them, and restores them,
 		await row.getByRole('button', { name: 'Suspend', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Suspend' }).click();
 		await expect(row.getByText('Suspended', { exact: true })).toBeVisible();
-		await expect(theirs).toHaveURL(/\/login(\?|$)/);
+		await expect(theirs).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 		const refused = await theirs.request.post(`${server.url}/api/v1/auth/login`, {
 			headers: { 'X-Jewelcase-Client': 'web' },
 			data: {
@@ -87,7 +87,7 @@ test('a user signs their other browser out from the Account page, and it ends up
 		await expect(here.getByRole('button', { name: 'Sign out First browser' })).toHaveCount(0);
 		await here.getByRole('button', { name: 'Sign out Second browser' }).click();
 
-		await expect(there).toHaveURL(/\/login(\?|$)/);
+		await expect(there).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 		await expect(devices.getByText('Second browser')).toHaveCount(0);
 		await expect(devices.getByText('First browser')).toBeVisible();
 	} finally {
@@ -124,7 +124,7 @@ test('the owner deletes a user: their open browser is sent to the login page, th
 		await page.reload();
 		await expect(page.getByText('No account matches that search.')).toBeVisible();
 
-		await expect(theirs).toHaveURL(/\/login(\?|$)/);
+		await expect(theirs).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 		const refused = await theirs.request.post(`${server.url}/api/v1/auth/login`, {
 			headers: { 'X-Jewelcase-Client': 'web' },
 			data: {

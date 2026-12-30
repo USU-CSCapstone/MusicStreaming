@@ -951,6 +951,19 @@ describe('a lyric search on the device', () => {
 			expect((await h.lyrics())[0].asks).toBe(2);
 		});
 
+		it('asks for the window again after an apply that began and ended before the window came, offline', async () => {
+			await indexed();
+			const { asked } = await asking(LYRIC_SEARCH, true);
+			await h.holdRebase('1');
+			await h.releasePending();
+			await until(async () => (await h.states()).at(-1)?.['1']?.applying === false);
+			await h.setLyricMode('answer');
+			await h.answerLyrics();
+			const answer = (await asked) as Answer;
+			expect(shown(answer)).toEqual(['1001', '1003']);
+			expect((await h.lyrics())[0].asks).toBe(2);
+		});
+
 		it('has its search index built again, and keeps its window, when another library’s is built meanwhile', async () => {
 			await started('1', '2');
 			await h.holdLyrics('1', EVERY_LYRIC);

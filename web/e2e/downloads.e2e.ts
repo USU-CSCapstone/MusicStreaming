@@ -18,6 +18,7 @@ import {
 	login,
 	onDevice,
 	opfsFile,
+	SIGNED_OUT,
 	test,
 	type Device
 } from './test';
@@ -880,7 +881,7 @@ for (const [end, signOut] of Object.entries(ENDS)) {
 
 		const password = `e2e-${randomUUID()}`;
 		await signOut(server, user, password);
-		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 		// The form shows only once the wipe's reload has come: read the device after it.
 		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 
@@ -967,7 +968,7 @@ for (const open of [true, false]) {
 			page = next;
 			await page.goto(`/albums/${server.ids.albums.Hearth}`);
 		}
-		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 		// The form shows only once the wipe's reload has come: read the device after it.
 		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 		expect(await audioFiles(page)).toEqual(files);
@@ -998,7 +999,7 @@ test('another account signing in on a device holding kept downloads finds no fil
 	await downloaded(page, 1);
 	await artHeld(device, [cover], user.id);
 	await setStatus(server, user, 'suspended');
-	await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+	await expect(page).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 	// The form shows only once the wipe's reload has come: read the device after it.
 	await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 	expect(await holding(page, [utf8(`dl-${user.id}-`)])).not.toEqual([]);
@@ -1046,7 +1047,7 @@ for (const offline of [false, true]) {
 		if (offline && browserName === 'webkit') await halt(device);
 		else if (offline) await page.getByRole('switch', { name: 'Work offline' }).check();
 		await page.getByRole('button', { name: 'Log out', exact: true }).click();
-		await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 15_000 });
+		await expect(page).toHaveURL(/\/login(\?|$)/, SIGNED_OUT);
 		// The form shows only once the wipe's reload has come: read the device after it.
 		await expect(page.getByLabel('Username')).toBeVisible({ timeout: 15_000 });
 

@@ -516,6 +516,23 @@ export async function populate(launched: Launched): Promise<Server> {
 		await scanned(i + 2);
 	}
 
+	// Each track's loudness and waveform are changes in the library's feed, and on a library this
+	// small a device catching up on a few changes downloads the library whole again. The server's
+	// analysis passes over a library with nothing waiting for 30 s, so music scanned after it started
+	// would be analyzed only then, in the middle of a test. It analyzes what is waiting as it starts:
+	// start it again, and wait for every track's waveform.
+	await launched.halt();
+	await launched.restart();
+	await scanned(TRACKS.length);
+	const trackIds = (await api(`/libraries/${library}/tracks?limit=100`)).items.map(
+		(track: { id: string }) => track.id
+	) as string[];
+	await until('the music to be analyzed', 30_000, async () => {
+		const waveforms = trackIds.map((id) => api(`/libraries/${library}/tracks/${id}/waveform`));
+		// No content while a track is not analyzed yet.
+		return (await Promise.all(waveforms)).every((waveform) => waveform !== undefined);
+	});
+
 	// A search starts rebuilding a stale index and answers from the old one meanwhile; ask until
 	// it knows the track added last, so every test finds the whole library.
 	const last = TRACKS.at(-1)!.title;

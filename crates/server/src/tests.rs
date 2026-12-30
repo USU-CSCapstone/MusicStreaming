@@ -50,17 +50,20 @@ async fn a_data_directory_inside_the_music_stops_the_server_having_written_nothi
 
 #[tokio::test]
 async fn a_library_root_holding_the_data_directory_stops_the_server() {
-    let temp = tempfile::tempdir().unwrap();
-    let data = temp.path().join("data");
-    {
-        let db = Database::open(&laid_out(&data)).unwrap();
-        let music = temp.path().canonicalize().unwrap();
-        db.write(move |tx| testing::library(tx, 1, "Music", &music)).await.unwrap();
-    }
     // Music not mounted yet is passed over, so the server still gets to the stored roots.
-    let unmounted = temp.path().join("unmounted");
-    for music in [None, Some(unmounted.as_path())] {
-        let error = timeout(REFUSED, run(config(&data, music))).await.unwrap().unwrap_err();
+    for unmounted in [false, true] {
+        // A directory of its own each time: one the refused start just let go of may still be
+        // locked by a process another test started meanwhile (see `laid_out`).
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        {
+            let db = Database::open(&laid_out(&data)).unwrap();
+            let music = temp.path().canonicalize().unwrap();
+            db.write(move |tx| testing::library(tx, 1, "Music", &music)).await.unwrap();
+        }
+        let music = unmounted.then(|| temp.path().join("unmounted"));
+        let error =
+            timeout(REFUSED, run(config(&data, music.as_deref()))).await.unwrap().unwrap_err();
         assert!(format!("{error:#}").contains("overlap"), "{music:?}: {error:#}");
     }
 }

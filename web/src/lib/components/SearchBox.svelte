@@ -1,4 +1,6 @@
 <script lang="ts" module>
+	import { catalog } from '$lib/catalog/client.svelte';
+	import { connectivity } from '$lib/connectivity.svelte';
 	import { SearchSettler } from '$lib/recent';
 	import { sender } from '$lib/sync/sender';
 	import type { Args } from '$lib/sync/mutations';
@@ -7,11 +9,22 @@
 	/** Where clearing the box returns to: the page the user was on before searching. */
 	let returnTo: string | null = null;
 
-	/**
-	 * Settles once the device has made the last change to recent searches made here, so a read
-	 * after it shows it.
-	 */
+	/** Settles once the device has made the last change to recent searches made here. */
 	let applied: Promise<void> = Promise.resolve();
+	/** Settles once the server has answered the last change made here, or it was given up. */
+	let answered: Promise<unknown> = Promise.resolve();
+	/** How many changes to recent searches were made here: a read begun before the last may lack it. */
+	let made = 0;
+
+	/**
+	 * Resolves once a read of `libraryId`'s recent searches shows every change made here: once the
+	 * device has made them, and, where the server answers the read (`$lib/catalog/read`), as for a
+	 * library not on the device yet, once the server has answered them too.
+	 */
+	async function readable(libraryId: string) {
+		await applied;
+		if (connectivity.state === 'online' && !catalog.onDevice(libraryId)) await answered;
+	}
 
 	/**
 	 * Keeps the change `name` to recent searches in the sync log, which makes it on the device at
@@ -24,8 +37,11 @@
 		now = true
 	) {
 		const queued = sender.enqueue(name, args, { now });
-		if (queued) applied = queued.applied;
-		return queued !== undefined;
+		if (!queued) return false;
+		made++;
+		applied = queued.applied;
+		answered = sender.settled(queued.key);
+		return true;
 	}
 
 	/**
@@ -39,10 +55,12 @@
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { listRecentSearches } from '$lib/api/client';
+	import { reloadOnChange } from '$lib/live.svelte';
 	import type { RecentSearch } from '$lib/api/types';
 	import { readTab, tabParams } from '$lib/search-tabs';
 	import { FROM_PARAM, WITHIN_PARAM, containerOf, scopeParams } from '$lib/search-scope';
@@ -95,6 +113,13 @@
 	}
 
 	function clear() {
+		// Emptying the box leaves the search it held now, not once the page has followed, which
+		// may keep it under a new ID: the recent searches offered are read again for that change,
+		// and the list read before it, which names the old ID and so would remove nothing, is not
+		// offered meanwhile.
+		const before = made;
+		settler.leave();
+		if (made !== before) recent = [];
 		text = '';
 		if (searching) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- a path this app was already on
@@ -126,15 +151,38 @@
 		else queries[Math.min(next, queries.length - 1)]?.focus();
 	}
 
+	/** Reads the list. One that cannot be read leaves what is shown. */
 	async function load() {
 		if (!libraryId) return;
-		try {
-			await applied;
-			recent = (await listRecentSearches(fetch, libraryId)).items;
-		} catch {
-			recent = [];
+		for (;;) {
+			const before = made;
+			let items: RecentSearch[];
+			try {
+				await readable(libraryId);
+				items = (await listRecentSearches(fetch, libraryId)).items;
+			} catch {
+				return;
+			}
+			// A change made here while it was read may not be in it, and would be undone on screen.
+			if (before !== made) continue;
+			recent = items;
+			return;
 		}
 	}
+
+	// While the box is focused, the list follows the device's copy as every list does
+	// (`$lib/live.svelte`): a copy that has just taken over from the server may not hold yet a
+	// search the server kept meanwhile.
+	$effect(() => {
+		const library = libraryId;
+		if (!library || !focused) return;
+		return reloadOnChange(
+			library,
+			['searches'],
+			load,
+			untrack(() => catalog.changes)
+		);
+	});
 
 	function onfocusin() {
 		if (focused) return;
