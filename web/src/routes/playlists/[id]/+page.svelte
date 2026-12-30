@@ -210,6 +210,7 @@
 	title={playlist.title}
 	{...playlistArt(playlist)}
 	seed={playlist.id}
+	shape="stack"
 	onplay={play}
 >
 	{#if playlist.description}<span>{playlist.description}</span>{/if}
