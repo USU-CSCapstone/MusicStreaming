@@ -94,6 +94,11 @@ describe('sizes', () => {
 
 	it('a sidebar dragged under 130 is the rail', async () => {
 		const shell = await load();
+		expect([shell.snapSidebar(129), shell.snapSidebar(130), shell.snapSidebar(9000)]).toEqual([
+			RAIL,
+			SIDEBAR.min,
+			SIDEBAR.max
+		]);
 		shell.resizeSidebar(129);
 		expect([shell.rail, shell.sidebarWidth]).toEqual([true, 56]);
 
@@ -150,6 +155,9 @@ describe('sizes', () => {
 		shell.resizeSidebar(SIDEBAR.min);
 		const el = mountResizer(shell, 'sidebar');
 		el.focus();
+
+		await userEvent.keyboard('{ArrowLeft}');
+		expect([shell.rail, shell.sidebarWidth]).toEqual([true, RAIL]);
 
 		await userEvent.keyboard('{ArrowLeft}');
 		expect([shell.rail, shell.sidebarWidth]).toEqual([true, RAIL]);

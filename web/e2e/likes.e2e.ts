@@ -34,7 +34,10 @@ async function hiddenOnServer(server: Server, title: string, hidden = true) {
 /** Opens Liked Songs from the playlists page. */
 async function openLikedSongs(page: Page) {
 	await page.goto('/playlists');
-	await page.getByRole('link', { name: /^Liked Songs/ }).click();
+	await page
+		.locator('main')
+		.getByRole('link', { name: /^Liked Songs/ })
+		.click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Liked Songs' })).toBeVisible();
 }
 
