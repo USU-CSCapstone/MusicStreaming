@@ -7,12 +7,12 @@ import { createPlaylist, downloaded, expect, go, onDevice, test, fromHeaderMenu 
 // (`queue-offline`, `playlists-offline`, `searches-offline`, `set-aside`); this is the whole.
 
 /**
- * Types `query` in the search box, which opens its results, waits for the result titled `result`,
- * runs `shown` on the results if given, then submits the search, which keeps it, and empties the
- * box.
+ * Types `query` in the search page's box, which shows its results, waits for the result titled
+ * `result`, runs `shown` on the results if given, then submits the search, which keeps it, and
+ * empties the box.
  */
 async function search(page: Page, query: string, result: string, shown?: () => Promise<void>) {
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.fill('');
 	await box.pressSequentially(query);
 	await expect(page).toHaveURL(new RegExp(`/search\\?q=${query}$`));
@@ -95,6 +95,8 @@ test('everything offline.md says works offline works with Work offline on and th
 	await expect(songs).toHaveCount(4);
 	await expect.poll(() => onDevice(page, library), { timeout: 30_000 }).toBe(true);
 	// A search made online, which also has the device build its search index.
+	await go(page, '/search');
+	await expect(page).toHaveURL(/\/search$/);
 	await search(page, 'signal', 'Signal Part 1');
 	await expect.poll(searchesOnServer).toEqual(['signal']);
 	// A queue adjusted and replaced, so the server keeps it, and the device reads its state.
@@ -180,11 +182,10 @@ test('everything offline.md says works offline works with Work offline on and th
 
 	// Search runs on the device, and the search is kept. A link waits a frame before it
 	// navigates, so the page is there before typing: a later navigation would replace the search.
-	await go(page, '/albums');
-	await expect(page).toHaveURL(/\/albums$/);
+	await go(page, '/search');
+	await expect(page).toHaveURL(/\/search$/);
 	await search(page, 'remix', 'Signal Remix');
-	const box = page.getByRole('searchbox', { name: 'Search the library' }).first();
-	await box.fill('');
+	const box = page.getByRole('searchbox', { name: 'Search the library' });
 	await box.focus();
 	// Newest first; the one made online is offered once the device has heard of it.
 	await expect(

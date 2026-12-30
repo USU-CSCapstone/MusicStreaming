@@ -5,7 +5,7 @@ import { createUser, expect, login, test } from './test';
 async function accountRow(page: Page, username: string) {
 	await page.goto('/settings/accounts');
 	await page.getByRole('searchbox', { name: 'Search accounts' }).fill(username);
-	await page.getByRole('button', { name: 'Search' }).click();
+	await page.getByRole('button', { name: 'Search', exact: true }).click();
 	const row = page.getByRole('listitem').filter({ hasText: username });
 	await expect(row).toHaveCount(1);
 	return row;
