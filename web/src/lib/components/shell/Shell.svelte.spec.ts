@@ -420,3 +420,26 @@ it.each([
 	onTestFinished(() => loggingOut.cancel());
 	await expect.element(page.getByText(`${sentence} Log out anyway?`)).toBeVisible();
 });
+
+it.each([
+	['Resize sidebar', '.sidebar', 'borderInlineEndColor'],
+	['Resize panel', '.panel', 'borderInlineStartColor']
+] as const)(
+	'%s, focused from the keyboard, colours its column’s edge',
+	async (name, column, side) => {
+		await page.viewport(1280, 800);
+		shell.open('queue');
+		const { container } = render(Shell, { children });
+		const edge = page.getByRole('separator', { name });
+		await expect.element(edge).toBeInTheDocument();
+		const box = container.querySelector(column)!;
+		const look = () => [getComputedStyle(box)[side], getComputedStyle(box, '::after').boxShadow];
+		const [border, shadow] = look();
+		// Focus given while keys are in use shows as focus from the keyboard.
+		await userEvent.keyboard('{Shift}');
+		(edge.element() as HTMLElement).focus();
+		expect(edge.element().matches(':focus-visible')).toBe(true);
+		expect(look()[0]).not.toBe(border);
+		expect(look()[1]).not.toBe(shadow);
+	}
+);

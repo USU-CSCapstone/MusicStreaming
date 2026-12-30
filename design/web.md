@@ -181,7 +181,8 @@ their own sections and do not change.
   narrow for the stored widths the shell lays out a narrower arrangement without overwriting the
   preference (`railShown`, `panelOverlays`). Dragging a sidebar below 130px makes it a 56px icon
   rail that hugs its content; there is no collapse button. `Resizer` is a focusable separator that
-  also takes arrow keys; `pointerDrag` reports a drag from one element.
+  also takes arrow keys; `pointerDrag` reports a drag from one element. A column's edge shows it by
+  its own border drawn stronger, rounded corners included (`Shell`).
 - **The sidebar** (`Sidebar`, in `components/shell/`) holds the library's destinations
   (`LibraryNav`: the sections, then one link per tag type), a divider, and the user's playlists
   (`SidebarPlaylists`: "Your playlists" with New playlist, which asks nothing: `createUntitled`

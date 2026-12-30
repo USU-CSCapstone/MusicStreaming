@@ -231,6 +231,54 @@
 		-webkit-backdrop-filter: var(--chrome-filter);
 	}
 
+	/* The edge a column is resized by is its own border coloured and drawn 3px strong, while its
+	   resizer is pointed at, dragged (which keeps the pointer) or focused. An inset shadow, which
+	   thins out round the corners, where a bar over the edge would run past them; it is a layer
+	   over the column, as the panel's frost would blur one of the panel's own. Forced colours draw
+	   no shadow, only the border. */
+	.sidebar.chrome,
+	.panel.chrome {
+		--edge: transparent;
+		--edge-strong: var(--accent);
+	}
+
+	.sidebar.chrome::after,
+	.panel.chrome::after {
+		content: '';
+		position: absolute;
+		inset: -1px;
+		z-index: 1;
+		border-radius: inherit;
+		box-shadow: inset var(--edge-side) 0 0 var(--edge);
+		pointer-events: none;
+	}
+
+	.sidebar.chrome {
+		position: relative;
+		--edge-side: -3px;
+	}
+
+	.panel.chrome {
+		--edge-side: 3px;
+	}
+
+	.side:has(.side-edge :global(.resizer:is(:hover, :active, :focus-visible))) .sidebar {
+		--edge: var(--edge-strong);
+		border-inline-end-color: var(--edge-strong);
+	}
+
+	.panel:has(.edge :global(.resizer:is(:hover, :active, :focus-visible))) {
+		--edge: var(--edge-strong);
+		border-inline-start-color: var(--edge-strong);
+	}
+
+	@media (forced-colors: active) {
+		.sidebar.chrome,
+		.panel.chrome {
+			--edge-strong: Highlight;
+		}
+	}
+
 	.side {
 		grid-area: sidebar;
 		position: relative;

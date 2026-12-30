@@ -114,8 +114,13 @@
 		block-size: 22px;
 		cursor: nesw-resize;
 	}
-	.resizer:hover,
-	.resizer:focus-visible {
+	/* A column's edge shows by its own border, which whoever places this draws stronger while it is
+	   pointed at, dragged or focused (`Shell`): that follows the column's rounded corners. */
+	.resizer:not(.corner):focus-visible {
+		outline: none;
+	}
+	.resizer.corner:hover,
+	.resizer.corner:focus-visible {
 		background: color-mix(in oklch, var(--accent) 40%, transparent);
 	}
 </style>
