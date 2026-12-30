@@ -35,7 +35,7 @@
 		onclick={() => loggingOut.start(page.data.me?.id)}
 		disabled={loggingOut.busy}
 	>
-		<Icon name="logout" size={18} />
+		<Icon name="logout" size={20} />
 		<span class:visually-hidden={rail}>Log out</span>
 	</button>
 </nav>
