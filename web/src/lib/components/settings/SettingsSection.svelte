@@ -21,7 +21,7 @@
 	h2 {
 		margin: 0;
 		padding: 0 4px;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-weight: 600;
 		letter-spacing: 0.04em;

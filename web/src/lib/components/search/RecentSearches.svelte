@@ -22,18 +22,23 @@
 
 	let recent = $state<RecentSearch[]>([]);
 
-	/** Reads the list. One that cannot be read leaves what is shown, which is none at first. */
+	/**
+	 * Reads `libraryId`'s list, dropping the answer if another library is shown by then. A list
+	 * that cannot be read leaves what is shown, which is none at first.
+	 */
 	async function load() {
-		if (!libraryId) return;
+		const asked = libraryId;
+		if (!asked) return;
 		for (;;) {
 			const made = searchChanges();
 			let items: RecentSearch[];
 			try {
-				await searchesReadable(libraryId);
-				items = (await listRecentSearches(fetch, libraryId)).items;
+				await searchesReadable(asked);
+				items = (await listRecentSearches(fetch, asked)).items;
 			} catch {
 				return;
 			}
+			if (asked !== libraryId) return;
 			// A change made here while it was read may not be in it, and would be undone on screen.
 			if (made !== searchChanges()) continue;
 			recent = items;
@@ -41,8 +46,11 @@
 		}
 	}
 
+	// A library switch clears the old list at once, so neither its words nor its Clear all
+	// stand in for the new library's while that loads.
 	$effect(() => {
 		const library = libraryId;
+		recent = [];
 		if (!library) return;
 		const since = catalog.changes;
 		void load();
@@ -97,7 +105,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: var(--space-1) var(--space-2);
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 	}
 
@@ -109,7 +117,7 @@
 	}
 
 	.clear-all:hover {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	ul {
@@ -128,7 +136,7 @@
 
 	li:hover,
 	li:focus-within {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.query {
@@ -151,11 +159,11 @@
 		width: 22px;
 		height: 22px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.icon:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

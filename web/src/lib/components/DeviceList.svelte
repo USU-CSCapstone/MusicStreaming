@@ -301,7 +301,7 @@
 		}
 
 		button.device:hover:not([aria-disabled='true']) {
-			background: var(--surface-hover);
+			background: var(--fill-hover);
 		}
 	}
 
@@ -413,7 +413,7 @@
 	}
 
 	.action:hover {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.action[aria-disabled='true'] {

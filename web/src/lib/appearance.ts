@@ -2,7 +2,8 @@ import type { Accent, Theme } from './prefs.svelte';
 
 /**
  * The page's background in each forced theme. A copy of the colours of `app.html`'s `theme-color`
- * metas, which follow the system: keep the two in step.
+ * metas, which follow the system, and of the manifest's dark one; the appearance spec holds them
+ * in step.
  */
 const THEME_COLORS = { light: '#e9ebf3', dark: '#0a0a10' } as const;
 

@@ -22,7 +22,7 @@
 	}
 
 	button:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	button:disabled {

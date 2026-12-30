@@ -2,9 +2,14 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cdp } from 'vitest/browser';
 import '../app.css';
 import { ACCENTS } from './prefs.svelte';
-import { ambientTint, contrast, luminance, resolved, stacked } from './test-contrast';
+import { ambientTint, contrast, luminance, resolved, stacked, type Rgba } from './test-contrast';
 
 const root = document.documentElement;
+
+/** `pixel` with `layer` painted over it. */
+function stackedOn(pixel: Rgba, layer: string): Rgba {
+	return stacked(`rgb(${pixel[0]} ${pixel[1]} ${pixel[2]})`, layer);
+}
 
 /** Whether a token is the same whatever lies under it. */
 function opaque(token: string): boolean {
@@ -43,19 +48,27 @@ describe.each(THEMES)('the %s theme', (theme) => {
 		expect(dark, 'the theme overrides the system').toBe(theme === 'dark');
 	};
 
-	it('text and muted text reach 4.5:1 on base and chrome over the ambient layer at its most saturated', async () => {
+	it('text and muted text reach 4.5:1 on base, the materials and their solid forms over the ambient layer at its most saturated', async () => {
 		await use();
 		for (const hue of HUES) {
 			const base = [resolved('--material-base'), ambientTint(hue)];
 			const surfaces = {
 				base: stacked(...base),
 				chrome: stacked(...base, resolved('--material-chrome')),
-				content: stacked(...base, resolved('--material-content'))
+				content: stacked(...base, resolved('--material-content')),
+				chromeSolid: stacked(...base, resolved('--chrome-solid')),
+				contentSolid: stacked(...base, resolved('--content-solid')),
+				overlaySolid: stacked(...base, resolved('--overlay-solid'))
 			};
 			for (const [name, surface] of Object.entries(surfaces)) {
-				for (const text of ['--text', '--muted']) {
-					const ratio = contrast(stacked(resolved(text)), surface);
-					expect(ratio, `${text} on ${name} at hue ${hue}`).toBeGreaterThanOrEqual(4.5);
+				for (const fill of [null, '--fill', '--fill-hover']) {
+					const under = fill ? stackedOn(surface, resolved(fill)) : surface;
+					for (const text of ['--text', '--muted']) {
+						const ratio = contrast(stacked(resolved(text)), under);
+						expect(ratio, `${text} on ${name}${fill ?? ''} at hue ${hue}`).toBeGreaterThanOrEqual(
+							4.5
+						);
+					}
 				}
 			}
 		}
@@ -65,9 +78,14 @@ describe.each(THEMES)('the %s theme', (theme) => {
 		await use();
 		for (const under of ['white', 'black']) {
 			const overlay = stacked(under, resolved('--material-overlay'));
-			for (const text of ['--text', '--muted']) {
-				const ratio = contrast(stacked(resolved(text)), overlay);
-				expect(ratio, `${text} over ${under}`).toBeGreaterThanOrEqual(4.5);
+			for (const fill of [null, '--fill', '--fill-hover']) {
+				const surface = fill ? stackedOn(overlay, resolved(fill)) : overlay;
+				for (const text of ['--text', '--muted']) {
+					const ratio = contrast(stacked(resolved(text)), surface);
+					expect(ratio, `${text} on ${fill ?? 'overlay'} over ${under}`).toBeGreaterThanOrEqual(
+						4.5
+					);
+				}
 			}
 		}
 	});
@@ -81,9 +99,9 @@ describe.each(THEMES)('the %s theme', (theme) => {
 		}
 	});
 
-	it('danger, warn and ok reach 4.5:1 on base', async () => {
+	it('danger and warn reach 4.5:1 on base', async () => {
 		await use();
-		for (const status of ['--danger', '--warn', '--ok']) {
+		for (const status of ['--danger', '--warn']) {
 			const ratio = contrast(stacked(resolved(status)), stacked(resolved('--material-base')));
 			expect(ratio, status).toBeGreaterThanOrEqual(4.5);
 		}
@@ -135,5 +153,26 @@ describe('solid materials', () => {
 		for (const token of ['--scrollbar', '--scrollbar-hover']) {
 			expect(opaque(token), token).toBe(true);
 		}
+	});
+});
+
+describe('forced colors', () => {
+	it.each([
+		['aria-current', 'page'],
+		['aria-pressed', 'true'],
+		['aria-selected', 'true']
+	])('outline a control with %s="%s", and not one without', async (attribute, value) => {
+		await emulate({ 'forced-colors': 'active' });
+		const on = document.body.appendChild(document.createElement('button'));
+		const off = document.body.appendChild(document.createElement('button'));
+		on.setAttribute(attribute, value);
+		off.setAttribute(attribute, 'false');
+
+		expect([getComputedStyle(on).outlineStyle, getComputedStyle(off).outlineStyle]).toEqual([
+			'solid',
+			'none'
+		]);
+		on.remove();
+		off.remove();
 	});
 });

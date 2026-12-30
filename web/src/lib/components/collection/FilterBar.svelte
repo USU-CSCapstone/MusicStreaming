@@ -59,7 +59,7 @@
 		border: 0;
 		border-radius: 14px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-size: 13px;
 		cursor: pointer;
 	}

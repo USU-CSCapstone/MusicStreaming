@@ -13,13 +13,13 @@
 		flex-shrink: 0;
 		padding: 0 6px;
 		border-radius: 4px;
-		background: var(--surface-2);
+		background: var(--fill);
 		font-size: 11px;
 		line-height: 18px;
 	}
 
 	.badge.absent {
-		border: 1px dashed var(--text-muted);
+		border: 1px dashed var(--muted);
 		background: none;
 	}
 </style>

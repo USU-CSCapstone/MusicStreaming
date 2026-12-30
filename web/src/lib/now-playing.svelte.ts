@@ -7,7 +7,7 @@
 
 import { goto, pushState } from '$app/navigation';
 import { page } from '$app/state';
-import type { PlayerTab } from './components/QueueTabs.svelte';
+import type { PlayerTab } from './queue/tabs';
 
 /** Where a request to show the player asked to be: at its top, or scrolled to its tabs. */
 export type ShowRequest = { tabs: boolean };

@@ -8,7 +8,6 @@
 	// reached by Tab: they are buttons and links, not results. No key is printed anywhere in it.
 	// Results come from the same `search()` the page uses, so offline the device answers them.
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { actionsFor, type ActionId } from '$lib/actions/registry';
 	import { cardTarget, trackTarget, type Target } from '$lib/actions/target';
@@ -21,7 +20,7 @@
 		TagType,
 		TrackSummary
 	} from '$lib/api/types';
-	import { resultCard, type Card } from '$lib/cards';
+	import { resultCard, resultKind, type Card } from '$lib/cards';
 	import { albumTitle, artistName, formatDuration } from '$lib/format';
 	import { marks } from '$lib/marks.svelte';
 	import { player } from '$lib/player.svelte';
@@ -32,7 +31,7 @@
 	import { palette } from '$lib/search/palette.svelte';
 	import { QuickSearch } from '$lib/search/quick.svelte';
 	import { settler } from '$lib/search/settler';
-	import { tagTypeName, tagTypePlural } from '$lib/tags';
+	import { tagTypeHref, tagTypePlural } from '$lib/tags';
 	import Artwork from '../Artwork.svelte';
 	import Icon from '../Icon.svelte';
 	import RecentSearches from './RecentSearches.svelte';
@@ -44,7 +43,6 @@
 	/** How many lyric matches are shown. */
 	const LYRICS = 2;
 	/** What each kind of card is called, but a tag, which is called by its type. */
-	const KINDS = { album: 'Album', artist: 'Artist', playlist: 'Playlist', tag: 'Tag' };
 
 	/** One result the arrows reach, with what acting on it acts on. */
 	type Entry = {
@@ -198,7 +196,7 @@
 			id,
 			kind: 'card',
 			card,
-			label: r.tag ? tagTypeName(r.tag.type, tagTypes) : KINDS[type],
+			label: resultKind(r, tagTypes)!,
 			target: cardTarget(card),
 			selected: type === 'album' || type === 'artist' ? { type, id: card.id } : undefined
 		};
@@ -325,6 +323,10 @@
 				<Icon name="close" size={16} />
 			</button>
 		{/if}
+		<!-- A way out for a pointer or touch, where Escape and the backdrop are not to hand. -->
+		<button type="button" class="clear" aria-label="Close search" onclick={() => palette.hide()}>
+			<Icon name="close" size={20} />
+		</button>
 	</div>
 
 	{#if !quick.query.trim()}
@@ -341,15 +343,17 @@
 					<ul class="tiles">
 						{#each tagTypes as type, i (type.key)}
 							<li>
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved in tags.ts -->
 								<a
 									class="tile"
 									style:--hue={(i * 67 + 250) % 360}
-									href="{resolve('/tags')}?{new URLSearchParams({ type: type.key })}"
+									href={tagTypeHref(type.key)}
 									onclick={() => palette.hide()}
 								>
 									<Icon name="tag" size={18} />
 									{tagTypePlural(type.key, tagTypes)}
 								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							</li>
 						{/each}
 					</ul>
@@ -528,7 +532,7 @@
 		height: 60px;
 		padding: 0 16px 0 20px;
 		border-bottom: 1px solid var(--material-edge);
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	input {
@@ -544,7 +548,7 @@
 	}
 
 	input::placeholder {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.clear {
@@ -553,13 +557,13 @@
 		width: 32px;
 		height: 32px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.clear:hover,
 	.round:hover,
 	.all:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	.clear:focus-visible,
@@ -572,7 +576,7 @@
 	.label {
 		margin: 0;
 		padding: 0 10px 6px;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-weight: 600;
 		letter-spacing: 0.04em;
@@ -625,7 +629,7 @@
 	.none {
 		margin: 0;
 		padding: 24px 20px;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.results {
@@ -679,7 +683,7 @@
 
 	.option:hover,
 	.option.active {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	/* Artwork fills what it is given: each option gives it the size it asks for. */
@@ -732,7 +736,7 @@
 	}
 
 	.sub {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 13px;
 	}
 
@@ -742,7 +746,7 @@
 
 	.duration {
 		flex: none;
-		color: var(--text-muted);
+		color: var(--muted);
 		font-size: 12px;
 		font-variant-numeric: tabular-nums;
 	}
@@ -760,7 +764,7 @@
 		padding: 0 16px 0 12px;
 		border-radius: 18px;
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 		font-weight: 600;
 	}
 
@@ -794,13 +798,6 @@
 	}
 
 	/* Forced colours drop the active row's fill; the top result's tile has its outline. */
-	@media (forced-colors: active) {
-		.option.active:not(.top) {
-			outline: 2px solid Highlight;
-			outline-offset: -2px;
-		}
-	}
-
 	/* A phone's width: one column, the dialog edge to edge. */
 	@media (max-width: 767px) {
 		dialog {

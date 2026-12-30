@@ -1,10 +1,11 @@
-import { page, userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { TrackSummary } from '$lib/api/types';
 import type { TrackSort } from '$lib/sorting';
 import { formatDate } from '$lib/format';
 import { player } from '$lib/player.svelte';
+import { actionMenu } from '$lib/actions/menu.svelte';
 import ActionMenu from './menu/ActionMenu.svelte';
 import TrackList from './TrackList.svelte';
 
@@ -279,6 +280,20 @@ describe('TrackList.svelte playing', () => {
 		}
 	);
 
+	it('gives the selection bar’s menu the songs in the list’s order, not the order selected', async () => {
+		render(ActionMenu);
+		render(TrackList, { tracks });
+		await page.getByRole('button', { name: 'Signal Part 2', exact: true }).click();
+		await page
+			.getByRole('button', { name: 'Signal Part 1', exact: true })
+			.click({ modifiers: ['Control'] });
+		await page.getByRole('button', { name: 'Add to queue or playlist' }).click();
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		const target = actionMenu.current?.target as { tracks: { title: string }[] };
+		expect(target.tracks.map((t) => t.title)).toEqual(['Signal Part 1', 'Signal Part 2']);
+		await userEvent.keyboard('{Escape}');
+	});
+
 	it('opens the selection bar’s menu, and closes it when pressed again', async () => {
 		render(ActionMenu);
 		render(TrackList, { tracks });
@@ -377,9 +392,29 @@ describe('TrackList.svelte selecting', () => {
 		await userEvent.keyboard('{Control>}a{/Control}');
 		await expect.element(bar()).toHaveTextContent('3 songs selected');
 		await expect.element(bar().getByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+		// A panel's Escape, which closes it unless something nearer took the key.
+		const panelSees: boolean[] = [];
+		const panel = (e: KeyboardEvent) => panelSees.push(e.defaultPrevented);
+		addEventListener('keydown', panel);
 		await userEvent.keyboard('{Escape}');
+		removeEventListener('keydown', panel);
 		await expect.element(bar()).not.toBeInTheDocument();
 		expect(selected()).toEqual([]);
+		expect(panelSees).toEqual([true]);
+	});
+
+	it('outlines a selected row in forced colours, where its wash is dropped', async () => {
+		await cdp().send('Emulation.setEmulatedMedia', {
+			features: [{ name: 'forced-colors', value: 'active' }]
+		});
+		onTestFinished(
+			async () => void (await cdp().send('Emulation.setEmulatedMedia', { features: [] }))
+		);
+		render(TrackList, { tracks: three });
+		await row('Signal Part 1').click();
+		const outline = (title: string) =>
+			getComputedStyle(row(title).element().closest('.row')!).outlineStyle;
+		expect([outline('Signal Part 1'), outline('Signal Part 2')]).toEqual(['solid', 'none']);
 	});
 
 	describe('arrow keys', () => {
@@ -408,6 +443,16 @@ describe('TrackList.svelte selecting', () => {
 			await expect.element(row('Signal Remix')).toHaveFocus();
 			await userEvent.keyboard('{ArrowUp}');
 			await expect.element(row('Signal Part 1')).toHaveFocus();
+		});
+
+		it('↑ and ↓ step between the last row of one chunk and the first of the next', async () => {
+			const sixty = Array.from({ length: 60 }, (_, i) => track(`${i}`, `Song ${i}`));
+			render(TrackList, { tracks: sixty });
+			focus('Song 49');
+			await userEvent.keyboard('{ArrowDown}');
+			await expect.element(row('Song 50')).toHaveFocus();
+			await userEvent.keyboard('{ArrowUp}');
+			await expect.element(row('Song 49')).toHaveFocus();
 		});
 
 		it('Shift+↓↓ then Shift+↑ selects the run from the anchor to the row focus is on', async () => {

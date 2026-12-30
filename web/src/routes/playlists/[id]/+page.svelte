@@ -12,7 +12,7 @@
 	import MoreButton from '$lib/components/menu/MoreButton.svelte';
 	import TrackList, { type RowMove } from '$lib/components/TrackList.svelte';
 	import TrackToolbar from '$lib/components/collection/TrackToolbar.svelte';
-	import { playlistArt, playlistCard } from '$lib/cards';
+	import { playlistArt, playlistCard, SHAPES } from '$lib/cards';
 	import { deleteWithUndo } from '$lib/deletions.svelte';
 	import {
 		currentFilter,
@@ -211,7 +211,7 @@
 	title={playlist.title}
 	{...playlistArt(playlist)}
 	seed={playlist.id}
-	shape="stack"
+	shape={SHAPES.playlist}
 	onplay={play}
 >
 	{#if playlist.description}<span>{playlist.description}</span>{/if}
@@ -314,15 +314,15 @@
 		justify-content: center;
 		width: 38px;
 		height: 38px;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 19px;
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		cursor: pointer;
 	}
 
 	.pin:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	dialog {
@@ -330,13 +330,13 @@
 		padding: var(--space-5);
 		border: 0;
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		box-shadow: var(--shadow);
 	}
 
 	dialog::backdrop {
-		background: #0006;
+		background: var(--material-scrim);
 	}
 
 	dialog h2 {
@@ -356,9 +356,9 @@
 	footer button {
 		height: 36px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font-weight: 500;
 		cursor: pointer;
@@ -367,12 +367,12 @@
 	footer button.primary {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 
 	.pin[aria-pressed='true'] {
 		border-color: var(--accent);
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 		color: var(--accent);
 	}
 </style>

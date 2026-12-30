@@ -12,18 +12,27 @@
 	}: { title: string; subtitle?: string; onclose: () => void; children: Snippet } = $props();
 
 	const id = $props.id();
+	let panel: HTMLElement;
+	/** What had focus as it opened, normally the player's button for it. */
+	const opener = document.activeElement;
+
+	/** Closes it, handing focus in it back to what opened it, as it is about to be removed. */
+	function close() {
+		if (panel.contains(document.activeElement) && opener instanceof HTMLElement) opener.focus();
+		onclose();
+	}
 
 	/** Escape closes it, unless something in front of it, such as a dialog, has it. */
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
 		if (document.querySelector('dialog[open]')) return;
-		onclose();
+		close();
 	}
 </script>
 
 <svelte:window {onkeydown} />
 
-<aside class="panel" aria-labelledby={id}>
+<aside bind:this={panel} class="panel" aria-labelledby={id}>
 	<header>
 		<div class="meta">
 			<h2 {id}>{title}</h2>
@@ -31,7 +40,7 @@
 				<p class="muted">{subtitle}</p>
 			{/if}
 		</div>
-		<button type="button" aria-label="Close {title.toLowerCase()}" onclick={onclose}>
+		<button type="button" aria-label="Close {title.toLowerCase()}" onclick={close}>
 			<Icon name="close" size={18} />
 		</button>
 	</header>
@@ -54,7 +63,7 @@
 		justify-content: space-between;
 		gap: var(--space-3);
 		padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
-		border-bottom: 1px solid var(--border);
+		border-bottom: 1px solid var(--line);
 	}
 
 	.meta {
@@ -81,13 +90,13 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 		flex-shrink: 0;
 	}
 
 	header button:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

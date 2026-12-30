@@ -26,6 +26,13 @@
 
 	onMount(() => void check());
 
+	// The question is closed here, before the caller removes it, so that the browser hands focus
+	// back to whatever had it when it opened: once the element is gone it no longer can.
+	function done() {
+		dialog?.close();
+		ondone();
+	}
+
 	async function check() {
 		if (playlist.kind === 'liked') return add();
 		let found: string[];
@@ -33,7 +40,7 @@
 			found = await alreadyIn(fetch, playlist, what);
 		} catch (e) {
 			couldNotAdd(e);
-			return ondone();
+			return done();
 		}
 		if (found.length === 0) return add();
 		repeated = found;
@@ -49,7 +56,7 @@
 	/** All of it, or `only` some of its songs. */
 	function add(only?: TrackSummary[]) {
 		void addTo(fetch, playlist, what, only);
-		ondone();
+		done();
 	}
 
 	/** Everything but the songs already there. */
@@ -61,7 +68,7 @@
 		} catch (e) {
 			couldNotAdd(e);
 		}
-		ondone();
+		done();
 	}
 
 	/** How much of `what` is already in the playlist, as a question. */
@@ -87,13 +94,13 @@
 		aria-labelledby={headingId}
 		oncancel={(e) => {
 			e.preventDefault();
-			ondone();
+			done();
 		}}
 	>
 		<h2 id={headingId}>Already in this playlist</h2>
 		<p>{already(found.length)}</p>
 		<footer>
-			<button type="button" onclick={ondone}>Cancel</button>
+			<button type="button" onclick={done}>Cancel</button>
 			{#if found.length < what.count}
 				<button type="button" onclick={() => skip(found)}>Skip duplicates</button>
 			{/if}
@@ -108,7 +115,7 @@
 		padding: var(--space-5);
 		border: 0;
 		border-radius: var(--radius-l);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		box-shadow: var(--shadow);
 		text-align: left;
@@ -135,9 +142,9 @@
 	footer button {
 		height: 36px;
 		padding: 0 var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		color: var(--text);
 		font-weight: 500;
 		cursor: pointer;
@@ -146,6 +153,6 @@
 	footer button.primary {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--accent-text);
+		color: var(--on-accent);
 	}
 </style>

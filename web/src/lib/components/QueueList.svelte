@@ -16,6 +16,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { QueueAnchor } from '$lib/api/types';
 	import { contextMenu } from '$lib/actions/context-menu';
+	import { queuedActions } from '$lib/actions/registry';
 	import type { Target } from '$lib/actions/target';
 	import { carried, drop, edgeStep } from '$lib/dragging';
 	import { holdsCopy, lostNote, notOnDevice } from '$lib/downloads/availability';
@@ -42,7 +43,8 @@
 	import { viewport } from '$lib/viewport.svelte';
 	import Artwork from './Artwork.svelte';
 	import Icon from './Icon.svelte';
-	import SwipeRow, { type SwipeAction } from './SwipeRow.svelte';
+	import { tabId } from './QueueTabs.svelte';
+	import SwipeRow, { type SwipeAction, swipeOf } from './SwipeRow.svelte';
 
 	// A tab of the queue as a list of rows that are all `ROW` tall but Up Next's line, which is
 	// short, so only the rows in view, and a few beyond, are read from the queue and drawn however
@@ -258,7 +260,7 @@
 		else if (focusFirst) {
 			// With no row left, focus stays with the tab rather than falling to the page.
 			const first = scroller?.querySelector<HTMLElement>('.title');
-			(first ?? document.getElementById(`queue-tab-${tab}`))?.focus();
+			(first ?? document.getElementById(tabId(tab)))?.focus();
 		}
 		focusFirst = false;
 	}
@@ -448,7 +450,7 @@
 			act(() => moveTo(items, gap));
 			said = `${plural(items.length, 'song')} moved`;
 		},
-		onremove: remove
+		onremove: (items, item) => remove(item, items)
 	});
 	// A hold that opens a row's menu ends its press (`contextMenu`'s `onhold`), so the finger's
 	// lift does not select the row too.
@@ -613,9 +615,14 @@
 	 * there, and in History put next as its button does. A row whose track is not known yet has
 	 * none, nor does one held to be moved, so a finger that pauses on its grip still drags.
 	 */
-	function rowMenu({ key: item, v, row }: Drawn): Target | null {
+	function rowMenu(d: Drawn): Target | null {
+		return press.grabbed ? null : rowTarget(d);
+	}
+
+	/** The row as its menu and swipes act on it; none while its track is not known. */
+	function rowTarget({ key: item, v, row }: Drawn): Extract<Target, { kind: 'queued' }> | null {
 		const { track } = show(row);
-		if (!track || press.grabbed) return null;
+		if (!track) return null;
 		return {
 			kind: 'queued',
 			track,
@@ -629,12 +636,11 @@
 	 * What swiping an Up Next row whose track is known does, as its menu does: right moves it to
 	 * the top unless it is there, left removes it alone.
 	 */
-	function rowSwipes({ key: item, v, row }: Drawn): { left?: SwipeAction; right?: SwipeAction } {
-		if (!up || !show(row).track) return {};
-		return {
-			left: { label: 'Remove', icon: 'close', run: () => remove(item, [item]), danger: true },
-			right: atTop(v) ? undefined : { label: 'Move to top', icon: 'up', run: () => toTop(item) }
-		};
+	function rowSwipes(d: Drawn): { left?: SwipeAction; right?: SwipeAction } {
+		const target = up ? rowTarget(d) : null;
+		if (!target) return {};
+		const actions = queuedActions(target);
+		return { left: swipeOf(actions, 'removeFromQueue'), right: swipeOf(actions, 'moveToTop') };
 	}
 
 	/** The words a row's buttons name it by. */
@@ -951,7 +957,15 @@
 	}
 
 	.row.selected {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
+	}
+
+	/* Forced colours drop the wash: a selected row is outlined, as `app.css` does a state. */
+	@media (forced-colors: active) {
+		.row.selected {
+			outline: 2px solid Highlight;
+			outline-offset: -2px;
+		}
 	}
 
 	.row.dragged {
@@ -959,7 +973,7 @@
 	}
 
 	.row:hover:not(.selected, .line) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 	}
 
 	/* A press on a row without touch controls selects or drags it, never its text. */
@@ -1003,7 +1017,7 @@
 		flex-shrink: 0;
 		width: 40px;
 		height: 40px;
-		color: var(--text-faint);
+		color: var(--faint);
 		cursor: grab;
 		touch-action: none;
 		user-select: none;
@@ -1020,7 +1034,7 @@
 		width: 24px;
 		height: 24px;
 		padding: 0;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: 50%;
 		background: transparent;
 		color: transparent;
@@ -1030,7 +1044,7 @@
 	.pick[aria-pressed='true'] {
 		border-color: var(--accent);
 		background: var(--accent);
-		color: var(--bg);
+		color: var(--material-base);
 	}
 
 	.pick:focus-visible {
@@ -1071,11 +1085,11 @@
 	}
 
 	.title.unavailable {
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.title.absent {
-		color: var(--text-muted);
+		color: var(--muted);
 		font-style: italic;
 	}
 
@@ -1100,12 +1114,12 @@
 		border: 0;
 		border-radius: 50%;
 		background: transparent;
-		color: var(--text-muted);
+		color: var(--muted);
 		cursor: pointer;
 	}
 
 	.action:hover:not(:disabled) {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 
@@ -1143,9 +1157,9 @@
 	.placing button,
 	.here-line {
 		padding: var(--space-1) var(--space-3);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--content-solid);
 		color: var(--text);
 		font: inherit;
 		font-size: 13px;
@@ -1162,7 +1176,7 @@
 		padding: var(--space-1) var(--space-3);
 		border-radius: var(--radius-m);
 		background: var(--accent);
-		color: var(--bg);
+		color: var(--material-base);
 		font-size: 13px;
 		pointer-events: none;
 	}

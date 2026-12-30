@@ -61,9 +61,9 @@
 		max-width: 480px;
 		min-height: 48px;
 		padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-m);
-		background: var(--surface);
+		background: var(--overlay-solid);
 		box-shadow: var(--shadow);
 		pointer-events: auto;
 		animation: rise 0.18s ease-out;
@@ -89,7 +89,7 @@
 	}
 
 	.action:hover {
-		background: var(--accent-soft);
+		background: var(--accent-wash);
 	}
 
 	.dismiss {
@@ -98,11 +98,11 @@
 		width: 32px;
 		height: 32px;
 		border-radius: 50%;
-		color: var(--text-muted);
+		color: var(--muted);
 	}
 
 	.dismiss:hover {
-		background: var(--surface-hover);
+		background: var(--fill-hover);
 		color: var(--text);
 	}
 

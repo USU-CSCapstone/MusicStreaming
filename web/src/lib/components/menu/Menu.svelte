@@ -60,7 +60,7 @@
 		const at = all.indexOf(document.activeElement as HTMLElement);
 		const go = (i: number) => all[(i + all.length) % all.length]?.focus();
 		if (e.key === ' ' || e.key === 'Enter') {
-			// Selecting is the item's, and the layout would otherwise take Space for play and pause.
+			// Selecting is the item's, and the window's shortcuts would otherwise take Space for play and pause.
 			if (at < 0) return;
 			e.stopPropagation();
 			if (e.key === ' ' && all[at] instanceof HTMLAnchorElement) {

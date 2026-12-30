@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { COLLECTIONS } from './kinds';
-import { chooseSort, readCollectionSort, showCollectionSorted, withCollectionSort } from './sort';
+import { chooseSort, readCollectionSort, showCollectionSorted } from './sort';
 
 const at = vi.hoisted(() => ({ url: new URL('https://jewelcase.test/albums?tagAny=3') }));
 vi.mock('$app/state', () => ({ page: at }));
@@ -32,20 +32,6 @@ describe('readCollectionSort', () => {
 	});
 });
 
-describe('withCollectionSort', () => {
-	const url = new URL('https://jewelcase.test/albums?tagAny=3&sort=artist&order=desc#top');
-
-	it('replaces the sort and keeps the rest', () => {
-		const next = withCollectionSort(url, { key: 'duration', order: 'asc' }, spec);
-		expect(next.search).toBe('?tagAny=3&sort=duration&order=asc');
-		expect(next.hash).toBe('#top');
-	});
-
-	it('leaves no parameter for the start sort', () => {
-		expect(withCollectionSort(url, spec.start, spec).search).toBe('?tagAny=3');
-	});
-});
-
 describe('chooseSort', () => {
 	it('starts another option in the order it says', () => {
 		const current = { key: 'name', order: 'asc' as const };
@@ -71,4 +57,14 @@ it('shows the page sorted, replacing its history entry', async () => {
 		new URL('https://jewelcase.test/albums?tagAny=3&sort=artist&order=asc')
 	);
 	expect(vi.mocked(goto).mock.calls[0][1]).toMatchObject({ replaceState: true });
+});
+
+it('shows the start sort as none, so the address is the plain one', async () => {
+	vi.mocked(goto).mockClear();
+	at.url = new URL('https://jewelcase.test/albums?tagAny=3&sort=artist&order=desc');
+	await showCollectionSorted(spec.start, spec);
+	expect(vi.mocked(goto).mock.calls[0][0]).toEqual(
+		new URL('https://jewelcase.test/albums?tagAny=3')
+	);
+	at.url = new URL('https://jewelcase.test/albums?tagAny=3');
 });

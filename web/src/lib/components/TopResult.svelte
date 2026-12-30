@@ -7,7 +7,7 @@
 	import { playCard } from '$lib/actions/registry';
 	import { cardTarget, trackTarget, type Target } from '$lib/actions/target';
 	import type { PlayContext, SearchResult, TrackSummary } from '$lib/api/types';
-	import { resultCard, type Card } from '$lib/cards';
+	import { resultCard, resultKind, type Card } from '$lib/cards';
 	import { albumTitle } from '$lib/format';
 	import { fullText } from '$lib/full-text';
 	import { holdsCopy, notOnDevice } from '$lib/downloads/availability';
@@ -16,7 +16,6 @@
 	import { player } from '$lib/player.svelte';
 	import type { PlayFrom } from '$lib/queue';
 	import type { Selected } from '$lib/recent';
-	import { tagTypeName } from '$lib/tags';
 	import ArtistLinks from './ArtistLinks.svelte';
 	import Artwork from './Artwork.svelte';
 	import DownloadState from './DownloadState.svelte';
@@ -67,11 +66,9 @@
 	const target = $derived<Target | null>(
 		card ? cardTarget(card) : track ? trackTarget(track) : null
 	);
-	const kind = $derived.by(() => {
-		if (result.tag) return tagTypeName(result.tag.type, page.data.tagTypes ?? []);
-		const kinds = { album: 'Album', artist: 'Artist', playlist: 'Playlist', tag: 'Tag' };
-		return card ? kinds[card.type] : result.lyric ? 'Lyrics' : 'Song';
-	});
+	const kind = $derived(
+		resultKind(result, page.data.tagTypes ?? []) ?? (result.lyric ? 'Lyrics' : 'Song')
+	);
 
 	let starting = $state(false);
 
@@ -172,9 +169,9 @@
 		gap: var(--space-2) var(--space-5);
 		margin-bottom: var(--space-6);
 		padding: var(--space-4);
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 		border-radius: var(--radius-l);
-		background: var(--surface-2);
+		background: var(--fill);
 	}
 
 	.label {
