@@ -145,3 +145,19 @@ test('a song row’s artist and album are links that open their pages and do not
 	await expect(page).toHaveURL(/\/artists\/\w+$/);
 	await expect(page.locator('.track.current')).toHaveCount(0);
 });
+
+test('an artist page’s album sections follow their Cards/List toggle', async ({ page, server }) => {
+	await page.goto(`/artists/${server.ids.artists['Aurora Lane']}`);
+	const albums = page.getByRole('region', { name: 'Albums' });
+	await expect(albums.locator('.grid')).toBeVisible();
+
+	await albums.getByRole('button', { name: 'List view' }).click();
+	await expect(albums.locator('.list')).toBeVisible();
+	await expect(albums.getByRole('button', { name: 'List view' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+
+	await albums.getByRole('button', { name: 'Grid view' }).click();
+	await expect(albums.locator('.grid')).toBeVisible();
+});
