@@ -7,7 +7,7 @@
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import SettingsTile from '$lib/components/settings/SettingsTile.svelte';
-	import { logOut } from '$lib/session';
+	import { loggingOut } from '$lib/log-out.svelte';
 
 	const me = $derived(page.data.me);
 	const roles: Record<User['role'], string> = { owner: 'Owner', admin: 'Admin', user: 'User' };
@@ -42,24 +42,6 @@
 			changingPassword = false;
 		}
 	}
-
-	let busy = $state(false);
-	/**
-	 * How many plays and changes have not reached the server, once logging out found some: the user
-	 * is asked before they are deleted. Those set aside are among them.
-	 */
-	let unsent = $state(0);
-	/** How many of `unsent` were set aside. */
-	let unsentAside = $state(0);
-
-	/** Logs out, once the user has agreed to lose what has not reached the server, if any. */
-	async function endSession(anyway = false) {
-		if (!me) return;
-		busy = true;
-		const left = await logOut(me.id, anyway);
-		if (left) ({ unsent, setAside: unsentAside } = left);
-		busy = false;
-	}
 </script>
 
 <SettingsPage title="Profile">
@@ -67,27 +49,10 @@
 		<SettingsSection title="You">
 			<SettingsTile>
 				<SettingsRow name={me.displayName} hint="{me.username} · {roles[me.role]}">
-					{#if unsent === 0}
-						<SettingsButton onclick={() => endSession()} disabled={busy}>
-							{busy ? 'Logging out…' : 'Log out'}
-						</SettingsButton>
-					{/if}
+					<SettingsButton onclick={() => loggingOut.start(me?.id)} disabled={loggingOut.busy}>
+						{loggingOut.busy ? 'Logging out…' : 'Log out'}
+					</SettingsButton>
 				</SettingsRow>
-				{#if unsent > 0}
-					<SettingsRow name="Not everything has reached the server">
-						{#snippet below()}
-							<p role="alert" class="hint">
-								{unsent} plays and changes haven't reached the server{unsentAside
-									? `, ${unsentAside} of them set aside`
-									: ''}. Log out anyway?
-							</p>
-						{/snippet}
-						<SettingsButton onclick={() => endSession(true)} disabled={busy}>
-							Log out anyway
-						</SettingsButton>
-						<SettingsButton onclick={() => (unsent = 0)} disabled={busy}>Cancel</SettingsButton>
-					</SettingsRow>
-				{/if}
 				<!-- Told in the app, not only in documentation (`requirements/users.md` §8). -->
 				<p class="hint muted">
 					The admins of this server can see your listening data: your playlists, queues, downloads,

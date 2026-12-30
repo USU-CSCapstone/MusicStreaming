@@ -52,9 +52,22 @@ it('cancels with the button or Escape without acting', async () => {
 	const first = open();
 	await page.getByRole('button', { name: 'Cancel' }).click();
 	expect(first.onclose).toHaveBeenCalledTimes(1);
-	await userEvent.keyboard('{Escape}');
-	expect(first.onclose).toHaveBeenCalledTimes(2);
 	expect(first.action).not.toHaveBeenCalled();
+
+	const second = open();
+	await userEvent.keyboard('{Escape}');
+	expect(second.onclose).toHaveBeenCalledTimes(1);
+	expect(second.action).not.toHaveBeenCalled();
+});
+
+it('hands focus back to what had it when it opened, as it closes', async () => {
+	const opener = document.body.appendChild(document.createElement('button'));
+	opener.textContent = 'Suspend ada';
+	opener.focus();
+	open();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	expect(document.activeElement).toBe(opener);
+	opener.remove();
 });
 
 it('asks for the password when told to, and hands it to the action', async () => {

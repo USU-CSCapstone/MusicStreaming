@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './test';
+import { expect, go, test } from './test';
 
 // The settings frame: the hub, the sidebar's settings navigation and the Appearance section.
 // Desktop tests run at the configured 1440×900.
@@ -69,6 +69,58 @@ test('under settings the sidebar lists the sections, and goes back to the librar
 	await nav.getByRole('link', { name: 'Back to library' }).click();
 	await expect(page).toHaveURL(/\/albums$/);
 	await expect(page.getByRole('navigation', { name: 'Library' })).toBeVisible();
+});
+
+test('Work offline from the avatar menu shows in the player', async ({ page }) => {
+	await page.goto('/albums');
+	const player = page.getByRole('region', { name: 'Player' }).getByRole('status');
+	await page.getByRole('banner').getByRole('button', { name: 'Account: owner' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Work offline' }).click();
+	await expect(player).toHaveText('Working offline');
+	// Put back, as the choice is kept on the device.
+	await page.getByRole('banner').getByRole('button', { name: 'Account: owner' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Work offline' }).click();
+	await expect(page.getByText('Working offline')).toHaveCount(0);
+});
+
+test('every Log out asks before deleting what has not reached the server', async ({
+	page,
+	server
+}) => {
+	// Working offline, a like cannot reach the server, so one change is left unsent. The library
+	// is on the device first, or its album page would have no songs to like.
+	await page.goto('/settings/offline');
+	await expect(page.getByRole('heading', { name: 'Libraries on this device' })).toBeVisible();
+	await page.getByRole('switch', { name: 'Work offline' }).check();
+	await go(page, `/albums/${server.ids.albums.Signal}`);
+	await page.getByRole('button', { name: 'Like “Signal Part 1”' }).first().click();
+	const question = page.getByText(/haven't reached the server\. Log out anyway\?/);
+	const cancel = page.getByRole('button', { name: 'Cancel' });
+
+	// The avatar menu: the question outlives the menu that asked it.
+	await page.getByRole('banner').getByRole('button', { name: 'Account: owner' }).click();
+	await page.getByRole('menuitem', { name: 'Log out' }).click();
+	await expect(question).toBeVisible();
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	await cancel.click();
+	await expect(question).toHaveCount(0);
+
+	// The settings sidebar's foot.
+	await page.goto('/settings/profile');
+	await page
+		.getByRole('navigation', { name: 'Settings' })
+		.getByRole('button', { name: 'Log out' })
+		.click();
+	await expect(question).toBeVisible();
+	await cancel.click();
+	await expect(question).toHaveCount(0);
+
+	// Profile's own button, and then the answer: it deletes, and the login page follows.
+	await page.getByRole('main').getByRole('button', { name: 'Log out' }).click();
+	await expect(question).toBeVisible();
+	await page.getByRole('button', { name: 'Log out anyway' }).click();
+	// Offline, logging out waits up to 3 s on the server before it goes on.
+	await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
 });
 
 test('the old account address is gone', async ({ page }) => {
