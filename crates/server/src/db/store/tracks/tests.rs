@@ -121,6 +121,39 @@ fn with_key_leaves_out_a_removed_root() {
     assert_eq!(with_key(&store, 1, key(1)).unwrap(), []);
 }
 
+/// A missing holder that an exact copy absorbed is left out, and comes back by its own path only;
+/// one a fingerprint match absorbed is still a candidate, as is either once it names no survivor.
+#[test]
+fn with_key_leaves_out_a_track_an_exact_copy_absorbed() {
+    let (_dir, roots, store) = store(&["one"]);
+    store
+        .apply(1, Batch { upserts: keyed(&roots[0], &[key(1), key(1)]), ..Batch::default() })
+        .unwrap();
+    let [absorbed, survivor] = ids(&store, 1)[..] else { panic!("two tracks") };
+    store.apply(1, Batch { missing: vec![absorbed], ..Batch::default() }).unwrap();
+    let holders = |exact: Option<bool>| {
+        store
+            .db()
+            .write_blocking(move |tx| {
+                tx.execute(
+                    "UPDATE tracks SET replaced_by = iif(?2 IS NULL, NULL, ?3), \
+                     replaced_exact = coalesce(?2, 0) WHERE id = ?1",
+                    params![absorbed, exact, survivor],
+                )
+            })
+            .unwrap();
+        let mut found: Vec<TrackId> =
+            with_key(&store, 1, key(1)).unwrap().into_iter().map(|t| t.track_id).collect();
+        found.sort_unstable();
+        found
+    };
+    let mut both = vec![absorbed, survivor];
+    both.sort_unstable();
+    assert_eq!(holders(Some(true)), [survivor]);
+    assert_eq!(holders(Some(false)), both);
+    assert_eq!(holders(None), both);
+}
+
 /// The steps of the plan for the key probe.
 fn plan(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare(&format!("EXPLAIN QUERY PLAN {WITH_KEY}"))?

@@ -804,3 +804,84 @@ async fn a_create_with_an_id_repeated_under_its_key_is_answered_not_refused() {
     let (status, problem) = send(&app, TOKEN, "POST", URI, Some("another"), body).await;
     assert_eq!((status, &problem["code"]), (StatusCode::CONFLICT, &json!("id_taken")));
 }
+
+/// An edit racing a join of a track the playlist holds into another either lands first, and the
+/// join then re-points what it wrote, or was read before the join and is written after it, and
+/// is refused as made on another version, so it is made again on the survivor: no item is left
+/// naming the absorbed track. The edit moves every item, so a plan read before the join would
+/// write the absorbed track back. Each order is held inside a write of its own: the edit's, by
+/// the title only that edit gives, and the join's, by the survivor only it names; the edit
+/// refused was seen to read its plan while the join was held.
+#[tokio::test]
+async fn an_edit_during_a_join() {
+    use crate::api::testing::hold_next;
+    use crate::db::absorb::{Absorbed, absorb};
+    // A held write that never comes fails the test rather than hanging it.
+    let entered = async |held: tokio::sync::oneshot::Receiver<()>| {
+        let wait = std::time::Duration::from_secs(30);
+        tokio::time::timeout(wait, held).await.expect("the write to be held").unwrap();
+    };
+
+    for edit_first in [true, false] {
+        let (temp, db, app) = app_with_tracks().await;
+        conn(&temp).execute("UPDATE tracks SET missing_since = 5 WHERE id = 1", []).unwrap();
+        let playlist =
+            create(&app, json!({ "title": "Raced", "items": [track(1), track(2), track(1)] }))
+                .await;
+        let id = playlist["id"].as_str().unwrap().to_owned();
+        let title = if edit_first { "Edited before the join" } else { "Edited during the join" };
+        let moved = json!({ "op": "move", "positions": [0], "at": 2 });
+        let body = json!({ "baseVersion": 1, "title": title, "ops": [moved] });
+        let editing = {
+            let (app, id, body) = (app.clone(), id.clone(), body.clone());
+            async move { edit(&app, &id, body).await }
+        };
+        let joining = {
+            let db = db.clone();
+            move || absorb(&db, 1, 1, 2)
+        };
+
+        let (status, answer, joined) = if edit_first {
+            let (held, release) = hold_next(
+                &db,
+                "AFTER UPDATE OF title ON playlists WHEN NEW.title = 'Edited before the join'",
+            )
+            .await;
+            let editing = tokio::spawn(editing);
+            entered(held).await;
+            let joining = tokio::task::spawn_blocking(joining);
+            drop(release);
+            let (status, answer) = editing.await.unwrap();
+            (status, answer, joining.await.unwrap())
+        } else {
+            let (held, release) = hold_next(&db, "AFTER UPDATE OF replaced_by ON tracks").await;
+            let joining = tokio::task::spawn_blocking(joining);
+            entered(held).await;
+            let editing = tokio::spawn(editing);
+            eventually("the edit to read its plan", async || {
+                super::super::edit::planned(title).then_some(())
+            })
+            .await;
+            drop(release);
+            let (status, answer) = editing.await.unwrap();
+            (status, answer, joining.await.unwrap())
+        };
+
+        assert!(matches!(joined.unwrap(), Absorbed::Joined(_)), "edit first: {edit_first}");
+        if edit_first {
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            assert_eq!(
+                (&answer["code"], &answer["currentVersion"]),
+                (&json!("version_conflict"), &json!(2))
+            );
+            let again = json!({ "baseVersion": 2, "title": title, "ops": [moved] });
+            let (status, answer) = edit(&app, &id, again).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        let tracks: Vec<i64> = rows(&db, &id).await.into_iter().map(|(_, track)| track).collect();
+        assert_eq!(tracks, [2, 2, 2], "edit first: {edit_first}");
+        assert_eq!(order(&app, &id).await, [2, 2, 2]);
+    }
+}

@@ -14,7 +14,6 @@ mod artwork;
 mod edit;
 mod items;
 mod liked;
-mod record;
 
 use std::sync::Arc;
 
@@ -26,6 +25,7 @@ use jewelcase_catalog::mutate::{Deleted, Writer};
 use rusqlite::params;
 use serde::Deserialize;
 
+pub use crate::db::effects::record;
 pub use announce::Change;
 pub use artwork::{all_mosaics, held as holds_artwork, mosaics_of};
 pub use edit::edit;
@@ -35,7 +35,6 @@ pub use jewelcase_catalog::playlists::Playlist;
 use jewelcase_catalog::playlists::source;
 use jewelcase_catalog::playlists::{self, PlaylistSort, get as get_playlist};
 pub use liked::{announce as announce_liked, like, removal, unlike};
-pub use record::record;
 
 use super::extract::{self, Path, Query};
 use super::page::{Order, Page, Request};

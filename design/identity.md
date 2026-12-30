@@ -35,7 +35,7 @@ Matching a library to external services, and merging results across plugins, is 
 
 ## 1. Local Identity (Scanner)
 
-**Built**: the audio key and its version, stored on the track; analysis kept across a retag; binding by key at stage 4; displacement; the refused ID; and what the scan remembers. Not yet: a track an exact copy has absorbed, which waits for takeover (§2).
+**Built**: the audio key and its version, stored on the track; analysis kept across a retag; binding by key at stage 4; displacement; the refused ID; what the scan remembers; and a track an exact copy has absorbed left out of the candidates (§2).
 
 **Audio key, recipe 1.** A `[u8; 16]`, about 300 lines of safe Rust with no dependency on lofty (which keeps its audio offsets private), so the region locators are the project's own:
 
@@ -148,18 +148,20 @@ It accepts every re-encode, gain change and 2 s offset, and rejects unrelated pa
 
 **Absorb.** N survives, because live state (players, queues, downloads) points at it, and a late write naming a missing track is rarer than one naming a live one. In one transaction, per user, through the write path a user's own edit takes (`jewelcase_catalog::mutate::Writer` and the server's recording of its effects):
 
-| What M had | What happens |
-|---|---|
-| Playlist items | re-pointed to N in place; playlist counts, durations, artwork keys and versions follow; account-feed entries written |
-| A like (Liked Songs) | moves to N, unless that user hid N or already likes N |
-| A hide | moves to N only when N is a replacement (above); otherwise dropped, so the copy a user kept is not hidden by the copy they removed |
-| Plays | re-pointed to N (`plays_by_track` index); snapshots untouched |
-| `mark_events` | left as they are; what N gains is recorded as new marks, as a user's own like or hide would be |
-| Identifier rows, fingerprint and catalog rows of M | stay with M, whose row stays; N has its own |
-| Queue lists, `recent_searches.selected_id` | keep the dead ID, as for a purged track |
-| `done` takeovers that led to M, and those tracks' `replaced_by` | re-pointed to N, so a redirect is always one hop |
+| What M had | What happens | Built |
+|---|---|---|
+| Playlist items | re-pointed to N in place; playlist counts, durations, artwork keys and versions follow; account-feed entries written | yes |
+| A like (Liked Songs) | moves to N, unless that user hid N or already likes N | yes |
+| A hide | moves to N only when N is a replacement (above); otherwise dropped, so the copy a user kept is not hidden by the copy they removed | yes |
+| Plays | re-pointed to N (`plays_by_track` index); snapshots untouched | yes |
+| `mark_events` | left as they are; what N gains is recorded as new marks, as a user's own like or hide would be | yes |
+| Identifier rows, fingerprint and catalog rows of M | stay with M, whose row stays; N has its own | yes |
+| Queue lists, `recent_searches.selected_id` | keep the dead ID, as for a purged track | yes (nothing touches them) |
+| `done` takeovers that led to M, and those tracks' `replaced_by` | re-pointed to N, so a redirect is always one hop | not yet (with `track_takeovers`) |
 
 N takes the earlier `added_at`. **M's row stays**: still missing, naming N in `tracks.replaced_by`, with `replaced_exact` set when both hold one audio key (it means something only while `replaced_by` is set), and an update in the library feed, not a removal. It is an ordinary missing track from then on, rather than a hidden tombstone, so no listing needs a third state: shown unavailable wherever a missing track is, never paired again while it names a survivor, and removed by the usual purge of a missing track no playlist holds, though never sooner than 7 days after its join (`UNDO_DAYS`), since a kept copy joins a track that has already been missing 30. If its file returns it is present again as itself and names no survivor: by its own path always, and by a move too unless the join was exact, since an exactly replaced track is left out of the scanner's candidates so that a move of the survivor's file is never taken for it (a trigger clears both columns whenever `missing_since` is cleared). What moved stays moved unless the join is undone.
+
+**Built:** `db::absorb::{absorb, is_replacement}` and `RECENT_COPY_DAYS = 7`, with `tracks.replaced_by`, `replaced_exact`, the trigger and `plays_by_track` (`0023_absorb.sql`), and `Store::with_key` leaving out an exactly replaced track. `absorb(db, library, missing, present)` is refused, writing nothing, unless `missing` is a missing track of the library and `present` a present one. In one write transaction it reads whether N is a replacement before N takes the earlier `added_at`, then, for each user with an item or a hide of M, in ID order, runs `Writer::repoint(M, N, Places::All { replacement })` with the server's recording of its effects (`db::effects::record_absorbed`): every account-feed row a user's own edit would write, so devices converge, and a mark for each like or hide N gains, but none for what M lost, whose marks stay. Then one `UPDATE` of the plays, both tracks' library-feed upserts, and `identity_changed_at` as a scan batch moves it (`MAX(identity_changed_at + 1, now)`). It returns what each user's re-point did and how many plays moved. `is_replacement` reads the latest `scans.started_at` at or before `missing_since` (one range of `scans_by_created`, bounded by the scans the 30-day retention keeps). Nothing calls `absorb` yet: takeover does. The join announces nothing on the realtime socket: devices learn of it from the feeds, whose heads move as for any write. The record and undo, and the columns on devices, are not built yet.
 
 **The record and undo.** The absorb writes what it did into `absorbed_moves (track_id, kind, a, b, at)`, keyed by M. Kinds:
 

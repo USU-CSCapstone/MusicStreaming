@@ -133,14 +133,19 @@ fn is_missing(tx: &Transaction<'_>, id: i64) -> Result<bool> {
         .query_row([id], |r| r.get(0))
 }
 
-/// Library `?1`'s tracks holding audio key `?2`, present and missing, with where each one's file
-/// was and the tags a tie is broken on: one seek of `tracks_by_audio_key`.
+/// Library `?1`'s tracks holding audio key `?2`, present and missing, but for one an exact copy
+/// absorbed, with where each one's file was and the tags a tie is broken on: one seek of
+/// `tracks_by_audio_key`.
 const WITH_KEY: &str = "SELECT id, root_id, path, file_size, file_mtime, \
      missing_since IS NOT NULL, album_title, disc_number, track_number, title \
-     FROM tracks WHERE library_id = ?1 AND audio_key = ?2";
+     FROM tracks WHERE library_id = ?1 AND audio_key = ?2 \
+     AND (replaced_by IS NULL OR replaced_exact = 0)";
 
 /// Every track of `lib` holding `key`, present and missing. A track whose root is no longer one
-/// of `lib`'s active roots is left out: the scanner could not reach its file.
+/// of `lib`'s active roots is left out: the scanner could not reach its file. So is a track that
+/// names a survivor holding the same audio (`replaced_exact`, `design/identity.md` §2): the
+/// survivor holds the users' places, so a file with that audio is the survivor's, or a new copy,
+/// and the absorbed track comes back by its own path only.
 pub fn with_key(store: &SqliteStore, lib: i64, key: AudioKey) -> Result<Vec<KeyedTrack>, DbError> {
     let found = store.db.read_blocking(move |conn| holders(conn, lib, key))?;
     Ok(found
