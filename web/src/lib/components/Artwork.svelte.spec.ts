@@ -70,7 +70,7 @@ describe('Artwork', () => {
 		expect(picture(container).classList).toContain('loaded');
 	});
 
-	it.each(['square', 'circle', 'stack', 'hex'] as const)(
+	it.each(['square', 'circle', 'stack', 'tile'] as const)(
 		'still loads the image lazily as a %s',
 		async (shape) => {
 			const { container } = await render(Artwork, { ...props, shape });

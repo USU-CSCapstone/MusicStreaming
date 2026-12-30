@@ -13,8 +13,8 @@ import type {
 import type { IconName } from './components/Icon.svelte';
 import { albumTitle, artistName, plural, releaseYear } from './format';
 
-/** How a kind's artwork is drawn: albums and songs square, artists round, playlists stacked, tags a hexagon. */
-export type Shape = 'square' | 'circle' | 'stack' | 'hex';
+/** How a kind's artwork is drawn: albums and songs square, artists round, playlists stacked, tags a plain tile of their own colour. */
+export type Shape = 'square' | 'circle' | 'stack' | 'tile';
 
 export type Card = {
 	/** What it is, and how many songs it holds, for queueing and dragging it. */
@@ -90,7 +90,7 @@ export function tagCard(t: Tag): Card {
 		subtitle: plural(t.trackCount, 'song'),
 		image: null,
 		icon: 'tag',
-		shape: 'hex'
+		shape: 'tile'
 	};
 }
 

@@ -155,9 +155,19 @@
 		border-radius: 50%;
 	}
 
-	.hex {
-		border-radius: 0;
-		clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+	/* A colour of its own rather than a picture's stand-in, dark enough for white words over it
+	   whatever its hue: OKLCH holds the lightness still as the hue turns, which HSL does not. */
+	.tile {
+		border-radius: var(--radius-m);
+	}
+
+	.tile .placeholder {
+		color: oklch(1 0 0 / 0.85);
+		background: linear-gradient(
+			135deg,
+			oklch(0.52 0.13 var(--hue)),
+			oklch(0.38 0.11 calc(var(--hue) + 40))
+		);
 	}
 
 	/* Two outlines peek above the cover, so it is a little narrower to leave them room. The

@@ -263,7 +263,7 @@ their own sections and do not change.
   (`?sort=&order=`, `?tagAll=&tagAny=`) and are answered by the server or the device through the
   same `list*` calls; Cards or List is a per-kind, per-browser preference. A shape says what a
   card is: an album a square, an artist a circle, a playlist a rounded square with a stack
-  peeking above, a tag a hexagon, a track a row with a small rounded thumbnail. A tile grows on
+  peeking above, a tag a low tile of its own colour with its name on it, a track a row with a small rounded thumbnail. A tile grows on
   hover and shows Play on its artwork, and anywhere else on it opens its page; tiles have no ⋯,
   list rows do, and right-click and long press open the menu on either.
 - **Song lists.** A row shows the title over its artists, which link to them, and the album in its

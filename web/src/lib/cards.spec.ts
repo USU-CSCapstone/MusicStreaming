@@ -30,6 +30,6 @@ describe('card shapes', () => {
 			'circle'
 		);
 		expect(playlistCard(playlist).shape).toBe('stack');
-		expect(tagCard({ id: 't', trackCount: 1 } as Tag).shape).toBe('hex');
+		expect(tagCard({ id: 't', trackCount: 1 } as Tag).shape).toBe('tile');
 	});
 });
