@@ -55,8 +55,6 @@
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		align-items: center;
-		/* What takes a line of its own, as a refused download's reason, ends under the buttons. */
-		text-align: end;
 		gap: var(--space-3);
 	}
 

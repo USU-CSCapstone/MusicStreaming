@@ -32,9 +32,11 @@
 	import { states } from '$lib/downloads/states.svelte';
 	import {
 		ALBUM_FIELDS,
+		FIELD_LABELS as labels,
 		FIELDS,
 		nextSort,
 		PLAYLIST_FIELDS,
+		sortSaid,
 		type SortField,
 		type TrackSort
 	} from '$lib/sorting';
@@ -44,6 +46,7 @@
 	import Icon from './Icon.svelte';
 	import LikeButton from './LikeButton.svelte';
 	import SortMenu from './collection/SortMenu.svelte';
+	import { sortKeyed, sortOptions } from './collection/TrackToolbar.svelte';
 	import UnavailableBadge from './UnavailableBadge.svelte';
 	import FilterPicker from './FilterPicker.svelte';
 	import MoreButton from './menu/MoreButton.svelte';
@@ -65,6 +68,7 @@
 		onmove,
 		filter,
 		onfilter,
+		toolbar = false,
 		detail
 	}: {
 		tracks: TrackSummary[];
@@ -116,6 +120,12 @@
 		filter?: TagFilter;
 		/** The filter as the user changed it. */
 		onfilter?: (filter: TagFilter) => void;
+		/**
+		 * A `TrackToolbar` above the list sorts and filters it: the headings still sort, and no
+		 * sort menu stands in for them where they do not fit.
+		 * The toolbar takes the filter's `onfilter`, so the headings choose no tags.
+		 */
+		toolbar?: boolean;
 		/**
 		 * What row `i` shows under its title, across the rest of the row: the lines of lyrics a
 		 * search found it by.
@@ -473,32 +483,17 @@
 		isAlbum && sort === null && new Set(tracks.map((t) => t.discNumber)).size > 1
 	);
 
-	const labels: Record<SortField, string> = {
-		title: 'Title',
-		artist: 'Artist',
-		album: 'Album',
-		year: 'Year',
-		added: 'Date added',
-		duration: 'Duration'
-	};
 	/** The columns this list shows, each of which it sorts by. */
 	const columns: readonly SortField[] = $derived(
 		isAlbum ? ALBUM_FIELDS : added ? PLAYLIST_FIELDS : FIELDS
 	);
-	/** `columns` as the sort menu lists them: a click steps a field, so each starts ascending. */
-	const sortOptions = $derived(
-		columns.map((field) => ({ key: field, label: labels[field], first: 'asc' as const }))
-	);
-	const sortKeyed = $derived(sort && { key: sort.field, order: sort.order });
 	/** What the last click on a heading did, for screen readers. */
 	let sorted = $state('');
 
 	function sortBy(field: SortField) {
 		const next = nextSort(sort, field);
 		onsort?.(next);
-		sorted = next
-			? `Sorted by ${labels[field].toLowerCase()}, ${next.order === 'asc' ? 'ascending' : 'descending'}`
-			: 'Unsorted';
+		sorted = sortSaid(next);
 	}
 
 	/** A heading's name says how the list is sorted by it, if it is. */
@@ -630,16 +625,15 @@
 		style:--wide-columns={wide.columns}
 		style:--wide-areas={wide.areas}
 	>
-		{#if onsort || (onfilter && tagColumns.length)}
-			<!-- Where the headings don't fit, the same sorts and tag filters are a button away,
-			     which stays in view as the header does. -->
+		{#if !toolbar && (onsort || (onfilter && tagColumns.length))}
+			<!-- Where the headings don't fit, the same sorts and tag filters are a button away. -->
 			<div class="sorter">
 				{#if onfilter}
 					{#each tagColumns as type (type.key)}{@render picker(type, 'button')}{/each}
 				{/if}
 				{#if onsort}<SortMenu
-						options={sortOptions}
-						sort={sortKeyed}
+						options={sortOptions(columns)}
+						sort={sortKeyed(sort)}
 						onchoose={(key) => sortBy(key as SortField)}
 					/>{/if}
 			</div>
@@ -875,18 +869,27 @@
 			'num artist heart duration more';
 	}
 
+	/* A row off screen is neither laid out nor painted, and holds the height it last had (at
+	   first its least), so resizing a long list lays out only the rows in view. */
+	/* A state many rows take at once (selected, dragged) is drawn on the row's `.row`, never on
+	   the `li`: restyling thousands of `content-visibility` elements together costs style and
+	   layout that grows with the square of their count in Chromium. */
 	.track {
 		border-radius: var(--radius-m);
 		cursor: pointer;
+		content-visibility: auto;
+		/* The height a row skipped is held at is the one it has once drawn. */
+		--row-height: 56px;
+		contain-intrinsic-size: auto var(--row-height);
+	}
+
+	.album .track {
+		--row-height: 52px;
 	}
 
 	.track .row {
-		min-height: 56px;
+		min-height: var(--row-height);
 		padding-block: var(--space-1);
-	}
-
-	.album .track .row {
-		min-height: 52px;
 	}
 
 	/* A row's own line below the rest, from the title to the row's end, in every layout. */
@@ -900,11 +903,6 @@
 	/* Only where every column has its heading; narrower lists sort from a menu instead. */
 	.head {
 		display: none;
-		position: sticky;
-		/* Flush with the top of what scrolls: at 0 it would stop below the page's top padding,
-		   with rows showing through above it. */
-		top: calc(-1 * var(--page-top, 0px));
-		z-index: 3;
 		margin-bottom: var(--space-2);
 		padding-block: var(--space-2);
 		border-bottom: 1px solid var(--border);
@@ -918,15 +916,11 @@
 		min-width: 0;
 	}
 
-	/* Stays in view as the header does. */
 	.sorter {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: var(--space-2);
-		position: sticky;
-		top: calc(-1 * var(--page-top, 0px));
-		z-index: 3;
 		margin-bottom: var(--space-2);
 		padding-block: var(--space-2);
 		background: var(--bg);
@@ -1121,7 +1115,7 @@
 		cursor: grabbing;
 	}
 
-	.track.dragged {
+	.track.dragged .row {
 		opacity: 0.4;
 	}
 
@@ -1147,8 +1141,8 @@
 		pointer-events: none;
 	}
 
-	.track.selected,
-	.track.selected:hover {
+	.track.selected .row {
+		border-radius: var(--radius-m);
 		background: var(--accent-soft);
 	}
 
