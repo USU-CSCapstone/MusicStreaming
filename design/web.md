@@ -72,7 +72,7 @@ and commit the result.
 ## Interface
 
 The look and the arrangement of the app. Everything here is presentation over the reads and writes
-the client already has: no API, worker or server change, and no new dependency. The stores the
+the client already has: no API, worker or server change, and no new dependency but the bundled typeface. The stores the
 interface binds to (`player`, `controls`, `queue`, `playback`, `connectivity`) are described in
 their own sections and do not change.
 
@@ -90,6 +90,8 @@ their own sections and do not change.
   `[data-transparency='reduced']` (the in-app setting, since Safari lacks the media query) swap
   every material for a solid one. Text is 4.5:1 on every material in both themes. The old token
   names stay as aliases until the clean-up, so a component not yet restyled keeps working.
+- **Type.** The typeface is Manrope, bundled (`@fontsource-variable/manrope`) so the app
+  needs no other server; scripts it lacks take the system's face.
 - **Chrome floats; only overlays blur.** The sidebar, top bar, right panel, player bar, tab bar and
   mini-player are rounded, 10px apart and translucent, with no `backdrop-filter`: the page scrolls
   under them, and a blur there costs a frame on a low-power client. Real blur is for transient
@@ -195,7 +197,7 @@ their own sections and do not change.
   full-width sheets. Nothing is only for touch or only for a mouse.
 - **Left out.** Windowing of long lists (they page in as before), preferences that follow the
   account (the API has none), play-history shelves and recommendations, View Transitions, a song
-  page, dragging the phone's player closed, and any new dependency.
+  page, dragging the phone's player closed, and any new dependency but the bundled typeface.
 
 Expected variants, and what each costs: a **collection kind** is one entry in `COLLECTIONS` and a
 two-file route; an **action target or action** is a `Target` case and entries in `actionsFor`'s

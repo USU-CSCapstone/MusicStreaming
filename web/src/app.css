@@ -1,3 +1,5 @@
+@import '@fontsource-variable/manrope';
+
 /* Design tokens, in OKLCH. The theme follows the system (`color-scheme` with `light-dark()`)
    unless `applyAppearance` sets `data-theme`; `data-accent` picks the accent and
    `data-transparency='reduced'` makes every material solid. The first block is the names new code
@@ -52,7 +54,9 @@
 	--z-toast: 20;
 	--focus-ring: 2px solid var(--accent);
 
-	--font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+	/* Manrope is bundled (Latin, Greek, Cyrillic, Vietnamese); other scripts take the system's face. */
+	--font:
+		'Manrope Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
 	--font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 
 	/* The old names. */
@@ -146,6 +150,8 @@ body {
 	color: var(--text);
 	font-family: var(--font);
 	font-size: 14px;
+	/* Between Manrope's Regular, which is thin on a dark ground, and its Medium. */
+	font-weight: 450;
 	line-height: 1.4;
 	-webkit-font-smoothing: antialiased;
 }
