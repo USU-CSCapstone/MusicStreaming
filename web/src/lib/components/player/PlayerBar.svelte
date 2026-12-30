@@ -97,7 +97,7 @@
 			title="Lyrics"
 			onclick={() => shell.toggle('lyrics')}
 		>
-			<Icon name="lyrics" size={18} />
+			<Icon name="lyrics" size={18} on={shell.panel === 'lyrics'} />
 		</button>
 		<button
 			type="button"
@@ -108,7 +108,7 @@
 			title="Queue"
 			onclick={() => shell.toggle('queue')}
 		>
-			<Icon name="queue" size={18} />
+			<Icon name="queue" size={18} on={shell.panel === 'queue'} />
 		</button>
 		<!-- Marked while another device plays, where the music can be taken back from. -->
 		<button
